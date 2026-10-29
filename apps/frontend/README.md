@@ -8,10 +8,11 @@ Owner web, office web, owner mobile and technician apps share HTTP contracts and
 - Exposes the existing alert list and acknowledgement through thin API routes with database keyset paging, tenant/vehicle-scope checks, strict request shapes and a public response projection.
 - Adds profile and session metadata, membership dates and invitations, tracker SIM attestation and command history, rejected connections, staff authentication setup, and per-vehicle report breakdowns.
 - Uses the API's 1–31-day report range and `after_plate` pagination. Bounded lists do not invent a next-page cursor or a total count.
+- Adds trip CSV preparation and download for members with export permission. Downloads use the displayed operating-day anchor and period, validate UTF-8/media type, stop at 8 MiB, support cancellation and release prepared files when the report context changes.
 - Keeps proposed workflows out of live navigation. Sample mode still demonstrates them, with a visible sample-data banner; it does not turn them into served APIs.
 - Adds ESLint, Prettier, explicit architecture checks and negative quality tests. Formatting, imports, blank lines, braces, promises, unsafe values, hook dependencies and selected accessibility checks fail verification.
 
-The supplied `API-EXPOSURE.patch` is required with this frontend version to enable live alerts. It changes HTTP exposure and its tests; database procedures and domain business logic are unchanged.
+The repository includes the alert API exposure from the earlier sprint. Sprint 5 uses the existing trip export endpoint and makes no API, database, deployment or backend dependency changes.
 
 This is a tested development delivery, **not a production release approval**. See [verification](docs/VERIFICATION.md) and [design decisions](docs/REDESIGN.md).
 

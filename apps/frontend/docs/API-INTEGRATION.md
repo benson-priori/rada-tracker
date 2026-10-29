@@ -20,7 +20,15 @@ Bounded list reads return local `boundedPage` presentation metadata, with `next_
 
 ## Existing API commands not expanded in this redesign
 
-The API also serves user/fleet onboarding and status, vehicle create/edit/status/tracker changes, team invites/membership changes, phone changes, step-up, support grants and CSV export. This delivery adds missing read details and preserves existing session actions. It does not add every administrative mutation or a CSV streaming/download boundary. Several writable aggregates do not yet expose expected versions; see the separate API review before adding stale-sensitive edits.
+The API also serves user/fleet onboarding and status, vehicle create/edit/status/tracker changes, team invites/membership changes, phone changes, step-up and support grants. These administrative workflows remain to be expanded. Several writable aggregates do not yet expose expected versions; see the separate API review before adding stale-sensitive edits.
+
+## Trip CSV downloads
+
+Sprint 5 connects `GET /reports/trips.csv` to owner reports. The generated query contract requires `to` and bounds `days` to 1–31. The request uses the current tenant context and the displayed operating-day anchor. `export` controls presentation; the API and database independently enforce permissions, feature availability and vehicle scope.
+
+The existing cookie-backed BFF accepts only the literal served route, forwards cancellation, checks the CSV media type and UTF-8, and buffers at most 8 MiB before returning a private attachment. JSON errors remain JSON. Both the client and BFF enforce response limits. The server's BOM, quoting, formula escaping and hidden-money blanks are preserved. Filenames are derived from validated dates and periods rather than upstream headers.
+
+The browser offers a download link after complete preparation. Cancellation or an error produces no partial file. Period/context changes cancel the request and revoke prepared object URLs. Sample workspaces do not offer export controls. See [the design note](SPRINT-05-DESIGN.md) for the threat model and scale boundary.
 
 ## Unserved workflow families
 

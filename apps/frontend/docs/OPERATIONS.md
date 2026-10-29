@@ -2,7 +2,7 @@
 
 ## Release prerequisites
 
-Install dependencies from the approved registry, generate and review `package-lock.json`, and commit that lockfile before setting up reproducible `npm ci` builds. This archive intentionally has no fabricated resolution graph. Run dependency/secret/SAST scans against the resolved project, then `npm run verify` and `npm run build:web`. Framework, browser and native device checks are still release gates; the focused suite does not replace them.
+Use Node 24 and install the committed dependency graph with `npm ci`. Run `npm run verify:release` for source checks, typechecks, unit/browser tests, web production builds, mobile exports and the high-severity dependency gate. The upstream low-severity deepmerge advisory remains documented. Native device and live-provider acceptance remain separate release gates.
 
 Deploy owner and office as separate Next.js services, preferably on separate origins. Their default ports are 3000 and 3001. Build and run each workspace with its server environment supplied. A Node runtime is required; the BFF cannot be deployed as a static export. Source packages are transpiled by the app build. Do not deploy the original HTML prototypes as authenticated applications.
 
@@ -55,7 +55,8 @@ Suggested initial alerts are sustained BFF 5xx/timeouts, a readiness failure, a 
 | ----------------------------- | ----------------------------------------------- | -------------------------------------------------------------------- |
 | Shared HTTP                   | 15 seconds by default; BFF upstream 12 seconds  | Caller cancellation and local error state                            |
 | BFF incoming JSON             | 16 KiB, 10-second read deadline                 | Reject oversized or stalled request                                  |
-| API response                  | 2 MiB streamed limit when streams are available | Reject malformed/oversized data before rendering                     |
+| JSON API response             | 2 MiB streamed limit when streams are available | Reject malformed/oversized data before rendering                     |
+| Trip CSV                      | 8 MiB; shared HTTP deadlines and cancellation   | No partial file; select a shorter period after a size-limit error    |
 | Read after expired web access | One coordinated refresh, then one read          | Reauthenticate if coordination or refresh fails                      |
 | Rotating refresh              | Never replay automatically                      | Clear unusable local credentials on invalid/uncertain rotation       |
 | Cash write                    | No automatic retry; server version retained     | Reload after 409 or unknown outcome                                  |

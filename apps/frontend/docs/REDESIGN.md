@@ -27,7 +27,7 @@ Requests have existing deadlines and cancellation. Reads can refresh a session o
 
 ## Checks
 
-`npm run verify` runs generated-contract drift, ESLint, architecture/sink checks, Prettier, shared/adapter/quality tests and type checks for all four apps. `npm run verify:all` also builds both web hosts and runs browser tests. Mobile bundles are exported separately for Android and iOS; bundling does not replace device testing.
+`npm run verify` runs generated-contract drift, ESLint, architecture/sink checks, Prettier, shared/adapter/quality tests and type checks for all four apps. `npm run verify:all` also builds both web hosts, exports both mobile hosts for Android/iOS and runs browser tests. Bundling does not replace device testing.
 
 Browser fixtures exercise published HTTP projections and UI states. They do not prove provider integration. The independent API suite ran against disposable PostgreSQL and is reported separately. Physical-device security, live SMS/M-Pesa and tracker tests remain release requirements.
 
