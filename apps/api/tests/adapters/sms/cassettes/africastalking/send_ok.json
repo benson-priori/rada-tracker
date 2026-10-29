@@ -1,0 +1,43 @@
+{
+  "recorded_at": "2026-10-16",
+  "source": "handwritten-from-docs",
+  "docs": "https://developers.africastalking.com/docs/sms/sending/bulk",
+  "note": "shape from the Africa's Talking SMS docs; replace by running the record test against the sandbox",
+  "interactions": [
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.sandbox.africastalking.com/version1/messaging",
+        "form": {
+          "username": "<scrubbed>",
+          "to": "+254711000000",
+          "message": "Rada: KDA 123X closed a trip at 14:05 with no M-Pesa payment."
+        },
+        "headers_present": [
+          "apiKey",
+          "Accept"
+        ]
+      },
+      "response": {
+        "status": 201,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "SMSMessageData": {
+            "Message": "Sent to 1/1 Total Cost: KES 0.8000",
+            "Recipients": [
+              {
+                "statusCode": 101,
+                "number": "+254711000000",
+                "status": "Success",
+                "cost": "KES 0.8000",
+                "messageId": "ATXid_handwritten_0001"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

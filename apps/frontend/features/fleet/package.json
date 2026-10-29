@@ -1,0 +1,14 @@
+{
+  "name": "@rada/fleet",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@rada/api-client": "*",
+    "@rada/contracts": "*",
+    "zod": "^4.1.0"
+  }
+}

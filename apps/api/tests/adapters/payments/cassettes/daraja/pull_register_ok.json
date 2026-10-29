@@ -1,0 +1,85 @@
+{
+  "recorded_at": "2026-10-26",
+  "source": "handwritten-from-docs",
+  "docs": "Daraja Pull Transactions, register (community mirror of the Daraja docs)",
+  "note": "a shortcode registered for pulls; the nominated number goes out in the 254 form",
+  "interactions": [
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://sandbox.safaricom.co.ke/oauth/v1/generate",
+        "query": {
+          "grant_type": "client_credentials"
+        },
+        "headers_present": [
+          "Authorization",
+          "Accept"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "access_token": "handwritten-token-not-real",
+          "expires_in": "3599"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://sandbox.safaricom.co.ke/pulltransactions/v1/register",
+        "json": {
+          "ShortCode": "600986",
+          "RequestType": "Pull",
+          "NominatedNumber": "254722000000",
+          "CallBackURL": "https://api.rada.priori.co.ke/payments/pull/s3cr3tpath0123456789"
+        },
+        "headers_present": [
+          "Authorization"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "ResponseRefID": "feb5e3f2-fbc-4745-844c-ee37b546f627",
+          "ResponseStatus": "1000",
+          "ShortCode": "600986",
+          "ResponseDescription": "Shortcode Registered Successfully"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://sandbox.safaricom.co.ke/pulltransactions/v1/register",
+        "json": {
+          "ShortCode": "600986",
+          "RequestType": "Pull",
+          "NominatedNumber": "254722000000",
+          "CallBackURL": "https://api.rada.priori.co.ke/payments/pull/s3cr3tpath0123456789"
+        },
+        "headers_present": [
+          "Authorization"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "ResponseRefID": "0d4f2198-1ab4-4a7e-809f-560a33f2d312",
+          "Response Status": "1001",
+          "ShortCode": "600986",
+          "Response Description": "Shortcode already Registered!"
+        }
+      }
+    }
+  ]
+}

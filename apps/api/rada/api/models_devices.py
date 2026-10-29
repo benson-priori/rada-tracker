@@ -1,0 +1,125 @@
+"""Request and response shapes of the staff tracker routes. Requests forbid unknown fields, so a caller cannot set a
+tracker's status, fleet or quarantine through them; a command's text and answer come back with the trackers' access
+secrets masked by the database."""
+
+from datetime import datetime
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import Field
+
+from rada.api.security.models import Plate, ResponseModel, StrictModel
+from rada.devices.admin import Command, Device, Rejected
+
+DeviceStatus = Literal["stock", "assigned", "online", "offline", "tamper", "retired"]
+CommandStatus = Literal["queued", "sent", "answered", "timeout", "expired", "cancelled"]
+IMEI_PATTERN = r"^[0-9]{15}$"
+Imei = Annotated[str, Field(pattern=IMEI_PATTERN)]
+Iccid = Annotated[str, Field(pattern=r"^[0-9]{18,22}$")]
+
+
+class StockIn(StrictModel):
+    imei: Imei
+    model: Annotated[str, Field(min_length=1, max_length=32)]
+    sim_iccid: Iccid | None = None
+    plate: Plate | None = None
+
+
+class QuarantineClearIn(StrictModel):
+    accept_iccid: bool = Field(
+        description="True makes the SIM the tracker last reported the inventory SIM; false keeps the inventory SIM."
+    )
+
+
+class TrackerOut(ResponseModel):
+    imei: str
+    model: str
+    sim_iccid: str | None
+    firmware: str | None
+    profile: str | None
+    status: DeviceStatus
+    tenant_id: UUID | None
+    plate: str | None
+    first_seen: datetime | None
+    last_seen: datetime | None
+    peer: str | None
+    online: bool
+    quarantined: bool
+    attested_iccid: str | None
+    attested_at: datetime | None
+    sim_matches: bool | None
+    commissioned_at: datetime | None
+    created_at: datetime
+
+    @classmethod
+    def of(cls, d: Device) -> "TrackerOut":
+        return cls(
+            imei=d.imei,
+            model=d.model,
+            sim_iccid=d.sim_iccid,
+            firmware=d.firmware,
+            profile=d.profile,
+            status=d.status,
+            tenant_id=d.tenant_id,
+            plate=d.plate,
+            first_seen=d.first_seen,
+            last_seen=d.last_seen,
+            peer=d.peer,
+            online=d.online,
+            quarantined=d.quarantined,
+            attested_iccid=d.attested_iccid,
+            attested_at=d.attested_at,
+            sim_matches=d.sim_matches,
+            commissioned_at=d.commissioned_at,
+            created_at=d.created_at,
+        )
+
+
+class TrackersOut(ResponseModel):
+    items: list[TrackerOut]
+
+
+class RejectedOut(ResponseModel):
+    imei: str
+    attempts: int
+    first_seen: datetime
+    last_seen: datetime
+    peer: str | None
+
+    @classmethod
+    def of(cls, r: Rejected) -> "RejectedOut":
+        return cls(imei=r.imei, attempts=r.attempts, first_seen=r.first_seen, last_seen=r.last_seen, peer=r.peer)
+
+
+class RejectedListOut(ResponseModel):
+    items: list[RejectedOut]
+
+
+class CommandOut(ResponseModel):
+    id: int
+    imei: str
+    command: str
+    status: CommandStatus
+    source: str
+    created_at: datetime
+    sent_at: datetime | None
+    answered_at: datetime | None
+    response: str | None
+
+    @classmethod
+    def of(cls, c: Command) -> "CommandOut":
+        return cls(
+            id=c.id,
+            imei=c.imei,
+            command=c.command,
+            status=c.status,
+            source=c.source,
+            created_at=c.created_at,
+            sent_at=c.sent_at,
+            answered_at=c.answered_at,
+            response=c.response,
+        )
+
+
+class CommandsOut(ResponseModel):
+    items: list[CommandOut]

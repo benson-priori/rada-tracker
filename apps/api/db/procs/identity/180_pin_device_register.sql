@@ -1,0 +1,51 @@
+-- identity.pin_device_register: register a mobile device for an owner user or technician.
+-- Callers: rada_api.
+-- Parameters: p_actor, p_session (the session registering, recorded in the audit row), p_device_id (chosen by the
+-- app), p_secret_hash, p_name (1..60), p_platform (android | ios).
+-- Raises: RD403 actor_unknown, actor_disabled, not_mobile_user; RD400 hash_invalid, platform_invalid, name_invalid;
+-- RD409 device_exists.
+-- Invariants: returns active, or pending for a technician who already holds an active device (the row is kept so
+-- staff can approve it; a raise could not persist it); an active registration starts the 24 h cooling period;
+-- audited.
+create or replace function identity.pin_device_register(p_actor uuid, p_session uuid, p_device_id uuid, p_secret_hash text,
+                                                        p_name text, p_platform text)
+returns text
+language plpgsql volatile
+security definer set search_path = pg_catalog, identity
+as $$
+declare
+    v_kind text;
+    v_status text := 'active';
+begin
+    v_kind := identity.actor_kind(p_actor);
+    if v_kind not in ('owner_user', 'technician') then
+        raise exception 'only owner users and technicians register devices' using errcode = 'RD403', hint = 'not_mobile_user';
+    end if;
+    if not identity.hash_ok(p_secret_hash) then
+        raise exception 'secret hash must be 64 hex chars' using errcode = 'RD400', hint = 'hash_invalid';
+    end if;
+    if p_platform not in ('android', 'ios') then
+        raise exception 'platform must be android or ios' using errcode = 'RD400', hint = 'platform_invalid';
+    end if;
+    if p_name is null or length(btrim(p_name)) not between 1 and 60 then
+        raise exception 'name must be 1..60 chars' using errcode = 'RD400', hint = 'name_invalid';
+    end if;
+    if p_device_id is null or exists (select 1 from identity.devices d where d.id = p_device_id) then
+        raise exception 'device id already registered' using errcode = 'RD409', hint = 'device_exists';
+    end if;
+    perform pg_advisory_xact_lock(hashtext('devices:' || p_actor::text));
+    if v_kind = 'technician'
+       and exists (select 1 from identity.devices d where d.user_id = p_actor and d.status = 'active') then
+        v_status := 'pending';
+    end if;
+    insert into identity.devices(id, user_id, secret_hash, name, platform, status, approved_at)
+    values (p_device_id, p_actor, p_secret_hash, btrim(p_name), p_platform, v_status,
+            case when v_status = 'active' then now() end);
+    if v_status = 'active' then
+        update identity.users u set cooling_until = now() + interval '24 hours', updated_at = now() where u.id = p_actor;
+    end if;
+    perform audit.record(p_actor, null, 'identity.device_registered',
+                         jsonb_build_object('device_id', p_device_id, 'session_id', p_session, 'status', v_status,
+                                            'platform', p_platform));
+    return v_status;
+end $$;

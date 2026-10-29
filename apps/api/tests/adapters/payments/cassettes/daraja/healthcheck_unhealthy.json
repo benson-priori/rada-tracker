@@ -1,0 +1,32 @@
+{
+  "recorded_at": "2026-10-16",
+  "source": "handwritten-from-docs",
+  "docs": "https://developer.safaricom.co.ke/APIs/CustomerToBusinessRegisterURL",
+  "note": "wrong consumer key or secret",
+  "interactions": [
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://sandbox.safaricom.co.ke/oauth/v1/generate",
+        "query": {
+          "grant_type": "client_credentials"
+        },
+        "headers_present": [
+          "Authorization",
+          "Accept"
+        ]
+      },
+      "response": {
+        "status": 400,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "requestId": "1111-1",
+          "errorCode": "400.008.01",
+          "errorMessage": "Invalid Authentication passed"
+        }
+      }
+    }
+  ]
+}

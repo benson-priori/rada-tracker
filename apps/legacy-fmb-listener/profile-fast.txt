@@ -1,0 +1,8 @@
+# Test-drive profile: the standard settings plus a 5 s moving record period.
+# Use with: fmbctl commission <IMEI> --plate <PLATE> --profile /opt/fmb-listener/profile-fast.txt
+# Costs roughly twice the data of the standard profile; revert with profile.txt after the drive.
+2004:164.90.218.101
+2005:5027
+2006:0
+1000:300
+10050:5

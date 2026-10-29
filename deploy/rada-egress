@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Open or close the deploy-time egress (GitHub, PyPI). Installed to /usr/local/sbin by bootstrap-droplet.sh.
+#   rada-egress open    load the deploy name list into dnsmasq so their addresses enter the deploy sets
+#   rada-egress close   unload it and flush the deploy sets
+#   rada-egress status  show the deploy sets
+set -euo pipefail
+CONF=/etc/rada/dnsmasq-deploy.conf
+ACTIVE=/etc/dnsmasq.d/rada-deploy.conf
+case "${1:-}" in
+  open)
+    install -m 0644 "$CONF" "$ACTIVE"
+    systemctl restart dnsmasq
+    ;;
+  close)
+    rm -f "$ACTIVE"
+    systemctl restart dnsmasq
+    nft flush set inet rada egress_deploy
+    nft flush set inet rada egress_deploy6
+    ;;
+  status)
+    nft list set inet rada egress_deploy
+    nft list set inet rada egress_deploy6
+    ;;
+  *)
+    echo "usage: rada-egress open|close|status" >&2
+    exit 2
+    ;;
+esac

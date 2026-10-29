@@ -1,0 +1,201 @@
+from datetime import UTC, datetime
+from typing import Literal
+from uuid import UUID
+
+from rada.adapters.totp import Rfc6238Verifier
+from rada.core.errors import Forbidden, Invalid
+from rada.core.settings import Settings
+from rada.identity.actor import Actor
+from rada.identity.devices import DeviceRegistration, Devices
+from rada.identity.errors import Unauthenticated
+from rada.identity.otp import Otp, OtpSendResult
+from rada.identity.phone_change import PhoneChange, PhoneChangeStarted
+from rada.identity.ports import BreachedPasswordChecker, Clock, SmsSender, TotpVerifier
+from rada.identity.secretbox import SecretBox
+from rada.identity.sessions import Sessions, TokenPair
+from rada.identity.staff import PendingLogin, Staff
+from rada.identity.stepup import Method, StepUp, StepUpGrant
+from rada.identity.store import IdentityStore, Profile, SessionActor, SessionInfo, SupportGrant
+from rada.identity.support import Support
+
+Client = Literal["web", "mobile"]
+
+
+class SystemClock:
+    def now(self) -> datetime:
+        return datetime.now(UTC)
+
+
+class RefuseBreachCheck:
+    async def is_breached(self, password: str) -> bool:
+        raise RuntimeError("no breached-password checker configured")
+
+
+def otp_pepper(settings: Settings) -> bytes:
+    if settings.otp_pepper is None:
+        raise RuntimeError("RADA_OTP_PEPPER is required to start the API")
+    pepper = settings.otp_pepper.get_secret_value().encode()
+    if len(pepper) < 16:
+        raise RuntimeError("RADA_OTP_PEPPER must be at least 16 characters")
+    return pepper
+
+
+def totp_box(settings: Settings) -> SecretBox:
+    if settings.totp_key is None:
+        raise RuntimeError("RADA_TOTP_KEY is required to start the API")
+    return SecretBox.from_setting(settings.totp_key.get_secret_value())
+
+
+class Identity:
+    def __init__(
+        self,
+        store: IdentityStore,
+        sms: SmsSender,
+        settings: Settings,
+        *,
+        clock: Clock | None = None,
+        totp_verifier: TotpVerifier | None = None,
+        breach_checker: BreachedPasswordChecker | None = None,
+    ):
+        pepper = otp_pepper(settings)
+        box = totp_box(settings)
+        self.clock = clock or SystemClock()
+        verifier = totp_verifier or Rfc6238Verifier()
+        self.store = store
+        self.sessions = Sessions(store, self.clock)
+        self.otp = Otp(store, sms, self.clock, pepper)
+        self.stepup = StepUp(store, sms, self.clock, pepper, verifier, box)
+        self.staff = Staff(store, self.clock, box, verifier, breach_checker or RefuseBreachCheck(), self.sessions)
+        self.devices = Devices(store)
+        self.support = Support(store, self.clock)
+        self.phone = PhoneChange(store, sms, self.clock, pepper)
+
+    async def otp_send(self, phone: str, ip: str) -> OtpSendResult:
+        return await self.otp.send(phone, ip)
+
+    async def otp_verify(
+        self,
+        phone: str,
+        code: str,
+        client: Client,
+        *,
+        ip: str,
+        user_agent: str,
+        device_id: UUID | None = None,
+        device_secret: str | None = None,
+        trusted: bool = False,
+    ) -> TokenPair:
+        verified = await self.otp.verify(phone, code, ip, user_agent)
+        if verified.kind == "staff":
+            raise Unauthenticated(code="invalid_code")
+        if client == "mobile":
+            if device_id is None or not await self.devices.verify(device_id, device_secret):
+                raise Unauthenticated(code="invalid_device")
+            return await self.sessions.create(
+                verified.user_id, "mobile", device_id=device_id, trusted=False, ip=ip, user_agent=user_agent
+            )
+        return await self.sessions.create(
+            verified.user_id, "web", device_id=None, trusted=trusted, ip=ip, user_agent=user_agent
+        )
+
+    async def staff_login(self, email: str, password: str, *, ip: str, user_agent: str) -> PendingLogin:
+        return await self.staff.login(email, password, ip=ip, user_agent=user_agent)
+
+    async def staff_totp(self, login_token: str, code: str, *, ip: str, user_agent: str) -> TokenPair:
+        return await self.staff.totp_login(login_token, code, ip=ip, user_agent=user_agent)
+
+    async def refresh(
+        self, refresh_token: str, *, ip: str, user_agent: str, device_secret: str | None = None
+    ) -> TokenPair:
+        return await self.sessions.refresh(refresh_token, ip=ip, user_agent=user_agent, device_secret=device_secret)
+
+    async def actor_for(self, access_token: str, tenant_header: str | None, route: str | None = None) -> Actor | None:
+        row = await self.sessions.actor_from_token(access_token)
+        if row is None:
+            return None
+        tenant_id = self._parse_tenant(tenant_header)
+        if row.kind == "staff":
+            return await self._staff_actor(row, tenant_id, route)
+        if row.kind == "technician":
+            if tenant_id is not None:
+                raise Forbidden(code="tenant_forbidden")
+            return self._base(row, kind="technician", role=row.role)
+        return self._tenant_actor(row, tenant_id)
+
+    @staticmethod
+    def _parse_tenant(header: str | None) -> UUID | None:
+        if header is None or header == "":
+            return None
+        try:
+            return UUID(header)
+        except ValueError as e:
+            raise Invalid(code="tenant_header_invalid") from e
+
+    @staticmethod
+    def _base(row: SessionActor, **overrides) -> Actor:
+        fields = {
+            "user_id": row.user_id,
+            "kind": row.kind,
+            "session_id": row.session_id,
+            "memberships": row.memberships,
+            "stepped_up_until": row.stepped_up_until,
+            "cooling_until": row.cooling_until,
+            "device_id": row.device_id,
+        }
+        fields.update(overrides)
+        return Actor(**fields)
+
+    def _tenant_actor(self, row: SessionActor, tenant_id: UUID | None) -> Actor:
+        base = self._base(row, kind="owner_user")
+        if tenant_id is None:
+            if len(row.memberships) == 1:
+                return base.for_tenant(row.memberships[0].tenant_id)
+            return base
+        return base.for_tenant(tenant_id)
+
+    async def _staff_actor(self, row: SessionActor, tenant_id: UUID | None, route: str | None) -> Actor:
+        if tenant_id is None:
+            return self._base(row, kind="staff", role=row.role)
+        grant = await self.support.active_for(row.user_id, tenant_id)
+        if grant is None:
+            raise Forbidden(code="tenant_forbidden")
+        await self.support.record_view(grant.grant_id, row.user_id, route or "")
+        return self._base(row, kind="support_grant", role=None, tenant_id=tenant_id, grant_id=grant.grant_id)
+
+    async def step_up_send(self, actor: Actor) -> str:
+        return await self.stepup.send_code(actor)
+
+    async def step_up(
+        self, actor: Actor, method: Method, *, code: str | None = None, device_secret: str | None = None
+    ) -> StepUpGrant:
+        return await self.stepup.verify(actor, method, code=code, device_secret=device_secret)
+
+    async def revoke(self, actor: Actor, session_id: UUID) -> bool:
+        return await self.sessions.revoke(actor.user_id, session_id)
+
+    async def revoke_all(self, actor: Actor) -> int:
+        return await self.sessions.revoke_all(actor.user_id, actor.user_id)
+
+    async def sessions_list(self, actor: Actor) -> list[SessionInfo]:
+        return await self.sessions.list(actor.user_id)
+
+    async def register_device(self, actor: Actor, name: str, platform: str) -> DeviceRegistration:
+        return await self.devices.register(actor, name, platform)
+
+    async def pin_lockout(self, device_id: UUID, device_secret: str) -> int:
+        return await self.devices.lockout(device_id, device_secret)
+
+    async def profile(self, actor: Actor) -> Profile:
+        return await self.store.user_profile(actor.user_id)
+
+    async def phone_change_begin(self, actor: Actor, new_phone: str) -> PhoneChangeStarted:
+        return await self.phone.begin(actor, new_phone)
+
+    async def phone_change_complete(self, actor: Actor, code: str) -> Profile:
+        return await self.phone.complete(actor, code)
+
+    async def support_grant_create(self, actor: Actor) -> SupportGrant:
+        return await self.support.create(actor)
+
+    async def support_grant_end(self, actor: Actor) -> bool:
+        return await self.support.end(actor)

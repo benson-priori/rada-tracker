@@ -1,0 +1,33 @@
+import fs from "node:fs";
+import path from "node:path";
+import { stripTypeScriptTypes } from "node:module";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const target = path.join(root, ".local-verification/core");
+fs.mkdirSync(target, {
+  recursive: true
+});
+const modules = {
+  client: "packages/api-client/src/client.ts",
+  session: "packages/api-client/src/session.ts",
+  errors: "packages/contracts/src/errors.ts",
+  images: "packages/api-client/src/images.ts",
+  format: "packages/format/src/index.ts",
+  guards: "packages/web-bff/src/guards.ts"
+};
+for (const [name, source] of Object.entries(modules)) {
+  let code = stripTypeScriptTypes(fs.readFileSync(path.join(root, source), "utf8"), {
+    mode: "transform"
+  });
+  code = code.replaceAll('"@rada/contracts/errors"', '"./errors.mjs"').replaceAll('"@rada/api-client"', '"./client.mjs"').replaceAll('"./client"', '"./client.mjs"');
+  fs.writeFileSync(path.join(target, `${name}.mjs`), code);
+}
+const result = spawnSync(process.execPath, ["--test", path.join(root, "tests/core.test.mjs")], {
+  stdio: "inherit",
+  env: {
+    ...process.env,
+    RADA_CORE_BUILD: target
+  }
+});
+process.exitCode = result.status ?? 1;

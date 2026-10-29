@@ -1,0 +1,29 @@
+{
+  "recorded_at": "2026-10-23",
+  "source": "sandbox",
+  "interactions": [
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://api.sandbox.africastalking.com/version1/user",
+        "query": {
+          "username": "<scrubbed>"
+        },
+        "headers_present": [
+          "apikey"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "UserData": {
+            "balance": "KES 4.2000"
+          }
+        }
+      }
+    }
+  ]
+}

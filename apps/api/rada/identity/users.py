@@ -1,0 +1,70 @@
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Literal
+from uuid import UUID
+
+from rada.core.db import Db
+from rada.core.records import from_row, from_rows, jsonb
+
+UserKind = Literal["owner_user", "technician", "staff"]
+UserStatus = Literal["active", "disabled"]
+
+
+@dataclass(frozen=True, slots=True)
+class User:
+    """A user as staff or the user itself see it; never a hash, secret or counter. `role` is the staff or technician
+    role, None for an owner user. `cooling_until` ends the 24 hours after a phone change or a new PIN device."""
+
+    id: UUID
+    kind: UserKind
+    phone: str | None
+    email: str | None
+    name: str
+    role: str | None
+    status: UserStatus
+    cooling_until: datetime | None
+    has_password: bool
+    has_totp: bool
+    created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class UserFilter:
+    """Staff listing: `q` is a case-insensitive prefix of the phone, email or name, up to 120 characters; `limit` 1 to
+    500, 100 when unset."""
+
+    kind: UserKind | None = None
+    status: UserStatus | None = None
+    q: str | None = None
+    limit: int | None = None
+
+
+class IdentityUsers:
+    """Staff onboarding of users (`rada_api`). The procedures check every permission: `customers_edit` for an owner
+    user, `technicians_edit` for a technician, `staff_manage` for staff, and `customers_view` to read. Staff step-up
+    is the route's job."""
+
+    def __init__(self, db: Db):
+        self.db = db
+
+    async def user_create(
+        self, actor: UUID, kind: UserKind, phone: str | None, email: str | None, name: str, role: str | None
+    ) -> UUID:
+        """`phone` is required unless staff, `email` for staff; `role` is None for an owner user, `in_house` or
+        `contractor` for a technician, `super`, `ops`, `finance` or `support` for staff. A new staff user cannot
+        request or approve money for its first 72 hours."""
+        return await self.db.call_value("identity.user_create", actor, kind, phone, email, name, role)
+
+    async def user_get(self, actor: UUID, user: UUID) -> User:
+        """The user itself, or staff with `customers_view`."""
+        return from_row(User, await self.db.call_one("identity.user_get", actor, user))
+
+    async def users_list(self, actor: UUID, filter: UserFilter | None = None) -> list[User]:
+        """Newest first."""
+        return from_rows(User, await self.db.call("identity.users_list", actor, jsonb(filter)))
+
+    async def user_set_status(self, actor: UUID, user: UUID, status: UserStatus) -> None:
+        """Disabling signs the user out everywhere and drops its grants and pending logins; staff cannot disable
+        themselves. Re-activating a staff user restarts its 72 hours. An unknown user is answered before the
+        permission check, so any staff member can learn whether a user id exists."""
+        await self.db.call_value("identity.user_set_status", actor, user, status)

@@ -1,0 +1,29 @@
+[Unit]
+Description=Teltonika FMB listener (Codec 8/8E records, Codec 12 commands) on TCP 5027
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=/etc/fmb-listener.env
+WorkingDirectory=/opt/fmb-listener
+ExecStart=/usr/bin/python3 -u /opt/fmb-listener/listener.py
+Restart=always
+RestartSec=3
+User=fmb
+Group=fmb
+StateDirectory=fmb-listener
+StateDirectoryMode=0750
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+CapabilityBoundingSet=
+MemoryMax=96M
+
+[Install]
+WantedBy=multi-user.target

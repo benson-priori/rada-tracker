@@ -1,0 +1,24 @@
+[Unit]
+Description=Rada canary: synthetic tracker and payment through the production code paths
+After=rada-listener.service rada-api.service rada-worker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/rada/env
+WorkingDirectory=/opt/rada/current
+ExecStart=/opt/rada/current/.venv/bin/radactl canary run
+User=rada
+Group=rada
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+CapabilityBoundingSet=
+MemoryMax=128M
+TimeoutStartSec=240

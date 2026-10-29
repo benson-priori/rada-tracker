@@ -1,0 +1,30 @@
+{
+  "recorded_at": "2026-10-16",
+  "source": "handwritten-from-docs",
+  "docs": "https://nominatim.org/release-docs/latest/api/Reverse/",
+  "note": "database not reachable inside the container",
+  "interactions": [
+    {
+      "request": {
+        "method": "GET",
+        "url": "http://127.0.0.1:8080/status",
+        "query": {
+          "format": "json"
+        },
+        "headers_present": [
+          "User-Agent"
+        ]
+      },
+      "response": {
+        "status": 500,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "status": 700,
+          "message": "Database connection failed"
+        }
+      }
+    }
+  ]
+}

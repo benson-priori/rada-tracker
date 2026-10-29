@@ -1,0 +1,59 @@
+{
+  "recorded_at": "2026-10-16",
+  "source": "handwritten-from-docs",
+  "docs": "https://nominatim.org/release-docs/latest/api/Reverse/",
+  "note": "reverse at a known stage",
+  "interactions": [
+    {
+      "request": {
+        "method": "GET",
+        "url": "http://127.0.0.1:8080/reverse",
+        "query": {
+          "lat": "-1.286389",
+          "lon": "36.817223",
+          "format": "jsonv2",
+          "zoom": "17",
+          "addressdetails": "1"
+        },
+        "headers_present": [
+          "User-Agent"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "place_id": 12345,
+          "licence": "Data (c) OpenStreetMap contributors, ODbL 1.0",
+          "osm_type": "node",
+          "osm_id": 1,
+          "lat": "-1.286389",
+          "lon": "36.817223",
+          "category": "amenity",
+          "type": "bus_station",
+          "place_rank": 30,
+          "importance": 0.1,
+          "addresstype": "amenity",
+          "name": "Kencom Bus Station",
+          "display_name": "Kencom Bus Station, Moi Avenue, Nairobi Central, Nairobi, Kenya",
+          "address": {
+            "amenity": "Kencom Bus Station",
+            "road": "Moi Avenue",
+            "suburb": "Nairobi Central",
+            "city": "Nairobi",
+            "country": "Kenya",
+            "country_code": "ke"
+          },
+          "boundingbox": [
+            "-1.2866",
+            "-1.2861",
+            "36.8170",
+            "36.8175"
+          ]
+        }
+      }
+    }
+  ]
+}

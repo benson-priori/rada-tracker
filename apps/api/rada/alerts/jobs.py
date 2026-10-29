@@ -1,0 +1,30 @@
+from datetime import timedelta
+
+from rada.alerts.models import PaymentAlertRun, Pruned, Sweep
+from rada.core.db import Db
+from rada.core.records import from_row
+
+
+class AlertsJobs:
+    """The `rada_worker` alerts jobs. Each window is the worker's schedule setting, stated at the call."""
+
+    def __init__(self, db: Db):
+        self.db = db
+
+    async def notifications_sweep(self) -> Sweep:
+        """Requeues claims whose lease ran out before `begin_send`, marks those lost after it `unknown`, and expires
+        the rest; at most 5000 rows of each per call, so call it again while it returns full counts."""
+        return from_row(Sweep, await self.db.call_one("alerts.job_notifications_sweep"))
+
+    async def trip_payment_alerts(self, *, grace: timedelta, lookback: timedelta, low_ratio: float) -> PaymentAlertRun:
+        row = await self.db.call_one("alerts.job_trip_payment_alerts", grace, lookback, low_ratio)
+        return from_row(PaymentAlertRun, row)
+
+    async def prune(self, *, keep: timedelta, limit: int = 10_000) -> Pruned:
+        """Deletes finished notifications, settled reservations and delivery reports nothing holds, at most `limit`
+        of each per call, so call it again while any count equals `limit`."""
+        return from_row(Pruned, await self.db.call_one("alerts.job_prune", keep, limit))
+
+    async def release_stale_sms_reservations(self, *, older_than: timedelta) -> int:
+        """Gives back SMS budget reserved by a sender that died before settling (adapters review F7)."""
+        return int(await self.db.call_value("alerts.job_release_stale_sms_reservations", older_than))

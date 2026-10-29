@@ -1,0 +1,31 @@
+{
+  "recorded_at": "2026-10-16",
+  "source": "handwritten-from-docs",
+  "docs": "https://nominatim.org/release-docs/latest/api/Reverse/",
+  "note": "usage policy block or bad reverse proxy rule",
+  "interactions": [
+    {
+      "request": {
+        "method": "GET",
+        "url": "http://127.0.0.1:8080/reverse",
+        "query": {
+          "lat": "-1.286389",
+          "lon": "36.817223",
+          "format": "jsonv2",
+          "zoom": "17",
+          "addressdetails": "1"
+        },
+        "headers_present": [
+          "User-Agent"
+        ]
+      },
+      "response": {
+        "status": 403,
+        "headers": {
+          "content-type": "text/html"
+        },
+        "text": "Access blocked"
+      }
+    }
+  ]
+}

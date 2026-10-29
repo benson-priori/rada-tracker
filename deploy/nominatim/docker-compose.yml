@@ -1,0 +1,51 @@
+# Self-hosted Nominatim for reverse geocoding (the Geocoder port's "nominatim" adapter, track A).
+#
+# Network path, decided 2026-10-17 (adapters review finding 2): host networking, not a bridge. deploy/nftables.conf
+# begins with "flush ruleset", which would remove Docker's own forward and NAT rules on every reload, so the
+# bootstrap configures Docker with {"iptables": false} and the container shares the host's network namespace.
+# Nominatim then listens on 127.0.0.1:8080 directly and is protected by the host's input policy, with no
+# forward-chain rule needed and nothing for an nftables reload to clobber. docs/ops/nominatim.md explains it.
+#
+# Start:  docker compose --env-file /etc/rada/nominatim.env -f deploy/nominatim/docker-compose.yml up -d
+# The first start imports the Kenya extract and takes one to two hours; see docs/ops/nominatim.md.
+services:
+  nominatim:
+    image: mediagis/nominatim:4.5
+    container_name: rada-nominatim
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      NOMINATIM_WEBSERVER_PORT: "8080"
+      NOMINATIM_LISTEN_ADDRESS: 127.0.0.1
+      PBF_URL: https://download.geofabrik.de/africa/kenya-latest.osm.pbf
+      REPLICATION_URL: https://download.geofabrik.de/africa/kenya-updates/
+      REPLICATION_UPDATE_INTERVAL: "86400"
+      REPLICATION_RECHECK_INTERVAL: "3600"
+      IMPORT_STYLE: address
+      IMPORT_WIKIPEDIA: "false"
+      IMPORT_US_POSTCODES: "false"
+      IMPORT_GB_POSTCODES: "false"
+      NOMINATIM_QUERY_TIMEOUT: "10"
+      NOMINATIM_REQUEST_TIMEOUT: "60"
+      THREADS: "2"
+      NOMINATIM_PASSWORD: ${NOMINATIM_DB_PASSWORD}
+    volumes:
+      - nominatim-data:/var/lib/postgresql/16/main
+      - nominatim-flatnode:/nominatim/flatnode
+    shm_size: 1g
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/status"]
+      interval: 60s
+      timeout: 10s
+      retries: 5
+      start_period: 2h
+    logging:
+      driver: journald
+    deploy:
+      resources:
+        limits:
+          memory: 2g
+
+volumes:
+  nominatim-data:
+  nominatim-flatnode:

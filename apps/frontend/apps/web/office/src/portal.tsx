@@ -1,0 +1,78 @@
+"use client";
+
+import { lazy, Suspense, useMemo, type ComponentType } from "react";
+import { OFFICE_NAV } from "@rada/access";
+import { createDemoTransport, demoActor } from "@rada/demo-data";
+import { Button, EmptyState, Spinner } from "@rada/ui-web";
+import { ErrorNotice, LoginCard, PortalShell, useWebSession } from "@rada/ui-web/client";
+import { createOfficeServices, type OfficeServices } from "./services";
+const resource = <T extends keyof typeof import("./screens/resources"),>(name: T) => lazy(() => import("./screens/resources").then(module => ({
+  default: module[name]
+})));
+const screens: Record<string, {
+  permission: string;
+  view: ComponentType<{
+    services: OfficeServices;
+  }>;
+}> = {
+  dashboard: {
+    permission: "overview",
+    view: resource("Overview")
+  },
+  customers: {
+    permission: "customers_view",
+    view: resource("Customers")
+  },
+  packages: {
+    permission: "packages_view",
+    view: resource("Packages")
+  },
+  installations: {
+    permission: "technicians_view",
+    view: resource("Installations")
+  },
+  devices: {
+    permission: "inventory_view",
+    view: resource("Devices")
+  },
+  technicians: {
+    permission: "technicians_view",
+    view: resource("Technicians")
+  },
+  staff: {
+    permission: "staff_manage",
+    view: resource("Staff")
+  },
+  audit: {
+    permission: "audit_view_all",
+    view: resource("Audit")
+  }
+};
+export default function Portal({
+  section
+}: {
+  section: string;
+}) {
+  const demo = process.env.NODE_ENV === "development" && process.env.NEXT_PUBLIC_DATA_MODE !== "live";
+  const sampleActor = useMemo(() => demo ? demoActor("office") : undefined, [demo]);
+  const session = useWebSession("staff", sampleActor);
+  const transport = useMemo(() => demo ? createDemoTransport("office") : session.client, [demo, session.client]);
+  const services = useMemo(() => createOfficeServices(transport), [transport]);
+  if (session.loading) return <div className="loading-area">
+  <Spinner label="Opening Rada Office" />
+</div>;
+  if (session.locked) return <EmptyState title="Your workspace is locked" detail="Reconnect to finish signing out of this session." action={<Button onClick={() => void session.logout()}>Retry sign-out</Button>} />;
+  if (!session.actor) return <>
+  {session.error ? <ErrorNotice error={session.error} /> : null}
+  <LoginCard mode="office" onComplete={session.reload} demo={demo} />
+</>;
+  const screen = screens[section];
+  const Screen = screen?.view;
+  return <PortalShell kind="office" actor={session.actor} section={section} nav={OFFICE_NAV} demo={demo} onLogout={session.logout} onTenant={session.setTenantId}>
+    {screen && Screen && session.actor.permissions.includes(screen.permission) ? <Suspense fallback={<div className="loading-area">
+    <Spinner />
+  </div>}>
+    <Screen services={services} />
+  </Suspense> : <EmptyState title="This section is not available" detail="Your staff role determines which office sections you can open." />}
+  </PortalShell>;
+}

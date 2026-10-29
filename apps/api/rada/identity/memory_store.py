@@ -1,0 +1,689 @@
+from __future__ import annotations
+
+from collections import deque
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from uuid import UUID, uuid4
+
+from rada.core.errors import Conflict, Forbidden, NotFound
+from rada.identity import policy
+from rada.identity.actor import Membership
+from rada.identity.ports import Clock
+from rada.identity.store import (
+    BudgetHit,
+    Contact,
+    OtpIssued,
+    OtpVerified,
+    PhoneChangeBeginOutcome,
+    PhoneChangeOutcome,
+    Profile,
+    RateHit,
+    Refreshed,
+    SessionActor,
+    SessionCreated,
+    SessionInfo,
+    SessionKind,
+    StaffCredentials,
+    StepUpCodeIssued,
+    StepUpVerifyOutcome,
+    SupportGrant,
+    TotpRecord,
+)
+
+OTP_PHONE_PER_HOUR = 3
+OTP_IP_PER_HOUR = 20
+OTP_MAX_WRONG = 5
+OTP_LOCK_SECONDS = 1800
+STAFF_MAX_FAILURES = 10
+STAFF_FAILURE_WINDOW = 900
+STAFF_LOCK_SECONDS = 900
+STEPUP_PER_HOUR = 3
+STEPUP_MAX_WRONG = 5
+PHONE_CHANGE_PER_HOUR = 3
+NEW_DEVICE_DAYS = 90
+
+
+@dataclass
+class _User:
+    user_id: UUID
+    kind: str
+    status: str = "active"
+    phone: str | None = None
+    email: str | None = None
+    role: str | None = None
+    memberships: list[Membership] = field(default_factory=list)
+    password_hash: str | None = None
+    totp_secret_enc: bytes | None = None
+    totp_last_counter: int = -1
+    cooling_until: datetime | None = None
+    staff_failures: deque[datetime] = field(default_factory=deque)
+    staff_locked_until: datetime | None = None
+    name: str | None = None
+    created_at: datetime | None = None
+
+
+@dataclass
+class _Session:
+    session_id: UUID
+    user_id: UUID
+    kind: str
+    token_hash: str
+    refresh_hash: str
+    previous_refresh_hash: str | None
+    access_expires_at: datetime
+    idle_seconds: int
+    absolute_expires_at: datetime
+    device_id: UUID | None
+    trusted: bool
+    ip: str
+    user_agent: str
+    created_at: datetime
+    last_seen: datetime
+    revoked_at: datetime | None = None
+
+
+@dataclass
+class _Device:
+    device_id: UUID
+    user_id: UUID
+    secret_hash: str
+    name: str
+    platform: str
+    status: str = "active"
+
+
+@dataclass
+class _Code:
+    code_hash: str
+    expires_at: datetime
+
+
+@dataclass
+class _Attempts:
+    wrong: int = 0
+    locked_until: datetime | None = None
+
+
+class MemoryIdentityStore:
+    def __init__(self, clock: Clock):
+        self.clock = clock
+        self.users: dict[UUID, _User] = {}
+        self.sessions: dict[UUID, _Session] = {}
+        self.devices: dict[UUID, _Device] = {}
+        self.grants: dict[UUID, datetime] = {}
+        self.pending_logins: dict[str, tuple[UUID, datetime]] = {}
+        self.otp_codes: dict[str, _Code] = {}
+        self.otp_attempts: dict[str, _Attempts] = {}
+        self.stepup_codes: dict[UUID, _Code] = {}
+        self.stepup_attempts: dict[UUID, _Attempts] = {}
+        self.phone_changes: dict[UUID, tuple[str, _Code]] = {}
+        self.phone_change_attempts: dict[UUID, _Attempts] = {}
+        self.support_grants: dict[UUID, SupportGrant] = {}
+        self.windows: dict[str, deque[datetime]] = {}
+        self.budgets: dict[tuple[UUID, str], int] = {}
+        self.audit: list[tuple[UUID | None, str, dict]] = []
+        self.login_events: list[dict] = []
+        self.alerts: list[dict] = []
+        self._alert_seq = 0
+
+    def now(self) -> datetime:
+        return self.clock.now()
+
+    def seed_user(
+        self,
+        kind: str,
+        *,
+        phone: str | None = None,
+        email: str | None = None,
+        role: str | None = None,
+        memberships: list[tuple[UUID, str, frozenset[str] | None]] | None = None,
+        status: str = "active",
+        password_hash: str | None = None,
+        totp_secret_enc: bytes | None = None,
+        user_id: UUID | None = None,
+    ) -> UUID:
+        uid = user_id or uuid4()
+        self.users[uid] = _User(
+            user_id=uid,
+            kind=kind,
+            status=status,
+            phone=phone,
+            email=email,
+            role=role,
+            memberships=[Membership(t, r, s) for t, r, s in (memberships or [])],
+            password_hash=password_hash,
+            totp_secret_enc=totp_secret_enc,
+        )
+        return uid
+
+    def user_by_phone(self, phone: str) -> _User | None:
+        return next((u for u in self.users.values() if u.phone == phone and u.status == "active"), None)
+
+    def user_by_email(self, email: str) -> _User | None:
+        return next(
+            (u for u in self.users.values() if u.email == email.lower() and u.kind == "staff" and u.status == "active"),
+            None,
+        )
+
+    def _hit(self, key: str, window_seconds: int, limit: int) -> RateHit:
+        now = self.now()
+        q = self.windows.setdefault(key, deque())
+        cutoff = now - timedelta(seconds=window_seconds)
+        while q and q[0] <= cutoff:
+            q.popleft()
+        if len(q) >= limit:
+            retry = int((q[0] - cutoff).total_seconds()) + 1
+            return RateHit(False, len(q), max(retry, 1))
+        q.append(now)
+        return RateHit(True, len(q), 0)
+
+    def _user(self, user_id: UUID) -> _User:
+        u = self.users.get(user_id)
+        if u is None:
+            raise NotFound(code="user_unknown")
+        return u
+
+    def _record(self, actor: UUID | None, what: str, meta: dict | None = None) -> None:
+        self.audit.append((actor, what, meta or {}))
+
+    def _event(self, kind: str, outcome: str, **meta) -> None:
+        self.login_events.append({"kind": kind, "outcome": outcome, "at": self.now(), **meta})
+
+    async def otp_issue(self, phone: str, ip: str, code_hash: str, ttl_seconds: int) -> OtpIssued:
+        now = self.now()
+        attempts = self.otp_attempts.get(phone)
+        if attempts and attempts.locked_until and now < attempts.locked_until:
+            self._event("otp_issue", "locked", phone_last3=phone[-3:], ip=ip)
+            return OtpIssued("locked")
+        if not self._hit(f"otp_send:phone:{phone}", 3600, OTP_PHONE_PER_HOUR).allowed:
+            self._event("otp_issue", "phone_limited", phone_last3=phone[-3:], ip=ip)
+            return OtpIssued("phone_limited")
+        if not self._hit(f"otp_send:ip:{ip}", 3600, OTP_IP_PER_HOUR).allowed:
+            self._event("otp_issue", "ip_limited", phone_last3=phone[-3:], ip=ip)
+            return OtpIssued("ip_limited")
+        user = self.user_by_phone(phone)
+        if user is None:
+            self._event("otp_issue", "unknown_phone", phone_last3=phone[-3:], ip=ip)
+            return OtpIssued("unknown_phone")
+        self.otp_codes[phone] = _Code(code_hash, now + timedelta(seconds=ttl_seconds))
+        self._event("otp_issue", "sent", user_id=user.user_id, phone_last3=phone[-3:], ip=ip)
+        return OtpIssued("sent", user.user_id)
+
+    async def otp_verify(self, phone: str, code_hash: str, ip: str, user_agent: str) -> OtpVerified:
+        now = self.now()
+        attempts = self.otp_attempts.setdefault(phone, _Attempts())
+        if attempts.locked_until and now < attempts.locked_until:
+            self._event("otp_verify", "locked", phone_last3=phone[-3:], ip=ip)
+            return OtpVerified("locked")
+        if attempts.locked_until and now >= attempts.locked_until:
+            attempts.wrong, attempts.locked_until = 0, None
+
+        def fail(outcome: str) -> OtpVerified:
+            attempts.wrong += 1
+            if attempts.wrong >= OTP_MAX_WRONG:
+                attempts.locked_until = now + timedelta(seconds=OTP_LOCK_SECONDS)
+                self._event("otp_verify", "locked", phone_last3=phone[-3:], ip=ip)
+                return OtpVerified("locked")
+            self._event("otp_verify", outcome, phone_last3=phone[-3:], ip=ip)
+            return OtpVerified(outcome)
+
+        code = self.otp_codes.get(phone)
+        user = self.user_by_phone(phone)
+        if code is None or user is None:
+            return fail("unknown")
+        if now > code.expires_at:
+            return fail("expired")
+        if code.code_hash != code_hash:
+            return fail("wrong")
+        del self.otp_codes[phone]
+        attempts.wrong = 0
+        self._event("otp_verify", "ok", user_id=user.user_id, phone_last3=phone[-3:], ip=ip, user_agent=user_agent)
+        return OtpVerified("ok", user.user_id, user.kind)
+
+    async def session_create(
+        self,
+        user_id: UUID,
+        kind: SessionKind,
+        token_hash: str,
+        refresh_hash: str,
+        access_expires_at: datetime,
+        idle_seconds: int,
+        absolute_expires_at: datetime,
+        device_id: UUID | None,
+        trusted: bool,
+        ip: str,
+        user_agent: str,
+    ) -> SessionCreated:
+        now = self.now()
+        if user_id not in self.users:
+            raise NotFound(code="user_unknown")
+        if kind == "mobile":
+            device = self.devices.get(device_id) if device_id else None
+            if device is None or device.user_id != user_id or device.status != "active":
+                raise NotFound(code="device_unknown")
+        since = now - timedelta(days=NEW_DEVICE_DAYS)
+        seen = [s for s in self.sessions.values() if s.user_id == user_id and s.created_at >= since]
+        if kind == "mobile":
+            new_device = not any(s.device_id == device_id for s in seen)
+        else:
+            new_device = not any(s.user_agent == user_agent for s in seen)
+        sid = uuid4()
+        self.sessions[sid] = _Session(
+            sid,
+            user_id,
+            kind,
+            token_hash,
+            refresh_hash,
+            None,
+            access_expires_at,
+            idle_seconds,
+            absolute_expires_at,
+            device_id,
+            trusted,
+            ip,
+            user_agent,
+            now,
+            now,
+        )
+        self._event("session_create", "ok", user_id=user_id, ip=ip, user_agent=user_agent, new_device=new_device)
+        return SessionCreated(sid, new_device)
+
+    def _live(self, s: _Session) -> bool:
+        now = self.now()
+        user = self.users.get(s.user_id)
+        return (
+            s.revoked_at is None
+            and user is not None
+            and user.status == "active"
+            and now <= s.access_expires_at
+            and now <= s.last_seen + timedelta(seconds=s.idle_seconds)
+            and now <= s.absolute_expires_at
+        )
+
+    async def session_get_actor(self, token_hash: str) -> SessionActor | None:
+        s = next((x for x in self.sessions.values() if x.token_hash == token_hash), None)
+        if s is None or not self._live(s):
+            return None
+        s.last_seen = self.now()
+        user = self.users[s.user_id]
+        grant = self.grants.get(s.session_id)
+        stepped = grant if grant and grant > self.now() else None
+        return SessionActor(
+            user_id=user.user_id,
+            kind=user.kind,
+            role=user.role,
+            memberships=tuple(user.memberships),
+            session_id=s.session_id,
+            session_kind=s.kind,
+            stepped_up_until=stepped,
+            cooling_until=user.cooling_until,
+            device_id=s.device_id,
+        )
+
+    async def session_refresh(
+        self,
+        refresh_hash: str,
+        new_token_hash: str,
+        new_refresh_hash: str,
+        access_expires_at: datetime,
+        device_secret_hash: str | None,
+        ip: str,
+        user_agent: str,
+    ) -> Refreshed:
+        now = self.now()
+        reused = next((x for x in self.sessions.values() if x.previous_refresh_hash == refresh_hash), None)
+        if reused is not None:
+            reused.revoked_at = now
+            self.grants.pop(reused.session_id, None)
+            self._record(reused.user_id, "identity.refresh_reuse", {"session_id": str(reused.session_id)})
+            self._event("refresh", "reused", user_id=reused.user_id, ip=ip)
+            return Refreshed("reused", reused.session_id, reused.user_id, reused.kind)
+        s = next((x for x in self.sessions.values() if x.refresh_hash == refresh_hash), None)
+        user = self.users.get(s.user_id) if s else None
+        if (
+            s is None
+            or s.revoked_at is not None
+            or now > s.absolute_expires_at
+            or now > s.last_seen + timedelta(seconds=s.idle_seconds)
+            or user is None
+            or user.status != "active"
+        ):
+            self._event("refresh", "invalid", ip=ip)
+            return Refreshed("invalid")
+        if s.kind == "mobile":
+            device = self.devices.get(s.device_id) if s.device_id else None
+            if device is None or device.status != "active" or device_secret_hash != device.secret_hash:
+                self._event("refresh", "device_mismatch", user_id=s.user_id, ip=ip)
+                return Refreshed("device_mismatch", s.session_id, s.user_id, s.kind)
+        s.previous_refresh_hash, s.refresh_hash, s.token_hash = s.refresh_hash, new_refresh_hash, new_token_hash
+        s.access_expires_at, s.last_seen = access_expires_at, now
+        self._event("refresh", "rotated", user_id=s.user_id, ip=ip)
+        return Refreshed("rotated", s.session_id, s.user_id, s.kind)
+
+    def _is_staff_manager(self, actor: UUID) -> bool:
+        u = self.users.get(actor)
+        return u is not None and u.kind == "staff" and "staff_manage" in policy.permissions_for("staff", u.role)
+
+    async def session_revoke(self, actor: UUID, session_id: UUID) -> bool:
+        s = self.sessions.get(session_id)
+        if s is None or s.revoked_at is not None:
+            return False
+        if s.user_id != actor and not self._is_staff_manager(actor):
+            return False
+        s.revoked_at = self.now()
+        self.grants.pop(session_id, None)
+        self._record(actor, "identity.session_revoked", {"session_id": str(session_id)})
+        return True
+
+    async def sessions_revoke_all(self, actor: UUID, user_id: UUID) -> int:
+        if actor != user_id and not self._is_staff_manager(actor):
+            raise Forbidden(code="permission_denied")
+        n = 0
+        for s in self.sessions.values():
+            if s.user_id == user_id and s.revoked_at is None:
+                s.revoked_at = self.now()
+                self.grants.pop(s.session_id, None)
+                n += 1
+        self.pending_logins = {k: v for k, v in self.pending_logins.items() if v[0] != user_id}
+        self._record(actor, "identity.sessions_revoked_all", {"user_id": str(user_id), "count": n})
+        return n
+
+    async def sessions_list(self, actor: UUID) -> list[SessionInfo]:
+        out = []
+        for s in sorted(self.sessions.values(), key=lambda x: x.created_at, reverse=True):
+            if s.user_id == actor and self._live(s):
+                device = self.devices.get(s.device_id) if s.device_id else None
+                out.append(
+                    SessionInfo(
+                        s.session_id,
+                        s.kind,
+                        s.device_id,
+                        device.name if device else None,
+                        s.created_at,
+                        s.last_seen,
+                        s.absolute_expires_at if s.trusted else None,
+                        s.user_agent,
+                    )
+                )
+        return out
+
+    async def stepup_grant(self, session_id: UUID, until: datetime) -> None:
+        if session_id not in self.sessions:
+            raise NotFound(code="session_unknown")
+        self.grants[session_id] = until
+
+    async def stepup_code_issue(self, session_id: UUID, code_hash: str, ttl_seconds: int) -> StepUpCodeIssued:
+        s = self.sessions.get(session_id)
+        if s is None:
+            raise NotFound(code="session_unknown")
+        if not self._hit(f"stepup_send:{session_id}", 3600, STEPUP_PER_HOUR).allowed:
+            return StepUpCodeIssued("limited")
+        self.stepup_codes[session_id] = _Code(code_hash, self.now() + timedelta(seconds=ttl_seconds))
+        return StepUpCodeIssued("sent", self.users[s.user_id].phone)
+
+    async def stepup_code_verify(self, session_id: UUID, code_hash: str) -> StepUpVerifyOutcome:
+        now = self.now()
+        attempts = self.stepup_attempts.setdefault(session_id, _Attempts())
+        if attempts.locked_until and now < attempts.locked_until:
+            return "locked"
+        code = self.stepup_codes.get(session_id)
+        outcome: StepUpVerifyOutcome
+        if code is None or now > code.expires_at:
+            outcome = "expired"
+        elif code.code_hash != code_hash:
+            outcome = "wrong"
+        else:
+            del self.stepup_codes[session_id]
+            attempts.wrong = 0
+            return "ok"
+        attempts.wrong += 1
+        if attempts.wrong >= STEPUP_MAX_WRONG:
+            attempts.locked_until = now + timedelta(seconds=OTP_LOCK_SECONDS)
+            return "locked"
+        return outcome
+
+    async def staff_password_verify_begin(self, email: str, ip: str) -> StaffCredentials | None:
+        u = self.user_by_email(email)
+        if u is None or u.password_hash is None:
+            return None
+        return StaffCredentials(u.user_id, u.password_hash, u.staff_locked_until)
+
+    async def staff_password_verify_end(self, user_id: UUID, ok: bool, ip: str, user_agent: str) -> datetime | None:
+        now = self.now()
+        u = self.users[user_id]
+        if ok:
+            u.staff_failures.clear()
+            self._event("staff_password", "ok", user_id=user_id, ip=ip, user_agent=user_agent)
+            return u.staff_locked_until if u.staff_locked_until and now < u.staff_locked_until else None
+        u.staff_failures.append(now)
+        cutoff = now - timedelta(seconds=STAFF_FAILURE_WINDOW)
+        while u.staff_failures and u.staff_failures[0] < cutoff:
+            u.staff_failures.popleft()
+        if len(u.staff_failures) >= STAFF_MAX_FAILURES:
+            u.staff_locked_until = now + timedelta(seconds=STAFF_LOCK_SECONDS)
+        self._event("staff_password", "wrong", user_id=user_id, ip=ip, user_agent=user_agent)
+        return u.staff_locked_until if u.staff_locked_until and now < u.staff_locked_until else None
+
+    async def staff_login_pending_create(self, user_id: UUID, token_hash: str, expires_at: datetime) -> None:
+        self.pending_logins[token_hash] = (user_id, expires_at)
+
+    async def staff_login_pending_get(self, token_hash: str) -> UUID | None:
+        item = self.pending_logins.get(token_hash)
+        if item is None or self.now() > item[1]:
+            return None
+        return item[0]
+
+    async def staff_login_pending_consume(self, token_hash: str) -> UUID | None:
+        item = self.pending_logins.pop(token_hash, None)
+        if item is None or self.now() > item[1]:
+            return None
+        return item[0]
+
+    async def staff_totp_get(self, user_id: UUID) -> TotpRecord | None:
+        u = self.users.get(user_id)
+        if u is None or u.totp_secret_enc is None:
+            return None
+        return TotpRecord(u.totp_secret_enc, u.totp_last_counter)
+
+    async def staff_totp_accept(self, user_id: UUID, counter: int) -> bool:
+        u = self.users[user_id]
+        if counter <= u.totp_last_counter:
+            self._event("staff_totp", "replay", user_id=user_id)
+            return False
+        u.totp_last_counter = counter
+        self._event("staff_totp", "ok", user_id=user_id)
+        return True
+
+    async def staff_password_set(
+        self, actor: UUID, user_id: UUID, password_hash: str, keep_session: UUID | None = None
+    ) -> None:
+        if actor != user_id and not self._is_staff_manager(actor):
+            raise Forbidden(code="permission_denied")
+        self.users[user_id].password_hash = password_hash
+        for s in self.sessions.values():
+            if s.user_id == user_id and s.revoked_at is None and s.session_id != keep_session:
+                s.revoked_at = self.now()
+                self.grants.pop(s.session_id, None)
+        self._record(actor, "identity.staff_password_set", {"user_id": str(user_id)})
+
+    async def staff_totp_set(self, actor: UUID, user_id: UUID, secret_enc: bytes) -> None:
+        if actor != user_id and not self._is_staff_manager(actor):
+            raise Forbidden(code="permission_denied")
+        u = self.users[user_id]
+        u.totp_secret_enc, u.totp_last_counter = secret_enc, -1
+        self._record(actor, "identity.staff_totp_set", {"user_id": str(user_id)})
+
+    async def staff_role_set(self, actor: UUID, user_id: UUID, role: str) -> None:
+        if not self._is_staff_manager(actor):
+            raise Forbidden(code="permission_denied")
+        if role not in policy.STAFF_ROLES:
+            raise Conflict(code="role_unknown")
+        supers = sum(1 for u in self.users.values() if u.kind == "staff" and u.role == "super" and u.user_id != user_id)
+        if role == "super" and not policy.can_add_super_admin(supers):
+            raise Conflict(code="super_admin_cap")
+        self.users[user_id].role = role
+        self._record(actor, "identity.staff_role_set", {"user_id": str(user_id), "role": role})
+
+    async def pin_device_register(
+        self,
+        actor: UUID,
+        session_id: UUID,
+        device_id: UUID,
+        secret_hash: str,
+        name: str,
+        platform: str,
+    ) -> str:
+        u = self.users[actor]
+        if u.kind == "staff":
+            raise Forbidden(code="not_mobile_user")
+        status = "active"
+        if u.kind == "technician" and any(d.user_id == actor and d.status == "active" for d in self.devices.values()):
+            status = "pending"
+        self.devices[device_id] = _Device(device_id, actor, secret_hash, name, platform, status)
+        if status == "active":
+            u.cooling_until = self.now() + timedelta(hours=24)
+        self._record(actor, "identity.device_registered", {"device_id": str(device_id), "status": status})
+        return status
+
+    async def pin_device_verify(self, device_id: UUID, secret_hash: str) -> bool:
+        d = self.devices.get(device_id)
+        return d is not None and d.status == "active" and d.secret_hash == secret_hash
+
+    async def pin_device_lockout(self, device_id: UUID, secret_hash: str) -> int:
+        d = self.devices.get(device_id)
+        if d is None or d.secret_hash != secret_hash:
+            return 0
+        d.status = "locked"
+        n = 0
+        for s in self.sessions.values():
+            if s.device_id == device_id and s.revoked_at is None:
+                s.revoked_at = self.now()
+                self.grants.pop(s.session_id, None)
+                n += 1
+        self._record(None, "identity.device_lockout", {"device_id": str(device_id), "count": n})
+        return n
+
+    async def pin_device_approve(self, actor: UUID, user_id: UUID, device_id: UUID) -> None:
+        a = self.users.get(actor)
+        if a is None or a.kind != "staff" or "technicians_edit" not in policy.permissions_for("staff", a.role):
+            raise Forbidden(code="permission_denied")
+        for d in self.devices.values():
+            if d.user_id == user_id and d.device_id != device_id and d.status == "active":
+                d.status = "locked"
+                for s in self.sessions.values():
+                    if s.device_id == d.device_id and s.revoked_at is None:
+                        s.revoked_at = self.now()
+        self.devices[device_id].status = "active"
+        self._record(actor, "identity.device_approved", {"user_id": str(user_id), "device_id": str(device_id)})
+
+    def _assert_member(self, actor: UUID, tenant_id: UUID, perm: str) -> Membership:
+        u = self.users.get(actor)
+        if u is None or u.status != "active":
+            raise Forbidden(code="actor_unknown")
+        m = next((m for m in u.memberships if m.tenant_id == tenant_id), None)
+        if m is None:
+            raise Forbidden(code="not_a_member")
+        if perm not in policy.permissions_for("owner_user", m.role):
+            raise Forbidden(code="permission_denied")
+        return m
+
+    async def support_grant_create(self, actor: UUID, tenant_id: UUID, until: datetime) -> SupportGrant:
+        self._assert_member(actor, tenant_id, "support_grant")
+        existing = self.support_grants.get(tenant_id)
+        grant = SupportGrant(existing.grant_id if existing and existing.until > self.now() else uuid4(), until)
+        self.support_grants[tenant_id] = grant
+        self._record(actor, "tenancy.support_grant_created", {"tenant_id": str(tenant_id), "until": until.isoformat()})
+        return grant
+
+    async def support_grant_end(self, actor: UUID, tenant_id: UUID) -> bool:
+        self._assert_member(actor, tenant_id, "support_grant")
+        g = self.support_grants.pop(tenant_id, None)
+        self._record(actor, "tenancy.support_grant_ended", {"tenant_id": str(tenant_id)})
+        return g is not None and g.until > self.now()
+
+    async def support_grant_active(self, staff: UUID, tenant_id: UUID) -> SupportGrant | None:
+        u = self.users.get(staff)
+        if u is None or u.kind != "staff" or "fleet_view_granted" not in policy.permissions_for("staff", u.role):
+            raise Forbidden(code="permission_denied")
+        g = self.support_grants.get(tenant_id)
+        return g if g and g.until > self.now() else None
+
+    async def support_view_record(self, grant_id: UUID, staff: UUID, what: str) -> None:
+        self._record(staff, "tenancy.support_view", {"grant_id": str(grant_id), "what": what})
+
+    async def user_contact(self, user_id: UUID) -> Contact | None:
+        u = self.users.get(user_id)
+        return Contact(u.phone, u.email, u.kind, u.status) if u else None
+
+    async def user_profile(self, user_id: UUID) -> Profile:
+        u = self._user(user_id)
+        return Profile(
+            u.user_id,
+            u.kind,
+            u.name,
+            u.phone,
+            u.email,
+            u.password_hash is not None,
+            u.totp_secret_enc is not None,
+            u.cooling_until,
+            u.created_at or self.now(),
+        )
+
+    async def phone_change_begin(
+        self, actor: UUID, new_phone: str, code_hash: str, ttl_seconds: int
+    ) -> PhoneChangeBeginOutcome:
+        if self._user(actor).kind not in ("owner_user", "technician"):
+            raise Forbidden(code="not_mobile_user")
+        if any(u.phone == new_phone for u in self.users.values()):
+            return "phone_in_use"
+        if not self._hit(f"phone_change:{actor}", 3600, PHONE_CHANGE_PER_HOUR).allowed:
+            return "limited"
+        self.phone_changes[actor] = (new_phone, _Code(code_hash, self.now() + timedelta(seconds=ttl_seconds)))
+        return "sent"
+
+    async def phone_change_complete(self, actor: UUID, code_hash: str) -> PhoneChangeOutcome:
+        u = self._user(actor)
+        now = self.now()
+        pending = self.phone_changes.get(actor)
+        if pending is None:
+            return "expired"
+        attempts = self.phone_change_attempts.setdefault(actor, _Attempts())
+        if attempts.locked_until and now < attempts.locked_until:
+            return "locked"
+        new_phone, code = pending
+        outcome: PhoneChangeOutcome
+        if now > code.expires_at:
+            outcome = "expired"
+        elif code.code_hash != code_hash:
+            outcome = "wrong"
+        else:
+            del self.phone_changes[actor]
+            if any(other.phone == new_phone for other in self.users.values()):
+                return "phone_in_use"
+            old, u.phone, u.cooling_until = u.phone, new_phone, now + timedelta(hours=24)
+            attempts.wrong, attempts.locked_until = 0, None
+            self._record(actor, "identity.phone_changed", {"old_last3": (old or "")[-3:], "new_last3": new_phone[-3:]})
+            return "ok"
+        attempts.wrong += 1
+        if attempts.wrong >= OTP_MAX_WRONG:
+            attempts.locked_until = now + timedelta(seconds=OTP_LOCK_SECONDS)
+            return "locked"
+        return outcome
+
+    async def rate_limit_hit(self, key: str, window_seconds: int, limit: int) -> RateHit:
+        return self._hit(key, window_seconds, limit)
+
+    async def budget_hit(self, principal: UUID, day: str, limit: int) -> BudgetHit:
+        k = (principal, day)
+        count = self.budgets.get(k, 0)
+        if count >= limit:
+            return BudgetHit(count, False)
+        self.budgets[k] = count + 1
+        return BudgetHit(count + 1, True)
+
+    async def security_alert(self, rule: str, severity: str, subject: str, payload: dict) -> int:
+        self._alert_seq += 1
+        self.alerts.append(
+            {"id": self._alert_seq, "rule": rule, "severity": severity, "subject": subject, "payload": payload}
+        )
+        return self._alert_seq

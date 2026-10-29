@@ -1,0 +1,61 @@
+{
+  "recorded_at": "2026-10-23",
+  "source": "sandbox",
+  "interactions": [
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://sandbox.safaricom.co.ke/oauth/v1/generate",
+        "query": {
+          "grant_type": "client_credentials"
+        },
+        "headers_present": [
+          "authorization"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json;charset=UTF-8"
+        },
+        "json": {
+          "access_token": "<scrubbed>",
+          "expires_in": "3599"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://sandbox.safaricom.co.ke/mpesa/transactionstatus/v1/query",
+        "json": {
+          "Initiator": "<scrubbed>",
+          "SecurityCredential": "<scrubbed>",
+          "CommandID": "TransactionStatusQuery",
+          "TransactionID": "RKJ3HD7Q0P",
+          "PartyA": "<scrubbed>",
+          "IdentifierType": "4",
+          "ResultURL": "https://api.rada.priori.co.ke/payments/status/result/s3cr3t",
+          "QueueTimeOutURL": "https://api.rada.priori.co.ke/payments/status/timeout/s3cr3t",
+          "Remarks": "Rada reversal watch",
+          "Occasion": ""
+        },
+        "headers_present": [
+          "authorization"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json;charset=UTF-8"
+        },
+        "json": {
+          "OriginatorConversationID": "b65b-47a4-8a4a-570cbac644af23749",
+          "ConversationID": "AG_20261023_010010680rmfppn7hd72",
+          "ResponseCode": "0",
+          "ResponseDescription": "Accept the service request successfully."
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,305 @@
+import json
+from datetime import date, datetime, timedelta
+from uuid import UUID
+
+from rada.core.db import Db
+from rada.core.records import from_row, from_rows
+from rada.identity.actor import Membership
+from rada.identity.store import (
+    BudgetHit,
+    Contact,
+    Invite,
+    InviteNames,
+    OtpIssued,
+    OtpVerified,
+    PhoneChangeBeginOutcome,
+    PhoneChangeOutcome,
+    Profile,
+    RateHit,
+    Refreshed,
+    SessionActor,
+    SessionCreated,
+    SessionInfo,
+    SessionKind,
+    StaffCredentials,
+    StepUpCodeIssued,
+    StepUpVerifyOutcome,
+    SupportGrant,
+    TotpRecord,
+)
+
+
+def _memberships(raw) -> tuple[Membership, ...]:
+    items = json.loads(raw) if isinstance(raw, str | bytes) else (raw or [])
+    out = []
+    for m in items:
+        scope = m.get("vehicle_scope")
+        out.append(Membership(UUID(str(m["tenant_id"])), m["role"], frozenset(scope) if scope is not None else None))
+    return tuple(out)
+
+
+class PgIdentityStore:
+    def __init__(self, db: Db):
+        self.db = db
+
+    async def otp_issue(self, phone: str, ip: str, code_hash: str, ttl_seconds: int) -> OtpIssued:
+        row = await self.db.call_one("identity.otp_issue", phone, ip, code_hash, timedelta(seconds=ttl_seconds))
+        return OtpIssued(row["outcome"], row["user_id"])
+
+    async def otp_verify(self, phone: str, code_hash: str, ip: str, user_agent: str) -> OtpVerified:
+        row = await self.db.call_one("identity.otp_verify", phone, code_hash, ip, user_agent)
+        return OtpVerified(row["outcome"], row["user_id"], row["kind"])
+
+    async def session_create(
+        self,
+        user_id: UUID,
+        kind: SessionKind,
+        token_hash: str,
+        refresh_hash: str,
+        access_expires_at: datetime,
+        idle_seconds: int,
+        absolute_expires_at: datetime,
+        device_id: UUID | None,
+        trusted: bool,
+        ip: str,
+        user_agent: str,
+    ) -> SessionCreated:
+        row = await self.db.call_one(
+            "identity.session_create",
+            user_id,
+            kind,
+            token_hash,
+            refresh_hash,
+            access_expires_at,
+            idle_seconds,
+            absolute_expires_at,
+            device_id,
+            trusted,
+            ip,
+            user_agent,
+        )
+        return SessionCreated(row["session_id"], bool(row["new_device"]))
+
+    async def session_get_actor(self, token_hash: str) -> SessionActor | None:
+        row = await self.db.call_one("identity.session_get_actor", token_hash)
+        if row is None or row["user_id"] is None:
+            return None
+        return SessionActor(
+            user_id=row["user_id"],
+            kind=row["kind"],
+            role=row["staff_role"],
+            memberships=_memberships(row["memberships"]),
+            session_id=row["session_id"],
+            session_kind=row["session_kind"],
+            stepped_up_until=row["stepped_up_until"],
+            cooling_until=row["cooling_until"],
+            device_id=row["device_id"],
+        )
+
+    async def session_refresh(
+        self,
+        refresh_hash: str,
+        new_token_hash: str,
+        new_refresh_hash: str,
+        access_expires_at: datetime,
+        device_secret_hash: str | None,
+        ip: str,
+        user_agent: str,
+    ) -> Refreshed:
+        row = await self.db.call_one(
+            "identity.session_refresh",
+            refresh_hash,
+            new_token_hash,
+            new_refresh_hash,
+            access_expires_at,
+            device_secret_hash,
+            ip,
+            user_agent,
+        )
+        return Refreshed(row["outcome"], row["session_id"], row["user_id"], row["kind"])
+
+    async def session_revoke(self, actor: UUID, session_id: UUID) -> bool:
+        return bool(await self.db.call_value("identity.session_revoke", actor, session_id))
+
+    async def sessions_revoke_all(self, actor: UUID, user_id: UUID) -> int:
+        return int(await self.db.call_value("identity.sessions_revoke_all", actor, user_id) or 0)
+
+    async def sessions_list(self, actor: UUID) -> list[SessionInfo]:
+        rows = await self.db.call("identity.sessions_list", actor)
+        return [
+            SessionInfo(
+                r["session_id"],
+                r["kind"],
+                r["device_id"],
+                r.get("device_name"),
+                r["created_at"],
+                r["last_seen"],
+                r.get("trusted_until"),
+                r.get("user_agent"),
+            )
+            for r in rows
+        ]
+
+    async def stepup_grant(self, session_id: UUID, until: datetime) -> None:
+        await self.db.call_value("identity.stepup_grant", session_id, until)
+
+    async def stepup_code_issue(self, session_id: UUID, code_hash: str, ttl_seconds: int) -> StepUpCodeIssued:
+        row = await self.db.call_one(
+            "identity.stepup_code_issue", session_id, code_hash, timedelta(seconds=ttl_seconds)
+        )
+        return StepUpCodeIssued(row["outcome"], row["phone"])
+
+    async def stepup_code_verify(self, session_id: UUID, code_hash: str) -> StepUpVerifyOutcome:
+        return await self.db.call_value("identity.stepup_code_verify", session_id, code_hash)
+
+    async def staff_password_verify_begin(self, email: str, ip: str) -> StaffCredentials | None:
+        row = await self.db.call_one("identity.staff_password_verify_begin", email, ip)
+        if row is None or row["user_id"] is None:
+            return None
+        return StaffCredentials(row["user_id"], row["password_hash"], row["locked_until"])
+
+    async def staff_password_verify_end(self, user_id: UUID, ok: bool, ip: str, user_agent: str) -> datetime | None:
+        return await self.db.call_value("identity.staff_password_verify_end", user_id, ok, ip, user_agent)
+
+    async def staff_login_pending_create(self, user_id: UUID, token_hash: str, expires_at: datetime) -> None:
+        await self.db.call_value("identity.staff_login_pending_create", user_id, token_hash, expires_at)
+
+    async def staff_login_pending_get(self, token_hash: str) -> UUID | None:
+        return await self.db.call_value("identity.staff_login_pending_get", token_hash)
+
+    async def staff_login_pending_consume(self, token_hash: str) -> UUID | None:
+        return await self.db.call_value("identity.staff_login_pending_consume", token_hash)
+
+    async def staff_totp_get(self, user_id: UUID) -> TotpRecord | None:
+        row = await self.db.call_one("identity.staff_totp_get", user_id)
+        if row is None or row["secret_enc"] is None:
+            return None
+        return TotpRecord(bytes(row["secret_enc"]), int(row["last_counter"] if row["last_counter"] is not None else -1))
+
+    async def staff_totp_accept(self, user_id: UUID, counter: int) -> bool:
+        return bool(await self.db.call_value("identity.staff_totp_accept", user_id, counter))
+
+    async def staff_password_set(
+        self, actor: UUID, user_id: UUID, password_hash: str, keep_session: UUID | None = None
+    ) -> None:
+        await self.db.call_value("identity.staff_password_set", actor, user_id, password_hash, keep_session)
+
+    async def staff_totp_set(self, actor: UUID, user_id: UUID, secret_enc: bytes) -> None:
+        await self.db.call_value("identity.staff_totp_set", actor, user_id, secret_enc)
+
+    async def staff_role_set(self, actor: UUID, user_id: UUID, role: str) -> None:
+        await self.db.call_value("identity.staff_role_set", actor, user_id, role)
+
+    async def pin_device_register(
+        self,
+        actor: UUID,
+        session_id: UUID,
+        device_id: UUID,
+        secret_hash: str,
+        name: str,
+        platform: str,
+    ) -> str:
+        return await self.db.call_value(
+            "identity.pin_device_register", actor, session_id, device_id, secret_hash, name, platform
+        )
+
+    async def pin_device_verify(self, device_id: UUID, secret_hash: str) -> bool:
+        return bool(await self.db.call_value("identity.pin_device_verify", device_id, secret_hash))
+
+    async def pin_device_lockout(self, device_id: UUID, secret_hash: str) -> int:
+        return int(await self.db.call_value("identity.pin_device_lockout", device_id, secret_hash) or 0)
+
+    async def pin_device_approve(self, actor: UUID, user_id: UUID, device_id: UUID) -> None:
+        await self.db.call_value("identity.pin_device_approve", actor, user_id, device_id)
+
+    async def support_grant_create(self, actor: UUID, tenant_id: UUID, until: datetime) -> SupportGrant:
+        row = await self.db.call_one("tenancy.support_grant_create", actor, tenant_id, until)
+        return SupportGrant(row["grant_id"], row["until"])
+
+    async def support_grant_end(self, actor: UUID, tenant_id: UUID) -> bool:
+        return bool(await self.db.call_value("tenancy.support_grant_end", actor, tenant_id))
+
+    async def support_grant_active(self, staff: UUID, tenant_id: UUID) -> SupportGrant | None:
+        row = await self.db.call_one("tenancy.support_grant_active", staff, tenant_id)
+        if row is None or row["grant_id"] is None:
+            return None
+        return SupportGrant(row["grant_id"], row["until"])
+
+    async def support_view_record(self, grant_id: UUID, staff: UUID, what: str) -> None:
+        await self.db.call_value("tenancy.support_view_record", grant_id, staff, what)
+
+    async def user_contact(self, user_id: UUID) -> Contact | None:
+        row = await self.db.call_one("identity.user_contact", user_id)
+        if row is None or row["kind"] is None:
+            return None
+        return Contact(row["phone"], row["email"], row["kind"], row["status"])
+
+    async def user_profile(self, user_id: UUID) -> Profile:
+        """The user as shown to itself: `identity.user_get` read as that user."""
+        row = await self.db.call_one("identity.user_get", user_id, user_id)
+        return Profile(
+            row["id"],
+            row["kind"],
+            row["name"],
+            row["phone"],
+            row["email"],
+            bool(row["has_password"]),
+            bool(row["has_totp"]),
+            row["cooling_until"],
+            row["created_at"],
+        )
+
+    async def phone_change_begin(
+        self, actor: UUID, new_phone: str, code_hash: str, ttl_seconds: int
+    ) -> PhoneChangeBeginOutcome:
+        return await self.db.call_value(
+            "identity.phone_change_begin", actor, new_phone, code_hash, timedelta(seconds=ttl_seconds)
+        )
+
+    async def phone_change_complete(self, actor: UUID, code_hash: str) -> PhoneChangeOutcome:
+        return await self.db.call_value("identity.phone_change_complete", actor, code_hash)
+
+    async def rate_limit_hit(self, key: str, window_seconds: int, limit: int) -> RateHit:
+        row = await self.db.call_one("identity.rate_limit_hit", key, window_seconds, limit)
+        return RateHit(bool(row["allowed"]), int(row["count"]), int(row["retry_after"]))
+
+    async def budget_hit(self, principal: UUID, day: str, limit: int) -> BudgetHit:
+        row = await self.db.call_one("identity.budget_hit", principal, date.fromisoformat(day), limit)
+        return BudgetHit(int(row["count"]), bool(row["allowed"]))
+
+    async def security_alert(self, rule: str, severity: str, subject: str, payload: dict) -> int:
+        return int(await self.db.call_value("core.security_alert", rule, severity, subject, json.dumps(payload)))
+
+
+class PgInviteStore:
+    """Team invites (`rada_api`). The procedures check `team_manage`, the role list, the phone and the hash shape;
+    accept runs as the invitee, who is not a member yet."""
+
+    def __init__(self, db: Db):
+        self.db = db
+
+    async def invite_create(
+        self, actor: UUID, tenant: UUID, phone: str, role: str, vehicle_scope: list[str] | None, token_hash: str
+    ) -> Invite:
+        """Revokes any open invite to the same phone in the tenant; lasts 72 hours."""
+        row = await self.db.call_one("tenancy.invite_create", actor, tenant, phone, role, vehicle_scope, token_hash)
+        return from_row(Invite, row)
+
+    async def invite_accept(self, actor: UUID, token_hash: str) -> Membership:
+        row = await self.db.call_one("tenancy.invite_accept", actor, token_hash)
+        scope = row["vehicle_scope"]
+        return Membership(row["tenant_id"], row["role"], frozenset(scope) if scope is not None else None)
+
+    async def invite_revoke(self, actor: UUID, tenant: UUID, invite: UUID) -> bool:
+        """False when the invite is not open in this tenant (a retry)."""
+        return bool(await self.db.call_value("tenancy.invite_revoke", actor, tenant, invite))
+
+    async def invites_list(self, actor: UUID, tenant: UUID) -> list[Invite]:
+        """Open invites, newest first; expired ones are not listed."""
+        return from_rows(Invite, await self.db.call("tenancy.invites_list", actor, tenant))
+
+    async def invite_names(self, actor: UUID, tenant: UUID) -> InviteNames:
+        """The inviter's own name and the fleet's, read as the inviter."""
+        user = await self.db.call_one("identity.user_get", actor, actor)
+        fleet = await self.db.call_one("tenancy.tenant_get", actor, tenant)
+        return InviteNames(user["name"], fleet["name"])

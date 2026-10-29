@@ -1,0 +1,273 @@
+import { randomUUID } from "node:crypto";
+import { cookies } from "next/headers";
+import { getIronSession } from "iron-session";
+import { z } from "zod";
+import { ApiClient, ApiError, AuthApi, SessionManager } from "@rada/api-client";
+import { MeSchema, OtpSendInputSchema, SessionTokensSchema, StaffCodeInputSchema, StaffLoginInputSchema, TokenPairSchema, WebOtpInputSchema, matchOperation, validateMutationBody, validateOperationQuery, type SessionTokens } from "@rada/contracts";
+import { serverConfig } from "./config";
+import { readJsonBody, requireSameOrigin } from "./guards";
+type PortalKind = "owner" | "office";
+interface WebSession {
+  tokens?: SessionTokens;
+  pending?: {
+    token: string;
+    until: number;
+  };
+  locked?: boolean;
+}
+async function sessionFor(kind: PortalKind) {
+  const config = serverConfig();
+  return getIronSession<WebSession>(await cookies(), {
+    password: config.secret,
+    cookieName: process.env.NODE_ENV === "production" ? `__Host-rada-${kind}` : `rada-${kind}-dev`,
+    ttl: 12 * 3600,
+    cookieOptions: {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "strict",
+      path: "/",
+      maxAge: 12 * 3600
+    }
+  });
+}
+interface RequestTrace {
+  requestId: string;
+  group: string;
+}
+function apiFor(request: Request, trace: RequestTrace, token?: string) {
+  const config = serverConfig();
+  const tenant = request.headers.get("x-rada-tenant");
+  if (tenant) z.string().uuid().parse(tenant);
+  return new ApiClient({
+    baseUrl: config.apiUrl,
+    timeoutMs: 12_000,
+    allowInsecureLocalhost: process.env.NODE_ENV !== "production",
+    getHeaders: async () => ({
+      ...(token ? {
+        Authorization: `Bearer ${token}`
+      } : {}),
+      ...(tenant ? {
+        "X-Rada-Tenant": tenant
+      } : {})
+    }),
+    onResponse: ({
+      status,
+      requestId
+    }) => console.info(JSON.stringify({
+      event: "bff.upstream_response",
+      request_id: trace.requestId,
+      upstream_request_id: requestId,
+      group: trace.group,
+      status
+    }))
+  });
+}
+function validSession(value: unknown): SessionTokens {
+  const parsed = SessionTokensSchema.safeParse(value);
+  if (!parsed.success) throw new ApiError(401, "unauthenticated");
+  return parsed.data;
+}
+async function respond(group: string, action: (trace: RequestTrace) => Promise<Response>): Promise<Response> {
+  const requestId = randomUUID().replaceAll("-", "");
+  const started = Date.now();
+  try {
+    const response = await action({
+      requestId,
+      group
+    });
+    response.headers.set("Cache-Control", "no-store");
+    response.headers.set("X-Content-Type-Options", "nosniff");
+    response.headers.set("X-Request-Id", requestId);
+    console.info(JSON.stringify({
+      event: "bff.request_completed",
+      request_id: requestId,
+      group,
+      status: response.status,
+      duration_ms: Date.now() - started
+    }));
+    return response;
+  } catch (error) {
+    const apiError = error instanceof ApiError ? error : error instanceof z.ZodError ? new ApiError(400, "invalid") : new ApiError(500, "internal");
+    const reference = apiError.requestId ?? requestId;
+    console.error(JSON.stringify({
+      event: "bff.request_failed",
+      request_id: requestId,
+      upstream_request_id: apiError.requestId,
+      group,
+      status: apiError.status,
+      code: apiError.code,
+      duration_ms: Date.now() - started
+    }));
+    return Response.json({
+      error: {
+        code: apiError.status >= 500 ? "unavailable" : apiError.code,
+        status: apiError.status,
+        request_id: reference
+      }
+    }, {
+      status: apiError.status,
+      headers: {
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+        "X-Request-Id": reference,
+        ...(apiError.retryAfter ? {
+          "Retry-After": String(apiError.retryAfter)
+        } : {})
+      }
+    });
+  }
+}
+export function handleAuth(request: Request, kind: PortalKind): Promise<Response> {
+  return respond("auth", async trace => {
+    const config = serverConfig();
+    const path = new URL(request.url).pathname.replace(/^\/api\/auth\//, "");
+    const session = await sessionFor(kind);
+    const api = apiFor(request, trace);
+    const auth = new AuthApi(api);
+    if (request.method === "GET" && path === "status") return Response.json({
+      authenticated: Boolean(session.tokens),
+      expires_at: session.tokens?.accessExpiresAt ?? 0,
+      locked: session.locked ?? false
+    });
+    if (request.method === "GET" && path === "me") {
+      if (session.locked) throw new ApiError(401, "logout_pending");
+      const tokens = validSession(session.tokens);
+      return Response.json(await apiFor(request, trace, tokens.pair.access_token).request("/me", MeSchema));
+    }
+    if (request.method !== "POST") throw new ApiError(405, "method_not_allowed");
+    requireSameOrigin(request, config.origin);
+    const body = await readJsonBody(request);
+    if (path !== "logout" && session.locked) throw new ApiError(409, "logout_pending");
+    if (path === "otp/send" && kind === "owner") {
+      const input = OtpSendInputSchema.parse(body);
+      return Response.json(await auth.sendOtp(input.phone), {
+        status: 202
+      });
+    }
+    if (path === "otp/verify" && kind === "owner") {
+      const input = WebOtpInputSchema.parse(body);
+      const pair = await auth.verifyOtp(input.phone, input.code, "web");
+      if (pair.kind !== "web") throw new ApiError(502, "invalid_response");
+      session.tokens = {
+        version: 1,
+        pair,
+        accessExpiresAt: Date.now() + pair.expires_in * 1000
+      };
+      delete session.pending;
+      await session.save();
+      return Response.json({
+        authenticated: true
+      });
+    }
+    if (path === "staff/login" && kind === "office") {
+      const input = StaffLoginInputSchema.parse(body);
+      const pending = await auth.startStaffLogin(input.email, input.password);
+      session.pending = {
+        token: pending.login_token,
+        until: Date.now() + pending.expires_in * 1000
+      };
+      await session.save();
+      return Response.json({
+        totp_required: true
+      });
+    }
+    if (path === "staff/totp" && kind === "office") {
+      const input = StaffCodeInputSchema.parse(body);
+      if (!session.pending || session.pending.until <= Date.now()) throw new ApiError(401, "invalid_credentials");
+      const pair = await auth.completeStaffLogin(session.pending.token, input.code);
+      if (pair.kind !== "staff") throw new ApiError(502, "invalid_response");
+      session.tokens = {
+        version: 1,
+        pair,
+        accessExpiresAt: Date.now() + pair.expires_in * 1000
+      };
+      delete session.pending;
+      await session.save();
+      return Response.json({
+        authenticated: true
+      });
+    }
+    if (path === "refresh") {
+      z.object({}).strict().parse(body);
+      const old = validSession(session.tokens);
+      try {
+        const pair = await api.request("/auth/refresh", TokenPairSchema, {
+          method: "POST",
+          body: {
+            refresh_token: old.pair.refresh_token
+          }
+        });
+        if (pair.session_id !== old.pair.session_id || pair.kind !== old.pair.kind) throw new ApiError(502, "invalid_response", null, "unknown");
+        session.tokens = {
+          version: 1,
+          pair,
+          accessExpiresAt: Date.now() + pair.expires_in * 1000
+        };
+        await session.save();
+        return Response.json({
+          authenticated: true
+        });
+      } catch (error) {
+        if (!(error instanceof ApiError) || error.status === 401 || error.outcome === "unknown" || error.outcome === "invalid_response") session.destroy();
+        throw error;
+      }
+    }
+    if (path === "logout") {
+      z.object({}).strict().parse(body);
+      if (!session.tokens) {
+        session.destroy();
+        return new Response(null, {
+          status: 204
+        });
+      }
+      validSession(session.tokens);
+      session.locked = true;
+      await session.save();
+      const manager = new SessionManager({
+        read: async () => session.tokens ?? null,
+        write: async value => {
+          session.tokens = value;
+          await session.save();
+        },
+        clear: async () => session.destroy()
+      }, api, {
+        pair: TokenPairSchema,
+        session: SessionTokensSchema
+      });
+      await manager.revokeCurrent();
+      return new Response(null, {
+        status: 204
+      });
+    }
+    throw new ApiError(404, "not_found");
+  });
+}
+export function handleApi(request: Request, kind: PortalKind): Promise<Response> {
+  return respond("api", async trace => {
+    const config = serverConfig();
+    if (request.method !== "GET") requireSameOrigin(request, config.origin);
+    const url = new URL(request.url);
+    const path = url.pathname.replace(/^\/api\/rada/, "");
+    const operation = matchOperation(request.method, path);
+    if (!operation || operation.key === "jobPhotos") throw new ApiError(404, "not_found");
+    const session = await sessionFor(kind);
+    if (session.locked) throw new ApiError(401, "logout_pending");
+    const tokens = validSession(session.tokens);
+    if ([...url.searchParams].length > 12) throw new ApiError(400, "invalid");
+    const entries = [...url.searchParams];
+    if (new Set(entries.map(([name]) => name)).size !== entries.length) throw new ApiError(400, "invalid");
+    const query = validateOperationQuery(operation, Object.fromEntries(entries));
+    const body = request.method === "GET" ? undefined : validateMutationBody(operation, await readJsonBody(request));
+    const result = await apiFor(request, trace, tokens.pair.access_token).request(path, z.unknown(), {
+      method: operation.method,
+      query,
+      ...(body !== undefined ? {
+        body
+      } : {})
+    });
+    return result === undefined ? new Response(null, {
+      status: 204
+    }) : Response.json(result);
+  });
+}
+export { serverConfig } from "./config";

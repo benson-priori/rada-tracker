@@ -1,0 +1,78 @@
+{
+  "recorded_at": "2026-10-16",
+  "source": "handwritten-from-docs",
+  "docs": "https://developers.google.com/maps/documentation/geocoding/requests-reverse-geocoding",
+  "note": "reverse at a known stage",
+  "interactions": [
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://maps.googleapis.com/maps/api/geocode/json",
+        "query": {
+          "latlng": "-1.286389,36.817223",
+          "result_type": "bus_station|transit_station|route|neighborhood|sublocality|locality|point_of_interest|establishment",
+          "language": "en",
+          "key": "<scrubbed>"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "results": [
+            {
+              "address_components": [
+                {
+                  "long_name": "Kencom Bus Station",
+                  "short_name": "Kencom Bus Station",
+                  "types": [
+                    "bus_station",
+                    "establishment",
+                    "point_of_interest",
+                    "transit_station"
+                  ]
+                },
+                {
+                  "long_name": "Moi Avenue",
+                  "short_name": "Moi Ave",
+                  "types": [
+                    "route"
+                  ]
+                },
+                {
+                  "long_name": "Nairobi",
+                  "short_name": "Nairobi",
+                  "types": [
+                    "locality",
+                    "political"
+                  ]
+                }
+              ],
+              "formatted_address": "Kencom Bus Station, Moi Avenue, Nairobi, Kenya",
+              "geometry": {
+                "location": {
+                  "lat": -1.286389,
+                  "lng": 36.817223
+                },
+                "location_type": "ROOFTOP"
+              },
+              "place_id": "ChIJ_handwritten",
+              "plus_code": {
+                "compound_code": "PR78+9X Nairobi"
+              },
+              "types": [
+                "bus_station",
+                "establishment",
+                "point_of_interest",
+                "transit_station"
+              ]
+            }
+          ],
+          "status": "OK"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "recorded_at": "2026-10-16",
+  "source": "handwritten-from-docs",
+  "docs": "https://nominatim.org/release-docs/latest/api/Reverse/",
+  "note": "OpenStreetMap names are crowd-edited, so a name is attacker-influenced text. This one carries line breaks, a bidirectional override, a null character and padding past the 80-character cap; the port must clean it before it reaches an owner SMS.",
+  "interactions": [
+    {
+      "request": {
+        "method": "GET",
+        "url": "http://127.0.0.1:8080/reverse",
+        "query": {"lat": "-1.286389", "lon": "36.817223", "format": "jsonv2", "zoom": "17", "addressdetails": "1"},
+        "headers_present": ["User-Agent"]
+      },
+      "response": {
+        "status": 200,
+        "headers": {"content-type": "application/json"},
+        "json": {
+          "place_id": 99001,
+          "osm_type": "node",
+          "osm_id": 2,
+          "lat": "-1.286389",
+          "lon": "36.817223",
+          "category": "highway",
+          "type": "bus_stop",
+          "name": "Kencom\r\n\tStage \u202e \u0000  spaced   out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+          "display_name": "Kencom, Moi Avenue, Nairobi, Kenya",
+          "address": {"road": "Moi Avenue", "city": "Nairobi", "country_code": "ke"}
+        }
+      }
+    }
+  ]
+}

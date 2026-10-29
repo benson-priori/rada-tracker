@@ -1,0 +1,191 @@
+import re
+from datetime import datetime
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+
+from rada.identity.actor import normalise_plate
+from rada.identity.phones import normalise_phone
+
+_PLATE = re.compile(r"^K[A-Z]{2} \d{3}[A-Z]$")
+_EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,189}\.[^@\s]{2,24}$")
+
+
+class StrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, str_max_length=2000, validate_default=True)
+
+
+class ResponseModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+def _phone(value: str) -> str:
+    try:
+        return normalise_phone(value)
+    except ValueError as e:
+        raise ValueError("phone_invalid") from e
+
+
+def _plate(value: str) -> str:
+    plate = normalise_plate(value)
+    if not _PLATE.match(plate):
+        raise ValueError("plate_invalid")
+    return plate
+
+
+def _email(value: str) -> str:
+    v = value.strip().lower()
+    if not _EMAIL.match(v):
+        raise ValueError("email_invalid")
+    return v
+
+
+PhoneE164 = Annotated[str, Field(min_length=9, max_length=20), AfterValidator(_phone)]
+Plate = Annotated[str, Field(min_length=6, max_length=12), AfterValidator(_plate)]
+Email = Annotated[str, Field(max_length=254), AfterValidator(_email)]
+OtpCode = Annotated[str, Field(pattern=r"^\d{6}$")]
+TotpCode = Annotated[str, Field(pattern=r"^\d{6}$")]
+Password = Annotated[str, Field(min_length=12, max_length=128)]
+Cents = Annotated[int, Field(ge=0, le=10**13)]
+ShortText = Annotated[str, Field(min_length=1, max_length=200)]
+Name = Annotated[str, Field(min_length=1, max_length=80)]
+RefreshToken = Annotated[str, Field(pattern=r"^rada_rt_[A-Za-z0-9_-]{43}$")]
+LoginToken = Annotated[str, Field(pattern=r"^rada_lt_[A-Za-z0-9_-]{43}$")]
+DeviceSecret = Annotated[str, Field(pattern=r"^rada_ds_[A-Za-z0-9_-]{43}$")]
+
+
+class OtpSendIn(StrictModel):
+    phone: PhoneE164
+
+
+class OtpVerifyIn(StrictModel):
+    phone: PhoneE164
+    code: OtpCode
+    client: Literal["web", "mobile"] = "web"
+    trusted: bool = False
+    device_id: UUID | None = None
+    device_secret: DeviceSecret | None = None
+
+
+class StaffLoginIn(StrictModel):
+    email: Email
+    password: Annotated[str, Field(min_length=1, max_length=128)]
+
+
+class StaffTotpIn(StrictModel):
+    login_token: LoginToken
+    code: TotpCode
+
+
+class StepUpIn(StrictModel):
+    method: Literal["sms_code", "device", "totp"]
+    code: Annotated[str, Field(pattern=r"^\d{6}$")] | None = None
+    device_secret: DeviceSecret | None = None
+
+
+class RefreshIn(StrictModel):
+    refresh_token: RefreshToken
+
+
+class PinLockoutIn(StrictModel):
+    device_id: UUID
+    device_secret: DeviceSecret
+
+
+class DeviceRegisterIn(StrictModel):
+    name: Name
+    platform: Literal["android", "ios"]
+
+
+class PhoneChangeIn(StrictModel):
+    phone: PhoneE164
+
+
+class PhoneVerifyIn(StrictModel):
+    code: OtpCode
+
+
+class AcceptedOut(ResponseModel):
+    status: Literal["sent_if_registered"] = "sent_if_registered"
+
+
+class PhoneChangeOut(ResponseModel):
+    status: Literal["sent_if_available"] = "sent_if_available"
+
+
+class ProfileOut(ResponseModel):
+    user_id: UUID
+    kind: str
+    name: str | None
+    phone: str | None
+    email: str | None
+    has_password: bool
+    has_totp: bool
+    cooling_until: datetime | None
+    created_at: datetime
+
+
+class TokenPairOut(ResponseModel):
+    access_token: str
+    refresh_token: str
+    token_type: Literal["Bearer"] = "Bearer"
+    expires_in: int
+    session_id: UUID
+    kind: Literal["web", "mobile", "staff"]
+    new_device: bool
+
+
+class PendingLoginOut(ResponseModel):
+    login_token: str
+    expires_in: int
+    totp_required: Literal[True] = True
+
+
+class StepUpOut(ResponseModel):
+    until: datetime
+
+
+class SessionOut(ResponseModel):
+    session_id: UUID
+    kind: str
+    device_id: UUID | None
+    device_name: str | None
+    created_at: datetime
+    last_seen: datetime
+    trusted_until: datetime | None
+    user_agent: str | None
+    current: bool
+
+
+class SessionsOut(ResponseModel):
+    items: list[SessionOut]
+
+
+class DeviceOut(ResponseModel):
+    device_id: UUID
+    device_secret: str
+    status: Literal["active", "pending"]
+
+
+class SupportGrantOut(ResponseModel):
+    grant_id: UUID
+    until: datetime
+
+
+class MembershipOut(ResponseModel):
+    tenant_id: UUID
+    role: str
+    vehicle_scope: list[str] | None
+
+
+class MeOut(ResponseModel):
+    user_id: UUID
+    kind: str
+    role: str | None
+    tenant_id: UUID | None
+    memberships: list[MembershipOut]
+    permissions: list[str]
+    stepped_up_until: datetime | None
+    cooling_until: datetime | None
+    device_id: UUID | None

@@ -1,0 +1,53 @@
+# Rada resolver. Rendered by bootstrap-droplet.sh. Every name a process may reach is listed here twice: a server
+# line that lets dnsmasq ask the upstream resolvers for it, and an nftset line that adds its addresses to the
+# nftables set when dnsmasq answers, so the firewall allows exactly the hosts the allowlisted names resolve to
+# right now. Every other name gets NXDOMAIN (address=/#/), so a name off the list can neither be reached nor be
+# used to carry data out inside a DNS query. The deploy names are added only while "rada-egress open" is in
+# effect (/etc/dnsmasq.d/rada-deploy.conf).
+listen-address=127.0.0.1
+bind-interfaces
+no-resolv
+no-hosts
+cache-size=2000
+min-cache-ttl=60
+address=/#/
+
+# managed postgres
+server=/__DB_HOST__/__DNS1__
+server=/__DB_HOST__/__DNS2__
+nftset=/__DB_HOST__/4#inet#rada#egress_core,6#inet#rada#egress_core6
+# payments and sms
+server=/api.safaricom.co.ke/sandbox.safaricom.co.ke/api.africastalking.com/api.sandbox.africastalking.com/__DNS1__
+server=/api.safaricom.co.ke/sandbox.safaricom.co.ke/api.africastalking.com/api.sandbox.africastalking.com/__DNS2__
+nftset=/api.safaricom.co.ke/sandbox.safaricom.co.ke/api.africastalking.com/api.sandbox.africastalking.com/4#inet#rada#egress_core,6#inet#rada#egress_core6
+# breached-password check (Have I Been Pwned range API, k-anonymity; the staff password path fails closed
+# without it, so it is a core host, not a deploy-time one)
+server=/api.pwnedpasswords.com/__DNS1__
+server=/api.pwnedpasswords.com/__DNS2__
+nftset=/api.pwnedpasswords.com/4#inet#rada#egress_core,6#inet#rada#egress_core6
+# map data for the self-hosted geocoder: the one-off import and the daily replication diffs
+server=/download.geofabrik.de/__DNS1__
+server=/download.geofabrik.de/__DNS2__
+nftset=/download.geofabrik.de/4#inet#rada#egress_core,6#inet#rada#egress_core6
+# the hosted geocoder, only when RADA_GEOCODER=google (geocoder.invalid otherwise): its addresses serve every
+# Google service, so they are opened only on hosts that use it
+server=/__GEOCODER_HOST__/__DNS1__
+server=/__GEOCODER_HOST__/__DNS2__
+nftset=/__GEOCODER_HOST__/4#inet#rada#egress_core,6#inet#rada#egress_core6
+# error tracking, metrics, heartbeats, backups
+server=/__SENTRY_HOST__/__GRAFANA_HOST__/__HC_HOST__/__SPACES_HOST__/__DNS1__
+server=/__SENTRY_HOST__/__GRAFANA_HOST__/__HC_HOST__/__SPACES_HOST__/__DNS2__
+nftset=/__SENTRY_HOST__/__GRAFANA_HOST__/__HC_HOST__/__SPACES_HOST__/4#inet#rada#egress_core,6#inet#rada#egress_core6
+# apt mirrors for unattended upgrades and the pinned third-party repositories
+server=/mirrors.digitalocean.com/archive.ubuntu.com/security.ubuntu.com/ppa.launchpadcontent.net/dl.cloudsmith.io/apt.grafana.com/__DNS1__
+server=/mirrors.digitalocean.com/archive.ubuntu.com/security.ubuntu.com/ppa.launchpadcontent.net/dl.cloudsmith.io/apt.grafana.com/__DNS2__
+nftset=/mirrors.digitalocean.com/archive.ubuntu.com/security.ubuntu.com/ppa.launchpadcontent.net/dl.cloudsmith.io/apt.grafana.com/4#inet#rada#egress_core,6#inet#rada#egress_core6
+# certificates (ACME and OCSP), geoip updates
+server=/acme-v02.api.letsencrypt.org/acme-staging-v02.api.letsencrypt.org/acme.zerossl.com/o.lencr.org/updates.maxmind.com/__DNS1__
+server=/acme-v02.api.letsencrypt.org/acme-staging-v02.api.letsencrypt.org/acme.zerossl.com/o.lencr.org/updates.maxmind.com/__DNS2__
+nftset=/acme-v02.api.letsencrypt.org/acme-staging-v02.api.letsencrypt.org/acme.zerossl.com/o.lencr.org/updates.maxmind.com/4#inet#rada#egress_core,6#inet#rada#egress_core6
+
+# Resolved but not added to a set: the firewall admits NTP from the time daemon to any address, and tailscaled's
+# packets by their mark, so these names only need an answer.
+server=/ntp.ubuntu.com/pool.ntp.org/tailscale.com/tailscale.io/__DNS1__
+server=/ntp.ubuntu.com/pool.ntp.org/tailscale.com/tailscale.io/__DNS2__

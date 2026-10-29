@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# Load the Rada host firewall with a dead-man switch. Installed to /usr/local/sbin by bootstrap-droplet.sh.
+#   rada-firewall apply     check /etc/nftables.conf, arm a 3-minute revert, then load it
+#   rada-firewall confirm   from a NEW session: disarm the revert and load the rules at every boot
+#   rada-firewall status    show the revert timer and the rada table
+# The revert deletes only table inet rada, so a ruleset that cuts off the operator, the tailnet included, is gone
+# three minutes later. A session that was open before apply survives on conntrack whatever the rules say, so only
+# a new one proves the access path; with tailscaled running, confirm must come over the tailnet.
+set -euo pipefail
+CONF=/etc/nftables.conf
+UNIT=rada-firewall-revert
+GRACE=180
+
+die() { echo "rada-firewall: $*" >&2; exit 1; }
+
+session_client() { printf '%s' "${SSH_CONNECTION:-${SSH_CLIENT:-}}" | cut -d' ' -f1; }
+
+on_tailnet() {
+  local ip="$1" second
+  case "$ip" in
+    100.*)
+      second="$(printf '%s' "$ip" | cut -d. -f2)"
+      [[ "$second" =~ ^[0-9]+$ ]] && [ "$second" -ge 64 ] && [ "$second" -le 127 ]
+      ;;
+    fd7a:115c:a1e0:*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+apply() {
+  [ "$(id -u)" = 0 ] || die "run as root"
+  nft -c -f "$CONF" || die "$CONF does not parse; nothing loaded"
+  systemctl stop "$UNIT.timer" 2>/dev/null || true
+  systemctl reset-failed "$UNIT.timer" "$UNIT.service" 2>/dev/null || true
+  systemd-run --quiet --unit="$UNIT" --on-active="$GRACE" --timer-property=AccuracySec=1s \
+    /usr/sbin/nft delete table inet rada
+  nft -f "$CONF" || { systemctl stop "$UNIT.timer"; die "loading $CONF failed; the previous rules stay"; }
+  systemctl try-restart dnsmasq
+  cat <<NEXT
+Loaded $CONF. It is deleted again in $GRACE seconds unless you confirm.
+Open a NEW session (over the tailnet when this host runs tailscaled) and run:
+  rada-firewall confirm
+If no new session gets in, do nothing: the rules revert by themselves.
+NEXT
+}
+
+confirm() {
+  [ "$(id -u)" = 0 ] || die "run as root"
+  systemctl is-active --quiet "$UNIT.timer" || die "nothing to confirm: no revert is armed (run apply first, or it already reverted)"
+  if systemctl is-active --quiet tailscaled 2>/dev/null; then
+    local client
+    client="$(session_client)"
+    on_tailnet "$client" \
+      || die "this host runs tailscaled, so confirm from a new session over the tailnet; this one is not (client ${client:-unknown})"
+  fi
+  systemctl stop "$UNIT.timer"
+  systemctl enable --quiet nftables
+  echo "confirmed: the revert is disarmed and nftables loads $CONF at boot"
+}
+
+status() {
+  systemctl list-timers --all --no-pager "$UNIT.timer" || true
+  nft list table inet rada 2>/dev/null | head -n 5 || echo "table inet rada is not loaded"
+}
+
+case "${1:-}" in
+  apply) apply ;;
+  confirm) confirm ;;
+  status) status ;;
+  *)
+    echo "usage: rada-firewall apply|confirm|status" >&2
+    exit 2
+    ;;
+esac

@@ -1,0 +1,6 @@
+# Settings every tracker must have, checked and corrected by "fmbctl commission".
+# One id:value per line. Extend from the standard Configurator .cfg.
+2004:164.90.218.101
+2005:5027
+2006:0
+1000:300

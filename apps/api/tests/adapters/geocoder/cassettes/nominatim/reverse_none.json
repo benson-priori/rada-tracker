@@ -1,0 +1,33 @@
+{
+  "recorded_at": "2026-10-16",
+  "source": "handwritten-from-docs",
+  "docs": "https://nominatim.org/release-docs/latest/api/Reverse/",
+  "note": "open ocean: Nominatim answers 200 with an error body",
+  "interactions": [
+    {
+      "request": {
+        "method": "GET",
+        "url": "http://127.0.0.1:8080/reverse",
+        "query": {
+          "lat": "-3.000000",
+          "lon": "45.000000",
+          "format": "jsonv2",
+          "zoom": "17",
+          "addressdetails": "1"
+        },
+        "headers_present": [
+          "User-Agent"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "error": "Unable to geocode"
+        }
+      }
+    }
+  ]
+}

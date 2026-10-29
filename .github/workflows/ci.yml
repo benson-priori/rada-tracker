@@ -1,0 +1,91 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      RADA_DB_ADMIN_DSN: postgresql://postgres@127.0.0.1:5432/postgres
+      RADA_DB_LISTENER_DSN: postgresql://rada_listener@127.0.0.1:5432/rada
+      RADA_DB_API_DSN: postgresql://rada_api@127.0.0.1:5432/rada
+      RADA_DB_WORKER_DSN: postgresql://rada_worker@127.0.0.1:5432/rada
+      RADA_PSQL: /usr/bin/psql
+      RADA_ALLOW_DB_RESET: "1"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.13"
+          cache: pip
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client
+      - run: python -m pip install --upgrade pip && pip install -e "apps/api[dev,ops]"
+      - run: ruff check . && ruff format --check . && lint-imports
+        working-directory: apps/api
+      - run: radactl db lint
+        working-directory: apps/api
+      - run: radactl db test
+        working-directory: apps/api
+      - run: pytest -q
+        working-directory: apps/api
+
+  secrets:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_CONFIG: .gitleaks.toml
+
+  deploy-scripts:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - run: shellcheck -S warning deploy/deploy.sh deploy/bootstrap-droplet.sh deploy/local-postgres.sh deploy/rada-egress deploy/tests/deploy_harness.sh
+      - name: deploy.sh control flow against stubbed systemctl, pip and radactl
+        run: bash deploy/tests/deploy_harness.sh
+
+  supply-chain:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.13"
+      - run: python -m pip install --upgrade pip && pip install -e apps/api pip-audit "uv>=0.9"
+      - run: pip-audit --strict --progress-spinner off
+      - name: requirements.lock matches pyproject.toml and deploy/build-requirements.in
+        run: |
+          uv pip compile pyproject.toml ../../deploy/build-requirements.in \
+            --universal --generate-hashes --python-version 3.13 --quiet -o /tmp/requirements.lock
+          diff <(grep -v '^#' /tmp/requirements.lock) <(grep -v '^#' requirements.lock)
+        working-directory: apps/api
+      - uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610
+        with:
+          path: apps/api
+          format: cyclonedx-json
+          artifact-name: sbom-${{ github.sha }}.cdx.json

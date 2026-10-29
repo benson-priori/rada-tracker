@@ -1,0 +1,106 @@
+{
+  "recorded_at": "2026-10-16",
+  "source": "handwritten-from-docs",
+  "docs": "https://developer.safaricom.co.ke/APIs/CustomerToBusinessRegisterURL",
+  "note": "bearer rejected once, token refreshed, registration succeeds",
+  "interactions": [
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://sandbox.safaricom.co.ke/oauth/v1/generate",
+        "query": {
+          "grant_type": "client_credentials"
+        },
+        "headers_present": [
+          "Authorization",
+          "Accept"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "access_token": "handwritten-token-not-real",
+          "expires_in": "3599"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://sandbox.safaricom.co.ke/mpesa/c2b/v1/registerurl",
+        "json": {
+          "ShortCode": "600986",
+          "ResponseType": "Completed",
+          "ConfirmationURL": "https://api.rada.priori.co.ke/payments/c2b/600986/s3cr3tpath0123456789",
+          "ValidationURL": "https://api.rada.priori.co.ke/payments/c2b/600986/s3cr3tpath0123456789/validate"
+        },
+        "headers_present": [
+          "Authorization"
+        ]
+      },
+      "response": {
+        "status": 401,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "requestId": "3333-3",
+          "errorCode": "404.001.03",
+          "errorMessage": "Invalid Access Token"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://sandbox.safaricom.co.ke/oauth/v1/generate",
+        "query": {
+          "grant_type": "client_credentials"
+        },
+        "headers_present": [
+          "Authorization",
+          "Accept"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "access_token": "handwritten-token-not-real",
+          "expires_in": "3599"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://sandbox.safaricom.co.ke/mpesa/c2b/v1/registerurl",
+        "json": {
+          "ShortCode": "600986",
+          "ResponseType": "Completed",
+          "ConfirmationURL": "https://api.rada.priori.co.ke/payments/c2b/600986/s3cr3tpath0123456789",
+          "ValidationURL": "https://api.rada.priori.co.ke/payments/c2b/600986/s3cr3tpath0123456789/validate"
+        },
+        "headers_present": [
+          "Authorization"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "OriginatorCoversationID": "7619-37765134-1",
+          "ResponseCode": "0",
+          "ResponseDescription": "Success"
+        }
+      }
+    }
+  ]
+}

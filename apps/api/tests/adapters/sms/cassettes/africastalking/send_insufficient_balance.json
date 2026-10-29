@@ -1,0 +1,35 @@
+{
+  "recorded_at": "2026-10-16",
+  "source": "handwritten-from-docs",
+  "docs": "https://developers.africastalking.com/docs/sms/sending/bulk",
+  "note": "sandbox account out of credit: no recipients, message says InsufficientBalance",
+  "interactions": [
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://api.sandbox.africastalking.com/version1/messaging",
+        "form": {
+          "username": "<scrubbed>",
+          "to": "+254711000000",
+          "message": "Rada: KDA 123X closed a trip at 14:05 with no M-Pesa payment."
+        },
+        "headers_present": [
+          "apiKey",
+          "Accept"
+        ]
+      },
+      "response": {
+        "status": 201,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "SMSMessageData": {
+            "Message": "InsufficientBalance",
+            "Recipients": []
+          }
+        }
+      }
+    }
+  ]
+}

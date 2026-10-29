@@ -1,0 +1,11 @@
+[Unit]
+Description=Check the OTP share of the Rada SMS budget every five minutes
+
+[Timer]
+OnBootSec=4min
+OnUnitActiveSec=5min
+AccuracySec=30s
+Unit=rada-sms-budget.service
+
+[Install]
+WantedBy=timers.target

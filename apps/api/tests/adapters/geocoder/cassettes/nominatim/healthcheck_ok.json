@@ -1,0 +1,33 @@
+{
+  "recorded_at": "2026-10-16",
+  "source": "handwritten-from-docs",
+  "docs": "https://nominatim.org/release-docs/latest/api/Reverse/",
+  "note": "status endpoint with import freshness",
+  "interactions": [
+    {
+      "request": {
+        "method": "GET",
+        "url": "http://127.0.0.1:8080/status",
+        "query": {
+          "format": "json"
+        },
+        "headers_present": [
+          "User-Agent"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "status": 0,
+          "message": "OK",
+          "data_updated": "2026-10-15T20:00:00+00:00",
+          "software_version": "4.5.0",
+          "database_version": "4.5.0"
+        }
+      }
+    }
+  ]
+}

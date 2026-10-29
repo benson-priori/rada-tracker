@@ -1,0 +1,72 @@
+[project]
+name = "rada"
+version = "0.1.0"
+description = "Rada: vehicle tracking and M-Pesa revenue assurance on Teltonika FMB trackers"
+requires-python = ">=3.13"
+dependencies = [
+  "asyncpg>=0.32",
+  "fastapi>=0.143",
+  "uvicorn>=0.30",
+  "pydantic>=2.14",
+  "pydantic-settings>=2.6",
+  "tzdata>=2025.2",
+  "prometheus-client>=0.21",
+  "sentry-sdk>=2.40",
+  "argon2-cffi>=23.1",
+  "cryptography>=43",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=9", "pytest-asyncio>=1.0", "httpx>=0.28", "hypothesis>=6.100", "ruff>=0.17", "import-linter>=2.3"]
+ops = ["uv>=0.9"]
+
+[project.scripts]
+radactl = "rada.ops.cli:main"
+
+[build-system]
+requires = ["setuptools>=70"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["rada*"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+extend-exclude = ["db", "rada.egg-info"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "C4", "SIM", "RUF", "ASYNC", "N", "PIE", "T10", "S102", "S307", "S602", "S604", "S605", "S608"]
+ignore = ["N818", "ASYNC109", "RUF012", "SIM108"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S", "RUF059"]
+"tests/ops/conftest.py" = ["N815"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["rada", "tests"]
+combine-as-imports = true
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Header", "fastapi.Path", "fastapi.Body", "Depends", "Query", "Header", "Path", "Body"]
+
+[tool.ruff.format]
+quote-style = "double"
+line-ending = "lf"
+
+[tool.importlinter]
+root_package = "rada"
+
+[[tool.importlinter.contracts]]
+name = "Layers: ops and api sit on the modules, modules on adapters, everything on core"
+type = "layers"
+layers = ["rada.ops", "rada.api | rada.worker", "rada.alerts | rada.billing | rada.devices | rada.fleet | rada.identity | rada.install | rada.payments | rada.reports | rada.tenancy | rada.trips", "rada.adapters", "rada.core"]
+
+[[tool.importlinter.contracts]]
+name = "Domain modules do not import each other"
+type = "independence"
+modules = ["rada.alerts", "rada.billing", "rada.devices", "rada.fleet", "rada.identity", "rada.install", "rada.payments", "rada.reports", "rada.tenancy", "rada.trips"]

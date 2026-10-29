@@ -1,0 +1,25 @@
+export type { Me, TokenPair, PendingStaffLogin, SessionTokens } from "./schemas";
+export interface Decoder<T> {
+  parse(input: unknown): T;
+}
+export type ApiQuery = Readonly<Record<string, string | number | boolean | null | undefined>>;
+export type HttpMethod = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
+export interface ApiRequest {
+  method?: HttpMethod;
+  query?: ApiQuery;
+  body?: unknown;
+  signal?: AbortSignal;
+  headers?: Readonly<Record<string, string>>;
+}
+export interface ApiTransport {
+  request<T>(path: string, decoder: Decoder<T>, request?: ApiRequest): Promise<T>;
+}
+export interface ApiPage<T> {
+  items: T[];
+  next_cursor: string | null;
+}
+export interface TokenVault {
+  read(): Promise<unknown>;
+  write(tokens: import("./schemas").SessionTokens): Promise<void>;
+  clear(): Promise<void>;
+}

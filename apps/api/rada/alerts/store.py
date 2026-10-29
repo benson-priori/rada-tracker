@@ -1,0 +1,63 @@
+from datetime import date, datetime, time
+from uuid import UUID
+
+from rada.alerts.models import Alert, AlertFilter, BudgetStatus, Notification
+from rada.core.db import Db
+from rada.core.records import from_row, from_row_or_none, from_rows, jsonb
+
+
+class AlertsStore:
+    """The `rada_api` alerts procedures: a tenant's alerts and what was sent about them, the two human actions on
+    an alert, and the staff settings that bound SMS (quiet hours, caps, the daily budget). Reserving and settling
+    the budget is the SMS meter's (`rada.adapters.sms`), not this store's."""
+
+    def __init__(self, db: Db):
+        self.db = db
+
+    async def list_for_tenant(self, actor: UUID, tenant: UUID, filter: AlertFilter | None = None) -> list[Alert]:
+        return from_rows(Alert, await self.db.call("alerts.list_for_tenant", actor, tenant, jsonb(filter)))
+
+    async def alert_get(self, actor: UUID, tenant: UUID, alert: UUID) -> Alert:
+        return from_row(Alert, await self.db.call_one("alerts.alert_get", actor, tenant, alert))
+
+    async def acknowledge(self, actor: UUID, tenant: UUID, alert: UUID) -> Alert:
+        return from_row(Alert, await self.db.call_one("alerts.acknowledge", actor, tenant, alert))
+
+    async def resolve(self, actor: UUID, tenant: UUID, alert: UUID, note: str | None = None) -> Alert:
+        return from_row(Alert, await self.db.call_one("alerts.resolve", actor, tenant, alert, note))
+
+    async def notifications_list(
+        self,
+        actor: UUID,
+        tenant: UUID,
+        since: datetime | None = None,
+        limit: int = 100,
+        before: int | None = None,
+    ) -> list[Notification]:
+        rows = await self.db.call("alerts.notifications_list", actor, tenant, since, limit, before)
+        return from_rows(Notification, rows)
+
+    async def quiet_hours_set(self, actor: UUID, start: time, end: time) -> None:
+        """Nairobi local times; equal times switch quiet hours off."""
+        await self.db.call_value("alerts.quiet_hours_set", actor, start, end)
+
+    async def tenant_cap_set(self, actor: UUID, tenant: UUID, sms_daily_cap: int | None) -> None:
+        """0 silences SMS for the tenant; None removes the override."""
+        await self.db.call_value("alerts.tenant_cap_set", actor, tenant, sms_daily_cap)
+
+    async def sms_budget_set(
+        self,
+        actor: UUID,
+        *,
+        budget_cents: int,
+        message_cap: int,
+        tenant_daily_cap: int,
+        notice_share_pct: int,
+        otp_share_pct: int,
+    ) -> None:
+        """Staff with `platform_settings`. `otp_share_pct` (50..90) caps OTP's share of the day's cents and messages."""
+        args = (actor, budget_cents, message_cap, tenant_daily_cap, notice_share_pct, otp_share_pct)
+        await self.db.call_value("alerts.sms_budget_set", *args)
+
+    async def sms_budget_status(self, day: date | None = None) -> BudgetStatus | None:
+        return from_row_or_none(BudgetStatus, await self.db.call_one("alerts.sms_budget_status", day))

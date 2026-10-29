@@ -1,0 +1,116 @@
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Literal
+
+from rada.core.errors import Forbidden, Invalid
+from rada.identity.actor import Actor
+from rada.identity.delivery import deliver
+from rada.identity.errors import TooManyAttempts, Unauthenticated, Unavailable
+from rada.identity.otp import CODE_TTL_SECONDS, LOCK_SECONDS, SMS_BODY
+from rada.identity.ports import Clock, SmsSender, TotpVerifier
+from rada.identity.secretbox import SecretBox
+from rada.identity.store import IdentityStore
+from rada.identity.tokens import code_hash, new_code, token_hash, token_kind
+
+GRANT_SECONDS = 300
+COOLING_HOURS = 24
+Method = Literal["sms_code", "device", "totp"]
+
+
+@dataclass(frozen=True, slots=True)
+class StepUpGrant:
+    until: datetime
+
+
+class StepUp:
+    def __init__(
+        self,
+        store: IdentityStore,
+        sms: SmsSender,
+        clock: Clock,
+        pepper: bytes,
+        totp_verifier: TotpVerifier,
+        box: SecretBox,
+    ):
+        self.store = store
+        self.sms = sms
+        self.clock = clock
+        self.pepper = pepper
+        self.totp = totp_verifier
+        self.box = box
+
+    async def send_code(self, actor: Actor) -> str:
+        if actor.kind == "staff":
+            raise Invalid(code="method_not_applicable")
+        code = new_code()
+        scope = f"stepup:{actor.session_id}"
+        issued = await self.store.stepup_code_issue(
+            actor.session_id, code_hash(code, scope, self.pepper), CODE_TTL_SECONDS
+        )
+        if issued.outcome != "sent" or not issued.phone:
+            raise TooManyAttempts(3600)
+        phone, body = issued.phone, SMS_BODY.format(code=code)
+        key = f"stepup:{actor.session_id}:{code_hash(code, scope, self.pepper)[:16]}"
+        outcome = await deliver(
+            self.store,
+            lambda: self.sms.send(phone, body, key),
+            purpose="step_up",
+            subject=f"user:{actor.user_id}",
+        )
+        # An unknown outcome means the code may already be on its way, so it is never resent: the caller is
+        # told it was sent and asks for another one if it does not arrive.
+        if outcome in ("sent", "unknown"):
+            return "sent"
+        if outcome == "budget_exhausted":
+            raise Unavailable(code="sms_budget_exhausted")
+        if outcome == "undeliverable":
+            raise Invalid(code="phone_undeliverable")
+        raise Unavailable(code="sms_unavailable")
+
+    async def verify(self, actor: Actor, method: Method, *, code: str | None, device_secret: str | None) -> StepUpGrant:
+        if method == "sms_code":
+            await self._verify_sms(actor, code)
+        elif method == "device":
+            await self._verify_device(actor, device_secret)
+        elif method == "totp":
+            await self._verify_totp(actor, code)
+        else:
+            raise Invalid(code="method_unknown")
+        until = self.clock.now() + timedelta(seconds=GRANT_SECONDS)
+        await self.store.stepup_grant(actor.session_id, until)
+        return StepUpGrant(until)
+
+    async def _verify_sms(self, actor: Actor, code: str | None) -> None:
+        if actor.kind == "staff" or not code:
+            raise Unauthenticated(code="invalid_code")
+        outcome = await self.store.stepup_code_verify(
+            actor.session_id, code_hash(code, f"stepup:{actor.session_id}", self.pepper)
+        )
+        if outcome == "locked":
+            raise TooManyAttempts(LOCK_SECONDS)
+        if outcome != "ok":
+            raise Unauthenticated(code="invalid_code")
+
+    async def _verify_device(self, actor: Actor, device_secret: str | None) -> None:
+        if actor.device_id is None or not device_secret or token_kind(device_secret) != "ds":
+            raise Unauthenticated(code="invalid_device")
+        if not await self.store.pin_device_verify(actor.device_id, token_hash(device_secret)):
+            raise Unauthenticated(code="invalid_device")
+
+    async def _verify_totp(self, actor: Actor, code: str | None) -> None:
+        if actor.kind != "staff" or not code:
+            raise Unauthenticated(code="invalid_code")
+        record = await self.store.staff_totp_get(actor.user_id)
+        if record is None:
+            raise Unauthenticated(code="invalid_code")
+        secret = self.box.decrypt(record.secret_enc, actor.user_id.bytes)
+        counter = self.totp.verify(secret, code, self.clock.now())
+        if counter is None or not await self.store.staff_totp_accept(actor.user_id, counter):
+            raise Unauthenticated(code="invalid_code")
+
+
+def assert_not_cooling(actor: Actor, now: datetime) -> None:
+    if actor.in_cooling(now):
+        raise Forbidden(
+            code="cooling_period", detail={"until": actor.cooling_until.isoformat() if actor.cooling_until else None}
+        )

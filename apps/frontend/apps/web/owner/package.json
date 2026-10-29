@@ -1,0 +1,40 @@
+{
+  "name": "@rada/owner-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev --hostname 0.0.0.0 --port 3000",
+    "build": "next build",
+    "start": "next start --port 3000",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@rada/alerts": "*",
+    "@rada/audit": "*",
+    "@rada/billing": "*",
+    "@rada/devices": "*",
+    "@rada/fleet": "*",
+    "@rada/identity": "*",
+    "@rada/install": "*",
+    "@rada/payments": "*",
+    "@rada/reports": "*",
+    "@rada/support": "*",
+    "@rada/telemetry": "*",
+    "@rada/tenancy": "*",
+    "@rada/trips": "*",
+    "@rada/api-client": "*",
+    "@rada/contracts": "*",
+    "@rada/access": "*",
+    "@rada/context": "*",
+    "@rada/design-tokens": "*",
+    "@rada/ui-web": "*",
+    "@rada/format": "*",
+    "@rada/demo-data": "*",
+    "@rada/web-bff": "*",
+    "next": "16.4.3",
+    "react": "19.3.0",
+    "react-dom": "19.3.0",
+    "zod": "^4.1.0"
+  }
+}

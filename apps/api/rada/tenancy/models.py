@@ -1,0 +1,57 @@
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Literal
+from uuid import UUID
+
+TenantKind = Literal["sacco", "group", "owner"]
+TenantStatus = Literal["active", "suspended", "closed"]
+MemberRole = Literal["manager", "viewer", "member"]
+TransferStatus = Literal["started", "accepted", "confirmed", "completed", "cancelled"]
+
+
+@dataclass(frozen=True, slots=True)
+class Tenant:
+    id: UUID
+    kind: TenantKind
+    name: str
+    status: TenantStatus
+    owner_user_id: UUID
+    created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class TenantFilter:
+    """Staff listing: `q` is a case-insensitive name prefix; `limit` 1 to 500, 100 when unset."""
+
+    kind: TenantKind | None = None
+    status: TenantStatus | None = None
+    q: str | None = None
+    limit: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Member:
+    """`role` is `owner` for the owner; `vehicle_scope` null means every vehicle."""
+
+    tenant_id: UUID
+    user_id: UUID
+    role: Literal["owner"] | MemberRole
+    vehicle_scope: list[str] | None
+    name: str | None
+    phone: str | None
+    since: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class Transfer:
+    id: UUID
+    tenant_id: UUID
+    from_user: UUID
+    to_user: UUID
+    status: TransferStatus
+    started_at: datetime
+    accepted_at: datetime | None
+    confirmed_by: UUID | None
+    confirmed_at: datetime | None
+    completed_at: datetime | None
+    expires_at: datetime

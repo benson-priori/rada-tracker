@@ -1,0 +1,45 @@
+{
+	email ops@priori.co.ke
+	admin unix//run/caddy/admin.sock
+}
+
+api.rada.priori.co.ke {
+	encode zstd gzip
+
+	header {
+		defer
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
+		Cache-Control "no-store"
+		-Server
+	}
+
+	@internal path /metrics /metrics/* /readyz /docs /redoc /openapi.json
+	respond @internal 404
+
+	request_body {
+		max_size 256KB
+	}
+
+	reverse_proxy 127.0.0.1:8000 {
+		header_up X-Real-IP {remote_host}
+		header_up X-Forwarded-For {remote_host}
+		header_up -Forwarded
+		header_up -X-Rada-Country
+		transport http {
+			read_timeout 10s
+			dial_timeout 2s
+		}
+	}
+
+	log {
+		output file /var/log/caddy/api.log {
+			roll_size 50MiB
+			roll_keep 10
+		}
+		format json
+	}
+}

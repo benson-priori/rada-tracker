@@ -1,0 +1,41 @@
+{
+  "name": "rada-frontend",
+  "private": true,
+  "version": "0.1.0",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "workspaces": [
+    "apps/web/*",
+    "apps/mobile/*",
+    "packages/*",
+    "features/*"
+  ],
+  "scripts": {
+    "dev:owner": "npm run dev --workspace @rada/owner-web",
+    "dev:office": "npm run dev --workspace @rada/office-web",
+    "dev:mobile-owner": "npm run start --workspace @rada/owner-mobile",
+    "dev:technicians": "npm run start --workspace @rada/technician-mobile",
+    "typecheck:web": "npm run typecheck --workspace @rada/owner-web && npm run typecheck --workspace @rada/office-web",
+    "typecheck:mobile": "npm run typecheck --workspace @rada/owner-mobile && npm run typecheck --workspace @rada/technician-mobile",
+    "contracts:generate": "node tooling/generate-api.mjs",
+    "contracts:check": "node tooling/generate-api.mjs --check && node tooling/run-python.mjs tooling/generate_models.py --check",
+    "boundaries": "node tooling/check-boundaries.mjs",
+    "test": "node tooling/run-core-tests.mjs && node tooling/run-contract-tests.mjs",
+    "check:source": "node tooling/check-source.mjs",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "typecheck": "npm run typecheck:web && npm run typecheck:mobile",
+    "verify": "npm run contracts:check && npm run boundaries && npm run lint && npm test && npm run typecheck",
+    "build:web": "npm run build --workspace @rada/owner-web && npm run build --workspace @rada/office-web"
+  },
+  "devDependencies": {
+    "@babel/parser": "^7.28.0",
+    "@biomejs/biome": "^2.3.0",
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "typescript": "^5.9.0",
+    "zod": "^4.1.0"
+  }
+}

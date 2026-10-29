@@ -1,0 +1,102 @@
+import { memo, useCallback, useMemo } from "react";
+import { Pressable, StyleSheet, Text, View, type ListRenderItem } from "react-native";
+import type { NativeStackScreenProps } from "@react-navigation/native-stack";
+import { createInstallGateway } from "@rada/install";
+import type { InstallJob, ListParams } from "@rada/contracts";
+import { NativeCard, NativePagedList } from "@rada/ui-native";
+import { colors } from "@rada/design-tokens";
+import { formatDate, formatTime } from "@rada/format";
+import { useTechnicianSession, type JobRoutes } from "./context";
+const JobCard = memo(function JobCard({
+  job,
+  open
+}: {
+  job: InstallJob;
+  open: (job: InstallJob) => void;
+}) {
+  return <Pressable accessibilityRole="button" accessibilityLabel={`Open installation for ${job.plate}`} onPress={() => open(job)}>
+  <NativeCard>
+    <View style={styles.row}>
+      <Text style={styles.plate}>
+        {job.plate}
+      </Text>
+      <Text style={styles.tag}>
+        {job.status.replaceAll("_", " ")}
+      </Text>
+    </View>
+    <Text style={styles.detail}>
+      {formatDate(job.scheduled_for)} · from {formatTime(job.scheduled_for)}
+    </Text>
+    <Text style={styles.detail}>
+      {job.imei ? `Tracker ${job.imei}` : "Tracker not scanned"}
+    </Text>
+    <Text style={styles.open}>Open installation →</Text>
+  </NativeCard>
+</Pressable>;
+});
+const jobKey = (job: InstallJob) => job.id;
+export function JobsScreen({
+  navigation
+}: NativeStackScreenProps<JobRoutes, "Jobs">) {
+  const session = useTechnicianSession();
+  const gateway = useMemo(() => createInstallGateway(session.http), [session.http]);
+  const load = useCallback((params: ListParams, signal: AbortSignal) => gateway.list(params, signal), [gateway]);
+  const open = useCallback((job: InstallJob) => navigation.navigate("Job", {
+    job
+  }), [navigation]);
+  const render: ListRenderItem<InstallJob> = useCallback(({
+    item
+  }) => <JobCard job={item} open={open} />, [open]);
+  return <NativePagedList load={load} rowKey={jobKey} renderItem={render} header={<View style={styles.heading}>
+  {session.demo ? <Text style={styles.sample}>SAMPLE DATA · no live device is activated</Text> : null}
+  <Text style={styles.title}>My installations.</Text>
+  <Text style={styles.detail}>Jobs assigned to you, for the fleets you are allowed to serve.</Text>
+</View>} />;
+}
+const styles = StyleSheet.create({
+  heading: {
+    paddingVertical: 14,
+    gap: 10
+  },
+  title: {
+    fontSize: 28,
+    fontWeight: "700",
+    color: colors.night
+  },
+  plate: {
+    fontSize: 20,
+    fontWeight: "700",
+    color: colors.night
+  },
+  row: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    gap: 10
+  },
+  tag: {
+    color: colors.warning,
+    fontSize: 11,
+    backgroundColor: colors.warningSoft,
+    padding: 5,
+    borderRadius: 5
+  },
+  detail: {
+    color: colors.muted,
+    fontSize: 13,
+    lineHeight: 22,
+    marginTop: 7
+  },
+  open: {
+    color: colors.night,
+    fontSize: 12,
+    fontWeight: "700",
+    marginTop: 14
+  },
+  sample: {
+    color: colors.warning,
+    backgroundColor: colors.warningSoft,
+    padding: 10,
+    borderRadius: 8,
+    fontSize: 10
+  }
+});

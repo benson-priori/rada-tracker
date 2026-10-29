@@ -1,0 +1,1065 @@
+{
+  "aliases": {
+    "rada/alerts/models.py:AlertStatus": "Literal['open', 'acknowledged', 'resolved']",
+    "rada/alerts/models.py:Outcome": "Literal['sent', 'retry', 'failed', 'unknown', 'parked']",
+    "rada/alerts/models.py:Severity": "Literal['info', 'warning', 'critical']",
+    "rada/api/security/models.py:Cents": "Annotated[int, Field(ge=0, le=10 ** 13)]",
+    "rada/api/security/models.py:DeviceSecret": "Annotated[str, Field(pattern='^rada_ds_[A-Za-z0-9_-]{43}$')]",
+    "rada/api/security/models.py:Email": "Annotated[str, Field(max_length=254), AfterValidator(_email)]",
+    "rada/api/security/models.py:LoginToken": "Annotated[str, Field(pattern='^rada_lt_[A-Za-z0-9_-]{43}$')]",
+    "rada/api/security/models.py:Name": "Annotated[str, Field(min_length=1, max_length=80)]",
+    "rada/api/security/models.py:OtpCode": "Annotated[str, Field(pattern='^\\\\d{6}$')]",
+    "rada/api/security/models.py:Password": "Annotated[str, Field(min_length=12, max_length=128)]",
+    "rada/api/security/models.py:PhoneE164": "Annotated[str, Field(min_length=9, max_length=20), AfterValidator(_phone)]",
+    "rada/api/security/models.py:Plate": "Annotated[str, Field(min_length=6, max_length=12), AfterValidator(_plate)]",
+    "rada/api/security/models.py:RefreshToken": "Annotated[str, Field(pattern='^rada_rt_[A-Za-z0-9_-]{43}$')]",
+    "rada/api/security/models.py:ShortText": "Annotated[str, Field(min_length=1, max_length=200)]",
+    "rada/api/security/models.py:TotpCode": "Annotated[str, Field(pattern='^\\\\d{6}$')]",
+    "rada/billing/models.py:ApprovalState": "Literal['pending', 'applied', 'rejected', 'stale', 'withdrawn']",
+    "rada/billing/models.py:ReceiptMethod": "Literal['mpesa', 'cash', 'bank']",
+    "rada/billing/models.py:SetAsideKind": "Literal['account_issue', 'account_remind', 'payment']",
+    "rada/fleet/models.py:LearnedPlaceKind": "Literal['turn', 'stop']",
+    "rada/fleet/models.py:LearnedPlaceStatus": "Literal['candidate', 'dismissed', 'promoted']",
+    "rada/fleet/models.py:VehicleStatus": "Literal['active', 'sold', 'retired']",
+    "rada/identity/actor.py:Kind": "Literal['owner_user', 'technician', 'staff', 'support_grant']",
+    "rada/install/models.py:CheckKind": "Literal['power', 'ignition', 'gps', 'sim', 'tamper', 'mounting']",
+    "rada/install/models.py:JobStatus": "Literal['scheduled', 'checks_running', 'live', 'returned', 'cancelled']",
+    "rada/install/models.py:PhotoKind": "Literal['before', 'after', 'plate', 'mounting']",
+    "rada/install/models.py:RequestStatus": "Literal['new', 'scheduled', 'done', 'cancelled']",
+    "rada/install/models.py:WindowKind": "Literal['power', 'ignition', 'gps', 'sim']",
+    "rada/payments/models.py:InboxSource": "Literal['daraja_c2b', 'daraja_status', 'sms', 'manual']",
+    "rada/reports/models.py:KmSource": "Literal['odometer', 'gps', 'mixed']"
+  },
+  "archive_sha256": "ae7b0d2fb88a11c40e1991b66bb96a38713c46410b45c519389e805223d85126",
+  "models": {
+    "rada/alerts/models.py:Alert": {
+      "acknowledged_at": "datetime | None",
+      "acknowledged_by": "UUID | None",
+      "body": "str",
+      "id": "UUID",
+      "kind": "str",
+      "last_seen_at": "datetime",
+      "occurrences": "int",
+      "payload": "dict[str, Any]",
+      "plate": "str | None",
+      "raised_at": "datetime",
+      "resolution_note": "str | None",
+      "resolved_at": "datetime | None",
+      "resolved_by": "UUID | None",
+      "severity": "str",
+      "status": "str",
+      "tenant_id": "UUID",
+      "title": "str",
+      "trip_id": "UUID | None",
+      "vehicle_id": "UUID | None"
+    },
+    "rada/alerts/models.py:AlertFilter": {
+      "before_at": "datetime | None",
+      "before_id": "UUID | None",
+      "kind": "str | None",
+      "limit": "int | None",
+      "since": "datetime | None",
+      "status": "AlertStatus | None",
+      "vehicle": "UUID | None"
+    },
+    "rada/alerts/models.py:BudgetStatus": {
+      "budget_cents": "int",
+      "day": "date",
+      "message_cap": "int",
+      "messages": "int",
+      "notice_share_pct": "int",
+      "otp_messages": "int",
+      "otp_reserved_cents": "int",
+      "otp_reserved_count": "int",
+      "otp_share_pct": "int",
+      "otp_spent_cents": "int",
+      "refused": "int",
+      "reserved_cents": "int",
+      "reserved_count": "int",
+      "spent_cents": "int"
+    },
+    "rada/alerts/models.py:Claimed": {
+      "alert_id": "UUID | None",
+      "attempts": "int",
+      "channel": "str",
+      "claim_token": "int",
+      "destination": "str",
+      "id": "int",
+      "idempotency_key": "str",
+      "params": "dict[str, Any]",
+      "template": "str",
+      "tenant_id": "UUID",
+      "user_id": "UUID"
+    },
+    "rada/alerts/models.py:Enqueued": {
+      "is_new": "bool",
+      "notification_id": "int",
+      "status": "str"
+    },
+    "rada/alerts/models.py:Notification": {
+      "alert_id": "UUID | None",
+      "attempts": "int",
+      "channel": "str",
+      "created_at": "datetime",
+      "delivery": "str | None",
+      "delivery_at": "datetime | None",
+      "delivery_reason": "str | None",
+      "expires_at": "datetime",
+      "id": "int",
+      "last_error": "str | None",
+      "not_before": "datetime | None",
+      "sent_at": "datetime | None",
+      "severity": "str",
+      "status": "str",
+      "template": "str",
+      "tenant_id": "UUID",
+      "user_id": "UUID"
+    },
+    "rada/alerts/models.py:PaymentAlertRun": {
+      "low_payment": "int",
+      "no_payment": "int",
+      "target_missing": "int",
+      "waiting": "int"
+    },
+    "rada/alerts/models.py:Pruned": {
+      "notifications": "int",
+      "reports": "int",
+      "reservations": "int"
+    },
+    "rada/alerts/models.py:Raised": {
+      "alert_id": "UUID",
+      "is_new": "bool",
+      "notifications": "int"
+    },
+    "rada/alerts/models.py:Sweep": {
+      "expired": "int",
+      "requeued": "int",
+      "unknown": "int"
+    },
+    "rada/api/security/deps.py:SecurityRuntime": {
+      "budgets": "Budgets",
+      "clock": "Clock",
+      "identity": "Identity",
+      "limiter": "RateLimiter",
+      "settings": "Settings"
+    },
+    "rada/api/security/models.py:AcceptedOut": {
+      "status": "Literal['sent_if_registered']"
+    },
+    "rada/api/security/models.py:DeviceOut": {
+      "device_id": "UUID",
+      "device_secret": "str",
+      "status": "Literal['active', 'pending']"
+    },
+    "rada/api/security/models.py:DeviceRegisterIn": {
+      "name": "Name",
+      "platform": "Literal['android', 'ios']"
+    },
+    "rada/api/security/models.py:MeOut": {
+      "cooling_until": "datetime | None",
+      "device_id": "UUID | None",
+      "kind": "str",
+      "memberships": "list[MembershipOut]",
+      "permissions": "list[str]",
+      "role": "str | None",
+      "stepped_up_until": "datetime | None",
+      "tenant_id": "UUID | None",
+      "user_id": "UUID"
+    },
+    "rada/api/security/models.py:MembershipOut": {
+      "role": "str",
+      "tenant_id": "UUID",
+      "vehicle_scope": "list[str] | None"
+    },
+    "rada/api/security/models.py:OtpSendIn": {
+      "phone": "PhoneE164"
+    },
+    "rada/api/security/models.py:OtpVerifyIn": {
+      "client": "Literal['web', 'mobile']",
+      "code": "OtpCode",
+      "device_id": "UUID | None",
+      "device_secret": "DeviceSecret | None",
+      "phone": "PhoneE164",
+      "trusted": "bool"
+    },
+    "rada/api/security/models.py:PendingLoginOut": {
+      "expires_in": "int",
+      "login_token": "str",
+      "totp_required": "Literal[True]"
+    },
+    "rada/api/security/models.py:PinLockoutIn": {
+      "device_id": "UUID",
+      "device_secret": "DeviceSecret"
+    },
+    "rada/api/security/models.py:RefreshIn": {
+      "refresh_token": "RefreshToken"
+    },
+    "rada/api/security/models.py:SessionOut": {
+      "created_at": "datetime",
+      "current": "bool",
+      "device_id": "UUID | None",
+      "device_name": "str | None",
+      "kind": "str",
+      "last_seen": "datetime",
+      "session_id": "UUID",
+      "trusted_until": "datetime | None",
+      "user_agent": "str | None"
+    },
+    "rada/api/security/models.py:SessionsOut": {
+      "items": "list[SessionOut]"
+    },
+    "rada/api/security/models.py:StaffLoginIn": {
+      "email": "Email",
+      "password": "Annotated[str, Field(min_length=1, max_length=128)]"
+    },
+    "rada/api/security/models.py:StaffTotpIn": {
+      "code": "TotpCode",
+      "login_token": "LoginToken"
+    },
+    "rada/api/security/models.py:StepUpIn": {
+      "code": "Annotated[str, Field(pattern='^\\\\d{6}$')] | None",
+      "device_secret": "DeviceSecret | None",
+      "method": "Literal['sms_code', 'device', 'totp']"
+    },
+    "rada/api/security/models.py:StepUpOut": {
+      "until": "datetime"
+    },
+    "rada/api/security/models.py:SupportGrantOut": {
+      "grant_id": "UUID",
+      "until": "datetime"
+    },
+    "rada/api/security/models.py:TokenPairOut": {
+      "access_token": "str",
+      "expires_in": "int",
+      "kind": "Literal['web', 'mobile', 'staff']",
+      "new_device": "bool",
+      "refresh_token": "str",
+      "session_id": "UUID",
+      "token_type": "Literal['Bearer']"
+    },
+    "rada/billing/models.py:Account": {
+      "account_no": "str",
+      "applies_on": "date | None",
+      "credit_cents": "int",
+      "next_mark_on": "date | None",
+      "next_price_cents": "int",
+      "next_starts_on": "date",
+      "package_next": "str",
+      "package_now": "str",
+      "period_ends_on": "date | None",
+      "period_id": "UUID | None",
+      "period_kind": "str | None",
+      "period_starts_on": "date | None",
+      "price_cents": "int | None",
+      "restricted_for": "UUID | None",
+      "restricted_since": "datetime | None",
+      "tenant_id": "UUID",
+      "trial_ends_on": "date | None",
+      "version": "int"
+    },
+    "rada/billing/models.py:Allocation": {
+      "amount_cents": "int",
+      "created_at": "datetime",
+      "id": "int",
+      "invoice_id": "UUID",
+      "reason": "str",
+      "receipt_id": "UUID"
+    },
+    "rada/billing/models.py:Approval": {
+      "action": "str",
+      "amount_cents": "int | None",
+      "approvals": "int",
+      "decided_at": "datetime | None",
+      "id": "UUID",
+      "needed": "int",
+      "payload": "dict[str, Any]",
+      "ref_id": "UUID | None",
+      "requested_at": "datetime",
+      "requested_by": "UUID",
+      "stale_reason": "str | None",
+      "state": "ApprovalState",
+      "subject": "str",
+      "tenant_id": "UUID | None",
+      "version": "int"
+    },
+    "rada/billing/models.py:ApprovalRule": {
+      "above_cents": "int",
+      "action": "str",
+      "approvals_needed": "int",
+      "delay": "timedelta",
+      "from_at": "datetime",
+      "label": "str",
+      "moves_money": "bool",
+      "next_above_cents": "int | None",
+      "next_approvals_needed": "int | None",
+      "next_delay": "timedelta | None",
+      "next_from_at": "datetime | None",
+      "permission": "str",
+      "set_by": "UUID | None",
+      "version": "int"
+    },
+    "rada/billing/models.py:CreditNote": {
+      "amount_cents": "int",
+      "created_at": "datetime",
+      "created_by": "UUID | None",
+      "id": "UUID",
+      "invoice_id": "UUID",
+      "reason": "str"
+    },
+    "rada/billing/models.py:InvariantCheck": {
+      "check_name": "str",
+      "failing": "int"
+    },
+    "rada/billing/models.py:Invoice": {
+      "boundary_on": "date",
+      "clock_on": "date",
+      "credited_cents": "int",
+      "due_on": "date",
+      "id": "UUID",
+      "issued_at": "datetime",
+      "last_extended_at": "datetime | None",
+      "number": "str",
+      "paid_cents": "int",
+      "period_id": "UUID",
+      "reminded_step": "int",
+      "status": "str",
+      "tenant_id": "UUID",
+      "total_cents": "int",
+      "version": "int"
+    },
+    "rada/billing/models.py:InvoiceLine": {
+      "amount_cents": "int",
+      "from_on": "date",
+      "invoice_id": "UUID",
+      "kind": "str",
+      "package_code": "str",
+      "period_id": "UUID",
+      "plate": "str",
+      "to_on": "date",
+      "vehicle_id": "UUID"
+    },
+    "rada/billing/models.py:IssueRun": {
+      "decided": "int",
+      "issued": "int",
+      "opened": "int",
+      "set_aside": "int"
+    },
+    "rada/billing/models.py:Movement": {
+      "approval_id": "UUID | None",
+      "id": "UUID | None"
+    },
+    "rada/billing/models.py:MpesaDay": {
+      "account_ref": "str | None",
+      "amount_cents": "int",
+      "hold_reason": "str | None",
+      "payer_masked": "str | None",
+      "receipt_id": "UUID | None",
+      "shortcode": "str",
+      "state": "str | None",
+      "tenant_id": "UUID | None",
+      "trans_id": "str",
+      "trans_time": "datetime"
+    },
+    "rada/billing/models.py:Package": {
+      "active": "bool",
+      "code": "str",
+      "due_days": "int | None",
+      "features": "list[str]",
+      "name": "str",
+      "next_due_days": "int | None",
+      "next_from": "datetime | None",
+      "next_period_days": "int | None",
+      "next_price_cents": "int | None",
+      "period_days": "int | None",
+      "price_cents": "int | None",
+      "rank": "int",
+      "sort_order": "int",
+      "terms_from": "datetime | None",
+      "version": "int"
+    },
+    "rada/billing/models.py:PreviewLine": {
+      "amount_cents": "int",
+      "boundary_on": "date",
+      "from_on": "date",
+      "kind": "str",
+      "package_code": "str",
+      "plate": "str",
+      "tenant_id": "UUID",
+      "to_on": "date",
+      "vehicle_id": "UUID"
+    },
+    "rada/billing/models.py:PreviewPage": {
+      "after": "tuple[date, UUID] | None",
+      "lines": "tuple[PreviewLine, ...]"
+    },
+    "rada/billing/models.py:Receipt": {
+      "account_ref": "str | None",
+      "allocated_cents": "int",
+      "amount_cents": "int",
+      "hold_reason": "str | None",
+      "id": "UUID",
+      "method": "ReceiptMethod",
+      "note": "str | None",
+      "paid_at": "datetime",
+      "payer_masked": "str | None",
+      "payment_id": "UUID | None",
+      "received_at": "datetime",
+      "recorded_by": "UUID | None",
+      "reference": "str",
+      "refunded_cents": "int",
+      "shortcode": "str | None",
+      "state": "str",
+      "tenant_id": "UUID | None",
+      "verified_at": "datetime | None",
+      "verified_by": "str | None",
+      "version": "int"
+    },
+    "rada/billing/models.py:ReceiptsRun": {
+      "receipted": "int",
+      "set_aside": "int",
+      "unwound": "int"
+    },
+    "rada/billing/models.py:Reconciliation": {
+      "amount_cents": "int",
+      "day": "date",
+      "diff_cents": "int",
+      "diff_receipts": "int",
+      "receipts": "int",
+      "statement_amount_cents": "int",
+      "statement_receipts": "int"
+    },
+    "rada/billing/models.py:RemindersRun": {
+      "paused": "int",
+      "reminded": "int",
+      "set_aside": "int",
+      "taken": "int"
+    },
+    "rada/billing/models.py:SetAside": {
+      "attempts": "int",
+      "first_at": "datetime",
+      "hint": "str | None",
+      "kind": "SetAsideKind",
+      "ref": "str",
+      "retry_at": "datetime",
+      "sqlstate": "str"
+    },
+    "rada/billing/models.py:Settings": {
+      "billing_from": "datetime | None",
+      "flag_bound_cents": "int",
+      "issue_settle": "timedelta",
+      "mark_days": "int",
+      "new_lookback_days": "int",
+      "pause_after_days": "int",
+      "reminder_at": "time",
+      "reminder_days": "list[int]",
+      "trial_days": "int",
+      "verify_mpesa": "bool",
+      "version": "int"
+    },
+    "rada/billing/models.py:SubscriptionChange": {
+      "applies_on": "date",
+      "version": "int"
+    },
+    "rada/billing/models.py:TenantPrice": {
+      "from_at": "datetime",
+      "in_force": "bool",
+      "package_code": "str",
+      "price_cents": "int | None",
+      "reason": "str",
+      "set_at": "datetime",
+      "set_by": "UUID"
+    },
+    "rada/devices/admin.py:Command": {
+      "answered_at": "datetime | None",
+      "command": "str",
+      "created_at": "datetime",
+      "id": "int",
+      "imei": "str",
+      "response": "str | None",
+      "sent_at": "datetime | None",
+      "source": "str",
+      "status": "str"
+    },
+    "rada/devices/admin.py:Device": {
+      "attested_at": "datetime | None",
+      "attested_iccid": "str | None",
+      "commissioned_at": "datetime | None",
+      "created_at": "datetime",
+      "firmware": "str | None",
+      "first_seen": "datetime | None",
+      "imei": "str",
+      "last_seen": "datetime | None",
+      "model": "str",
+      "online": "bool",
+      "peer": "str | None",
+      "plate": "str | None",
+      "profile": "str | None",
+      "quarantined": "bool",
+      "sim_iccid": "str | None",
+      "status": "str",
+      "tenant_id": "UUID | None"
+    },
+    "rada/devices/admin.py:Position": {
+      "io": "dict",
+      "lat": "float",
+      "lon": "float",
+      "quarantined": "bool",
+      "sats": "int",
+      "speed": "int",
+      "time": "datetime"
+    },
+    "rada/devices/admin.py:Rejected": {
+      "attempts": "int",
+      "first_seen": "datetime",
+      "imei": "str",
+      "last_seen": "datetime",
+      "peer": "str | None"
+    },
+    "rada/fleet/models.py:DeviceLink": {
+      "created_at": "datetime",
+      "effective_from": "datetime",
+      "effective_to": "datetime | None",
+      "id": "UUID",
+      "imei": "str",
+      "linked_by": "UUID | None",
+      "vehicle_id": "UUID"
+    },
+    "rada/fleet/models.py:EngineZones": {
+      "version": "int",
+      "zone_set_id": "UUID",
+      "zones": "list[dict[str, Any]]"
+    },
+    "rada/fleet/models.py:LearnedPlace": {
+      "first_seen": "datetime",
+      "id": "UUID",
+      "inside_zone": "str | None",
+      "kind": "LearnedPlaceKind",
+      "last_seen": "datetime",
+      "lat": "float",
+      "lon": "float",
+      "name": "str | None",
+      "name_source": "Literal['geocoder', 'owner'] | None",
+      "status": "LearnedPlaceStatus",
+      "tenant_id": "UUID",
+      "visits": "int",
+      "visits_7d": "int",
+      "zone_id": "UUID | None"
+    },
+    "rada/fleet/models.py:LearnedPlaceFilter": {
+      "kind": "LearnedPlaceKind | None",
+      "limit": "int | None",
+      "min_visits": "int | None",
+      "status": "LearnedPlaceStatus | None"
+    },
+    "rada/fleet/models.py:Observed": {
+      "is_new": "bool",
+      "place_id": "UUID",
+      "visits": "int"
+    },
+    "rada/fleet/models.py:Paybill": {
+      "account_ref": "str",
+      "number": "str"
+    },
+    "rada/fleet/models.py:PaymentTarget": {
+      "account_ref": "str | None",
+      "created_at": "datetime",
+      "effective_from": "datetime",
+      "effective_to": "datetime | None",
+      "id": "UUID",
+      "kind": "str",
+      "paybill": "str | None",
+      "set_by": "UUID | None",
+      "till": "str | None",
+      "vehicle_id": "UUID"
+    },
+    "rada/fleet/models.py:Till": {
+      "number": "str"
+    },
+    "rada/fleet/models.py:Vehicle": {
+      "created_at": "datetime",
+      "current_imei": "str | None",
+      "device_since": "datetime | None",
+      "id": "UUID",
+      "model": "str | None",
+      "payment_target_kind": "str | None",
+      "payment_target_ref": "str | None",
+      "plate": "str",
+      "seats": "int | None",
+      "status": "str",
+      "tenant_id": "UUID"
+    },
+    "rada/fleet/models.py:VehicleFilter": {
+      "limit": "int | None",
+      "q": "str | None",
+      "status": "VehicleStatus | None",
+      "with_device": "bool | None"
+    },
+    "rada/fleet/models.py:VehiclePosition": {
+      "angle": "int | None",
+      "ignition": "int | None",
+      "imei": "str | None",
+      "lat": "float | None",
+      "lon": "float | None",
+      "moving": "bool | None",
+      "online": "bool | None",
+      "plate": "str",
+      "quarantined": "bool | None",
+      "received_at": "datetime | None",
+      "speed": "int | None",
+      "stale": "bool | None",
+      "time": "datetime | None",
+      "vehicle_id": "UUID",
+      "zone_name": "str | None"
+    },
+    "rada/fleet/models.py:VehicleRef": {
+      "plate": "str",
+      "tenant_id": "UUID",
+      "vehicle_id": "UUID"
+    },
+    "rada/fleet/models.py:Zone": {
+      "id": "UUID",
+      "lat": "float",
+      "lon": "float",
+      "main": "bool",
+      "name": "str",
+      "radius_m": "int",
+      "zone_set_id": "UUID"
+    },
+    "rada/fleet/models.py:ZoneSet": {
+      "created_at": "datetime",
+      "id": "UUID",
+      "published_at": "datetime | None",
+      "status": "str",
+      "tenant_id": "UUID",
+      "version": "int | None",
+      "zones": "int"
+    },
+    "rada/identity/actor.py:Actor": {
+      "cooling_until": "datetime | None",
+      "device_id": "UUID | None",
+      "grant_id": "UUID | None",
+      "kind": "Kind",
+      "memberships": "tuple[Membership, ...]",
+      "role": "str | None",
+      "session_id": "UUID",
+      "stepped_up_until": "datetime | None",
+      "tenant_id": "UUID | None",
+      "user_id": "UUID",
+      "vehicle_scope": "frozenset[str] | None"
+    },
+    "rada/identity/actor.py:Membership": {
+      "role": "str",
+      "tenant_id": "UUID",
+      "vehicle_scope": "frozenset[str] | None"
+    },
+    "rada/identity/sessions.py:TokenPair": {
+      "access_expires_at": "datetime",
+      "access_token": "str",
+      "kind": "str",
+      "new_device": "bool",
+      "refresh_token": "str",
+      "session_id": "UUID"
+    },
+    "rada/install/models.py:IdentifyReply": {
+      "answered_at": "datetime | None",
+      "created_at": "datetime",
+      "response": "str | None",
+      "sent_at": "datetime | None",
+      "status": "str"
+    },
+    "rada/install/models.py:InstallRequest": {
+      "contact_phone": "str | None",
+      "created_at": "datetime",
+      "created_by": "UUID | None",
+      "id": "UUID",
+      "job_id": "UUID | None",
+      "notes": "str | None",
+      "plate": "str",
+      "status": "str",
+      "tenant_id": "UUID",
+      "vehicle_id": "UUID | None"
+    },
+    "rada/install/models.py:Job": {
+      "activated_at": "datetime | None",
+      "created_at": "datetime",
+      "id": "UUID",
+      "imei": "str | None",
+      "plate": "str",
+      "request_id": "UUID",
+      "return_reason": "str | None",
+      "returned_at": "datetime | None",
+      "scheduled_for": "datetime",
+      "started_at": "datetime | None",
+      "status": "str",
+      "technician_id": "UUID",
+      "tenant_id": "UUID",
+      "vehicle_id": "UUID | None"
+    },
+    "rada/install/models.py:JobCheck": {
+      "at": "datetime",
+      "by_user": "UUID | None",
+      "id": "UUID",
+      "job_id": "UUID",
+      "kind": "str",
+      "result": "str",
+      "value": "dict[str, Any] | None"
+    },
+    "rada/install/models.py:JobDeviceStatus": {
+      "at": "datetime",
+      "attested_at": "datetime | None",
+      "attested_iccid": "str | None",
+      "gps_started_at": "datetime | None",
+      "ignition": "int | None",
+      "ignition_started_at": "datetime | None",
+      "imei": "str",
+      "last_seen": "datetime | None",
+      "lat": "float | None",
+      "lon": "float | None",
+      "online": "bool",
+      "power_started_at": "datetime | None",
+      "quarantined": "bool",
+      "received_at": "datetime | None",
+      "sats": "int | None",
+      "sim_iccid": "str | None",
+      "sim_started_at": "datetime | None",
+      "time": "datetime | None",
+      "voltage_mv": "int | None"
+    },
+    "rada/install/models.py:JobFilter": {
+      "limit": "int | None",
+      "since": "datetime | None",
+      "status": "JobStatus | None",
+      "technician_id": "UUID | None",
+      "until": "datetime | None"
+    },
+    "rada/install/models.py:JobPhoto": {
+      "at": "datetime",
+      "bytes": "int",
+      "content_type": "str",
+      "id": "UUID",
+      "job_id": "UUID",
+      "kind": "str",
+      "sha256": "str",
+      "storage_key": "str"
+    },
+    "rada/install/models.py:Photo": {
+      "bytes": "int",
+      "content_type": "Literal['image/jpeg', 'image/png']",
+      "kind": "PhotoKind",
+      "sha256": "str",
+      "storage_key": "str"
+    },
+    "rada/install/models.py:RequestFilter": {
+      "limit": "int | None",
+      "status": "RequestStatus | None"
+    },
+    "rada/install/models.py:Technician": {
+      "active": "bool",
+      "created_at": "datetime",
+      "employer": "str",
+      "fleets_allowed": "list[UUID] | None",
+      "has_device": "bool",
+      "name": "str | None",
+      "phone": "str | None",
+      "role": "str | None",
+      "user_id": "UUID"
+    },
+    "rada/payments/models.py:CashHandin": {
+      "amount_cents": "int",
+      "by_user": "UUID | None",
+      "id": "UUID",
+      "note": "str | None",
+      "operating_day": "date",
+      "plate": "str",
+      "tenant_id": "UUID",
+      "updated_at": "datetime",
+      "vehicle_id": "UUID",
+      "version": "int"
+    },
+    "rada/payments/models.py:Hesabu": {
+      "cash_cents": "int",
+      "expected_cents": "int",
+      "mpesa_cents": "int",
+      "plate": "str",
+      "trips": "int",
+      "variance_cents": "int",
+      "vehicle_id": "UUID"
+    },
+    "rada/payments/models.py:InboxRun": {
+      "duplicates": "int",
+      "matched": "int",
+      "pending": "int",
+      "rejected": "int",
+      "unmatched": "int"
+    },
+    "rada/payments/models.py:Invariant": {
+      "detail": "dict[str, Any]",
+      "name": "str",
+      "ok": "bool"
+    },
+    "rada/payments/models.py:Payment": {
+      "account_ref": "str | None",
+      "amount_cents": "int",
+      "created_at": "datetime",
+      "id": "UUID",
+      "operating_day": "date",
+      "payer_masked": "str | None",
+      "plate": "str | None",
+      "reason": "str | None",
+      "shortcode": "str | None",
+      "source": "str",
+      "state": "str",
+      "tenant_id": "UUID | None",
+      "trans_id": "str",
+      "trans_time": "datetime",
+      "trip_id": "UUID | None",
+      "vehicle_id": "UUID | None"
+    },
+    "rada/reports/models.py:ExportCursor": {
+      "started_at": "datetime",
+      "trip_id": "UUID"
+    },
+    "rada/reports/models.py:ExportPage": {
+      "after": "ExportCursor | None",
+      "rows": "tuple[ExportRow, ...]"
+    },
+    "rada/reports/models.py:ExportRow": {
+      "day": "date",
+      "distance_m": "int | None",
+      "duration_s": "int | None",
+      "end_zone": "str | None",
+      "ended_at": "datetime | None",
+      "expected_cents": "int | None",
+      "payments": "int | None",
+      "plate": "str",
+      "start_zone": "str | None",
+      "started_at": "datetime",
+      "taken_cents": "int | None",
+      "trip_id": "UUID"
+    },
+    "rada/reports/models.py:FleetDay": {
+      "cash_cents": "int | None",
+      "cents_per_km": "int | None",
+      "day": "date",
+      "expected_cents": "int | None",
+      "km_m": "int",
+      "km_source": "KmSource | None",
+      "taken_cents": "int | None",
+      "trips": "int",
+      "vehicles": "int"
+    },
+    "rada/reports/models.py:VehicleDay": {
+      "cash_cents": "int | None",
+      "cents_per_km": "int | None",
+      "day": "date",
+      "expected_cents": "int | None",
+      "km_m": "int",
+      "km_source": "KmSource | None",
+      "plate": "str",
+      "taken_cents": "int | None",
+      "trips": "int",
+      "vehicle_id": "UUID"
+    },
+    "rada/reports/models.py:VehicleDaysPage": {
+      "after_plate": "str | None",
+      "rows": "tuple[VehicleDay, ...]"
+    },
+    "rada/trips/models.py:Applied": {
+      "cursor_time": "datetime | None",
+      "events_written": "int",
+      "trips_written": "int"
+    },
+    "rada/trips/models.py:EngineState": {
+      "cursor_seq": "int | None",
+      "cursor_time": "datetime | None",
+      "engine_version": "int",
+      "live_trip": "dict[str, Any] | None",
+      "state": "dict[str, Any]"
+    },
+    "rada/trips/models.py:EngineWork": {
+      "after": "datetime",
+      "imei": "str",
+      "tenant_id": "UUID",
+      "until": "datetime | None",
+      "vehicle_id": "UUID"
+    },
+    "rada/trips/models.py:Expected": {
+      "hour_band": "int",
+      "median_cents": "int",
+      "n": "int"
+    },
+    "rada/trips/models.py:Refreshed": {
+      "cells": "int",
+      "stamped": "int"
+    },
+    "rada/trips/models.py:Trip": {
+      "close_reason": "str | None",
+      "distance_m": "int",
+      "duration_s": "int",
+      "end_zone": "str | None",
+      "ended_at": "datetime | None",
+      "engine_version": "int",
+      "expected_cents": "int | None",
+      "far_point": "dict[str, Any] | None",
+      "id": "UUID",
+      "imei": "str | None",
+      "max_speed": "int",
+      "plate": "str",
+      "route_key": "str",
+      "stale_close": "bool",
+      "start_zone": "str | None",
+      "started_at": "datetime",
+      "status": "str",
+      "stops": "int",
+      "taken_cents": "int | None",
+      "tenant_id": "UUID",
+      "vehicle_id": "UUID",
+      "via": "list[str] | None",
+      "zone_set_version": "int | None"
+    }
+  },
+  "routes": [
+    {
+      "method": "POST",
+      "path": "/auth/otp/send",
+      "request": "OtpSendIn",
+      "response": "AcceptedOut",
+      "source": "rada/api/security/routers/auth.py",
+      "status": "202"
+    },
+    {
+      "method": "POST",
+      "path": "/auth/otp/verify",
+      "request": "OtpVerifyIn",
+      "response": "TokenPairOut",
+      "source": "rada/api/security/routers/auth.py",
+      "status": "200"
+    },
+    {
+      "method": "POST",
+      "path": "/auth/pin/lockout",
+      "request": "PinLockoutIn",
+      "response": null,
+      "source": "rada/api/security/routers/auth.py",
+      "status": "204"
+    },
+    {
+      "method": "POST",
+      "path": "/auth/refresh",
+      "request": "RefreshIn",
+      "response": "TokenPairOut",
+      "source": "rada/api/security/routers/auth.py",
+      "status": "200"
+    },
+    {
+      "method": "POST",
+      "path": "/auth/staff/login",
+      "request": "StaffLoginIn",
+      "response": "PendingLoginOut",
+      "source": "rada/api/security/routers/auth.py",
+      "status": "200"
+    },
+    {
+      "method": "POST",
+      "path": "/auth/staff/totp",
+      "request": "StaffTotpIn",
+      "response": "TokenPairOut",
+      "source": "rada/api/security/routers/auth.py",
+      "status": "200"
+    },
+    {
+      "method": "POST",
+      "path": "/auth/step-up",
+      "request": "StepUpIn",
+      "response": "StepUpOut",
+      "source": "rada/api/security/routers/auth.py",
+      "status": "200"
+    },
+    {
+      "method": "POST",
+      "path": "/auth/step-up/send",
+      "request": null,
+      "response": "AcceptedOut",
+      "source": "rada/api/security/routers/auth.py",
+      "status": "202"
+    },
+    {
+      "method": "POST",
+      "path": "/devices/register",
+      "request": "DeviceRegisterIn",
+      "response": "DeviceOut",
+      "source": "rada/api/security/routers/auth.py",
+      "status": "200"
+    },
+    {
+      "method": "GET",
+      "path": "/me",
+      "request": null,
+      "response": "MeOut",
+      "source": "rada/api/security/routers/sessions.py",
+      "status": "200"
+    },
+    {
+      "method": "DELETE",
+      "path": "/sessions",
+      "request": null,
+      "response": null,
+      "source": "rada/api/security/routers/sessions.py",
+      "status": "204"
+    },
+    {
+      "method": "GET",
+      "path": "/sessions",
+      "request": null,
+      "response": "SessionsOut",
+      "source": "rada/api/security/routers/sessions.py",
+      "status": "200"
+    },
+    {
+      "method": "DELETE",
+      "path": "/sessions/{session_id}",
+      "request": null,
+      "response": null,
+      "source": "rada/api/security/routers/sessions.py",
+      "status": "204"
+    },
+    {
+      "method": "POST",
+      "path": "/support-grants",
+      "request": null,
+      "response": "SupportGrantOut",
+      "source": "rada/api/security/routers/sessions.py",
+      "status": "200"
+    },
+    {
+      "method": "DELETE",
+      "path": "/support-grants/current",
+      "request": null,
+      "response": null,
+      "source": "rada/api/security/routers/sessions.py",
+      "status": "204"
+    }
+  ],
+  "sources": {
+    "db/procs/install/120_job_activate.sql": "ec21c02f5d2ebafa1c1780d96c2beb7d7d8087d9ee2888db4af3b470a133a6f4",
+    "rada/alerts/models.py": "f34acc04c466e53324522a7310ed27851ee6538ee6c1a31ca179f36531831050",
+    "rada/api/security/deps.py": "79ac49135f9f4f0aba055cd1723afd3504422ed755a27b8a0f86aaaf92759de9",
+    "rada/api/security/errors.py": "090f9835ecafe710faa169530ad24b2f84898493de3c502e3535506f6cd4a871",
+    "rada/api/security/models.py": "f97ecd7f72e88b4aeb783cd722337392c140fdbf7955c164a3072421a5e5dd14",
+    "rada/api/security/routers/auth.py": "77ddb6c2987c71d759a048d5e0adf6e7a2bbec64f0b94e898addd299cb32040a",
+    "rada/api/security/routers/sessions.py": "0edb0b4b5c63b0f5299aedfe915245dc3987e4f8001dae449760a5709d115a84",
+    "rada/billing/models.py": "ed450db0a6e1b9503855d156f3f3fe329dc1645653525fcc869c6dc9ba6e2670",
+    "rada/devices/admin.py": "74f19c941d039d907837e8c4239659ed8cca854987e0eaaf882d2282d2dcad84",
+    "rada/fleet/models.py": "b260414d3f63288ffa7ec52418f0718a36b9d9313fdf07fe484f03429b86bcf6",
+    "rada/identity/actor.py": "fa5fd3f850d8ac0a1ef2e456bcb3988020aeb4cfaa1ecdd0a0d16ef7dcf5ad92",
+    "rada/identity/devices.py": "7b573fce20e6062340df0a335d6487dfe49eb32cb0e74f9e39d7b82747d1cc22",
+    "rada/identity/policy.py": "594e5981be9d7f1deca14f9b7997f2bef53ba2c7524a65fd4df62542becbbbfc",
+    "rada/identity/service.py": "9d4f601089fe91f8314a06ff88377b2071d7a79580c59b75d22fdd876a1e472c",
+    "rada/identity/sessions.py": "c294f15c9d99b7a44872b67e729ddf6550285316b8f01e6cc62718b47fc27ce9",
+    "rada/install/checks.py": "db6840ec3ab1f233f9a923f5d5f932fabd71edf20a0961a350424d17be80cacb",
+    "rada/install/models.py": "6751d623b3b69fd8b4a65299b5f2a420487886452cf154a0c4239ec5f9c35e6c",
+    "rada/payments/models.py": "e36ea95678ce86dea7671c1dfaf4834e0f175182b8ae48b3d5d9dbb0aaed9069",
+    "rada/reports/models.py": "c24fb60d8124a08132cf3130568197a65075b90c53d339bac812952cfd9627bd",
+    "rada/trips/models.py": "325a704ff03f22d6feb9f80056897a0c6ab04a7082f35d3c3727821ae664c971"
+  }
+}

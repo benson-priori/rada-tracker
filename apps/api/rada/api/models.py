@@ -1,0 +1,242 @@
+"""Request and response shapes of the staff onboarding, team and report routes. Requests forbid unknown fields, so a
+caller cannot set what the route does not name; responses carry no hash, secret or token."""
+
+from datetime import date, datetime
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import Field
+
+from rada.api.security.models import Email, Name, PhoneE164, Plate, ResponseModel, StrictModel
+from rada.identity.delivery import Outcome
+from rada.identity.store import Invite
+from rada.identity.users import User, UserKind, UserStatus
+from rada.reports.models import FleetDay, KmSource, VehicleDay, VehicleDaysPage
+from rada.tenancy.models import Member, MemberRole, Tenant, TenantKind, TenantStatus
+
+Scope = Annotated[list[Plate], Field(min_length=1, max_length=500)]
+"""A vehicle scope names at least one plate; null means every vehicle."""
+
+
+class UserCreateIn(StrictModel):
+    kind: UserKind
+    phone: PhoneE164 | None = None
+    email: Email | None = None
+    name: Name
+    role: Annotated[str, Field(min_length=1, max_length=40)] | None = None
+
+
+class UserStatusIn(StrictModel):
+    status: UserStatus
+
+
+class UserOut(ResponseModel):
+    id: UUID
+    kind: UserKind
+    phone: str | None
+    email: str | None
+    name: str | None
+    role: str | None
+    status: UserStatus
+    cooling_until: datetime | None
+    has_password: bool
+    has_totp: bool
+    created_at: datetime
+
+    @classmethod
+    def of(cls, u: User) -> "UserOut":
+        return cls(
+            id=u.id,
+            kind=u.kind,
+            phone=u.phone,
+            email=u.email,
+            name=u.name,
+            role=u.role,
+            status=u.status,
+            cooling_until=u.cooling_until,
+            has_password=u.has_password,
+            has_totp=u.has_totp,
+            created_at=u.created_at,
+        )
+
+
+class UsersOut(ResponseModel):
+    items: list[UserOut]
+
+
+class FleetCreateIn(StrictModel):
+    kind: TenantKind
+    name: Annotated[str, Field(min_length=1, max_length=120)]
+    owner_user_id: UUID
+
+
+class FleetStatusIn(StrictModel):
+    status: TenantStatus
+
+
+class FleetOut(ResponseModel):
+    id: UUID
+    kind: TenantKind
+    name: str
+    status: TenantStatus
+    owner_user_id: UUID
+    created_at: datetime
+
+    @classmethod
+    def of(cls, t: Tenant) -> "FleetOut":
+        return cls(
+            id=t.id, kind=t.kind, name=t.name, status=t.status, owner_user_id=t.owner_user_id, created_at=t.created_at
+        )
+
+
+class FleetsOut(ResponseModel):
+    items: list[FleetOut]
+
+
+class MemberSetIn(StrictModel):
+    """Both fields are required, so leaving one out never resets it: send the scope as it should be after the call."""
+
+    role: MemberRole
+    vehicle_scope: Scope | None
+
+
+class MemberOut(ResponseModel):
+    user_id: UUID
+    role: str
+    vehicle_scope: list[str] | None
+    name: str | None
+    phone: str | None
+    since: datetime
+
+    @classmethod
+    def of(cls, m: Member, *, phone: bool) -> "MemberOut":
+        """`phone` only for those who manage the team: a viewer sees who is in it, not their numbers."""
+        return cls(
+            user_id=m.user_id,
+            role=m.role,
+            vehicle_scope=m.vehicle_scope,
+            name=m.name,
+            phone=m.phone if phone else None,
+            since=m.since,
+        )
+
+
+class MembersOut(ResponseModel):
+    items: list[MemberOut]
+
+
+class InviteIn(StrictModel):
+    phone: PhoneE164
+    role: MemberRole
+    vehicle_scope: Scope | None = None
+
+
+class InviteOut(ResponseModel):
+    id: UUID
+    phone: str
+    role: str
+    vehicle_scope: list[str] | None
+    invited_by: UUID
+    expires_at: datetime
+    created_at: datetime
+
+    @classmethod
+    def of(cls, i: Invite) -> "InviteOut":
+        return cls(
+            id=i.id,
+            phone=i.phone,
+            role=i.role,
+            vehicle_scope=i.vehicle_scope,
+            invited_by=i.invited_by,
+            expires_at=i.expires_at,
+            created_at=i.created_at,
+        )
+
+
+class InvitesOut(ResponseModel):
+    items: list[InviteOut]
+
+
+class InviteSentOut(ResponseModel):
+    """`sms` is how the invite SMS went. `pending` means it is still on its way: look again before inviting the
+    number again. Anything else but `sent` means the owner should invite the number again."""
+
+    invite: InviteOut
+    sms: Outcome | Literal["pending"]
+
+
+class InviteAcceptIn(StrictModel):
+    """Any text up to 64 characters: a malformed token gets the same 404 as an unknown one."""
+
+    token: Annotated[str, Field(min_length=1, max_length=64)]
+
+
+class FleetDayOut(ResponseModel):
+    """The money fields are null, never 0, when the member may not see money."""
+
+    day: date
+    vehicles: int
+    trips: int
+    km_m: int
+    km_source: KmSource | None
+    expected_cents: int | None
+    taken_cents: int | None
+    cash_cents: int | None
+    cents_per_km: int | None
+
+    @classmethod
+    def of(cls, d: FleetDay) -> "FleetDayOut":
+        return cls(
+            day=d.day,
+            vehicles=d.vehicles,
+            trips=d.trips,
+            km_m=d.km_m,
+            km_source=d.km_source,
+            expected_cents=d.expected_cents,
+            taken_cents=d.taken_cents,
+            cash_cents=d.cash_cents,
+            cents_per_km=d.cents_per_km,
+        )
+
+
+class FleetDaysOut(ResponseModel):
+    items: list[FleetDayOut]
+
+
+class VehicleDayOut(ResponseModel):
+    vehicle_id: UUID
+    plate: str
+    day: date
+    trips: int
+    km_m: int
+    km_source: KmSource | None
+    expected_cents: int | None
+    taken_cents: int | None
+    cash_cents: int | None
+    cents_per_km: int | None
+
+    @classmethod
+    def of(cls, d: VehicleDay) -> "VehicleDayOut":
+        return cls(
+            vehicle_id=d.vehicle_id,
+            plate=d.plate,
+            day=d.day,
+            trips=d.trips,
+            km_m=d.km_m,
+            km_source=d.km_source,
+            expected_cents=d.expected_cents,
+            taken_cents=d.taken_cents,
+            cash_cents=d.cash_cents,
+            cents_per_km=d.cents_per_km,
+        )
+
+
+class VehicleDaysOut(ResponseModel):
+    """One row per vehicle per day, by plate then day. Pass `after_plate` back for the next page; null on the last."""
+
+    items: list[VehicleDayOut]
+    after_plate: str | None
+
+    @classmethod
+    def of(cls, page: VehicleDaysPage) -> "VehicleDaysOut":
+        return cls(items=[VehicleDayOut.of(r) for r in page.rows], after_plate=page.after_plate)

@@ -1,0 +1,50 @@
+title = "Rada secret scanning"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "rada-daraja-credential"
+description = "Safaricom Daraja consumer key, consumer secret or passkey"
+regex = '''(?i)(daraja|mpesa|safaricom)[a-z0-9_]*(key|secret|passkey)['"]?\s*[=:]\s*['"]?[A-Za-z0-9+/=]{16,}'''
+
+[[rules]]
+id = "rada-africastalking-key"
+description = "Africa's Talking API key"
+regex = '''(?i)(africastalking|africas_talking|at_api)[a-z0-9_]*key['"]?\s*[=:]\s*['"]?[A-Za-z0-9]{32,}'''
+
+[[rules]]
+id = "rada-env-secret"
+description = "RADA_* secret setting with a literal value"
+regex = '''RADA_[A-Z0-9_]*(SECRET|TOKEN|PASSWORD|PASSKEY|APIKEY|API_KEY|CREDENTIAL|PEPPER|_KEY)\s*=\s*['"]?[^\s'"]{8,}'''
+
+[[rules]]
+id = "rada-postgres-dsn-with-password"
+description = "Postgres DSN carrying a password"
+regex = '''postgres(ql)?://[^:\s/]+:[^@\s]{4,}@[^\s'"]+'''
+
+[[rules]]
+id = "rada-session-token"
+description = "Rada opaque session, refresh, login or device token"
+regex = '''rada_(at|rt|lt|ds|su)_[A-Za-z0-9_-]{40,}'''
+
+[[rules]]
+id = "rada-sentry-dsn"
+description = "Sentry DSN with a key"
+regex = '''https://[0-9a-f]{16,}@[a-z0-9.-]+\.ingest(\.[a-z]{2})?\.sentry\.io/[0-9]+'''
+
+[[rules]]
+id = "rada-digitalocean-token"
+description = "DigitalOcean API token"
+regex = '''dop_v1_[0-9a-f]{64}'''
+
+[allowlist]
+paths = [
+  '''apps/api/db/tests/lib/pgtap\.sql''',
+  '''what-to-build/.*\.html''',
+  '''\.gitleaks\.toml''',
+]
+regexes = [
+  '''postgresql://postgres@127\.0\.0\.1''',
+  '''postgresql://rada_(listener|api|worker)@127\.0\.0\.1''',
+]

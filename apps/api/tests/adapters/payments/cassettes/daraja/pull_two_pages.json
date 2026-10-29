@@ -1,0 +1,117 @@
+{
+  "recorded_at": "2026-10-26",
+  "source": "handwritten-from-docs",
+  "docs": "Daraja Pull Transactions (community mirror of the Daraja docs; the nested Response list and the 1001 body with RequestID follow an SDK's sandbox captures)",
+  "note": "a page of three rows (two good, one with no transaction id), then an empty page; the query is a POST with Nairobi wall-clock times",
+  "interactions": [
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://sandbox.safaricom.co.ke/oauth/v1/generate",
+        "query": {
+          "grant_type": "client_credentials"
+        },
+        "headers_present": [
+          "Authorization",
+          "Accept"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "access_token": "handwritten-token-not-real",
+          "expires_in": "3599"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://sandbox.safaricom.co.ke/pulltransactions/v1/query",
+        "json": {
+          "ShortCode": "600986",
+          "StartDate": "2026-10-16 13:00:00",
+          "EndDate": "2026-10-16 15:00:00",
+          "OffSetValue": "0"
+        },
+        "headers_present": [
+          "Authorization"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "ResponseRefID": "26178-42530161-2",
+          "ResponseCode": "1000",
+          "ResponseMessage": "Success",
+          "Response": [
+            [
+              {
+                "transactionId": "RKJ3HD7Q0P",
+                "trxDate": "2026-10-16T11:05:09Z",
+                "msisdn": 722000000,
+                "sender": "UAT2",
+                "transactiontype": "c2b-pay-bill-debit",
+                "billreference": "482918",
+                "amount": "1500.00",
+                "organizationname": "Daraja Pull API Test"
+              },
+              {
+                "transactionId": "rkj3hd7q1a",
+                "trxDate": "2026-10-16 14:10:00",
+                "msisdn": 722000000,
+                "sender": "UAT2",
+                "transactiontype": "C2B-Pay-Bill-Debit",
+                "billreference": 707074,
+                "amount": 250000,
+                "organizationname": "Daraja Pull API Test"
+              },
+              {
+                "transactionId": "",
+                "trxDate": "2026-10-16T11:30:00Z",
+                "msisdn": 722000000,
+                "sender": "UAT2",
+                "transactiontype": "c2b-pay-bill-debit",
+                "billreference": "482918",
+                "amount": "10.00",
+                "organizationname": "Daraja Pull API Test"
+              }
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "POST",
+        "url": "https://sandbox.safaricom.co.ke/pulltransactions/v1/query",
+        "json": {
+          "ShortCode": "600986",
+          "StartDate": "2026-10-16 13:00:00",
+          "EndDate": "2026-10-16 15:00:00",
+          "OffSetValue": "3"
+        },
+        "headers_present": [
+          "Authorization"
+        ]
+      },
+      "response": {
+        "status": 200,
+        "headers": {
+          "content-type": "application/json"
+        },
+        "json": {
+          "RequestID": "f9e9-41a5-8783-2ee591b46cc741228",
+          "ResponseCode": "1001",
+          "ResponseMessage": "No records found or Organization Name not available"
+        }
+      }
+    }
+  ]
+}

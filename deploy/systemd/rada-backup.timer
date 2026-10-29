@@ -1,0 +1,11 @@
+[Unit]
+Description=Nightly Rada backup at 03:30 Nairobi (00:30 UTC), after the operating-day rollover
+
+[Timer]
+OnCalendar=*-*-* 00:30:00 UTC
+RandomizedDelaySec=10min
+Persistent=true
+Unit=rada-backup.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,22 @@
+import type { Metadata } from "next";
+import type { ReactNode } from "react";
+import "@rada/ui-web/styles.css";
+export const metadata: Metadata = {
+  title: "Rada Fleet",
+  description: "Vehicle tracking and revenue assurance for your fleet.",
+  robots: {
+    index: false,
+    follow: false
+  }
+};
+export default function Layout({
+  children
+}: {
+  children: ReactNode;
+}) {
+  return <html lang="en-KE">
+  <body>
+    {children}
+  </body>
+</html>;
+}

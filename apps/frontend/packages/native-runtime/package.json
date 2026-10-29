@@ -1,0 +1,21 @@
+{
+  "name": "@rada/native-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.tsx"
+  },
+  "dependencies": {
+    "@rada/api-client": "*",
+    "@rada/contracts": "*",
+    "@rada/demo-data": "*",
+    "expo-secure-store": "~58.0.2",
+    "zod": "^4.1.0"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0",
+    "react-native": ">=0.80.0",
+    "expo": "^58.0.0"
+  }
+}

@@ -1,0 +1,105 @@
+import { z } from "zod";
+export const Uuid = z.string().uuid();
+export const IsoDateTime = z.string().datetime({
+  offset: true
+});
+export const MinorUnits = z.number().int().safe().min(0).max(10 ** 13);
+export const PhoneE164 = z.string().regex(/^\+[1-9]\d{7,14}$/);
+export const VerificationCode = z.string().regex(/^\d{6}$/);
+export const OtpSendInputSchema = z.object({
+  phone: PhoneE164
+}).strict();
+export const WebOtpInputSchema = z.object({
+  phone: PhoneE164,
+  code: VerificationCode
+}).strict();
+export const OtpVerifyInputSchema = z.object({
+  phone: PhoneE164,
+  code: VerificationCode,
+  client: z.enum(["web", "mobile"]),
+  trusted: z.literal(false),
+  device_id: Uuid.optional(),
+  device_secret: z.string().regex(/^rada_ds_[A-Za-z0-9_-]{43}$/).optional()
+}).strict().refine(value => value.client !== "mobile" || Boolean(value.device_id && value.device_secret), {
+  message: "A mobile login requires enrolled device credentials"
+});
+export const StaffLoginInputSchema = z.object({
+  email: z.string().email().max(254),
+  password: z.string().min(1).max(128)
+}).strict();
+export const StaffCodeInputSchema = z.object({
+  code: VerificationCode
+}).strict();
+export const StaffTotpInputSchema = z.object({
+  login_token: z.string().regex(/^rada_lt_[A-Za-z0-9_-]{43}$/),
+  code: VerificationCode
+}).strict();
+export const AcceptedSchema = z.object({
+  status: z.literal("sent_if_registered")
+});
+export const TokenPairSchema = z.object({
+  access_token: z.string().regex(/^rada_at_[A-Za-z0-9_-]{43}$/),
+  refresh_token: z.string().regex(/^rada_rt_[A-Za-z0-9_-]{43}$/),
+  token_type: z.literal("Bearer"),
+  expires_in: z.number().int().positive().max(3600),
+  session_id: Uuid,
+  kind: z.enum(["web", "mobile", "staff"]),
+  new_device: z.boolean()
+});
+export const PendingStaffLoginSchema = z.object({
+  login_token: z.string().regex(/^rada_lt_[A-Za-z0-9_-]{43}$/),
+  expires_in: z.number().int().positive().max(600),
+  totp_required: z.literal(true)
+});
+export const MeSchema = z.object({
+  user_id: Uuid,
+  kind: z.enum(["owner_user", "technician", "staff", "support_grant"]),
+  role: z.string().max(80).nullable(),
+  tenant_id: Uuid.nullable(),
+  memberships: z.array(z.object({
+    tenant_id: Uuid,
+    role: z.string().max(80),
+    vehicle_scope: z.array(z.string().max(12)).nullable()
+  })),
+  permissions: z.array(z.string().max(80)),
+  stepped_up_until: IsoDateTime.nullable(),
+  cooling_until: IsoDateTime.nullable(),
+  device_id: Uuid.nullable()
+});
+export const SessionTokensSchema = z.object({
+  version: z.literal(1),
+  pair: TokenPairSchema,
+  accessExpiresAt: z.number().int().positive(),
+  locked: z.boolean().optional()
+});
+export const DeviceCredentialsSchema = z.object({
+  phone: PhoneE164,
+  device_id: Uuid,
+  device_secret: z.string().regex(/^rada_ds_[A-Za-z0-9_-]{43}$/),
+  status: z.enum(["active", "pending"])
+});
+export type DeviceCredentials = z.infer<typeof DeviceCredentialsSchema>;
+export const SessionInfoSchema = z.object({
+  session_id: Uuid,
+  kind: z.string(),
+  device_id: Uuid.nullable(),
+  device_name: z.string().nullable(),
+  created_at: IsoDateTime,
+  last_seen: IsoDateTime,
+  trusted_until: IsoDateTime.nullable(),
+  user_agent: z.string().nullable(),
+  current: z.boolean()
+});
+export const SessionsSchema = z.object({
+  items: z.array(SessionInfoSchema)
+});
+export type Me = z.infer<typeof MeSchema>;
+export type TokenPair = z.infer<typeof TokenPairSchema>;
+export type PendingStaffLogin = z.infer<typeof PendingStaffLoginSchema>;
+export type SessionTokens = z.infer<typeof SessionTokensSchema>;
+export function pageSchema<T extends z.ZodType>(item: T) {
+  return z.object({
+    items: z.array(item).max(200),
+    next_cursor: z.string().max(1000).nullable()
+  });
+}

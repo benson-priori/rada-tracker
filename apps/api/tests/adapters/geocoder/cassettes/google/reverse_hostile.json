@@ -1,0 +1,42 @@
+{
+  "recorded_at": "2026-10-16",
+  "source": "handwritten-from-docs",
+  "docs": "https://developers.google.com/maps/documentation/geocoding/requests-reverse-geocoding",
+  "note": "A place name carrying line breaks, a bidirectional override, a null character and padding past the 80-character cap; the port must clean it before it reaches an owner SMS.",
+  "interactions": [
+    {
+      "request": {
+        "method": "GET",
+        "url": "https://maps.googleapis.com/maps/api/geocode/json",
+        "query": {
+          "latlng": "-1.286389,36.817223",
+          "result_type": "bus_station|transit_station|route|neighborhood|sublocality|locality|point_of_interest|establishment",
+          "language": "en",
+          "key": "<scrubbed>"
+        }
+      },
+      "response": {
+        "status": 200,
+        "headers": {"content-type": "application/json"},
+        "json": {
+          "results": [
+            {
+              "address_components": [
+                {
+                  "long_name": "Kencom\r\n\tStage \u202e \u0000  spaced   out xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+                  "short_name": "Kencom",
+                  "types": ["bus_station", "establishment", "point_of_interest", "transit_station"]
+                }
+              ],
+              "formatted_address": "Kencom Stage, Moi Avenue, Nairobi, Kenya",
+              "geometry": {"location": {"lat": -1.286389, "lng": 36.817223}, "location_type": "ROOFTOP"},
+              "place_id": "ChIJ_handwritten_hostile",
+              "types": ["bus_station", "establishment", "point_of_interest", "transit_station"]
+            }
+          ],
+          "status": "OK"
+        }
+      }
+    }
+  ]
+}

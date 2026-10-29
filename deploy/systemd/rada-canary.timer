@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the Rada canary every five minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=5min
+AccuracySec=30s
+Unit=rada-canary.service
+
+[Install]
+WantedBy=timers.target

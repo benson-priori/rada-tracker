@@ -1,0 +1,35 @@
+{
+  "recorded_on": "2026-10-27",
+  "files": [
+    {
+      "filename": "frontend.zip",
+      "bytes": 46893,
+      "sha256": "97a53ff127585ba3506b1c8b6b4eaad9887e7f766a5b8f56911fbfb58e3af207"
+    },
+    {
+      "filename": "api.zip",
+      "bytes": 4357147,
+      "sha256": "ae7b0d2fb88a11c40e1991b66bb96a38713c46410b45c519389e805223d85126"
+    },
+    {
+      "filename": "rada-owner-web(1).html",
+      "bytes": 188628,
+      "sha256": "4e6acbcb424fc4aa1778c78afba039fbbb9ed1ef223cccc63f18f551d3690484"
+    },
+    {
+      "filename": "rada-owner-mobile(1).html",
+      "bytes": 185423,
+      "sha256": "7eb90989c5a70b11e1483fa1d6e2ecf7c24e5646886317c6d26f059b36ebd60d"
+    },
+    {
+      "filename": "rada-office(1).html",
+      "bytes": 175542,
+      "sha256": "c26423ce8d8c12a4a07dd58d0a1ad851e59fc2307f3d0ee0c0d8b3b08c791111"
+    },
+    {
+      "filename": "rada-fundi(1).html",
+      "bytes": 95055,
+      "sha256": "8aa2adf5fef6ecf978abd64144239e34594da667afacc1a04a4650c6b97e32f6"
+    }
+  ]
+}

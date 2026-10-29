@@ -1,0 +1,25 @@
+[Unit]
+Description=Rada nightly logical dump, encrypted and uploaded to Spaces
+After=network-online.target nftables.service dnsmasq.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/rada/env
+WorkingDirectory=/opt/rada/current
+ExecStart=/opt/rada/current/.venv/bin/radactl ops backup
+User=rada
+Group=rada
+UMask=0077
+ReadWritePaths=/var/backups/rada
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+CapabilityBoundingSet=
+MemoryMax=512M
+TimeoutStartSec=2h

@@ -1,0 +1,25 @@
+[Unit]
+Description=Rada SMS budget check: OTP's share of today's budget, read as rada_worker, pinged to healthchecks
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/rada/env
+WorkingDirectory=/opt/rada/current
+ExecStart=/opt/rada/current/.venv/bin/radactl ops sms-budget
+SuccessExitStatus=2
+User=rada
+Group=rada
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+MemoryMax=128M
+TimeoutStartSec=60
