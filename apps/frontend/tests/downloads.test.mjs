@@ -130,7 +130,9 @@ test("UTF-8 codepoints and BOM split across response chunks stay intact", async 
   const bytes = new TextEncoder().encode(csv);
   const body = new ReadableStream({
     start(controller) {
-      for (const byte of bytes) {controller.enqueue(new Uint8Array([byte]));}
+      for (const byte of bytes) {
+        controller.enqueue(new Uint8Array([byte]));
+      }
       controller.close();
     },
   });
@@ -150,8 +152,11 @@ test("a response interrupted after its first chunk returns no partial file", asy
   let reads = 0;
   const body = new ReadableStream({
     pull(controller) {
-      if (reads++ === 0) {controller.enqueue(new TextEncoder().encode("Day,Plate\r\n"));}
-      else {controller.error(new Error("connection interrupted"));}
+      if (reads++ === 0) {
+        controller.enqueue(new TextEncoder().encode("Day,Plate\r\n"));
+      } else {
+        controller.error(new Error("connection interrupted"));
+      }
     },
   });
   await assert.rejects(
