@@ -6,6 +6,11 @@ supply-chain and automation tests. A failure, cancellation, skipped job or missi
 result blocks promotion and appears in the job summary. The security checks remain
 required.
 
+The secret-scanning job has repository contents and pull request **read** permissions
+so Gitleaks can enumerate PR commits. It receives no write permission. Push scans
+do not exercise that API call, so both push and PR runs must be checked before
+delivery.
+
 When all jobs pass, the monitor checks that the tested commit is still the branch
 head. It preserves `develop` if present, or creates it from the current `main` if
 absent. It then opens one PR from `feat/frontend` into `develop`, or links the
