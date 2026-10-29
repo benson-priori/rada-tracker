@@ -11,6 +11,7 @@ export interface OperationDefinition {
   path: string;
   confirmed: boolean;
   operationId?: string;
+  responseType?: "csv";
 }
 
 /** Confirmed means the HTTP route exists in the supplied backend snapshot. */
@@ -245,6 +246,13 @@ export const operations: readonly OperationDefinition[] = (
     ...bindings,
     { key: "profile", method: "GET", path: "/me/profile", confirmed: true },
     { key: "vehicleDays", method: "GET", path: "/reports/vehicle-days", confirmed: true },
+    {
+      key: "tripExport",
+      method: "GET",
+      path: "/reports/trips.csv",
+      confirmed: true,
+      responseType: "csv",
+    },
     { key: "rejectedDevices", method: "GET", path: "/staff/devices/rejected", confirmed: true },
     {
       key: "deviceCommands",
@@ -304,9 +312,26 @@ export function matchOperation(method: string, path: string): OperationDefinitio
     (item) =>
       item.method === method &&
       new RegExp(
-        `^${item.path.replace(/\{([a-zA-Z]+)\}/g, (_, key: string) => parameter(key))}$`,
+        `^${item.path
+          .split(/(\{[a-zA-Z]+\})/g)
+          .map((part) => {
+            const key = /^\{([a-zA-Z]+)\}$/.exec(part)?.[1];
+
+            return key ? parameter(key) : part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+          })
+          .join("")}$`,
       ).test(path),
   );
+}
+
+export function tripExportQuery(to: string, days: number) {
+  return generated.apiQueries.trips_csv_reports_trips_csv_get.required().parse({ to, days });
+}
+
+export function tripExportFilename(to: string, days: number): string {
+  const query = tripExportQuery(to, days);
+
+  return `trips-${query.to}-${query.days}d.csv`;
 }
 
 export function validateMutationBody(operation: OperationDefinition, body: unknown): unknown {

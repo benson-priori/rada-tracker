@@ -12,6 +12,50 @@ const { AuthApi, SessionManager } = await load("packages/api-client/src/index.ts
 const { createDemoTransport, demoActor } = await load("packages/demo-data/src/index.ts");
 const { createOwnerServices } = await load("apps/web/owner/src/services.ts");
 const { createOfficeServices } = await load("apps/web/office/src/services.ts");
+
+test("trip exports use generated bounds and a deterministic safe filename", async () => {
+  const calls = [];
+  const csv = "\ufeffDay,Plate\r\n2026-10-29,KDA 001A\r\n";
+  const owner = createOwnerServices({
+    async request(path, decoder, request) {
+      calls.push({ path, request });
+
+      return decoder.parse(csv);
+    },
+  });
+  const signal = new AbortController().signal;
+  const result = await owner.reports.exportTrips({ to: "2026-10-29", days: 31 }, signal);
+  assert.deepEqual(result, { csv, filename: "trips-2026-10-29-31d.csv" });
+  assert.deepEqual(calls[0], {
+    path: "/reports/trips.csv",
+    request: { query: { to: "2026-10-29", days: 31 }, responseType: "csv", signal },
+  });
+  for (const params of [
+    { to: "2026-02-30", days: 1 },
+    { to: "2026-10-29\r\nX-Test: yes", days: 1 },
+    { to: "2026-10-29", days: 0 },
+    { to: "2026-10-29", days: 32 },
+    { to: "2026-10-29", days: 1.5 },
+  ]) {
+    await assert.rejects(owner.reports.exportTrips(params));
+  }
+  assert.equal(calls.length, 1);
+});
+
+test("the CSV route is literal, read-only, anchored and rejects extra queries", () => {
+  const operation = contracts.matchOperation("GET", "/reports/trips.csv");
+  assert.equal(operation.key, "tripExport");
+  assert.equal(operation.confirmed, true);
+  assert.equal(contracts.matchOperation("GET", "/reports/tripsXcsv"), undefined);
+  assert.equal(contracts.matchOperation("POST", "/reports/trips.csv"), undefined);
+  for (const query of [
+    {},
+    { to: "2026-10-29", days: "32" },
+    { to: "2026-10-29", tenant: "injected" },
+  ]) {
+    assert.throws(() => contracts.validateOperationQuery(operation, query));
+  }
+});
 const { createInstallOperations, installationReadiness } = await load(
   "features/install/src/index.ts",
 );

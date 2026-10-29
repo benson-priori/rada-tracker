@@ -19,17 +19,25 @@ export default defineConfig({
     screenshot: "only-on-failure",
     launchOptions: executablePath ? { executablePath } : {},
   },
-  webServer: ["owner", "office"].map((kind, index) => ({
-    command: `npm run dev:${kind}`,
-    url: `http://127.0.0.1:${3000 + index}`,
-    reuseExistingServer: false,
-    timeout: 120_000,
-    env: {
-      NEXT_PUBLIC_DATA_MODE: "live",
-      RADA_API_BASE_URL: "http://127.0.0.1:18000",
-      RADA_WEB_ORIGIN: `http://127.0.0.1:${3000 + index}`,
-      RADA_SESSION_KEY: randomBytes(32).toString("hex"),
-      NEXT_TELEMETRY_DISABLED: "1",
+  webServer: [
+    ...["owner", "office"].map((kind, index) => ({
+      command: `npm run dev:${kind}`,
+      url: `http://127.0.0.1:${3000 + index}`,
+      reuseExistingServer: false,
+      timeout: 120_000,
+      env: {
+        NEXT_PUBLIC_DATA_MODE: "live",
+        RADA_API_BASE_URL: "http://127.0.0.1:18000",
+        RADA_WEB_ORIGIN: `http://127.0.0.1:${3000 + index}`,
+        RADA_SESSION_KEY: randomBytes(32).toString("hex"),
+        NEXT_TELEMETRY_DISABLED: "1",
+      },
+    })),
+    {
+      command: "node tooling/bff-fixture-server.mjs",
+      url: "http://127.0.0.1:18000/health",
+      reuseExistingServer: false,
+      timeout: 10_000,
     },
-  })),
+  ],
 });

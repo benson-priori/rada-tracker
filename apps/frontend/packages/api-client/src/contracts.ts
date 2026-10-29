@@ -16,6 +16,7 @@ export interface ApiRequest {
   body?: unknown;
   signal?: AbortSignal;
   headers?: Readonly<Record<string, string>>;
+  responseType?: "json" | "csv";
 }
 
 export interface ApiTransport {

@@ -28,7 +28,12 @@ for (const [name, source] of Object.entries(modules)) {
 }
 const result = spawnSync(
   process.execPath,
-  ["--test", "--test-isolation=none", path.join(root, "tests/core.test.mjs")],
+  [
+    "--test",
+    "--test-isolation=none",
+    path.join(root, "tests/core.test.mjs"),
+    path.join(root, "tests/downloads.test.mjs"),
+  ],
   {
     stdio: "inherit",
     env: {

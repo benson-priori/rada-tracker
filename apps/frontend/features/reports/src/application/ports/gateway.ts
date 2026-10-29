@@ -1,6 +1,10 @@
 import type { FleetDayOut, ListParams, Page, VehicleDaysOut } from "@rada/contracts";
 
 export interface ReportsGateway {
+  exportTrips(
+    params: { to: string; days: number },
+    signal?: AbortSignal,
+  ): Promise<{ csv: string; filename: string }>;
   vehicles(
     params: { to: string; days: number; afterPlate?: string },
     signal?: AbortSignal,

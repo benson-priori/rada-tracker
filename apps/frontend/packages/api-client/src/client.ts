@@ -2,6 +2,8 @@ import { parseErrorEnvelope } from "@rada/contracts/errors";
 
 import type { ApiQuery, ApiRequest, ApiTransport, Decoder } from "./contracts";
 
+export const MAX_CSV_BYTES = 8_388_608;
+
 export type FailureOutcome = "rejected" | "unavailable" | "unknown" | "invalid_response";
 
 export class ApiError extends Error {
@@ -55,7 +57,7 @@ export class ApiClient implements ApiTransport {
     }, this.timeoutMs);
     try {
       const headers = new Headers(await this.options.getHeaders?.());
-      headers.set("Accept", "application/json");
+      headers.set("Accept", request.responseType === "csv" ? "text/csv" : "application/json");
       for (const [name, value] of Object.entries(request.headers ?? {})) {
         headers.set(name, value);
       }
@@ -101,7 +103,11 @@ export class ApiClient implements ApiTransport {
 
         return decode(decoder, undefined, requestId);
       }
-      const payload = await readPayload(response, requestId);
+      const payload = await readPayload(
+        response,
+        requestId,
+        response.ok ? request.responseType : "json",
+      );
       if (!response.ok) {
         const error = parseErrorEnvelope(payload)?.error;
         const retry = Number(response.headers.get("retry-after"));
@@ -141,6 +147,7 @@ export class ApiClient implements ApiTransport {
       );
     } finally {
       clearTimeout(timer);
+      controller.abort();
       request.signal?.removeEventListener("abort", cancel);
     }
   }
@@ -154,12 +161,22 @@ function decode<T>(decoder: Decoder<T>, payload: unknown, requestId: string | nu
   }
 }
 
-async function readPayload(response: Response, requestId: string | null): Promise<unknown> {
-  const limit = 2_097_152;
+async function readPayload(
+  response: Response,
+  requestId: string | null,
+  responseType: "json" | "csv" = "json",
+): Promise<unknown> {
+  const limit = responseType === "csv" ? MAX_CSV_BYTES : 2_097_152;
   if (Number(response.headers.get("content-length")) > limit) {
     throw new ApiError(502, "response_too_large", requestId, "invalid_response");
   }
-  if (!(response.headers.get("content-type") ?? "").includes("json")) {
+  const contentType = response.headers.get("content-type") ?? "";
+  const mediaType = contentType.split(";")[0]?.trim().toLowerCase();
+  if (responseType === "csv" ? mediaType !== "text/csv" : !mediaType?.includes("json")) {
+    throw new ApiError(502, "invalid_response", requestId, "invalid_response");
+  }
+  const charset = /(?:^|;)\s*charset\s*=\s*"?([^";\s]+)/i.exec(contentType)?.[1];
+  if (responseType === "csv" && charset && !/^utf-?8$/i.test(charset)) {
     throw new ApiError(502, "invalid_response", requestId, "invalid_response");
   }
   let text: string;
@@ -192,15 +209,26 @@ async function readPayload(response: Response, requestId: string | null): Promis
     try {
       text = new TextDecoder("utf-8", {
         fatal: true,
+        ignoreBOM: responseType === "csv",
       }).decode(bytes);
     } catch {
       throw new ApiError(502, "invalid_response", requestId, "invalid_response");
     }
   } else {
+    if (responseType === "csv") {
+      throw new ApiError(502, "invalid_response", requestId, "invalid_response");
+    }
     text = await response.text();
     if (text.length > limit) {
       throw new ApiError(502, "response_too_large", requestId, "invalid_response");
     }
+  }
+  if (responseType === "csv") {
+    if (!text.length) {
+      throw new ApiError(502, "invalid_response", requestId, "invalid_response");
+    }
+
+    return text;
   }
   try {
     return JSON.parse(text) as unknown;
@@ -265,6 +293,9 @@ function safeReference(value: string | null): string | null {
 }
 
 function errorMessage(status: number, code: string, outcome: FailureOutcome): string {
+  if (code === "response_too_large") {
+    return "This export is too large. Choose a shorter date range and try again.";
+  }
   if (outcome === "unknown") {
     return "The result could not be confirmed. Reload the latest state before trying again.";
   }

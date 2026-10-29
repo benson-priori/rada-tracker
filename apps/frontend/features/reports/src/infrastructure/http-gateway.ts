@@ -3,13 +3,26 @@ import {
   boundedPage,
   FleetDaysOutSchema,
   operationPath,
+  tripExportFilename,
+  tripExportQuery,
   VehicleDaysOutSchema,
 } from "@rada/contracts";
+import { z } from "zod";
 
 import type { ReportsGateway } from "../application/ports/gateway";
 
 export function createReportsGateway(http: ApiTransport): ReportsGateway {
   return {
+    async exportTrips(params, signal) {
+      const query = tripExportQuery(params.to, params.days);
+      const csv = await http.request(operationPath("tripExport"), z.string(), {
+        query,
+        responseType: "csv",
+        ...(signal ? { signal } : {}),
+      });
+
+      return { csv, filename: tripExportFilename(query.to, query.days) };
+    },
     async list(params = {}, signal) {
       const response = await http.request(operationPath("reports"), FleetDaysOutSchema, {
         query: { days: params.days ?? 7, ...(params.to ? { to: params.to } : {}) },

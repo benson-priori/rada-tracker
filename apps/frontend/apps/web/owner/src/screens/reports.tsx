@@ -1,14 +1,24 @@
 "use client";
 
+import type { Me } from "@rada/contracts";
 import { formatDistance, formatMoney } from "@rada/format";
 import { Button, Metric, PageTitle, Panel, Spinner, TakingsChart } from "@rada/ui-web";
 import { DataTable, ErrorNotice, useResource } from "@rada/ui-web/client";
 import { useCallback, useState } from "react";
 
 import type { OwnerServices } from "../services";
+import { TripExport } from "./trip-export";
 import { VehicleReport } from "./vehicle-report";
 
-export default function Reports({ services }: { services: OwnerServices }) {
+export default function Reports({
+  services,
+  actor,
+  demo,
+}: {
+  services: OwnerServices;
+  actor: Me;
+  demo?: boolean;
+}) {
   const [days, setDays] = useState(7);
   const resource = useResource(
     useCallback(
@@ -126,8 +136,20 @@ export default function Reports({ services }: { services: OwnerServices }) {
       </Panel>
       {latest ? (
         <VehicleReport
-          key={`${latest.day}:${days}`}
+          key={`vehicles:${latest.day}:${days}`}
           services={services}
+          to={latest.day}
+          days={days}
+        />
+      ) : null}
+      {latest &&
+      !resource.loading &&
+      !resource.error &&
+      !demo &&
+      actor.permissions.includes("export") ? (
+        <TripExport
+          key={`export:${latest.day}:${days}`}
+          reports={services.reports}
           to={latest.day}
           days={days}
         />

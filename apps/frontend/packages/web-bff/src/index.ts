@@ -10,6 +10,7 @@ import {
   StaffCodeInputSchema,
   StaffLoginInputSchema,
   TokenPairSchema,
+  tripExportFilename,
   validateMutationBody,
   validateOperationQuery,
   WebOtpInputSchema,
@@ -133,7 +134,7 @@ async function respond(
       requestId,
       group,
     });
-    response.headers.set("Cache-Control", "no-store");
+    response.headers.set("Cache-Control", "private, no-store");
     response.headers.set("X-Content-Type-Options", "nosniff");
     response.headers.set("X-Request-Id", requestId);
     console.info(
@@ -170,7 +171,10 @@ async function respond(
     return Response.json(
       {
         error: {
-          code: apiError.status >= 500 ? "unavailable" : apiError.code,
+          code:
+            apiError.status >= 500 && apiError.code !== "response_too_large"
+              ? "unavailable"
+              : apiError.code,
           status: apiError.status,
           request_id: reference,
         },
@@ -386,10 +390,13 @@ export function handleApi(request: Request, kind: PortalKind): Promise<Response>
         : validateMutationBody(operation, await readJsonBody(request));
     const result = await apiFor(request, trace, tokens.pair.access_token).request(
       path,
-      z.unknown(),
+      operation.responseType === "csv" ? z.string() : z.unknown(),
       {
         method: operation.method,
         query,
+        ...(operation.responseType === "csv"
+          ? { responseType: "csv", signal: request.signal }
+          : {}),
         ...(body !== undefined
           ? {
               body,
@@ -397,6 +404,14 @@ export function handleApi(request: Request, kind: PortalKind): Promise<Response>
           : {}),
       },
     );
+    if (operation.responseType === "csv") {
+      return new Response(z.string().parse(result), {
+        headers: {
+          "Content-Type": "text/csv; charset=utf-8",
+          "Content-Disposition": `attachment; filename="${tripExportFilename(String(query.to), Number(query.days ?? 1))}"`,
+        },
+      });
+    }
 
     return result === undefined
       ? new Response(null, {
