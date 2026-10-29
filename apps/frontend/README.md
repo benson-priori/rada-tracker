@@ -57,7 +57,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-`npm run verify:all` runs the source, web/mobile build and browser sequence. `npm run verify:release` also enforces the dependency audit and currently fails on the recorded Expo tooling findings. In the cloud workspace, `RADA_CHROMIUM_PATH=/usr/bin/chromium npm run test:e2e` uses the installed Chromium. The browser runner starts both web hosts itself and refuses to reuse unrelated servers. Test credentials are generated in memory; UI tests use synthetic HTTP fixtures. The BFF rejection tests use actual local route handlers.
+`npm run verify:all` runs the source, web/mobile build and browser sequence. `npm run verify:release` also enforces the dependency audit at high severity. Expo CLI uses the application's patched Zod through a scoped override, with regression tests for its plugin/MCP schemas and bounded collection validation. The upstream `deepmerge` advisory remains visible at low severity; see the [CI repair review](../../docs/reviews/2026-10-29-ci-repair.md). In the cloud workspace, `RADA_CHROMIUM_PATH=/usr/bin/chromium npm run test:e2e` uses the installed Chromium. The browser runner starts both web hosts itself and refuses to reuse unrelated servers. Test credentials are generated in memory; UI tests use synthetic HTTP fixtures. The BFF rejection tests use actual local route handlers.
 
 Mobile bundles can be checked independently from each app directory:
 

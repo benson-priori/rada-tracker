@@ -21,7 +21,7 @@
     "contracts:generate": "node tooling/generate-api.mjs",
     "contracts:check": "node tooling/generate-api.mjs --check && node tooling/run-python.mjs tooling/generate_models.py --check",
     "boundaries": "node tooling/check-boundaries.mjs",
-    "test": "node tooling/run-core-tests.mjs && node tooling/run-contract-tests.mjs && npm run test:quality",
+    "test": "node tooling/run-core-tests.mjs && node tooling/run-contract-tests.mjs && npm run test:quality && npm run test:tooling",
     "check:source": "node tooling/check-source.mjs",
     "lint": "eslint . --max-warnings=0 && npm run boundaries",
     "format": "prettier --write .",
@@ -31,6 +31,7 @@
     "lint:fix": "eslint . --fix --max-warnings=0",
     "format:check": "prettier --check .",
     "test:quality": "node --test --test-isolation=none tests/quality.test.mjs",
+    "test:tooling": "node --test --test-isolation=none tests/expo-tooling.test.mjs",
     "test:e2e": "playwright test",
     "verify:all": "npm run verify && npm run build:web && npm run build:mobile && npm run test:e2e",
     "build:mobile": "npm run export:check --workspace @rada/owner-mobile && npm run export:check --workspace @rada/technician-mobile",
@@ -54,6 +55,11 @@
     "prettier": "^3.9.10",
     "typescript": "^5.9.0",
     "typescript-eslint": "^8.72.1",
-    "zod": "^4.1.0"
+    "zod": "^4.6.7"
+  },
+  "overrides": {
+    "@expo/cli": {
+      "zod": "$zod"
+    }
   }
 }

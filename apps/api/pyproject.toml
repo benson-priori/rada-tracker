@@ -24,7 +24,7 @@ ops = ["uv>=0.9"]
 radactl = "rada.ops.cli:main"
 
 [build-system]
-requires = ["setuptools>=70"]
+requires = ["setuptools>=84.1.0"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]

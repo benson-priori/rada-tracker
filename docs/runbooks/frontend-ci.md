@@ -21,6 +21,12 @@ The repository must allow GitHub Actions to create pull requests under
 disabled, the monitor fails visibly; an administrator can enable it and rerun the
 failed job. No personal access token is stored in this workflow.
 
+The repository's artifact storage is currently full. Gitleaks continues scanning
+and reporting in its job summary, and the SBOM is generated and summarized on the
+runner. Artifact uploads are disabled using the actions' documented settings.
+Existing artifacts are preserved. Restore storage capacity before reenabling
+report uploads if downloadable CI reports are needed.
+
 To inspect and repair a failed run:
 
 ```sh
