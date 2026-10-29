@@ -42,7 +42,8 @@ case "$verb" in
   restart|start) touch "$HARNESS_STATE/active-$unit" ;;
   stop) rm -f "$HARNESS_STATE/active-$unit" ;;
   daemon-reload) exit 0 ;;
-  show) printf "Environment=%s\n" "$(grep -h "^Environment=" "$RADA_SYSTEMD_DIR/$unit.service" 2>/dev/null | sed "s/^Environment=//" | tr "\n" " ")" ;;
+  show) value="$(grep -h "^Environment=" "$RADA_SYSTEMD_DIR/$unit.service" 2>/dev/null | sed "s/^Environment=//" | tr "\n" " ")"
+        if [[ " $* " = *" --value "* ]]; then printf "%s\n" "$value"; else printf "Environment=%s\n" "$value"; fi ;;
   cat) [ -f "$RADA_SYSTEMD_DIR/$unit.service" ] || [ -f "$HARNESS_STATE/legacy-unit-$unit" ] ;;
   *) exit 0 ;;
 esac'
@@ -85,81 +86,87 @@ ENV
 }
 
 check() { if eval "$2"; then echo "  ok   $1"; else echo "  FAIL $1"; FAILED=1; fi; }
+run_deploy() {
+  local output="$1"
+  shift
+  if bash "$DEPLOY" "$@" > "$output" 2>&1; then rc=0; else rc=$?; fi
+}
 current() { readlink "$RADA_DEPLOY_BASE/current" 2>/dev/null || echo none; }
 log_has() { grep -qF -- "$1" "$HARNESS_LOG"; }
 log_order() { awk -v a="$1" -v b="$2" 'index($0,a){ia=NR} index($0,b){ib=NR} END{exit !(ia && ib && ia<ib)}' "$HARNESS_LOG"; }
 
 echo "scenario 1: first deploy takes over port 5027 from the legacy unit"
 reset_state; touch "$SRC/READY_OK"
-bash "$DEPLOY" v1 > "$WORK/out1" 2>&1; rc=$?
+run_deploy "$WORK/out1" v1
 check "exit 0" "[ $rc = 0 ]"
 check "current is v1" "[ \"\$(current)\" = \"$RADA_DEPLOY_BASE/releases/v1\" ]"
 check "env-check before db init" "log_order 'radactl ops env-check --file' 'radactl db init'"
-check "db init, lint, migrate before the switch""log_order 'radactl db init' 'systemctl restart rada-listener' && log_order 'radactl db migrate' 'systemctl restart rada-listener'"
+check "db init, lint, migrate before the switch" "log_order 'radactl db init' 'radactl db lint' && log_order 'radactl db lint' 'radactl db migrate' && log_order 'radactl db migrate' 'systemctl restart rada-listener'"
 check "legacy unit disabled before the new unit starts" "log_order 'systemctl disable --now --quiet fmb-listener' 'systemctl restart rada-listener'"
 check "legacy inactive, rada-listener active" "[ ! -f $HARNESS_STATE/active-fmb-listener ] && [ -f $HARNESS_STATE/active-rada-listener ]"
-check "hashed install only" "log_has -- '--require-hashes' && log_has -- '--no-index' && ! grep -q 'pip install .*rada\$' $HARNESS_LOG"
+check "listener readiness endpoint checked" "log_has 'curl http://127.0.0.1:9101/readyz'"
+check "hashed install only" "log_has '--require-hashes' && log_has '--no-index' && ! grep -q 'pip install .*rada\$' $HARNESS_LOG"
 check "egress opened and closed" "log_order 'rada-egress open' 'rada-egress close'"
 check "unit files installed" "[ -f $RADA_SYSTEMD_DIR/rada-listener.service ] && [ -f $RADA_SYSTEMD_DIR/rada-backup.timer ]"
 check "RELEASE marker written" "[ -f $RADA_DEPLOY_BASE/releases/v1/apps/api/RELEASE ]"
 
 echo "scenario 2: second deploy fails readiness and falls back to v1"
 rm -f "$SRC/READY_OK"
-bash "$DEPLOY" v2 > "$WORK/out2" 2>&1; rc=$?
+run_deploy "$WORK/out2" v2
 check "exit 1" "[ $rc = 1 ]"
 check "current back on v1" "[ \"\$(current)\" = \"$RADA_DEPLOY_BASE/releases/v1\" ]"
 check "reported the roll back" "grep -q 'DEPLOY FAILED' $WORK/out2 && grep -q 'rolled back to' $WORK/out2"
 check "rada-listener active again" "[ -f $HARNESS_STATE/active-rada-listener ]"
 
 echo "scenario 3: explicit rollback with a previous release"
-bash "$DEPLOY" rollback > "$WORK/out3" 2>&1; rc=$?
+run_deploy "$WORK/out3" rollback
 check "exit 0" "[ $rc = 0 ]"
 check "current stays on the previous release" "[ \"\$(current)\" = \"$RADA_DEPLOY_BASE/releases/v1\" ]"
 
 echo "scenario 4: health reports the units"
-bash "$DEPLOY" health > "$WORK/out4" 2>&1; rc=$?
+run_deploy "$WORK/out4" health
 check "exit 0 and lists the unit" "[ $rc = 0 ] && grep -q 'rada-listener ready' $WORK/out4"
 
 echo "scenario 5: rollback to the legacy unit when no previous release exists"
 reset_state; touch "$SRC/READY_OK"
 bash "$DEPLOY" v1 > /dev/null 2>&1
-bash "$DEPLOY" rollback > "$WORK/out5" 2>&1; rc=$?
+run_deploy "$WORK/out5" rollback
 check "exit 0" "[ $rc = 0 ]"
 check "legacy active, rada-listener stopped" "[ -f $HARNESS_STATE/active-fmb-listener ] && [ ! -f $HARNESS_STATE/active-rada-listener ]"
 check "message names the legacy unit" "grep -q 'fmb-listener is serving port 5027 again' $WORK/out5"
 
 echo "scenario 6: first deploy that never becomes ready restores the legacy unit"
 reset_state; rm -f "$SRC/READY_OK"
-bash "$DEPLOY" v1 > "$WORK/out6" 2>&1; rc=$?
+run_deploy "$WORK/out6" v1
 check "exit 1" "[ $rc = 1 ]"
 check "legacy active again" "[ -f $HARNESS_STATE/active-fmb-listener ] && [ ! -f $HARNESS_STATE/active-rada-listener ]"
 check "reported the legacy roll back" "grep -q 'rolled back to the legacy unit' $WORK/out6"
 
 echo "scenario 7: no lockfile, no deploy"
 reset_state; touch "$SRC/READY_OK"; mv "$SRC/apps/api/requirements.lock" "$SRC/lock.bak"
-bash "$DEPLOY" v9 > "$WORK/out7" 2>&1; rc=$?
+run_deploy "$WORK/out7" v9
 mv "$SRC/lock.bak" "$SRC/apps/api/requirements.lock"
 check "exit 1 before any unit changed" "[ $rc = 1 ] && grep -q 'requirements.lock is missing' $WORK/out7 && ! log_has 'systemctl restart'"
 check "legacy untouched" "[ -f $HARNESS_STATE/active-fmb-listener ]"
 
 echo "scenario 8: a release that is not a plain label is refused before anything changes"
 reset_state; touch "$SRC/READY_OK"
-bash "$DEPLOY" '../escape' > "$WORK/out8" 2>&1; rc=$?
+run_deploy "$WORK/out8" '../escape'
 check "exit 1 naming the rule" "[ $rc = 1 ] && grep -q 'must be letters, digits' $WORK/out8 && ! log_has 'systemctl restart'"
 check "nothing created" "[ ! -e $RADA_DEPLOY_BASE/escape ] && [ ! -d $RADA_DEPLOY_BASE/releases ]"
 
 echo "scenario 9: a release fetched from git must be a full commit SHA, and the checkout must be that commit"
 reset_state; sed -i '/^RADA_SOURCE_DIR=/d' "$RADA_DEPLOY_ENV_FILE"
-bash "$DEPLOY" main > "$WORK/out9a" 2>&1; rc=$?
+run_deploy "$WORK/out9a" main
 check "a branch name is refused" "[ $rc = 1 ] && grep -q 'full 40-character commit SHA' $WORK/out9a && [ ! -d $RADA_DEPLOY_BASE/releases ]"
-bash "$DEPLOY" 0123456789abcdef0123456789abcdef01234567 > "$WORK/out9b" 2>&1; rc=$?
+run_deploy "$WORK/out9b" 0123456789abcdef0123456789abcdef01234567
 check "a checkout that is another commit is refused" "[ $rc = 1 ] && grep -q 'not the requested' $WORK/out9b && ! log_has 'systemctl restart'"
 check "egress closed again" "log_order 'rada-egress open' 'rada-egress close'"
 
 echo "scenario 10: a release left half installed is fetched again"
 reset_state; touch "$SRC/READY_OK"
 mkdir -p "$RADA_DEPLOY_BASE/releases/v1/apps/api"; touch "$RADA_DEPLOY_BASE/releases/v1/stale"
-bash "$DEPLOY" v1 > "$WORK/out10" 2>&1; rc=$?
+run_deploy "$WORK/out10" v1
 check "exit 0 on a fresh copy" "[ $rc = 0 ] && grep -q 'not fully installed' $WORK/out10"
 check "stale tree gone, marker written" "[ ! -e $RADA_DEPLOY_BASE/releases/v1/stale ] && [ -f $RADA_DEPLOY_BASE/releases/v1/apps/api/RELEASE ]"
 

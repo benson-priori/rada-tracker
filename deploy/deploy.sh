@@ -75,7 +75,7 @@ trap cleanup EXIT
 unit_exists() { systemctl cat "$1" >/dev/null 2>&1; }
 
 ops_port() {
-  systemctl show -p Environment "$1" 2>/dev/null | tr ' ' '\n' | sed -n 's/^RADA_OPS_PORT=//p' | head -1
+  systemctl show -p Environment --value "$1" 2>/dev/null | tr ' ' '\n' | sed -n 's/^RADA_OPS_PORT=//p' | head -1
 }
 
 port_5027_listening() { ss -tlnH 'sport = :5027' | grep -q LISTEN; }
