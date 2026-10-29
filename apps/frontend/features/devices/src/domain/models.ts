@@ -1,1 +1,1 @@
-export type { DevicesDevice } from "@rada/contracts";
+export type { TrackerOut } from "@rada/contracts";

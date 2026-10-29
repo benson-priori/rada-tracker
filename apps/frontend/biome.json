@@ -1,7 +1,0 @@
-{
-  "$schema": "https://biomejs.dev/schemas/2.3.0/schema.json",
-  "files": { "ignoreUnknown": true, "includes": ["**", "!**/generated/**", "!**/fixtures.json", "!contracts/backend.snapshot.json", "!package-lock.json", "!**/next-env.d.ts"] },
-  "formatter": { "enabled": true, "indentStyle": "space", "lineWidth": 110 },
-  "javascript": { "formatter": { "quoteStyle": "double", "semicolons": "always" } },
-  "linter": { "enabled": true, "rules": { "recommended": true, "a11y": { "useKeyWithClickEvents": "off" }, "style": { "noNonNullAssertion": "error" } } }
-}

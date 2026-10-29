@@ -9,7 +9,8 @@ from fastapi import FastAPI
 from rada.adapters import breach, sms, totp
 from rada.adapters.clock import SystemClock
 from rada.adapters.sms import PgCostMeter
-from rada.api.routers import devices, fleet, reports, staff, team
+from rada.alerts.store import AlertsStore
+from rada.api.routers import alerts, devices, fleet, reports, staff, team
 from rada.api.security.app import install_security
 from rada.api.services import Services
 from rada.core.db import Db
@@ -56,6 +57,7 @@ def create_app(
         reports=report_store,
         export=TripsExport(report_store),
         fleet=FleetStore(db),
+        alerts=AlertsStore(db),
         devices=partial(DeviceAdmin, db),
     )
 
@@ -64,5 +66,6 @@ def create_app(
     app.include_router(reports.router)
     app.include_router(fleet.router)
     app.include_router(devices.router)
+    app.include_router(alerts.router)
 
     return app

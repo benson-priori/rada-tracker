@@ -1,18 +1,35 @@
-import { ReportsFleetDaySchema, pageSchema, pageQuery, operationPath } from "@rada/contracts";
 import type { ApiTransport } from "@rada/api-client";
+import {
+  boundedPage,
+  FleetDaysOutSchema,
+  operationPath,
+  VehicleDaysOutSchema,
+} from "@rada/contracts";
+
 import type { ReportsGateway } from "../application/ports/gateway";
 
-/** Proposed HTTP binding; reconcile with completed backend OpenAPI. */
 export function createReportsGateway(http: ApiTransport): ReportsGateway {
   return {
-    list: (params, signal) => http.request(operationPath("reports"), pageSchema(ReportsFleetDaySchema), {
-      query: pageQuery({
-        ...params,
-        limit: params?.limit ?? params?.days ?? 50
+    async list(params = {}, signal) {
+      const response = await http.request(operationPath("reports"), FleetDaysOutSchema, {
+        query: { days: params.days ?? 7, ...(params.to ? { to: params.to } : {}) },
+        ...(signal ? { signal } : {}),
+      });
+
+      return boundedPage(
+        [...response.items].sort((left, right) => left.day.localeCompare(right.day)),
+        params.days ?? 7,
+      );
+    },
+    vehicles: (params, signal) =>
+      http.request(operationPath("vehicleDays"), VehicleDaysOutSchema, {
+        query: {
+          to: params.to,
+          days: params.days,
+          limit: 25,
+          ...(params.afterPlate ? { after_plate: params.afterPlate } : {}),
+        },
+        ...(signal ? { signal } : {}),
       }),
-      ...(signal ? {
-        signal
-      } : {})
-    })
   };
 }

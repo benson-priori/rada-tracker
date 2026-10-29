@@ -1,3 +1,5 @@
+> Historical implementation note. For the current contract and verified changes, read [REDESIGN.md](REDESIGN.md), [API-INTEGRATION.md](API-INTEGRATION.md), and [VERIFICATION.md](VERIFICATION.md).
+
 # Frontend implementation decisions
 
 The four supplied HTML documents define the owner web, owner mobile, office and technician experiences. The supplied frontend archive defines feature boundaries. The supplied API source is the evidence for data shapes and security behavior.
@@ -20,16 +22,16 @@ The API uses opaque access and refresh tokens, a nested `{ error: { code, status
 
 ## Invariants and safety
 
-| Invariant | Frontend control | Authority |
-| --- | --- | --- |
-| Tenant and vehicle scope | Clear context; no fabricated permission grants | API/database |
-| Money is integer cents | Validated safe integers; shared display formatter | API/database |
-| An unverified response is not application data | Runtime response schemas | API contract |
-| A repeated write cannot silently create a second effect | Disable pending controls; no automatic write retry | API idempotency support must be confirmed |
-| A stale cash edit cannot overwrite a newer edit | Preserve the API `version`; surface 409 | API/database |
-| A timeout after a write is not reported as failure or success | Show outcome unknown; reload state before resubmission | API state |
-| Installation activation cannot be simulated by the UI | Render API check results; activation remains a server command | API/database |
-| Demo records never become live business state | Explicit development mode and visible sample-data banner | Build configuration |
+| Invariant                                                     | Frontend control                                              | Authority                                 |
+| ------------------------------------------------------------- | ------------------------------------------------------------- | ----------------------------------------- |
+| Tenant and vehicle scope                                      | Clear context; no fabricated permission grants                | API/database                              |
+| Money is integer cents                                        | Validated safe integers; shared display formatter             | API/database                              |
+| An unverified response is not application data                | Runtime response schemas                                      | API contract                              |
+| A repeated write cannot silently create a second effect       | Disable pending controls; no automatic write retry            | API idempotency support must be confirmed |
+| A stale cash edit cannot overwrite a newer edit               | Preserve the API `version`; surface 409                       | API/database                              |
+| A timeout after a write is not reported as failure or success | Show outcome unknown; reload state before resubmission        | API state                                 |
+| Installation activation cannot be simulated by the UI         | Render API check results; activation remains a server command | API/database                              |
+| Demo records never become live business state                 | Explicit development mode and visible sample-data banner      | Build configuration                       |
 
 No offline mutation queue is enabled until the API supplies an idempotency contract, authorization expiry and reconciliation rules. This is a deliberate safety boundary.
 

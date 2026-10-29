@@ -1,1 +1,1 @@
-export type { ReportsFleetDay } from "@rada/contracts";
+export type { FleetDayOut } from "@rada/contracts";

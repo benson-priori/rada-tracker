@@ -1,4 +1,9 @@
-import type { ReportsFleetDay, Page, ListParams } from "@rada/contracts";
+import type { FleetDayOut, ListParams, Page, VehicleDaysOut } from "@rada/contracts";
+
 export interface ReportsGateway {
-  list(params?: ListParams, signal?: AbortSignal): Promise<Page<ReportsFleetDay>>;
+  vehicles(
+    params: { to: string; days: number; afterPlate?: string },
+    signal?: AbortSignal,
+  ): Promise<VehicleDaysOut>;
+  list(params?: ListParams & { to?: string }, signal?: AbortSignal): Promise<Page<FleetDayOut>>;
 }

@@ -8,13 +8,13 @@ Deploy owner and office as separate Next.js services, preferably on separate ori
 
 ## Configuration
 
-| Variable | Scope | Requirement |
-| --- | --- | --- |
-| `RADA_API_BASE_URL` | Web server | Absolute HTTPS API base; fixed by deployment, never supplied by a request |
-| `RADA_WEB_ORIGIN` | Web server | Exact public origin without trailing slash; unique per deployed app |
-| `RADA_SESSION_KEY` | Web server | Unique random 32-byte secret encoded as 64 hex characters |
-| `NEXT_PUBLIC_DATA_MODE` | Web build | `live` when connecting the API; explicit `demo` is rejected in production |
-| `EXPO_PUBLIC_API_BASE_URL` | Native build | Public HTTPS API origin, without credentials or secret query parameters |
+| Variable                   | Scope        | Requirement                                                               |
+| -------------------------- | ------------ | ------------------------------------------------------------------------- |
+| `RADA_API_BASE_URL`        | Web server   | Absolute HTTPS API base; fixed by deployment, never supplied by a request |
+| `RADA_WEB_ORIGIN`          | Web server   | Exact public origin without trailing slash; unique per deployed app       |
+| `RADA_SESSION_KEY`         | Web server   | Unique random 32-byte secret encoded as 64 hex characters                 |
+| `NEXT_PUBLIC_DATA_MODE`    | Web build    | `live` when connecting the API; explicit `demo` is rejected in production |
+| `EXPO_PUBLIC_API_BASE_URL` | Native build | Public HTTPS API origin, without credentials or secret query parameters   |
 
 Next instrumentation checks server configuration at startup for production/live operation. It never runs migrations or creates backend state. Every BFF request also validates configuration. Development sample mode does not require API secrets. Native release startup fails closed if its API URL is missing.
 
@@ -32,9 +32,9 @@ BFF responses use no-store. Do not cache authenticated HTML, `/api/auth/*`, `/ap
 
 ## Health and readiness
 
-| Endpoint | Meaning | Limit |
-| --- | --- | --- |
-| `/api/health/live` | The web process can answer a request | Does not imply API availability |
+| Endpoint            | Meaning                              | Limit                                                   |
+| ------------------- | ------------------------------------ | ------------------------------------------------------- |
+| `/api/health/live`  | The web process can answer a request | Does not imply API availability                         |
 | `/api/health/ready` | Required web configuration validates | Does not check backend dependencies or functional login |
 
 Use a separate API health/readiness probe and a disposable-account synthetic journey once those environments are available. Do not call business mutations as a load-balancer health check. Configuration failure returns 503 readiness and prevents normal production startup.
@@ -51,17 +51,17 @@ Suggested initial alerts are sustained BFF 5xx/timeouts, a readiness failure, a 
 
 ## Failure handling
 
-| Dependency or action | Deadline / retry | Recovery |
-| --- | --- | --- |
-| Shared HTTP | 15 seconds by default; BFF upstream 12 seconds | Caller cancellation and local error state |
-| BFF incoming JSON | 16 KiB, 10-second read deadline | Reject oversized or stalled request |
-| API response | 2 MiB streamed limit when streams are available | Reject malformed/oversized data before rendering |
-| Read after expired web access | One coordinated refresh, then one read | Reauthenticate if coordination or refresh fails |
-| Rotating refresh | Never replay automatically | Clear unusable local credentials on invalid/uncertain rotation |
-| Cash write | No automatic retry; server version retained | Reload after 409 or unknown outcome |
-| Job command / upload | No automatic retry | Reload job, checks and photos before another write after uncertainty |
-| Foreground phone fix | 20-second acquisition deadline | Remove subscription and allow an explicit retry |
-| Sign-out | Lock locally before revocation | Retry while locked until confirmed/revoked response |
+| Dependency or action          | Deadline / retry                                | Recovery                                                             |
+| ----------------------------- | ----------------------------------------------- | -------------------------------------------------------------------- |
+| Shared HTTP                   | 15 seconds by default; BFF upstream 12 seconds  | Caller cancellation and local error state                            |
+| BFF incoming JSON             | 16 KiB, 10-second read deadline                 | Reject oversized or stalled request                                  |
+| API response                  | 2 MiB streamed limit when streams are available | Reject malformed/oversized data before rendering                     |
+| Read after expired web access | One coordinated refresh, then one read          | Reauthenticate if coordination or refresh fails                      |
+| Rotating refresh              | Never replay automatically                      | Clear unusable local credentials on invalid/uncertain rotation       |
+| Cash write                    | No automatic retry; server version retained     | Reload after 409 or unknown outcome                                  |
+| Job command / upload          | No automatic retry                              | Reload job, checks and photos before another write after uncertainty |
+| Foreground phone fix          | 20-second acquisition deadline                  | Remove subscription and allow an explicit retry                      |
+| Sign-out                      | Lock locally before revocation                  | Retry while locked until confirmed/revoked response                  |
 
 Client cancellation cannot undo a request already accepted by the API. The backend must implement atomicity, version checks and operation-specific idempotency. UI state is never evidence that a financial or activation operation committed.
 

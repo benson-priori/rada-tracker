@@ -1,15 +1,22 @@
-import { CustomerSchema, pageSchema, pageQuery, operationPath } from "@rada/contracts";
 import type { ApiTransport } from "@rada/api-client";
+import { boundedPage, FleetsOutSchema, operationPath } from "@rada/contracts";
+
 import type { TenancyGateway } from "../application/ports/gateway";
 
-/** Proposed HTTP binding; reconcile with completed backend OpenAPI. */
 export function createTenancyGateway(http: ApiTransport): TenancyGateway {
   return {
-    list: (params, signal) => http.request(operationPath("customers"), pageSchema(CustomerSchema), {
-      query: pageQuery(params),
-      ...(signal ? {
-        signal
-      } : {})
-    })
+    async list(params = {}, signal) {
+      const limit = params.limit ?? 100;
+      const response = await http.request(operationPath("customers"), FleetsOutSchema, {
+        query: {
+          limit,
+          ...(params.q ? { q: params.q } : {}),
+          ...(params.status ? { status: params.status } : {}),
+        },
+        ...(signal ? { signal } : {}),
+      });
+
+      return boundedPage(response.items, limit);
+    },
   };
 }

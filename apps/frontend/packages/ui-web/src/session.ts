@@ -1,68 +1,111 @@
 "use client";
 
+import { ApiClient, ApiError } from "@rada/api-client";
+import { type Me, MeSchema } from "@rada/contracts";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { z } from "zod";
-import { ApiClient, ApiError } from "@rada/api-client";
-import { MeSchema, type Me } from "@rada/contracts";
 let refreshFlight: Promise<boolean> | null = null;
-const authHttp = () => new ApiClient({
-  baseUrl: "/api",
-  credentials: "same-origin",
-  getHeaders: async () => ({
-    "X-Rada-Client": "web"
-  })
-});
+const authHttp = () =>
+  new ApiClient({
+    baseUrl: "/api",
+    credentials: "same-origin",
+    getHeaders: async () => ({
+      "X-Rada-Client": "web",
+    }),
+  });
+
 async function refreshAcrossTabs(): Promise<boolean> {
-  if (refreshFlight) return refreshFlight;
-  if (!navigator.locks) return false;
-  refreshFlight = navigator.locks.request("rada-session-refresh", async () => {
-    try {
-      const http = authHttp();
-      const status = await http.request("/auth/status", z.object({
-        authenticated: z.boolean(),
-        expires_at: z.number(),
-        locked: z.boolean()
-      }));
-      if (!status.authenticated || status.locked) return false;
-      if (status.expires_at > Date.now() + 10_000) return true;
-      await http.request("/auth/refresh", z.object({
-        authenticated: z.literal(true)
-      }), {
-        method: "POST",
-        body: {}
-      });
-      return true;
-    } catch {
-      return false;
-    }
-  }).finally(() => {
+  if (refreshFlight) {
+    return refreshFlight;
+  }
+  if (!navigator.locks) {
+    return false;
+  }
+  const flight: Promise<boolean> = Promise.resolve(
+    navigator.locks.request("rada-session-refresh", async () => {
+      try {
+        const http = authHttp();
+        const status = await http.request(
+          "/auth/status",
+          z.object({
+            authenticated: z.boolean(),
+            expires_at: z.number(),
+            locked: z.boolean(),
+          }),
+        );
+        if (!status.authenticated || status.locked) {
+          return false;
+        }
+        if (status.expires_at > Date.now() + 10_000) {
+          return true;
+        }
+        await http.request(
+          "/auth/refresh",
+          z.object({
+            authenticated: z.literal(true),
+          }),
+          {
+            method: "POST",
+            body: {},
+          },
+        );
+
+        return true;
+      } catch {
+        return false;
+      }
+    }),
+  ).finally(() => {
     refreshFlight = null;
   });
-  return refreshFlight;
+
+  refreshFlight = flight;
+
+  return flight;
 }
+
 export function browserClient(baseUrl = "/api/rada", tenantId: string | null = null): ApiClient {
   return new ApiClient({
     baseUrl,
     credentials: "same-origin",
     getHeaders: async () => ({
       "X-Rada-Client": "web",
-      ...(tenantId ? {
-        "X-Rada-Tenant": tenantId
-      } : {})
+      ...(tenantId
+        ? {
+            "X-Rada-Tenant": tenantId,
+          }
+        : {}),
     }),
     fetchImpl: async (input, init) => {
       const response = await fetch(input, init);
-      if (response.status === 401 && (init?.method ?? "GET") === "GET" && !init?.signal?.aborted && (await refreshAcrossTabs())) return fetch(input, init);
+      if (
+        response.status === 401 &&
+        (init?.method ?? "GET") === "GET" &&
+        !init?.signal?.aborted &&
+        (await refreshAcrossTabs())
+      ) {
+        return fetch(input, init);
+      }
+
       return response;
-    }
+    },
   });
 }
+
 export function useWebSession(expected: "owner_user" | "staff", demoActor?: Me) {
   const [actor, setActor] = useState<Me | null>(demoActor ?? null);
   const [tenantId, updateTenantId] = useState<string | null>(() => {
-    if (demoActor) return demoActor.tenant_id;
-    if (typeof window === "undefined") return null;
-    const candidate = z.string().uuid().safeParse(new URL(window.location.href).searchParams.get("tenant"));
+    if (demoActor) {
+      return demoActor.tenant_id;
+    }
+    if (typeof window === "undefined") {
+      return null;
+    }
+    const candidate = z
+      .string()
+      .uuid()
+      .safeParse(new URL(window.location.href).searchParams.get("tenant"));
+
     return candidate.success ? candidate.data : null;
   });
   const setTenantId = useCallback((id: string) => {
@@ -81,6 +124,7 @@ export function useWebSession(expected: "owner_user" | "staff", demoActor?: Me) 
     if (demoActor) {
       setActor(demoActor);
       setLoading(false);
+
       return;
     }
     setLoading(true);
@@ -88,11 +132,17 @@ export function useWebSession(expected: "owner_user" | "staff", demoActor?: Me) 
     setError(null);
     try {
       const me = await browserClient("/api", tenantId).request("/auth/me", MeSchema);
-      if (me.kind !== expected) throw new ApiError(403, "wrong_app");
+      if (me.kind !== expected) {
+        throw new ApiError(403, "wrong_app");
+      }
       setActor(me);
     } catch (caught) {
-      if (!(caught instanceof ApiError && caught.status === 401)) setError(caught);
-      if (caught instanceof ApiError && caught.code === "logout_pending") setLocked(true);
+      if (!(caught instanceof ApiError && caught.status === 401)) {
+        setError(caught);
+      }
+      if (caught instanceof ApiError && caught.code === "logout_pending") {
+        setLocked(true);
+      }
     } finally {
       setLoading(false);
     }
@@ -102,19 +152,22 @@ export function useWebSession(expected: "owner_user" | "staff", demoActor?: Me) 
   }, [reload]);
   const logout = useCallback(async () => {
     setActor(null);
-    if (demoActor) return;
+    if (demoActor) {
+      return;
+    }
     setLocked(true);
     setError(null);
     try {
       await authHttp().request("/auth/logout", z.undefined(), {
         method: "POST",
-        body: {}
+        body: {},
       });
       setLocked(false);
     } catch (caught) {
       setError(caught);
     }
   }, [demoActor]);
+
   return {
     actor,
     loading,
@@ -124,6 +177,6 @@ export function useWebSession(expected: "owner_user" | "staff", demoActor?: Me) 
     tenantId,
     setTenantId,
     reload,
-    logout
+    logout,
   };
 }

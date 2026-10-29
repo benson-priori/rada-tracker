@@ -1,6 +1,18 @@
 {
-  "name": "@rada/web-bff", "version": "0.1.0", "private": true, "type": "module",
-  "exports": { ".": "./src/index.ts" },
-  "dependencies": { "@rada/api-client": "*", "@rada/contracts": "*", "iron-session": "^8.0.4", "zod": "^4.1.0" },
-  "peerDependencies": { "next": "^16.4.3" }
+  "name": "@rada/web-bff",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@rada/api-client": "*",
+    "@rada/contracts": "*",
+    "iron-session": "^8.0.4",
+    "zod": "^4.1.0"
+  },
+  "peerDependencies": {
+    "next": "^16.4.3"
+  }
 }

@@ -2,11 +2,12 @@
 routes we know, and the error it describes is the one the API sends."""
 
 from rada.api.openapi import DOCUMENT, REGENERATE, ErrorEnvelope, document, offline_app, render
-from rada.api.routers import devices, fleet, reports, staff as staff_routes, team
+from rada.api.routers import alerts, devices, fleet, reports, staff as staff_routes, team
 from rada.api.security.routers import account, auth, sessions
 from tests.api.world import BOOTSTRAP, staff
 
 ROUTERS = (
+    alerts.router,
     reports.router,
     staff_routes.router,
     team.router,

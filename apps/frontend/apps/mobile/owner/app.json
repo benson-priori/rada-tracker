@@ -13,9 +13,7 @@
     "android": {
       "package": "ke.rada.owner",
       "allowBackup": false,
-      "blockedPermissions": [
-        "android.permission.RECORD_AUDIO"
-      ]
+      "blockedPermissions": ["android.permission.RECORD_AUDIO"]
     },
     "plugins": [
       [

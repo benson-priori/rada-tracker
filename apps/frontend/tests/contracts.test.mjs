@@ -1,44 +1,32 @@
-import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import test from "node:test";
 import { pathToFileURL } from "node:url";
-const load = source => import(pathToFileURL(path.join(process.env.RADA_MODULE_BUILD, source.replace(/\.ts$/, ".mjs"))).href);
+const load = (source) =>
+  import(
+    pathToFileURL(path.join(process.env.RADA_MODULE_BUILD, source.replace(/\.ts$/, ".mjs"))).href
+  );
 const contracts = await load("packages/contracts/src/index.ts");
-const {
-  AuthApi,
-  SessionManager
-} = await load("packages/api-client/src/index.ts");
-const {
-  createDemoTransport,
-  demoActor
-} = await load("packages/demo-data/src/index.ts");
-const {
-  createOwnerServices
-} = await load("apps/web/owner/src/services.ts");
-const {
-  createOfficeServices
-} = await load("apps/web/office/src/services.ts");
-const {
-  createInstallOperations,
-  installationReadiness
-} = await load("features/install/src/index.ts");
-const {
-  createTelemetryGateway
-} = await load("features/telemetry/src/index.ts");
-const {
-  nativeScopeKey
-} = await load("packages/native-runtime/src/scope.ts");
+const { AuthApi, SessionManager } = await load("packages/api-client/src/index.ts");
+const { createDemoTransport, demoActor } = await load("packages/demo-data/src/index.ts");
+const { createOwnerServices } = await load("apps/web/owner/src/services.ts");
+const { createOfficeServices } = await load("apps/web/office/src/services.ts");
+const { createInstallOperations, installationReadiness } = await load(
+  "features/install/src/index.ts",
+);
+const { createTelemetryGateway } = await load("features/telemetry/src/index.ts");
+const { nativeScopeKey } = await load("packages/native-runtime/src/scope.ts");
 const { canRestoreNativeSession } = await load("packages/native-runtime/src/restore.ts");
-const {
-  takingsGeometry
-} = await load("packages/ui-web/src/chart-data.ts");
-const {
-  createUiRecorder
-} = await load("packages/observability/src/index.ts");
+const { takingsGeometry } = await load("packages/ui-web/src/chart-data.ts");
+const { createUiRecorder } = await load("packages/observability/src/index.ts");
 const root = process.env.RADA_SOURCE_ROOT;
-const evidence = JSON.parse(fs.readFileSync(path.join(root, "contracts/backend.snapshot.json"), "utf8"));
-const fixtures = JSON.parse(fs.readFileSync(path.join(root, "packages/demo-data/src/fixtures.json"), "utf8"));
+const evidence = JSON.parse(
+  fs.readFileSync(path.join(root, "contracts/backend.snapshot.json"), "utf8"),
+);
+const fixtures = JSON.parse(
+  fs.readFileSync(path.join(root, "packages/demo-data/src/fixtures.json"), "utf8"),
+);
 const tokenPair = {
   access_token: `rada_at_${"a".repeat(43)}`,
   refresh_token: `rada_rt_${"b".repeat(43)}`,
@@ -46,149 +34,247 @@ const tokenPair = {
   expires_in: 900,
   kind: "mobile",
   session_id: fixtures.data.sessions[0].session_id,
-  new_device: false
+  new_device: false,
 };
 test("all 25 generated model field sets match the supplied Python evidence", () => {
   let checked = 0;
   for (const [source, fields] of Object.entries(evidence.models)) {
     const match = source.match(/^rada\/(\w+)\/(?:models|admin)\.py:(\w+)$/);
-    if (!match) continue;
+    if (!match) {
+      continue;
+    }
     const prefix = match[1][0].toUpperCase() + match[1].slice(1);
     const schema = contracts[`${prefix}${match[2]}Schema`];
-    if (!schema) continue;
+    if (!schema) {
+      continue;
+    }
     assert.deepEqual(Object.keys(schema.shape).sort(), Object.keys(fields).sort(), source);
     checked += 1;
   }
   assert.equal(checked, 25);
 });
 test("auth response field sets match the actual API models", () => {
-  for (const [schema, model] of [[contracts.TokenPairSchema, "TokenPairOut"], [contracts.MeSchema, "MeOut"], [contracts.PendingStaffLoginSchema, "PendingLoginOut"], [contracts.SessionInfoSchema, "SessionOut"]]) {
-    assert.deepEqual(Object.keys(schema.shape).sort(), Object.keys(evidence.models[`rada/api/security/models.py:${model}`]).sort());
+  for (const [schema, model] of [
+    [contracts.TokenPairSchema, "TokenPairOut"],
+    [contracts.MeSchema, "MeOut"],
+    [contracts.PendingStaffLoginSchema, "PendingLoginOut"],
+    [contracts.SessionInfoSchema, "SessionOut"],
+  ]) {
+    assert.deepEqual(
+      Object.keys(schema.shape).sort(),
+      Object.keys(evidence.models[`rada/api/security/models.py:${model}`]).sort(),
+    );
   }
 });
 test("opaque Rada tokens reject JWT-shaped and incorrect token families", () => {
   assert.equal(contracts.TokenPairSchema.safeParse(tokenPair).success, true);
-  for (const access_token of ["eyJhbGciOiJIUzI1NiJ9.payload.signature", tokenPair.refresh_token, "rada_at_short"]) {
-    assert.equal(contracts.TokenPairSchema.safeParse({
-      ...tokenPair,
-      access_token
-    }).success, false);
+  for (const access_token of [
+    "eyJhbGciOiJIUzI1NiJ9.payload.signature",
+    tokenPair.refresh_token,
+    "rada_at_short",
+  ]) {
+    assert.equal(
+      contracts.TokenPairSchema.safeParse({
+        ...tokenPair,
+        access_token,
+      }).success,
+      false,
+    );
   }
 });
 test("hidden money remains null and unsafe numeric amounts are rejected", () => {
   const report = {
     ...fixtures.data.reports[0],
     taken_cents: null,
-    cash_cents: null
+    cash_cents: null,
   };
   const result = contracts.ReportsFleetDaySchema.parse(report);
   assert.equal(result.taken_cents, null);
   assert.equal(result.cash_cents, null);
-  assert.equal(contracts.PaymentsHesabuSchema.safeParse({
-    ...fixtures.data.hesabu[0],
-    cash_cents: Number.MAX_SAFE_INTEGER + 1
-  }).success, false);
+  assert.equal(
+    contracts.PaymentsHesabuSchema.safeParse({
+      ...fixtures.data.hesabu[0],
+      cash_cents: Number.MAX_SAFE_INTEGER + 1,
+    }).success,
+    false,
+  );
   assert.equal(contracts.MinorUnits.safeParse(-1).success, false);
 });
 test("list contracts bound pages and reject unexpected input", () => {
   assert.equal(contracts.pageQuery({}).limit, 50);
-  assert.equal(contracts.ListParamsSchema.safeParse({
-    limit: 101
-  }).success, false);
-  assert.equal(contracts.ListParamsSchema.safeParse({
-    tenant_id: "injected"
-  }).success, false);
-  assert.equal(contracts.ListParamsSchema.safeParse({
-    days: 91
-  }).success, false);
-  assert.throws(() => contracts.pageSchema(contracts.FleetVehicleSchema).parse({
-    items: Array(201).fill(fixtures.data.vehicles[0]),
-    next_cursor: null
-  }));
+  assert.equal(
+    contracts.ListParamsSchema.safeParse({
+      limit: 101,
+    }).success,
+    false,
+  );
+  assert.equal(
+    contracts.ListParamsSchema.safeParse({
+      tenant_id: "injected",
+    }).success,
+    false,
+  );
+  assert.equal(
+    contracts.ListParamsSchema.safeParse({
+      days: 91,
+    }).success,
+    false,
+  );
+  assert.throws(() =>
+    contracts.pageSchema(contracts.FleetVehicleSchema).parse({
+      items: Array(201).fill(fixtures.data.vehicles[0]),
+      next_cursor: null,
+    }),
+  );
 });
 // Bindings whose route has landed in openapi.json but whose adapter still speaks the proposed shape. Each screen's
 // owner removes its key when the adapter moves to the generated types and the binding is marked confirmed.
 const landedNotReconciled = new Set(["vehicles", "reports"]);
 test("operation bindings agree with the routes in openapi.json", () => {
-  const normalize = value => value.replace(/\{[^}]+\}/g, "{}");
-  const served = operation => contracts.apiRoutes.some(route => route.method === operation.method && normalize(route.path) === normalize(operation.path));
+  const normalize = (value) => value.replace(/\{[^}]+\}/g, "{}");
+  const served = (operation) =>
+    contracts.apiRoutes.some(
+      (route) =>
+        route.method === operation.method && normalize(route.path) === normalize(operation.path),
+    );
   for (const operation of contracts.operations) {
-    if (operation.confirmed) assert.ok(served(operation), `${operation.key} is confirmed but the API does not serve it`);
-    else if (landedNotReconciled.has(operation.key)) assert.ok(served(operation), `${operation.key} is listed as landed but the API does not serve it`);
-    else assert.ok(!served(operation), `${operation.key} has landed in openapi.json: reconcile its adapter and mark it confirmed`);
+    if (operation.confirmed) {
+      assert.ok(served(operation), `${operation.key} is confirmed but the API does not serve it`);
+    } else if (landedNotReconciled.has(operation.key)) {
+      assert.ok(
+        served(operation),
+        `${operation.key} is listed as landed but the API does not serve it`,
+      );
+    } else {
+      assert.ok(
+        !served(operation),
+        `${operation.key} has landed in openapi.json: reconcile its adapter and mark it confirmed`,
+      );
+    }
   }
-  assert.throws(() => contracts.operationPath("jobCheckBegin", {
-    jobId: fixtures.data.jobs[0].id,
-    kind: "../../activate"
-  }));
-  assert.equal(contracts.matchOperation("POST", "/install/jobs/------------------------------------/activate"), undefined);
+  assert.throws(() =>
+    contracts.operationPath("jobCheckBegin", {
+      jobId: fixtures.data.jobs[0].id,
+      kind: "../../activate",
+    }),
+  );
+  assert.equal(
+    contracts.matchOperation("POST", "/install/jobs/------------------------------------/activate"),
+    undefined,
+  );
 });
 test("proxy query and mutation contracts reject mass assignment and unbounded requests", () => {
-  const vehicles = contracts.operations.find(value => value.key === "vehicles");
-  assert.equal(contracts.validateOperationQuery(vehicles, {
-    limit: "25"
-  }).limit, 25);
-  assert.throws(() => contracts.validateOperationQuery(vehicles, {
-    limit: "100000"
-  }));
-  assert.throws(() => contracts.validateOperationQuery(vehicles, {
-    tenant_id: fixtures.actors.owner.tenant_id
-  }));
-  const cash = contracts.operations.find(value => value.key === "cashHandin");
+  const vehicles = contracts.operations.find((value) => value.key === "vehicles");
+  assert.equal(
+    contracts.validateOperationQuery(vehicles, {
+      limit: "25",
+    }).limit,
+    25,
+  );
+  assert.throws(() =>
+    contracts.validateOperationQuery(vehicles, {
+      limit: "100000",
+    }),
+  );
+  assert.throws(() =>
+    contracts.validateOperationQuery(vehicles, {
+      tenant_id: fixtures.actors.owner.tenant_id,
+    }),
+  );
+  const cash = contracts.operations.find((value) => value.key === "cashHandin");
   const body = {
     operating_day: "2026-10-27",
     amount_cents: 12300,
     note: null,
-    version: null
+    version: null,
   };
   assert.deepEqual(contracts.validateMutationBody(cash, body), body);
-  assert.throws(() => contracts.validateMutationBody(cash, {
-    ...body,
-    by_user: fixtures.actors.owner.user_id
-  }));
-  assert.throws(() => contracts.validateMutationBody(cash, {
-    ...body,
-    amount_cents: 1.1
-  }));
+  assert.throws(() =>
+    contracts.validateMutationBody(cash, {
+      ...body,
+      by_user: fixtures.actors.owner.user_id,
+    }),
+  );
+  assert.throws(() =>
+    contracts.validateMutationBody(cash, {
+      ...body,
+      amount_cents: 1.1,
+    }),
+  );
 });
 test("every owner and office read adapter accepts schema-valid sample responses", async () => {
   const owner = createOwnerServices(createDemoTransport("owner"));
   const office = createOfficeServices(createDemoTransport("office"));
-  const reads = [owner.fleet.list({}), owner.positions.latest(), owner.positions.zones(), owner.trips.list({}), owner.alerts.list({}), owner.reports.list({
-    days: 7
-  }), owner.payments.list({}), owner.unmatched.list(), owner.members.list(), owner.identity.sessions(), owner.identity.me(), office.customers.list({}), office.packages.list({}), office.devices.list({}), office.jobs.list({}), office.install.requests(), office.install.technicians(), office.identity.staff(), office.audit.list({}), createTelemetryGateway(createDemoTransport("owner")).latest()];
+  const reads = [
+    owner.fleet.list({}),
+    owner.positions.latest(),
+    owner.positions.zones(),
+    owner.trips.list({}),
+    owner.alerts.list({}),
+    owner.reports.list({
+      days: 7,
+    }),
+    owner.payments.list({}),
+    owner.unmatched.list(),
+    owner.members.list(),
+    owner.identity.sessions(),
+    owner.identity.me(),
+    office.customers.list({}),
+    office.packages.list({}),
+    office.devices.list({}),
+    office.jobs.list({}),
+    office.install.requests(),
+    office.install.technicians(),
+    office.identity.staff(),
+    office.audit.list({}),
+    createTelemetryGateway(createDemoTransport("owner")).latest(),
+  ];
   const results = await Promise.all(reads);
-  for (const [index, result] of results.entries()) assert.ok(result, `Read adapter ${index}`);
+  for (const [index, result] of results.entries()) {
+    assert.ok(result, `Read adapter ${index}`);
+  }
 });
 test("search and pagination return distinct bounded pages", async () => {
   const owner = createOwnerServices(createDemoTransport("owner"));
   const first = await owner.trips.list({
-    limit: 3
+    limit: 3,
   });
   assert.equal(first.items.length, 3);
   assert.ok(first.next_cursor);
   const second = await owner.trips.list({
     limit: 3,
-    cursor: first.next_cursor
+    cursor: first.next_cursor,
   });
   assert.equal(second.items.length, 3);
-  assert.equal(first.items.some(a => second.items.some(b => a.id === b.id)), false);
+  assert.equal(
+    first.items.some((a) => second.items.some((b) => a.id === b.id)),
+    false,
+  );
   const search = await owner.fleet.list({
-    q: fixtures.data.vehicles[0].plate
+    q: fixtures.data.vehicles[0].plate,
   });
   assert.equal(search.items.length, 1);
 });
 test("auxiliary tables pass their page cursor through to the API", async () => {
   const owner = createOwnerServices(createDemoTransport("owner"));
   const office = createOfficeServices(createDemoTransport("office"));
-  for (const read of [owner.positions.zones, owner.members.list, owner.unmatched.list, office.identity.staff, office.install.technicians, office.install.requests]) {
+  for (const read of [
+    owner.positions.zones,
+    owner.members.list,
+    owner.unmatched.list,
+    office.identity.staff,
+    office.install.technicians,
+    office.install.requests,
+  ]) {
     const first = await read({
-      limit: 1
+      limit: 1,
     });
-    if (!first.next_cursor) continue;
+    if (!first.next_cursor) {
+      continue;
+    }
     const next = await read({
       limit: 1,
-      cursor: first.next_cursor
+      cursor: first.next_cursor,
     });
     assert.equal(first.items.length, 1);
     assert.notDeepEqual(first.items, next.items);
@@ -209,7 +295,7 @@ test("90-day chart bars remain visible and unavailable money differs from zero",
 });
 test("UI telemetry strips arbitrary fields and cannot interrupt business work", () => {
   let observed;
-  createUiRecorder(value => {
+  createUiRecorder((value) => {
     observed = value;
   })({
     name: "api_failure",
@@ -218,21 +304,23 @@ test("UI telemetry strips arbitrary fields and cannot interrupt business work", 
     duration_ms: 14,
     phone: "+254712345678",
     token: tokenPair.access_token,
-    route: "/customers/private"
+    route: "/customers/private",
   });
   assert.deepEqual(observed, {
     name: "api_failure",
     area: "owner",
     status: 503,
-    duration_ms: 14
+    duration_ms: 14,
   });
   assert.equal(Object.isFrozen(observed), true);
-  assert.doesNotThrow(() => createUiRecorder(() => {
-    throw new Error("Sink unavailable");
-  })({
-    name: "page_load",
-    area: "office"
-  }));
+  assert.doesNotThrow(() =>
+    createUiRecorder(() => {
+      throw new Error("Sink unavailable");
+    })({
+      name: "page_load",
+      area: "office",
+    }),
+  );
 });
 test("cash edits preserve cents, require the current version and isolate operating days", async () => {
   const owner = createOwnerServices(createDemoTransport("owner"));
@@ -242,32 +330,40 @@ test("cash edits preserve cents, require the current version and isolate operati
     day: "2026-10-27",
     amountCents: 12345,
     note: "Cash received",
-    version: null
+    version: null,
   };
   assert.equal(await owner.cash.current(vehicle.id, input.day), null);
   const saved = await owner.paymentCommands.recordCash(input);
   assert.equal(saved.amount_cents, 12345);
   assert.equal(saved.plate, vehicle.plate);
-  await assert.rejects(owner.paymentCommands.recordCash(input), error => error.status === 409);
+  await assert.rejects(owner.paymentCommands.recordCash(input), (error) => error.status === 409);
   const next = await owner.paymentCommands.recordCash({
     ...input,
     amountCents: 12400,
-    version: saved.version
+    version: saved.version,
   });
   assert.equal(next.version, saved.version + 1);
   assert.equal((await owner.cash.current(vehicle.id, input.day)).amount_cents, 12400);
   assert.equal(await owner.cash.current(vehicle.id, "2026-10-28"), null);
-  assert.equal((await owner.paymentCommands.recordCash({
-    ...input,
-    day: "2026-10-28"
-  })).version, 1);
+  assert.equal(
+    (
+      await owner.paymentCommands.recordCash({
+        ...input,
+        day: "2026-10-28",
+      })
+    ).version,
+    1,
+  );
 });
 test("acknowledgements and session revocations are visible on the next read", async () => {
   const owner = createOwnerServices(createDemoTransport("owner"));
-  const alert = (await owner.alerts.list({})).items.find(value => value.status === "open");
+  const alert = (await owner.alerts.list({})).items.find((value) => value.status === "open");
   assert.ok(alert);
   await owner.alertCommands.acknowledge(alert.id);
-  assert.equal((await owner.alerts.list({})).items.find(value => value.id === alert.id).status, "acknowledged");
+  assert.equal(
+    (await owner.alerts.list({})).items.find((value) => value.id === alert.id).status,
+    "acknowledged",
+  );
   const sessions = await owner.identity.sessions();
   await owner.identity.revoke(sessions.items[0].session_id);
   assert.equal((await owner.identity.sessions()).items.length, sessions.items.length - 1);
@@ -277,12 +373,17 @@ test("activation requires this job's four checks and before/after evidence", asy
   const operations = createInstallOperations(http);
   const [job, other] = fixtures.data.jobs;
   await operations.scan(job.id, "864123456789012");
-  await assert.rejects(operations.activate(job.id), error => error.code === "checks_incomplete");
-  for (const kind of ["power", "ignition", "gps", "sim"]) await operations.beginCheck(job.id, kind);
-  assert.equal((await operations.checks(other.id)).items.some(value => value.result === "pass"), false);
-  await assert.rejects(operations.activate(job.id), error => error.code === "photos_missing");
+  await assert.rejects(operations.activate(job.id), (error) => error.code === "checks_incomplete");
+  for (const kind of ["power", "ignition", "gps", "sim"]) {
+    await operations.beginCheck(job.id, kind);
+  }
+  assert.equal(
+    (await operations.checks(other.id)).items.some((value) => value.result === "pass"),
+    false,
+  );
+  await assert.rejects(operations.activate(job.id), (error) => error.code === "photos_missing");
   await operations.uploadPhoto(job.id, new FormData(), "before");
-  await assert.rejects(operations.activate(job.id), error => error.code === "photos_missing");
+  await assert.rejects(operations.activate(job.id), (error) => error.code === "photos_missing");
   await operations.uploadPhoto(job.id, new FormData(), "after");
   assert.equal((await operations.photos(job.id)).items.length, 2);
   assert.equal((await operations.photos(other.id)).items.length, 0);
@@ -292,20 +393,22 @@ test("activation requires this job's four checks and before/after evidence", asy
 });
 test("a historical pass cannot hide a newer failed installation check", () => {
   const jobId = fixtures.data.jobs[0].id;
-  const checks = fixtures.data.jobChecks.filter(check => check.job_id === jobId).map(check => ({
-    ...check,
-    result: "pass",
-    at: "2026-10-27T08:00:00Z"
-  }));
-  const photos = ["before", "after"].map(kind => ({
+  const checks = fixtures.data.jobChecks
+    .filter((check) => check.job_id === jobId)
+    .map((check) => ({
+      ...check,
+      result: "pass",
+      at: "2026-10-27T08:00:00Z",
+    }));
+  const photos = ["before", "after"].map((kind) => ({
     job_id: jobId,
-    kind
+    kind,
   }));
   assert.equal(installationReadiness(jobId, checks, photos).ready, true);
   checks.unshift({
     ...checks[0],
     result: "fail",
-    at: "2026-10-27T08:01:00Z"
+    at: "2026-10-27T08:01:00Z",
   });
   const readiness = installationReadiness(jobId, checks, photos);
   assert.equal(readiness.latest.get("power").result, "fail");
@@ -317,7 +420,7 @@ test("invalid login input and unenrolled mobile login never consume an OTP reque
     request: async () => {
       calls += 1;
       assert.fail("Input should be rejected locally");
-    }
+    },
   });
   assert.throws(() => auth.sendOtp("0712345678"));
   assert.throws(() => auth.verifyOtp("+254712345678", "123", "web"));
@@ -332,14 +435,15 @@ test("mobile OTP requests send enrolled credentials without client-defined ident
     request: async (route, decoder, request) => {
       captured = {
         route,
-        ...request
+        ...request,
       };
+
       return decoder.parse(tokenPair);
-    }
+    },
   });
   const device = {
     device_id: "00000000-0000-4000-8000-000000000900",
-    device_secret: `rada_ds_${"c".repeat(43)}`
+    device_secret: `rada_ds_${"c".repeat(43)}`,
   };
   await auth.verifyOtp("+254712345678", "123456", "mobile", device);
   assert.equal(captured.route, "/auth/otp/verify");
@@ -348,7 +452,7 @@ test("mobile OTP requests send enrolled credentials without client-defined ident
     code: "123456",
     client: "mobile",
     trusted: false,
-    ...device
+    ...device,
   });
 });
 test("real session schemas reject corrupt secrets and a storage failure clears prior access", async () => {
@@ -356,56 +460,194 @@ test("real session schemas reject corrupt secrets and a storage failure clears p
     version: 1,
     pair: {
       ...tokenPair,
-      refresh_token: "bad"
+      refresh_token: "bad",
     },
-    accessExpiresAt: 999999
+    accessExpiresAt: 999999,
   };
   let failWrites = false;
   const vault = {
     read: async () => value,
-    write: async next => {
-      if (failWrites) throw new Error("Secure storage failed");
+    write: async (next) => {
+      if (failWrites) {
+        throw new Error("Secure storage failed");
+      }
       value = next;
     },
     clear: async () => {
       value = null;
-    }
+    },
   };
-  const manager = new SessionManager(vault, {
-    request: async () => assert.fail("Must not call the network")
-  }, {
-    pair: contracts.TokenPairSchema,
-    session: contracts.SessionTokensSchema
-  }, () => 1000);
-  await assert.rejects(manager.headers(), error => error.status === 401);
+  const manager = new SessionManager(
+    vault,
+    {
+      request: async () => assert.fail("Must not call the network"),
+    },
+    {
+      pair: contracts.TokenPairSchema,
+      session: contracts.SessionTokensSchema,
+    },
+    () => 1000,
+  );
+  await assert.rejects(manager.headers(), (error) => error.status === 401);
   assert.equal(value, null);
   await manager.accept(tokenPair);
   failWrites = true;
-  await assert.rejects(manager.accept(tokenPair), error => error.code === "session_storage_failed");
+  await assert.rejects(
+    manager.accept(tokenPair),
+    (error) => error.code === "session_storage_failed",
+  );
   assert.equal(value, null);
 });
 test("access scope changes invalidate native screen keys", () => {
   const actor = demoActor("owner");
   const key = nativeScopeKey(actor);
-  for (const changed of [{
-    ...actor,
-    permissions: []
-  }, {
-    ...actor,
-    tenant_id: null
-  }, {
-    ...actor,
-    memberships: actor.memberships.map(membership => ({
-      ...membership,
-      vehicle_scope: []
-    }))
-  }]) assert.notEqual(nativeScopeKey(changed), key);
+  for (const changed of [
+    {
+      ...actor,
+      permissions: [],
+    },
+    {
+      ...actor,
+      tenant_id: null,
+    },
+    {
+      ...actor,
+      memberships: actor.memberships.map((membership) => ({
+        ...membership,
+        vehicle_scope: [],
+      })),
+    },
+  ]) {
+    assert.notEqual(nativeScopeKey(changed), key);
+  }
 });
 test("native restoration rejects enrollment/staff sessions, missing devices and pending logout", () => {
-  const session = contracts.SessionTokensSchema.parse({ version: 1, pair: tokenPair, accessExpiresAt: 999999 });
-  const device = contracts.DeviceCredentialsSchema.parse({ phone: "+254712345678", device_id: "00000000-0000-4000-8000-000000000900", device_secret: `rada_ds_${"c".repeat(43)}`, status: "active" });
+  const session = contracts.SessionTokensSchema.parse({
+    version: 1,
+    pair: tokenPair,
+    accessExpiresAt: 999999,
+  });
+  const device = contracts.DeviceCredentialsSchema.parse({
+    phone: "+254712345678",
+    device_id: "00000000-0000-4000-8000-000000000900",
+    device_secret: `rada_ds_${"c".repeat(43)}`,
+    status: "active",
+  });
   assert.equal(canRestoreNativeSession(session, device), true);
   assert.equal(canRestoreNativeSession(session, null), false);
   assert.equal(canRestoreNativeSession({ ...session, locked: true }, device), false);
-  for (const kind of ["web", "staff"]) assert.equal(canRestoreNativeSession({ ...session, pair: { ...session.pair, kind } }, device), false);
+  for (const kind of ["web", "staff"]) {
+    assert.equal(
+      canRestoreNativeSession({ ...session, pair: { ...session.pair, kind } }, device),
+      false,
+    );
+  }
+});
+
+test("confirmed list adapters consume real HTTP projections and do not invent pagination", async () => {
+  const calls = [];
+  const vehicle = { ...fixtures.data.vehicles[0] };
+  delete vehicle.tenant_id;
+  const transport = {
+    async request(path, decoder, options = {}) {
+      calls.push({ path, options });
+      const bodies = {
+        "/fleet/vehicles": { items: [vehicle] },
+        "/reports/fleet-days": { items: fixtures.data.reports.slice(-7).reverse() },
+        "/team/members": { items: fixtures.data.members },
+        "/staff/fleets": { items: fixtures.data.customers },
+        "/staff/devices": { items: fixtures.data.devices },
+      };
+      assert.ok(Object.hasOwn(bodies, path), `Unexpected read ${path}`);
+
+      return decoder.parse(bodies[path]);
+    },
+  };
+  const owner = createOwnerServices(transport);
+  const office = createOfficeServices(transport);
+  const fleet = await owner.fleet.list({ limit: 25, q: vehicle.plate });
+  assert.equal(fleet.next_cursor, null);
+  assert.equal(fleet.bounded, true);
+  assert.equal(Object.hasOwn(fleet.items[0], "tenant_id"), false);
+  assert.deepEqual(calls[0].options.query, { limit: 25, q: vehicle.plate });
+  const reports = await owner.reports.list({ days: 7 });
+  assert.deepEqual(calls[1].options.query, { days: 7 });
+  assert.deepEqual(
+    reports.items.map((row) => row.day),
+    reports.items.map((row) => row.day).sort(),
+  );
+  const members = await owner.members.list();
+  assert.ok(members.items[0].since);
+  assert.equal(Object.hasOwn(members.items[0], "version"), false);
+  const customers = await office.customers.list();
+  assert.ok(customers.items[0].owner_user_id);
+  assert.equal(Object.hasOwn(customers.items[0], "vehicle_count"), false);
+  const devices = await office.devices.list({ q: "352093" });
+  assert.equal(devices.next_cursor, null);
+  assert.deepEqual(calls.at(-1).options.query, { limit: 100, imei: "352093" });
+});
+
+test("confirmed query gates enforce each endpoint's real filters and maximum period", () => {
+  const reports = contracts.operations.find((row) => row.key === "reports");
+  assert.deepEqual(contracts.validateOperationQuery(reports, { days: "31" }), { days: 31 });
+  assert.throws(() => contracts.validateOperationQuery(reports, { days: "90" }));
+  assert.throws(() => contracts.validateOperationQuery(reports, { cursor: "invented" }));
+  const vehicles = contracts.operations.find((row) => row.key === "vehicles");
+  assert.throws(() => contracts.validateOperationQuery(vehicles, { q: "x".repeat(17) }));
+  assert.throws(() => contracts.validateOperationQuery(vehicles, { status: "invented" }));
+  assert.throws(() =>
+    contracts.validateOperationQuery(vehicles, { tenant_id: fixtures.actors.owner.tenant_id }),
+  );
+  const inventory = contracts.operations.find((row) => row.key === "devices");
+  assert.deepEqual(contracts.validateOperationQuery(inventory, { online: "true", limit: "10" }), {
+    online: true,
+    limit: 10,
+  });
+  assert.equal(
+    contracts.operationPath("deviceCommands", { imei: "352093089634510" }),
+    "/staff/devices/352093089634510/commands",
+  );
+  assert.throws(() => contracts.operationPath("deviceCommands", { imei: "../../me" }));
+});
+
+test("vehicle report pagination preserves the operating-day anchor and backend cursor", async () => {
+  let captured;
+  const services = createOwnerServices({
+    async request(path, decoder, options) {
+      captured = { path, options };
+
+      return decoder.parse({ items: fixtures.data.vehicleDays, after_plate: "KDA 431B" });
+    },
+  });
+  const page = await services.reports.vehicles({
+    to: "2026-10-27",
+    days: 7,
+    afterPlate: "KAA 100A",
+  });
+  assert.deepEqual(captured, {
+    path: "/reports/vehicle-days",
+    options: { query: { to: "2026-10-27", days: 7, limit: 25, after_plate: "KAA 100A" } },
+  });
+  assert.equal(page.after_plate, "KDA 431B");
+});
+
+test("served alert contracts hide internal fields and refuse client-defined state", async () => {
+  const owner = createOwnerServices(createDemoTransport("owner"));
+  const alerts = await owner.alerts.list({ limit: 2, status: "open" });
+  assert.equal(alerts.items.length, 2);
+  assert.ok(alerts.next_cursor);
+  for (const row of alerts.items) {
+    assert.equal(Object.hasOwn(row, "payload"), false);
+    assert.equal(Object.hasOwn(row, "tenant_id"), false);
+  }
+  const acknowledge = contracts.operations.find(
+    (operation) => operation.key === "acknowledgeAlert",
+  );
+  assert.equal(acknowledge.confirmed, true);
+  assert.deepEqual(contracts.validateMutationBody(acknowledge, {}), {});
+  assert.throws(() => contracts.validateMutationBody(acknowledge, { status: "resolved" }));
+  const list = contracts.operations.find((operation) => operation.key === "alerts");
+  assert.equal(list.confirmed, true);
+  assert.throws(() => contracts.validateOperationQuery(list, { limit: "101" }));
+  assert.throws(() => contracts.validateOperationQuery(list, { q: "unsupported" }));
 });

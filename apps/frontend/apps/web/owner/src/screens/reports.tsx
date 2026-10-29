@@ -1,74 +1,137 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { formatDistance, formatMoney } from "@rada/format";
 import { Button, Metric, PageTitle, Panel, Spinner, TakingsChart } from "@rada/ui-web";
 import { DataTable, ErrorNotice, useResource } from "@rada/ui-web/client";
-import { formatDistance, formatMoney } from "@rada/format";
+import { useCallback, useState } from "react";
+
 import type { OwnerServices } from "../services";
-export default function Reports({
-  services
-}: {
-  services: OwnerServices;
-}) {
+import { VehicleReport } from "./vehicle-report";
+
+export default function Reports({ services }: { services: OwnerServices }) {
   const [days, setDays] = useState(7);
-  const resource = useResource(useCallback((signal: AbortSignal) => services.reports.list({
-    days
-  }, signal), [services, days]));
+  const resource = useResource(
+    useCallback(
+      (signal: AbortSignal) =>
+        services.reports.list(
+          {
+            days,
+          },
+          signal,
+        ),
+      [services, days],
+    ),
+  );
   const latest = resource.data?.items.at(-1);
-  return <>
-  <PageTitle eyebrow="REPORTS" title="A clearer view of your days." description="Trips, distance and collections by operating day.">
-    <div className="segment-control">
-      {[7, 30, 90].map(value => <button key={value} type="button" aria-pressed={days === value} onClick={() => setDays(value)}>
-        {value} days</button>)}
-    </div>
-    <Button className="ghost" onClick={resource.reload}>Refresh</Button>
-  </PageTitle>
-    <div className="metric-grid">
-    <Metric label="Latest operating day" value={latest?.day ?? "—"} />
-    <Metric label="Trips on latest day" value={latest?.trips ?? "—"} />
-    <Metric label="Latest M-Pesa collections" value={latest ? formatMoney(latest.taken_cents) : "—"} />
-    <Metric label="Latest distance" value={latest ? formatDistance(latest.km_m) : "—"} />
-  </div>
-    <Panel>
-    <div className="panel-heading">
-      <div>
-        <h2>M-Pesa collected each day</h2>
-        <span>Selected period · up to {days} operating days</span>
+
+  return (
+    <>
+      <PageTitle
+        eyebrow="REPORTS"
+        title="A clearer view of your days."
+        description="Trips, distance and collections by operating day."
+      >
+        <div className="segment-control">
+          {[1, 7, 31].map((value) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={days === value}
+              onClick={() => setDays(value)}
+            >
+              {value} days
+            </button>
+          ))}
+        </div>
+        <Button className="ghost" onClick={resource.reload}>
+          Refresh
+        </Button>
+      </PageTitle>
+      <div className="metric-grid">
+        <Metric label="Latest operating day" value={latest?.day ?? "—"} />
+        <Metric label="Trips on latest day" value={latest?.trips ?? "—"} />
+        <Metric
+          label="Latest M-Pesa collections"
+          value={latest ? formatMoney(latest.taken_cents) : "—"}
+        />
+        <Metric label="Latest distance" value={latest ? formatDistance(latest.km_m) : "—"} />
       </div>
-    </div>
-    {resource.error ? <ErrorNotice error={resource.error} retry={resource.reload} /> : resource.loading ? <div className="loading-area">
-      <Spinner />
-    </div> : <TakingsChart days={resource.data?.items ?? []} />}
-  </Panel>
-    <Panel>
-    <div className="panel-heading">
-      <h2>Day by day</h2>
-    </div>
-    <DataTable rows={resource.data?.items ?? []} rowKey={row => row.day} columns={[{
-        key: "day",
-        label: "Operating day",
-        cell: row => row.day
-      }, {
-        key: "trips",
-        label: "Trips",
-        cell: row => row.trips
-      }, {
-        key: "km",
-        label: "Distance",
-        cell: row => formatDistance(row.km_m)
-      }, {
-        key: "expected",
-        label: "Expected",
-        cell: row => formatMoney(row.expected_cents)
-      }, {
-        key: "taken",
-        label: "M-Pesa",
-        cell: row => formatMoney(row.taken_cents)
-      }, {
-        key: "cash",
-        label: "Cash handed in",
-        cell: row => formatMoney(row.cash_cents)
-      }]} />
-  </Panel>
-</>;
+      <Panel>
+        <div className="panel-heading">
+          <div>
+            <h2>M-Pesa collected each day</h2>
+            <span>Selected period · up to {days} operating days</span>
+          </div>
+        </div>
+        {resource.error ? (
+          <ErrorNotice error={resource.error} retry={resource.reload} />
+        ) : resource.loading ? (
+          <div className="loading-area">
+            <Spinner />
+          </div>
+        ) : (
+          <TakingsChart days={resource.data?.items ?? []} />
+        )}
+      </Panel>
+      <Panel>
+        <div className="panel-heading">
+          <h2>Day by day</h2>
+        </div>
+        <DataTable
+          rows={resource.data?.items ?? []}
+          rowKey={(row) => row.day}
+          columns={[
+            {
+              key: "day",
+              label: "Operating day",
+              cell: (row) => row.day,
+            },
+            {
+              key: "trips",
+              label: "Trips",
+              cell: (row) => row.trips,
+            },
+            {
+              key: "km",
+              label: "Distance",
+              cell: (row) => (
+                <>
+                  {formatDistance(row.km_m)}
+                  <small>{row.km_source ?? "Source not reported"}</small>
+                </>
+              ),
+            },
+            {
+              key: "expected",
+              label: "Expected",
+              cell: (row) => formatMoney(row.expected_cents),
+            },
+            {
+              key: "taken",
+              label: "M-Pesa",
+              cell: (row) => formatMoney(row.taken_cents),
+            },
+            {
+              key: "efficiency",
+              label: "M-Pesa / km",
+              cell: (row) => formatMoney(row.cents_per_km),
+            },
+            {
+              key: "cash",
+              label: "Cash handed in",
+              cell: (row) => formatMoney(row.cash_cents),
+            },
+          ]}
+        />
+      </Panel>
+      {latest ? (
+        <VehicleReport
+          key={`${latest.day}:${days}`}
+          services={services}
+          to={latest.day}
+          days={days}
+        />
+      ) : null}
+    </>
+  );
 }

@@ -7,6 +7,34 @@ export const AcceptedOutSchema = z.object({
 });
 export type AcceptedOut = z.infer<typeof AcceptedOutSchema>;
 
+export const AcknowledgeInSchema = z.strictObject({
+
+});
+export type AcknowledgeIn = z.infer<typeof AcknowledgeInSchema>;
+
+export const AlertOutSchema = z.object({
+  acknowledged_at: z.iso.datetime({ offset: true }).nullable(),
+  body: z.string(),
+  id: z.guid(),
+  kind: z.string(),
+  last_seen_at: z.iso.datetime({ offset: true }),
+  occurrences: z.int(),
+  plate: z.string().nullable(),
+  raised_at: z.iso.datetime({ offset: true }),
+  resolved_at: z.iso.datetime({ offset: true }).nullable(),
+  severity: z.enum(["info", "warning", "critical"]),
+  status: z.enum(["open", "acknowledged", "resolved"]),
+  title: z.string(),
+  vehicle_id: z.guid().nullable(),
+});
+export type AlertOut = z.infer<typeof AlertOutSchema>;
+
+export const AlertsOutSchema = z.object({
+  items: z.array(AlertOutSchema).max(100),
+  next_cursor: z.string().nullable(),
+});
+export type AlertsOut = z.infer<typeof AlertsOutSchema>;
+
 export const CommandOutSchema = z.object({
   answered_at: z.iso.datetime({ offset: true }).nullable(),
   command: z.string(),
@@ -448,6 +476,14 @@ export type VehiclesOut = z.infer<typeof VehiclesOutSchema>;
 
 /** Query parameters per operation, as the browser sends them: strings, coerced and bounded. */
 export const apiQueries = {
+  alerts_list_alerts_get: z.strictObject({
+    limit: z.coerce.number().int().min(1).max(100).optional(),
+    cursor: z.string().min(1).max(256).regex(new RegExp("^[A-Za-z0-9_-]+$")).optional(),
+    status: z.enum(["open", "acknowledged", "resolved"]).optional(),
+    kind: z.string().min(1).max(64).optional(),
+    vehicle: z.guid().optional(),
+    since: z.iso.datetime({ offset: true }).optional(),
+  }),
   vehicles_list_fleet_vehicles_get: z.strictObject({
     status: z.enum(["active", "sold", "retired"]).optional(),
     q: z.string().min(1).max(16).optional(),
@@ -495,6 +531,41 @@ export const apiQueries = {
 
 /** Every route the API serves, by operationId; a binding the frontend uses must be one of these. */
 export const apiRoutes = [
+  {
+    "operationId": "alerts_list_alerts_get",
+    "method": "GET",
+    "path": "/alerts",
+    "pathParams": [],
+    "query": [
+      "limit",
+      "cursor",
+      "status",
+      "kind",
+      "vehicle",
+      "since"
+    ],
+    "body": null,
+    "responses": {
+      "200": "AlertsOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "acknowledge_alerts__alert_id__acknowledge_post",
+    "method": "POST",
+    "path": "/alerts/{alert_id}/acknowledge",
+    "pathParams": [
+      "alert_id"
+    ],
+    "query": [],
+    "body": "AcknowledgeIn",
+    "responses": {
+      "200": "AlertOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
   {
     "operationId": "otp_send_auth_otp_send_post",
     "method": "POST",

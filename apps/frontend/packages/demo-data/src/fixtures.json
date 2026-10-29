@@ -1041,8 +1041,9 @@
         "profile": "PSV standard v4",
         "quarantined": false,
         "sim_iccid": null,
-        "status": "fitted",
-        "tenant_id": "00000000-0000-4000-8000-000000000001"
+        "status": "online",
+        "tenant_id": "00000000-0000-4000-8000-000000000001",
+        "sim_matches": null
       },
       {
         "attested_at": null,
@@ -1060,8 +1061,9 @@
         "profile": "PSV standard v4",
         "quarantined": false,
         "sim_iccid": null,
-        "status": "fitted",
-        "tenant_id": "00000000-0000-4000-8000-000000000001"
+        "status": "online",
+        "tenant_id": "00000000-0000-4000-8000-000000000001",
+        "sim_matches": null
       },
       {
         "attested_at": null,
@@ -1079,8 +1081,9 @@
         "profile": "PSV standard v4",
         "quarantined": false,
         "sim_iccid": null,
-        "status": "fitted",
-        "tenant_id": "00000000-0000-4000-8000-000000000001"
+        "status": "online",
+        "tenant_id": "00000000-0000-4000-8000-000000000001",
+        "sim_matches": null
       },
       {
         "attested_at": null,
@@ -1098,8 +1101,9 @@
         "profile": "PSV standard v4",
         "quarantined": false,
         "sim_iccid": null,
-        "status": "fitted",
-        "tenant_id": "00000000-0000-4000-8000-000000000001"
+        "status": "offline",
+        "tenant_id": "00000000-0000-4000-8000-000000000001",
+        "sim_matches": null
       },
       {
         "attested_at": null,
@@ -1118,7 +1122,8 @@
         "quarantined": false,
         "sim_iccid": null,
         "status": "stock",
-        "tenant_id": null
+        "tenant_id": null,
+        "sim_matches": null
       },
       {
         "attested_at": null,
@@ -1137,100 +1142,101 @@
         "quarantined": false,
         "sim_iccid": null,
         "status": "stock",
-        "tenant_id": null
+        "tenant_id": null,
+        "sim_matches": null
       }
     ],
     "customers": [
       {
         "id": "00000000-0000-4000-8000-000000000001",
         "name": "Kawangware Line Partners",
-        "contact_name": "James Kamau",
-        "phone_masked": "+2547\u2022\u2022\u2022\u2022\u2022678",
-        "package_code": "assurance",
-        "vehicle_count": 4,
+        "kind": "group",
+        "owner_user_id": "00000000-0000-4000-8000-000000000600",
         "status": "active",
-        "created_at": "2026-10-27T07:42:00Z",
-        "version": 1
+        "created_at": "2026-10-27T07:42:00Z"
       },
       {
         "id": "00000000-0000-4000-8000-000000000002",
         "name": "City Shuttle SACCO",
-        "contact_name": "Mary Njeri",
-        "phone_masked": "+2547\u2022\u2022\u2022\u2022\u2022678",
-        "package_code": "assurance",
-        "vehicle_count": 12,
-        "status": "trial",
-        "created_at": "2026-10-27T07:42:00Z",
-        "version": 1
+        "kind": "group",
+        "owner_user_id": "00000000-0000-4000-8000-000000000600",
+        "status": "active",
+        "created_at": "2026-10-27T07:42:00Z"
       },
       {
         "id": "00000000-0000-4000-8000-000000000003",
         "name": "Kikuyu Express",
-        "contact_name": "Peter Mwangi",
-        "phone_masked": "+2547\u2022\u2022\u2022\u2022\u2022678",
-        "package_code": "assurance",
-        "vehicle_count": 8,
-        "status": "overdue",
-        "created_at": "2026-10-27T07:42:00Z",
-        "version": 1
+        "kind": "group",
+        "owner_user_id": "00000000-0000-4000-8000-000000000600",
+        "status": "suspended",
+        "created_at": "2026-10-27T07:42:00Z"
       }
     ],
     "members": [
       {
         "user_id": "00000000-0000-4000-8000-000000000600",
         "name": "James Kamau",
-        "phone_masked": "+2547\u2022\u2022\u2022\u2022\u2022678",
+        "phone": "+254712345678",
         "role": "owner",
-        "status": "active",
         "vehicle_scope": null,
-        "version": 1
+        "since": "2026-10-27T07:42:00Z"
       },
       {
         "user_id": "00000000-0000-4000-8000-000000000601",
         "name": "Mary Njeri",
-        "phone_masked": "+2547\u2022\u2022\u2022\u2022\u2022678",
+        "phone": "+254712345678",
         "role": "manager",
-        "status": "active",
         "vehicle_scope": null,
-        "version": 1
+        "since": "2026-10-27T07:42:00Z"
       },
       {
         "user_id": "00000000-0000-4000-8000-000000000602",
         "name": "Peter Mwangi",
-        "phone_masked": "+2547\u2022\u2022\u2022\u2022\u2022678",
+        "phone": "+254712345678",
         "role": "viewer",
-        "status": "active",
         "vehicle_scope": null,
-        "version": 1
+        "since": "2026-10-27T07:42:00Z"
       }
     ],
     "staff": [
       {
-        "user_id": "00000000-0000-4000-8000-000000000600",
+        "id": "00000000-0000-4000-8000-000000000600",
         "name": "James Kamau",
-        "phone_masked": "+2547\u2022\u2022\u2022\u2022\u2022678",
+        "phone": null,
+        "email": "staff0@example.invalid",
+        "kind": "staff",
         "role": "super",
         "status": "active",
-        "vehicle_scope": null,
-        "version": 1
+        "has_password": true,
+        "has_totp": true,
+        "cooling_until": null,
+        "created_at": "2026-10-27T07:42:00Z"
       },
       {
-        "user_id": "00000000-0000-4000-8000-000000000601",
+        "id": "00000000-0000-4000-8000-000000000601",
         "name": "Mary Njeri",
-        "phone_masked": "+2547\u2022\u2022\u2022\u2022\u2022678",
+        "phone": null,
+        "email": "staff1@example.invalid",
+        "kind": "staff",
         "role": "ops",
         "status": "active",
-        "vehicle_scope": null,
-        "version": 1
+        "has_password": true,
+        "has_totp": true,
+        "cooling_until": null,
+        "created_at": "2026-10-27T07:42:00Z"
       },
       {
-        "user_id": "00000000-0000-4000-8000-000000000602",
+        "id": "00000000-0000-4000-8000-000000000602",
         "name": "Peter Mwangi",
-        "phone_masked": "+2547\u2022\u2022\u2022\u2022\u2022678",
+        "phone": null,
+        "email": "staff2@example.invalid",
+        "kind": "staff",
         "role": "finance",
         "status": "active",
-        "vehicle_scope": null,
-        "version": 1
+        "has_password": true,
+        "has_totp": true,
+        "cooling_until": null,
+        "created_at": "2026-10-27T07:42:00Z"
       }
     ],
     "sessions": [
@@ -1301,6 +1307,106 @@
         "action": "trip.closed",
         "subject": "KDC 903L",
         "request_id": "demo-reference"
+      }
+    ],
+    "technicianUsers": [
+      {
+        "id": "00000000-0000-4000-8000-000000000900",
+        "name": "John Otieno",
+        "phone": "+254712345678",
+        "email": null,
+        "kind": "technician",
+        "role": null,
+        "status": "active",
+        "has_password": false,
+        "has_totp": false,
+        "cooling_until": null,
+        "created_at": "2026-10-27T07:42:00Z"
+      }
+    ],
+    "invites": [
+      {
+        "id": "00000000-0000-4000-8000-000000000950",
+        "phone": "+254700123456",
+        "role": "viewer",
+        "vehicle_scope": [
+          "KDA 482Q"
+        ],
+        "invited_by": "00000000-0000-4000-8000-000000000600",
+        "expires_at": "2026-11-01T09:00:00Z",
+        "created_at": "2026-10-27T07:42:00Z"
+      }
+    ],
+    "rejectedDevices": [
+      {
+        "imei": "352093089634511",
+        "peer": "192.0.2.10",
+        "attempts": 3,
+        "first_seen": "2026-10-27T07:42:00Z",
+        "last_seen": "2026-10-27T07:42:00Z"
+      }
+    ],
+    "deviceCommands": [
+      {
+        "id": 1,
+        "imei": "352093089634510",
+        "command": "getinfo",
+        "status": "answered",
+        "source": "staff",
+        "created_at": "2026-10-27T07:42:00Z",
+        "sent_at": "2026-10-27T07:42:00Z",
+        "answered_at": "2026-10-27T07:42:00Z",
+        "response": "Device responded"
+      }
+    ],
+    "vehicleDays": [
+      {
+        "vehicle_id": "00000000-0000-4000-8000-000000000010",
+        "plate": "KDA 482Q",
+        "day": "2026-10-27",
+        "trips": 6,
+        "km_m": 82000,
+        "km_source": "gps",
+        "expected_cents": 150000,
+        "taken_cents": 140000,
+        "cash_cents": 10000,
+        "cents_per_km": 1707
+      },
+      {
+        "vehicle_id": "00000000-0000-4000-8000-000000000011",
+        "plate": "KDB 217R",
+        "day": "2026-10-27",
+        "trips": 6,
+        "km_m": 82000,
+        "km_source": "gps",
+        "expected_cents": 150000,
+        "taken_cents": 140000,
+        "cash_cents": 10000,
+        "cents_per_km": 1707
+      },
+      {
+        "vehicle_id": "00000000-0000-4000-8000-000000000012",
+        "plate": "KDC 903L",
+        "day": "2026-10-27",
+        "trips": 6,
+        "km_m": 82000,
+        "km_source": "gps",
+        "expected_cents": 150000,
+        "taken_cents": 140000,
+        "cash_cents": 10000,
+        "cents_per_km": 1707
+      },
+      {
+        "vehicle_id": "00000000-0000-4000-8000-000000000013",
+        "plate": "KDL 455V",
+        "day": "2026-10-27",
+        "trips": 6,
+        "km_m": 82000,
+        "km_source": "gps",
+        "expected_cents": 150000,
+        "taken_cents": 140000,
+        "cash_cents": 10000,
+        "cents_per_km": 1707
       }
     ]
   },

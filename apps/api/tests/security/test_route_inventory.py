@@ -36,6 +36,7 @@ OWN = {
     ("POST", "/invites/accept"),
 }
 STEP_UP = {
+    ("POST", "/alerts/{alert_id}/acknowledge"): "never",
     ("POST", "/auth/otp/send"): "never",
     ("POST", "/auth/otp/verify"): "never",
     ("POST", "/auth/staff/login"): "never",

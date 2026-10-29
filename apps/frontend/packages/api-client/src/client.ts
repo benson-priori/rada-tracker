@@ -1,12 +1,22 @@
-import type { ApiQuery, ApiRequest, ApiTransport, Decoder } from "./contracts";
 import { parseErrorEnvelope } from "@rada/contracts/errors";
+
+import type { ApiQuery, ApiRequest, ApiTransport, Decoder } from "./contracts";
+
 export type FailureOutcome = "rejected" | "unavailable" | "unknown" | "invalid_response";
+
 export class ApiError extends Error {
-  constructor(readonly status: number, readonly code: string, readonly requestId: string | null = null, readonly outcome: FailureOutcome = "rejected", readonly retryAfter: number | null = null) {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    readonly requestId: string | null = null,
+    readonly outcome: FailureOutcome = "rejected",
+    readonly retryAfter: number | null = null,
+  ) {
     super(errorMessage(status, code, outcome));
     this.name = "ApiError";
   }
 }
+
 export interface ApiClientOptions {
   baseUrl: string;
   credentials?: RequestCredentials;
@@ -14,11 +24,9 @@ export interface ApiClientOptions {
   allowInsecureLocalhost?: boolean;
   fetchImpl?: typeof fetch;
   getHeaders?: () => Promise<Readonly<Record<string, string>>>;
-  onResponse?: (metadata: {
-    status: number;
-    requestId: string | null;
-  }) => void;
+  onResponse?: (metadata: { status: number; requestId: string | null }) => void;
 }
+
 export class ApiClient implements ApiTransport {
   private readonly fetchImpl: typeof fetch;
   private readonly timeoutMs: number;
@@ -26,7 +34,9 @@ export class ApiClient implements ApiTransport {
     validateBaseUrl(options.baseUrl, options.allowInsecureLocalhost ?? false);
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.timeoutMs = options.timeoutMs ?? 15_000;
-    if (this.timeoutMs < 1 || this.timeoutMs > 120_000) throw new Error("Invalid HTTP deadline");
+    if (this.timeoutMs < 1 || this.timeoutMs > 120_000) {
+      throw new Error("Invalid HTTP deadline");
+    }
   }
   async request<T>(path: string, decoder: Decoder<T>, request: ApiRequest = {}): Promise<T> {
     const method = request.method ?? "GET";
@@ -34,9 +44,11 @@ export class ApiClient implements ApiTransport {
     let timedOut = false;
     const cancel = () => controller.abort();
     request.signal?.addEventListener("abort", cancel, {
-      once: true
+      once: true,
     });
-    if (request.signal?.aborted) controller.abort();
+    if (request.signal?.aborted) {
+      controller.abort();
+    }
     const timer = setTimeout(() => {
       timedOut = true;
       controller.abort();
@@ -44,10 +56,14 @@ export class ApiClient implements ApiTransport {
     try {
       const headers = new Headers(await this.options.getHeaders?.());
       headers.set("Accept", "application/json");
-      for (const [name, value] of Object.entries(request.headers ?? {})) headers.set(name, value);
+      for (const [name, value] of Object.entries(request.headers ?? {})) {
+        headers.set(name, value);
+      }
       let body: BodyInit | undefined;
       if (request.body !== undefined) {
-        if (typeof FormData !== "undefined" && request.body instanceof FormData) body = request.body;else {
+        if (typeof FormData !== "undefined" && request.body instanceof FormData) {
+          body = request.body;
+        } else {
           headers.set("Content-Type", "application/json");
           body = JSON.stringify(request.body);
         }
@@ -56,50 +72,80 @@ export class ApiClient implements ApiTransport {
         method,
         headers,
         signal: controller.signal,
-        ...(body !== undefined ? {
-          body
-        } : {}),
+        ...(body !== undefined
+          ? {
+              body,
+            }
+          : {}),
         credentials: this.options.credentials ?? "omit",
         cache: "no-store",
-        redirect: "error"
+        redirect: "error",
       });
       const requestId = safeReference(response.headers.get("x-request-id"));
       try {
         this.options.onResponse?.({
           status: response.status,
-          requestId
+          requestId,
         });
       } catch {
-        console.error(JSON.stringify({
-          event: "telemetry.callback_failed"
-        }));
+        console.error(
+          JSON.stringify({
+            event: "telemetry.callback_failed",
+          }),
+        );
       }
       if (response.status === 204) {
-        if (!response.ok) throw new ApiError(response.status, "http_error", requestId);
+        if (!response.ok) {
+          throw new ApiError(response.status, "http_error", requestId);
+        }
+
         return decode(decoder, undefined, requestId);
       }
       const payload = await readPayload(response, requestId);
       if (!response.ok) {
         const error = parseErrorEnvelope(payload)?.error;
         const retry = Number(response.headers.get("retry-after"));
-        throw new ApiError(response.status, error?.code ?? "http_error", error?.request_id ?? requestId, method !== "GET" && response.status >= 500 ? "unknown" : "rejected", Number.isInteger(retry) && retry > 0 && retry <= 3600 ? retry : null);
+        throw new ApiError(
+          response.status,
+          error?.code ?? "http_error",
+          error?.request_id ?? requestId,
+          method !== "GET" && response.status >= 500 ? "unknown" : "rejected",
+          Number.isInteger(retry) && retry > 0 && retry <= 3600 ? retry : null,
+        );
       }
+
       return decode(decoder, payload, requestId);
     } catch (error) {
       if (error instanceof ApiError) {
-        if (method !== "GET" && error.outcome === "invalid_response") throw new ApiError(error.status, error.code, error.requestId, "unknown", error.retryAfter);
+        if (method !== "GET" && error.outcome === "invalid_response") {
+          throw new ApiError(
+            error.status,
+            error.code,
+            error.requestId,
+            "unknown",
+            error.retryAfter,
+          );
+        }
         throw error;
       }
-      if (request.signal?.aborted) throw Object.assign(new Error("Request cancelled"), {
-        name: "AbortError"
-      });
-      throw new ApiError(timedOut ? 504 : 503, timedOut ? "request_timeout" : "network_unavailable", null, method === "GET" ? "unavailable" : "unknown");
+      if (request.signal?.aborted) {
+        throw Object.assign(new Error("Request cancelled"), {
+          name: "AbortError",
+        });
+      }
+      throw new ApiError(
+        timedOut ? 504 : 503,
+        timedOut ? "request_timeout" : "network_unavailable",
+        null,
+        method === "GET" ? "unavailable" : "unknown",
+      );
     } finally {
       clearTimeout(timer);
       request.signal?.removeEventListener("abort", cancel);
     }
   }
 }
+
 function decode<T>(decoder: Decoder<T>, payload: unknown, requestId: string | null): T {
   try {
     return decoder.parse(payload);
@@ -107,10 +153,15 @@ function decode<T>(decoder: Decoder<T>, payload: unknown, requestId: string | nu
     throw new ApiError(502, "invalid_response", requestId, "invalid_response");
   }
 }
+
 async function readPayload(response: Response, requestId: string | null): Promise<unknown> {
   const limit = 2_097_152;
-  if (Number(response.headers.get("content-length")) > limit) throw new ApiError(502, "response_too_large", requestId, "invalid_response");
-  if (!(response.headers.get("content-type") ?? "").includes("json")) throw new ApiError(502, "invalid_response", requestId, "invalid_response");
+  if (Number(response.headers.get("content-length")) > limit) {
+    throw new ApiError(502, "response_too_large", requestId, "invalid_response");
+  }
+  if (!(response.headers.get("content-type") ?? "").includes("json")) {
+    throw new ApiError(502, "invalid_response", requestId, "invalid_response");
+  }
   let text: string;
   if (response.body?.getReader && typeof TextDecoder !== "undefined") {
     const reader = response.body.getReader();
@@ -118,11 +169,10 @@ async function readPayload(response: Response, requestId: string | null): Promis
     let size = 0;
     try {
       while (true) {
-        const {
-          done,
-          value
-        } = await reader.read();
-        if (done) break;
+        const { done, value } = await reader.read();
+        if (done) {
+          break;
+        }
         size += value.byteLength;
         if (size > limit) {
           await reader.cancel();
@@ -141,14 +191,16 @@ async function readPayload(response: Response, requestId: string | null): Promis
     }
     try {
       text = new TextDecoder("utf-8", {
-        fatal: true
+        fatal: true,
       }).decode(bytes);
     } catch {
       throw new ApiError(502, "invalid_response", requestId, "invalid_response");
     }
   } else {
     text = await response.text();
-    if (text.length > limit) throw new ApiError(502, "response_too_large", requestId, "invalid_response");
+    if (text.length > limit) {
+      throw new ApiError(502, "response_too_large", requestId, "invalid_response");
+    }
   }
   try {
     return JSON.parse(text) as unknown;
@@ -156,8 +208,11 @@ async function readPayload(response: Response, requestId: string | null): Promis
     throw new ApiError(502, "invalid_response", requestId, "invalid_response");
   }
 }
+
 export function validateBaseUrl(base: string, allowLocal = false): void {
-  if (/^\/(?:[a-zA-Z0-9_-]+\/?)*$/.test(base) && !base.startsWith("//")) return;
+  if (/^\/(?:[a-zA-Z0-9_-]+\/?)*$/.test(base) && !base.startsWith("//")) {
+    return;
+  }
   let url: URL;
   try {
     url = new URL(base);
@@ -165,38 +220,90 @@ export function validateBaseUrl(base: string, allowLocal = false): void {
     throw new Error("Invalid API base URL");
   }
   const local = allowLocal && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-  if (url.username || url.password || url.search || url.hash || url.protocol !== "https:" && !(local && url.protocol === "http:")) {
+  if (
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    (url.protocol !== "https:" && !(local && url.protocol === "http:"))
+  ) {
     throw new Error("API base URL requires HTTPS without credentials, query or fragment");
   }
 }
+
 function buildUrl(base: string, path: string, query?: ApiQuery): string {
-  if (!path.startsWith("/") || path.startsWith("//") || /[?#\\]/.test(path)) throw new Error("Invalid API path");
+  if (!path.startsWith("/") || path.startsWith("//") || /[?#\\]/.test(path)) {
+    throw new Error("Invalid API path");
+  }
   const segments = path.slice(1).split("/");
   for (const segment of segments) {
     const decoded = decodeURIComponent(segment);
-    if (!decoded || decoded === "." || decoded === ".." || /[%/\\\u0000-\u001f]/.test(decoded)) throw new Error("Invalid API segment");
+    if (
+      !decoded ||
+      decoded === "." ||
+      decoded === ".." ||
+      /[%/\\]/.test(decoded) ||
+      Array.from(decoded).some((char) => char.charCodeAt(0) < 32)
+    ) {
+      throw new Error("Invalid API segment");
+    }
   }
   const root = base.replace(/\/+$/, "");
   const target = `${root}/${segments.join("/")}`;
   const params = new URLSearchParams();
-  for (const [key, value] of Object.entries(query ?? {})) if (value !== null && value !== undefined) params.set(key, String(value));
+  for (const [key, value] of Object.entries(query ?? {})) {
+    if (value !== null && value !== undefined) {
+      params.set(key, String(value));
+    }
+  }
+
   return params.size ? `${target}?${params.toString()}` : target;
 }
+
 function safeReference(value: string | null): string | null {
   return value && /^[a-zA-Z0-9_-]{1,80}$/.test(value) ? value : null;
 }
+
 function errorMessage(status: number, code: string, outcome: FailureOutcome): string {
-  if (outcome === "unknown") return "The result could not be confirmed. Reload the latest state before trying again.";
-  if (code === "step_up_required") return "Verify your identity to continue.";
-  if (code === "cooling_period") return "This change is temporarily restricted after a security change.";
-  if (code === "camera_permission_required") return "Allow camera access to capture installation evidence.";
-  if (code === "location_permission_required") return "Allow foreground location access to verify this installation.";
-  if (code === "invalid_image") return "Use a JPEG or PNG photograph under 5 MB.";
-  if (status === 401) return "Your session has expired. Sign in again.";
-  if (status === 403) return "You do not have permission to do that.";
-  if (status === 404) return "That item could not be found.";
-  if (status === 409) return "This item changed. Reload it before saving again.";
-  if (status === 429) return "Too many requests. Wait before trying again.";
-  if (status >= 500) return "Rada is temporarily unavailable. Try again shortly.";
+  if (outcome === "unknown") {
+    return "The result could not be confirmed. Reload the latest state before trying again.";
+  }
+  if (code === "feature_off") {
+    return "Your current service package does not include this feature.";
+  }
+  if (code === "step_up_required") {
+    return "Verify your identity to continue.";
+  }
+  if (code === "cooling_period") {
+    return "This change is temporarily restricted after a security change.";
+  }
+  if (code === "camera_permission_required") {
+    return "Allow camera access to capture installation evidence.";
+  }
+  if (code === "location_permission_required") {
+    return "Allow foreground location access to verify this installation.";
+  }
+  if (code === "invalid_image") {
+    return "Use a JPEG or PNG photograph under 5 MB.";
+  }
+  if (status === 401) {
+    return "Your session has expired. Sign in again.";
+  }
+  if (status === 403) {
+    return "You do not have permission to do that.";
+  }
+  if (status === 404) {
+    return "That item could not be found.";
+  }
+  if (status === 409) {
+    return "This item changed. Reload it before saving again.";
+  }
+  if (status === 429) {
+    return "Too many requests. Wait before trying again.";
+  }
+  if (status >= 500) {
+    return "Rada is temporarily unavailable. Try again shortly.";
+  }
+
   return "Check your entries and try again.";
 }

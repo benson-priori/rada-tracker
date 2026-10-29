@@ -1,11 +1,17 @@
+import { createAlertCommands, createAlertsGateway } from "@rada/alerts";
 import type { ApiTransport } from "@rada/api-client";
 import { createFleetGateway, createFleetPositionsGateway } from "@rada/fleet";
-import { createTripsGateway } from "@rada/trips";
-import { createAlertsGateway, createAlertCommands } from "@rada/alerts";
-import { createReportsGateway } from "@rada/reports";
-import { createPaymentsGateway, createPaymentCommands, createUnmatchedPaymentsGateway, createCashReadGateway } from "@rada/payments";
-import { createMembersGateway } from "@rada/tenancy";
 import { createIdentityGateway } from "@rada/identity";
+import {
+  createCashReadGateway,
+  createPaymentCommands,
+  createPaymentsGateway,
+  createUnmatchedPaymentsGateway,
+} from "@rada/payments";
+import { createReportsGateway } from "@rada/reports";
+import { createMembersGateway } from "@rada/tenancy";
+import { createTripsGateway } from "@rada/trips";
+
 export function createOwnerServices(http: ApiTransport) {
   return {
     fleet: createFleetGateway(http),
@@ -19,7 +25,8 @@ export function createOwnerServices(http: ApiTransport) {
     unmatched: createUnmatchedPaymentsGateway(http),
     members: createMembersGateway(http),
     identity: createIdentityGateway(http),
-    cash: createCashReadGateway(http)
+    cash: createCashReadGateway(http),
   };
 }
+
 export type OwnerServices = ReturnType<typeof createOwnerServices>;

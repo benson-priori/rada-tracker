@@ -2,36 +2,57 @@ const money = new Intl.NumberFormat("en-KE", {
   style: "currency",
   currency: "KES",
   minimumFractionDigits: 0,
-  maximumFractionDigits: 2
+  maximumFractionDigits: 2,
 });
+
 export function formatMoney(cents: number | null | undefined): string {
-  if (cents === null || cents === undefined) return "Not available";
-  if (!Number.isSafeInteger(cents)) return "Not available";
+  if (cents === null || cents === undefined) {
+    return "Not available";
+  }
+  if (!Number.isSafeInteger(cents)) {
+    return "Not available";
+  }
+
   return money.format(cents / 100);
 }
+
 export function parseMoney(text: string): number | null {
-  if (!/^\d{1,12}(?:\.\d{1,2})?$/.test(text.trim())) return null;
+  if (!/^\d{1,12}(?:\.\d{1,2})?$/.test(text.trim())) {
+    return null;
+  }
   const [whole = "0", fraction = ""] = text.trim().split(".");
   const cents = BigInt(whole) * 100n + BigInt(fraction.padEnd(2, "0"));
+
   return cents <= 10_000_000_000_000n ? Number(cents) : null;
 }
+
 export function formatDistance(metres: number | null | undefined): string {
-  return metres === null || metres === undefined ? "Not available" : `${(metres / 1000).toFixed(1)} km`;
+  return metres === null || metres === undefined
+    ? "Not available"
+    : `${(metres / 1000).toFixed(1)} km`;
 }
+
 export function formatTime(instant: string | null | undefined): string {
-  if (!instant || Number.isNaN(Date.parse(instant))) return "Not available";
+  if (!instant || Number.isNaN(Date.parse(instant))) {
+    return "Not available";
+  }
+
   return new Intl.DateTimeFormat("en-KE", {
     timeZone: "Africa/Nairobi",
     hour: "2-digit",
-    minute: "2-digit"
+    minute: "2-digit",
   }).format(new Date(instant));
 }
+
 export function formatDate(instant: string | null | undefined): string {
-  if (!instant || Number.isNaN(Date.parse(instant))) return "Not available";
+  if (!instant || Number.isNaN(Date.parse(instant))) {
+    return "Not available";
+  }
+
   return new Intl.DateTimeFormat("en-KE", {
     timeZone: "Africa/Nairobi",
     day: "numeric",
     month: "short",
-    year: "numeric"
+    year: "numeric",
   }).format(new Date(instant));
 }

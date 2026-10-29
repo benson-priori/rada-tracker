@@ -1,0 +1,15 @@
+node_modules/
+**/.next/
+**/.expo/
+.local-verification/
+**/dist/
+coverage/
+test-results/
+playwright-report/
+**/generated/
+**/next-env.d.ts
+package-lock.json
+packages/api-client/openapi.json
+contracts/*.json
+packages/demo-data/src/fixtures.json
+*.zip

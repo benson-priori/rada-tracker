@@ -4,6 +4,7 @@ from uuid import UUID
 
 from fastapi import Request
 
+from rada.alerts.store import AlertsStore
 from rada.devices.admin import DeviceAdmin
 from rada.fleet.store import FleetStore
 from rada.identity.invites import Invites
@@ -23,6 +24,7 @@ class Services:
     reports: ReportsStore
     export: TripsExport
     fleet: FleetStore
+    alerts: AlertsStore
     devices: Callable[[UUID], DeviceAdmin]
     """A `DeviceAdmin` bound to the signed-in staff user, one per request."""
 
