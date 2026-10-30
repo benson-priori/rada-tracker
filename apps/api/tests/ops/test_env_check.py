@@ -89,19 +89,19 @@ def test_the_first_test_drive_env_passes():
     assert env_check.check_text(env_set(example, drive)) == []
 
 
+AT_SANDBOX = {
+    "RADA_ENVIRONMENT": "production",
+    "RADA_SMS_GATEWAY": "africastalking",
+    "RADA_AT_ENVIRONMENT": "sandbox",
+    "RADA_AT_USERNAME": "sandbox",
+    "RADA_AT_API_KEY": "not-a-real-key",
+    "RADA_SMS_SENDER_ID": "",
+}
+
+
 def test_production_on_the_africas_talking_sandbox_without_a_sender_id_passes():
     """The first deploy: the user has only AT sandbox access, so no sender ID until the live account."""
-    assert (
-        faults(
-            RADA_ENVIRONMENT="production",
-            RADA_SMS_GATEWAY="africastalking",
-            RADA_AT_ENVIRONMENT="sandbox",
-            RADA_AT_USERNAME="sandbox",
-            RADA_AT_API_KEY="not-a-real-key",
-            RADA_SMS_SENDER_ID="",
-        )
-        == []
-    )
+    assert faults(**AT_SANDBOX) == []
 
 
 def test_every_rada_key_the_deploy_tree_reads_is_known():

@@ -100,7 +100,11 @@ MochaHost:
    - Resource owner `Benson-Kim`, only the repository `rada-tracker`.
    - Repository permissions: **Actions: Read-only**, nothing else (Metadata is added by GitHub).
    - Expiry: 90 days. Write the date in `docs/ops/dependencies.md`.
-5. **Africa's Talking.** The live username, its API key and the approved sender ID, for sign-in codes.
+5. **Africa's Talking.** The live username, its API key and the approved sender ID, for sign-in codes. The first
+   deploy (2026-10-30) runs on AT's **sandbox**, because the user has only sandbox access so far:
+   `RADA_AT_ENVIRONMENT=sandbox`, `RADA_AT_USERNAME=sandbox`, the sandbox API key, and no sender ID. Texted codes
+   then appear in AT's simulator, not on phones. Going live means setting the three secrets again,
+   `RADA_AT_ENVIRONMENT=production`, and a restart of the API and worker.
 
 ## On the droplet, once (root over Tailscale)
 
@@ -348,7 +352,8 @@ Put encrypted copies of both apps' env (the table's values) in the break-glass k
    hands them, so if the proxy passes a visitor's own header through, anyone could choose their address.
    1. In a separate browser profile, install a header extension (ModHeader, for example) and set
       `X-Real-IP: 198.51.100.1` and `X-Forwarded-For: 198.51.100.2`.
-   2. Sign in at https://radatrack.veripay.ke as the first owner (the code arrives by SMS).
+   2. Sign in at https://radatrack.veripay.ke as the first owner. The code arrives by SMS, or on the AT sandbox
+      in AT's simulator: open the simulator for the owner's phone number and read the code there.
    3. Open the account's sessions list. The address recorded for this session must be the laptop's public
       address (search "what is my IP" in the normal profile).
    4. If it shows `198.51.100.1` or `198.51.100.2`, or MochaHost's own address: in cPanel, set both apps'
