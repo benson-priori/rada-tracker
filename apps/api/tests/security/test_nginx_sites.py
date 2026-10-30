@@ -12,6 +12,7 @@ DEPLOY = Path(__file__).resolve().parents[4] / "deploy"
 API = (DEPLOY / "nginx" / "rada-api.conf").read_text(encoding="utf-8")
 WEB = (DEPLOY / "nginx" / "rada-web.conf").read_text(encoding="utf-8")
 HTTP = (DEPLOY / "nginx" / "rada-http.conf").read_text(encoding="utf-8")
+LOG = (DEPLOY / "nginx" / "rada-00-log.conf").read_text(encoding="utf-8")
 SCRIPT = (DEPLOY / "nginx-rada.sh").read_text(encoding="utf-8")
 DEPLOY_SH = (DEPLOY / "deploy.sh").read_text(encoding="utf-8")
 SITES = {"api.radatrack.veripay.ke": 8000, "radatrack.veripay.ke": 3000, "office.radatrack.veripay.ke": 3001}
@@ -111,9 +112,26 @@ def test_listen_lines_carry_no_option_that_would_change_the_other_application():
 
 
 def test_the_log_keeps_no_query_string():
-    log_format = HTTP.split("server {")[0]
-    assert "$uri" in log_format
-    assert "$request_uri" not in log_format and "$args" not in log_format and "$query_string" not in log_format
+    assert "$uri" in LOG
+    assert "$request_uri" not in LOG and "$args" not in LOG and "$query_string" not in LOG
+
+
+def test_every_log_format_is_defined_once_in_a_file_nginx_includes_before_the_sites_that_use_it():
+    """nginx includes conf.d/*.conf in name order and resolves a format at the access_log line naming it: on the
+    droplet, rada-api.conf sorted before the rada-http.conf that defined rada_json, and `nginx -t` refused it."""
+    defined: set[str] = set()
+    for path in sorted((DEPLOY / "nginx").glob("*.conf"), key=lambda p: p.name):
+        text = path.read_text(encoding="utf-8")
+        for used in re.findall(r"(?m)^\s*access_log \S+ (\w+)", text):
+            assert used in defined, f"{path.name} logs with {used} before any file defines it"
+        for name in re.findall(r"(?m)^log_format (\w+)", text):
+            assert name not in defined, f"{name} is defined twice"
+            defined.add(name)
+    assert defined == {"rada_json"}
+
+
+def test_the_log_format_goes_in_with_the_port_80_site_before_any_https_site():
+    assert SCRIPT.index("apply rada-00-log.conf rada-http.conf") < SCRIPT.index('apply "rada-$group.conf"')
 
 
 @pytest.mark.parametrize("group", sorted(GROUPS))
@@ -134,7 +152,7 @@ def test_the_default_install_is_the_api_alone():
     assert 'install) do_install "${2:-api}" ;;' in SCRIPT
     assert 'apply "rada-$group.conf"' in SCRIPT
     remove = SCRIPT[SCRIPT.index("do_remove() {") :]
-    for name in ("rada-api.conf", "rada-web.conf", "rada-http.conf"):
+    for name in ("rada-api.conf", "rada-web.conf", "rada-http.conf", "rada-00-log.conf"):
         assert f'"$CONF_DIR/{name}"' in remove.split("\n", 2)[1], name
 
 

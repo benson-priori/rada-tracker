@@ -49,7 +49,7 @@ do_install() {
   command -v nginx >/dev/null || die "nginx is not installed"
   command -v certbot >/dev/null || die "certbot is not installed: apt-get install -y certbot"
   install -d -m 0755 "$ACME_ROOT"
-  apply rada-http.conf
+  apply rada-00-log.conf rada-http.conf
   local cert="${domains[0]}"
   if [ ! -f "/etc/letsencrypt/live/$cert/fullchain.pem" ]; then
     local args=() domain
@@ -62,7 +62,7 @@ do_install() {
 }
 
 do_remove() {
-  rm -f "$CONF_DIR/rada-api.conf" "$CONF_DIR/rada-web.conf" "$CONF_DIR/rada-http.conf"
+  rm -f "$CONF_DIR/rada-api.conf" "$CONF_DIR/rada-web.conf" "$CONF_DIR/rada-http.conf" "$CONF_DIR/rada-00-log.conf"
   nginx -t -q || die "nginx -t fails without Rada's files; the cause is elsewhere in the nginx config"
   systemctl reload nginx
   log "removed Rada's sites and reloaded nginx"
