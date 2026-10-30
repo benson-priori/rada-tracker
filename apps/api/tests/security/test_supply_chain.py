@@ -152,4 +152,4 @@ def test_pyproject_has_lower_bounds_and_no_git_dependencies():
     deps = re.search(r"dependencies\s*=\s*\[(.*?)\]", text, re.S).group(1)
     for dep in re.findall(r'"([^"]+)"', deps):
         assert re.search(r"[>=~]=", dep), f"unbounded dependency: {dep}"
-        assert "git+" not in dep and "http" not in dep, dep
+        assert not re.search(r"@|://|^(git|hg|svn|bzr)\+", dep), f"direct reference, not an index pin: {dep}"
