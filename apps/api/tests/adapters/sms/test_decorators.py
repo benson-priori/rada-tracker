@@ -171,6 +171,21 @@ def test_the_free_sandbox_may_run_on_a_memory_meter_or_none_outside_production()
     assert isinstance(select(sandbox, meter=MemoryCostMeter(daily_budget_cents=1000), purpose="otp"), MeteredSms)
 
 
+def test_the_sandbox_under_production_still_needs_the_durable_meter_and_never_bills():
+    """The first deploy runs RADA_ENVIRONMENT=production on AT's sandbox until the user has a live account."""
+    sandbox = at_settings("production", "sandbox")
+    with pytest.raises(AdapterConfigError) as e:
+        select(sandbox)
+    assert e.value.code == "meterless_gateway"
+    with pytest.raises(AdapterConfigError) as e:
+        select(sandbox, meter=MemoryCostMeter(daily_budget_cents=1000), purpose="otp")
+    assert e.value.code == "memory_meter"
+    g = select(sandbox, meter=DurableMeter(), purpose="otp")
+    while hasattr(g, "inner"):
+        g = g.inner
+    assert isinstance(g, AfricasTalkingSms) and g.environment == "sandbox" and not g.billable
+
+
 async def test_the_health_only_gateway_checks_health_and_can_never_send():
     g = select(at_settings("production", "production"), health_only=True)
     assert isinstance(g, HealthOnlySms) and isinstance(g.inner, RetryingSms), "radactl adapters check builds this"

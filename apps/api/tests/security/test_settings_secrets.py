@@ -112,6 +112,20 @@ def test_gitleaks_rule_catches_sample(rule, sample):
     assert rules[rule].search(sample), f"{rule} does not match the sample"
 
 
+def allowlisted(secret: str) -> bool:
+    cfg = tomllib.loads((ROOT / ".gitleaks.toml").read_text(encoding="utf-8"))
+    return any(re.search(regex, secret) for regex in cfg["allowlist"]["regexes"])
+
+
+def test_the_allowlist_excuses_the_bash_password_placeholder_and_never_a_literal_password():
+    rule = gitleaks_rules()["rada-postgres-dsn-with-password"]
+    script = (ROOT / "deploy" / "local-postgres.sh").read_text(encoding="utf-8")
+    placeholders = [m.group() for m in rule.finditer(script) if "${PW[" in m.group()]
+    literal = rule.search("postgresql://" + "rada_admin" + ":" + "hunter22" + "@127.0.0.1:5433/rada")
+    assert len(placeholders) == 5 and all(allowlisted(p) for p in placeholders)
+    assert literal and not allowlisted(literal.group())
+
+
 def test_gitleaks_allowlist_does_not_cover_source_dirs():
     cfg = tomllib.loads((ROOT / ".gitleaks.toml").read_text(encoding="utf-8"))
     for path in cfg["allowlist"]["paths"]:

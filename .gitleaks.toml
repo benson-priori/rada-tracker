@@ -47,6 +47,8 @@ paths = [
 regexes = [
   '''postgresql://postgres@127\.0\.0\.1''',
   '''postgresql://rada_(listener|api|worker)@127\.0\.0\.1''',
+  # deploy/local-postgres.sh builds the DSNs from a bash array of generated passwords; the text is never a password.
+  '''postgresql://rada_[a-z]+:\$\{PW\[rada_[a-z]+\]\}@''',
   # SHA-256 source inventory digest in contracts/backend.snapshot.json; not a credential.
   '''^77ddb6c2987c71d759a048d5e0adf6e7a2bbec64f0b94e898addd299cb32040a$''',
 ]
