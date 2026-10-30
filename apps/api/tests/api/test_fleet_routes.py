@@ -142,6 +142,21 @@ async def test_a_viewer_reads_the_vehicles_and_changes_none(world, admin):
     refused(await world.client.delete(f"{path}/tracker"), 403, "permission_denied")
 
 
+async def test_taking_a_vehicle_off_tracking_needs_a_step_up_and_adding_or_editing_does_not(world, admin):
+    owner, tenant = await fleet(world)
+    world.act_as(member(owner, tenant, "manager", step_up=False))
+    v = await added(world)
+    path = f"{VEHICLES}/{v['id']}"
+    r = await world.client.patch(path, json={"seats": 14})
+    assert r.status_code == 200, r.text
+    imei = await stock(admin, tenant)
+    refused(await world.client.post(f"{path}/status", json={"status": "retired"}), 403, "step_up_required")
+    refused(await world.client.put(f"{path}/tracker", json={"imei": imei}), 403, "step_up_required")
+    refused(await world.client.delete(f"{path}/tracker"), 403, "step_up_required")
+    r = await world.client.get(path)
+    assert (r.json()["status"], r.json()["current_imei"]) == ("active", None), r.text
+
+
 async def test_a_scoped_manager_sees_and_edits_only_their_plates(world, admin):
     owner, tenant = await fleet(world)
     world.act_as(member(owner, tenant, "owner"))

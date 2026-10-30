@@ -11,7 +11,8 @@
 -- is not guessed. A
 -- payment attached by hand becomes assigned, never matched, so every report can separate measured money from
 -- stated money. The reason is required, audited, and kept in payments.assignments with who did it, so the
--- trail survives a later reversal. The trip is taken for update and its taken_cents grows by the amount.
+-- trail survives a later reversal. The audit row names the vehicle whose till the money reached (vehicle_was) as
+-- well as the trip's, because a hand assignment may move a fare onto another plate. The trip is taken for update and its taken_cents grows by the amount.
 -- A member with a vehicle_scope is permission_denied before any lookup (user decision 2026-10-23, the same rule
 -- as payments.unmatched_list), so the refusal is the same for any payment and trip and probes nothing.
 create or replace function payments.assign_unmatched(p_actor uuid, p_tenant uuid, p_payment uuid, p_trip uuid,
@@ -58,7 +59,8 @@ begin
     values (p_tenant, p_payment, p_trip, v_t.vehicle_id, btrim(p_reason), p_actor);
     perform audit.record(p_actor, p_tenant, 'payments.assigned',
                          jsonb_build_object('payment_id', p_payment, 'trip_id', p_trip,
-                                            'vehicle_id', v_t.vehicle_id, 'amount_cents', v_p.amount_cents,
+                                            'vehicle_id', v_t.vehicle_id, 'vehicle_was', v_p.vehicle_id,
+                                            'amount_cents', v_p.amount_cents,
                                             'reason', btrim(p_reason)));
     return payments.payment_row(p_payment);
 end $$;

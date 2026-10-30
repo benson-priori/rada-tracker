@@ -1,14 +1,33 @@
+from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
+from uuid import UUID
 
 from rada.core.db import Db
-from rada.core.records import from_row
+from rada.core.records import from_row, from_row_or_none, from_rows
 
 
 @dataclass(frozen=True, slots=True)
 class CountersPruned:
     hits: int
     budgets: int
+
+
+@dataclass(frozen=True, slots=True)
+class PhoneChangeNotice:
+    """Full numbers: keep them out of logs and events."""
+
+    old_phone: str
+    new_phone: str
+    completed_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class AlertRecipient:
+    """Full numbers: keep them out of logs and events. `phone` is None for a staff member with none on file."""
+
+    user_id: UUID
+    phone: str | None
 
 
 class IdentityJobs:
@@ -27,3 +46,13 @@ class IdentityJobs:
         """Deletes at most `limit` login events older than `keep` (30 to 730 days) and returns the count, so the
         caller repeats while it equals `limit`."""
         return int(await self.db.call_value("identity.job_prune_login_events", keep, limit))
+
+    async def phone_change_notice(self, user: UUID) -> PhoneChangeNotice | None:
+        """The user's last completed phone change: the number it replaced and the one in use now. None when there is
+        none on file."""
+        return from_row_or_none(PhoneChangeNotice, await self.db.call_one("identity.phone_change_notice", user))
+
+    async def security_alert_recipients(self, users: Sequence[UUID] | None) -> list[AlertRecipient]:
+        """The active staff among `users`, or every active super when None, by user id. Other ids are dropped."""
+        rows = await self.db.call("identity.security_alert_recipients", None if users is None else list(users))
+        return from_rows(AlertRecipient, rows)

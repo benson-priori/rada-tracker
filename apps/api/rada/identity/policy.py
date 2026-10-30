@@ -116,7 +116,7 @@ STEP_UP = frozenset(
 
 COOLING = frozenset({"payment_target_edit", "ownership_transfer"})
 
-UNSCOPED_ONLY = frozenset({"payments_assign"})
+UNSCOPED_ONLY = frozenset({"payments_assign", "zones_edit"})
 
 MAX_SUPER_ADMINS = 2
 

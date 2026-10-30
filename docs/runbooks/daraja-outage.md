@@ -34,8 +34,8 @@ Distinguish the four cases; they have different fixes and only one is ours:
 Ours to confirm, not to fix:
 
 ```
-curl -fsS https://api.rada.priori.co.ke/healthz          # we are reachable from outside
-openssl s_client -connect api.rada.priori.co.ke:443 -servername api.rada.priori.co.ke </dev/null 2>/dev/null | openssl x509 -noout -dates
+curl -fsS https://api.radatrack.veripay.ke/healthz          # we are reachable from outside
+openssl s_client -connect api.radatrack.veripay.ke:443 -servername api.radatrack.veripay.ke </dev/null 2>/dev/null | openssl x509 -noout -dates
 ```
 If we are reachable with a valid certificate, the delay is upstream. Then:
 

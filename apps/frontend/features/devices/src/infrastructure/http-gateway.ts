@@ -4,6 +4,7 @@ import {
   CommandsOutSchema,
   operationPath,
   RejectedListOutSchema,
+  TrackerOutSchema,
   TrackersOutSchema,
 } from "@rada/contracts";
 
@@ -35,5 +36,7 @@ export function createDevicesGateway(http: ApiTransport): DevicesGateway {
         query: { limit: 50 },
         ...(signal ? { signal } : {}),
       }),
+    get: (imei, signal) =>
+      http.request(operationPath("device", { imei }), TrackerOutSchema, signal ? { signal } : {}),
   };
 }

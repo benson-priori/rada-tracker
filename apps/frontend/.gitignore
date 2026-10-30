@@ -11,3 +11,4 @@ coverage/
 .local-verification/
 test-results/
 playwright-report/
+apps/web/*/public/maplibre-gl-worker.mjs

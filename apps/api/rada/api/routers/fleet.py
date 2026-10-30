@@ -8,7 +8,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Response
 
 from rada.api.models_fleet import TrackerIn, VehicleCreateIn, VehicleOut, VehiclesOut, VehicleStatusIn, VehicleUpdateIn
-from rada.api.security.deps import current_actor, rate_limited, requires, tenant_scope
+from rada.api.security.deps import current_actor, rate_limited, requires, requires_step_up, tenant_scope
 from rada.api.services import Services, services
 from rada.core.errors import NotFound
 from rada.fleet.models import VehicleFilter, VehicleStatus
@@ -17,6 +17,9 @@ from rada.identity.actor import Actor
 router = APIRouter(prefix="/fleet/vehicles", tags=["fleet"], dependencies=[Depends(rate_limited("api"))])
 VIEW = [Depends(requires("fleet_view"))]
 EDIT = [Depends(requires("vehicles_edit"))]
+TRACKING = [*EDIT, Depends(requires_step_up)]
+"""Each of these stops tracking a vehicle or moves it to another unit as of now, so a stolen session alone cannot
+take a vehicle off the live map."""
 LIMIT_MAX = 1000
 """`fleet.vehicles_list` refuses more too; the bound here puts it in the schema the frontend reads."""
 
@@ -74,7 +77,7 @@ async def vehicle_update(
     return VehicleOut.of(updated)
 
 
-@router.post("/{vehicle_id}/status", status_code=204, dependencies=EDIT)
+@router.post("/{vehicle_id}/status", status_code=204, dependencies=TRACKING)
 async def vehicle_set_status(
     vehicle_id: UUID,
     body: VehicleStatusIn,
@@ -86,7 +89,7 @@ async def vehicle_set_status(
     return Response(status_code=204)
 
 
-@router.put("/{vehicle_id}/tracker", response_model=VehicleOut, dependencies=EDIT)
+@router.put("/{vehicle_id}/tracker", response_model=VehicleOut, dependencies=TRACKING)
 async def tracker_link(
     vehicle_id: UUID,
     body: TrackerIn,
@@ -100,7 +103,7 @@ async def tracker_link(
     return VehicleOut.of(await svc.fleet.vehicle_get(actor.user_id, tenant, vehicle_id))
 
 
-@router.delete("/{vehicle_id}/tracker", status_code=204, dependencies=EDIT)
+@router.delete("/{vehicle_id}/tracker", status_code=204, dependencies=TRACKING)
 async def tracker_unlink(
     vehicle_id: UUID,
     actor: Actor = Depends(current_actor),

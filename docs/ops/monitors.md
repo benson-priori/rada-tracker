@@ -34,8 +34,11 @@ loop or job failing, a job overdue by its own schedule). The whole process is st
 | Monitor | Type | Target | Interval | Notes |
 |---|---|---|---|---|
 | Rada listener TCP | Port | `<reserved IP>:5027` | 1 min | the one monitor that matters for ingest; keyword monitors cannot see a binary protocol |
-| Rada API health | HTTPS keyword | `https://api.rada.priori.co.ke/healthz`, expect `"status":"ok"` | 1 min | `/readyz` is 404 from outside on purpose (Caddy), so the public monitor uses `/healthz` |
-| Rada API certificate | SSL expiry | same host | daily | Caddy renews automatically; this catches a failed renewal |
+| Rada API health | HTTPS keyword | `https://api.radatrack.veripay.ke/healthz`, expect `"status":"ok"` | 1 min | `/readyz` is 404 from outside on purpose (`deploy/nginx/rada-api.conf`), so the public monitor uses `/healthz` |
+| Rada API certificate | SSL expiry | same host | daily | the droplet's certbot timer renews it; this catches a failed renewal |
+| Owner web health | HTTPS keyword | `https://radatrack.veripay.ke/api/health/live`, expect `"status":"ok"` | 1 min | on MochaHost; a failure with the API monitor green is the cPanel app (Setup Node.js App, its `stderr.log`) |
+| Staff web health | HTTPS keyword | `https://office.radatrack.veripay.ke/api/health/live`, expect `"status":"ok"` | 1 min | the same, for the office app |
+| Owner and staff web certificates | SSL expiry | `radatrack.veripay.ke`, `office.radatrack.veripay.ke` | daily | cPanel AutoSSL renews them while their DNS points at MochaHost; a failure is cPanel, SSL/TLS Status, Run AutoSSL |
 | Droplet ICMP | Ping | reserved IP | 5 min | only to distinguish "host down" from "service down" |
 
 Alert contacts: developer SMS and Telegram, second person SMS, both after one failed check (1 min) to avoid a

@@ -7,7 +7,16 @@ import pytest
 from tests.ops.conftest import REPO
 
 HARNESS = REPO / "deploy" / "tests" / "deploy_harness.sh"
-DEPLOY_SCRIPTS = ("deploy.sh", "bootstrap-droplet.sh", "local-postgres.sh", "rada-egress", "rada-firewall")
+DEPLOY_SCRIPTS = (
+    "deploy.sh",
+    "bootstrap-droplet.sh",
+    "local-postgres.sh",
+    "rada-egress",
+    "rada-firewall",
+    "pack-web.sh",
+    "nginx-rada.sh",
+    "smoke-web.sh",
+)
 SCRIPTS = [*(REPO / "deploy" / n for n in DEPLOY_SCRIPTS), HARNESS]
 
 

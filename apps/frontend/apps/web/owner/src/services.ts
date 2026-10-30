@@ -1,6 +1,11 @@
 import { createAlertCommands, createAlertsGateway } from "@rada/alerts";
 import type { ApiTransport } from "@rada/api-client";
-import { createFleetGateway, createFleetPositionsGateway } from "@rada/fleet";
+import {
+  createFleetGateway,
+  createFleetPositionsGateway,
+  createVehicleEditor,
+  createZoneEditor,
+} from "@rada/fleet";
 import { createIdentityGateway } from "@rada/identity";
 import {
   createCashReadGateway,
@@ -16,6 +21,8 @@ export function createOwnerServices(http: ApiTransport) {
   return {
     fleet: createFleetGateway(http),
     positions: createFleetPositionsGateway(http),
+    zoneEditor: createZoneEditor(http),
+    vehicleEditor: createVehicleEditor(http),
     trips: createTripsGateway(http),
     alerts: createAlertsGateway(http),
     alertCommands: createAlertCommands(http),

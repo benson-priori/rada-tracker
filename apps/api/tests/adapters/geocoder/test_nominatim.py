@@ -124,6 +124,6 @@ def test_select_composes_cache_outside_retry_outside_rate_limit_so_each_attempt_
     assert isinstance(g.inner.inner.inner, NominatimGeocoder) and g.name == "nominatim"
     with pytest.raises(AdapterConfigError) as e:
         select(Settings(geocoder="here", _env_file=None))
-    assert "fake, google, nominatim" in str(e.value)
+    assert "fake, google, nominatim, none" in str(e.value)
     with pytest.raises(AdapterConfigError):
         select(Settings(geocoder="nominatim", nominatim_url="http://10.0.0.5:8080", _env_file=None))

@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
+from rada.adapters.sms.wording import Wordings
 from rada.adapters.totp import Rfc6238Verifier
 from rada.core.errors import Forbidden, Invalid
 from rada.core.settings import Settings
@@ -56,6 +57,7 @@ class Identity:
         clock: Clock | None = None,
         totp_verifier: TotpVerifier | None = None,
         breach_checker: BreachedPasswordChecker | None = None,
+        wordings: Wordings,
     ):
         pepper = otp_pepper(settings)
         box = totp_box(settings)
@@ -63,12 +65,12 @@ class Identity:
         verifier = totp_verifier or Rfc6238Verifier()
         self.store = store
         self.sessions = Sessions(store, self.clock)
-        self.otp = Otp(store, sms, self.clock, pepper)
-        self.stepup = StepUp(store, sms, self.clock, pepper, verifier, box)
+        self.otp = Otp(store, sms, self.clock, pepper, wordings)
+        self.stepup = StepUp(store, sms, self.clock, pepper, verifier, box, wordings)
         self.staff = Staff(store, self.clock, box, verifier, breach_checker or RefuseBreachCheck(), self.sessions)
         self.devices = Devices(store)
         self.support = Support(store, self.clock)
-        self.phone = PhoneChange(store, sms, self.clock, pepper)
+        self.phone = PhoneChange(store, sms, self.clock, pepper, wordings)
 
     async def otp_send(self, phone: str, ip: str) -> OtpSendResult:
         return await self.otp.send(phone, ip)

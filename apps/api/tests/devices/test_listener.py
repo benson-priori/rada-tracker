@@ -1,4 +1,6 @@
 import asyncio
+import logging
+import secrets
 import struct
 import time
 from datetime import timedelta
@@ -127,6 +129,24 @@ async def test_queued_command_is_sent_and_answer_stored(h):
     w.write(GETINFO_REPLY)
     assert await wait_for(lambda: h.store.status(cid) == ANSWERED)
     assert h.store.commands[cid]["response"].startswith("INI:2019/7/22")
+
+
+async def test_a_tracker_secret_is_sent_and_stored_as_written_but_never_logged(h, caplog):
+    secret = secrets.token_hex(4)
+    text = f"setparam 3003:{secret};3004:{secret}"
+    r, w, ok = await h.connect()
+    assert await wait_for(lambda: IMEI in h.listener.sessions)
+    cid = h.store.enqueue(IMEI, text)
+    with caplog.at_level(logging.INFO, logger="rada.listener"):
+        await h.listener.dispatch_once()
+        sent = codec.codec12_command(text)
+        assert await r.readexactly(len(sent)) == sent
+        session = h.listener.sessions[IMEI]
+        await session.answer(h.store, f"Param ID:3004 Value:{secret}")
+        await session.answer(h.store, f"Param ID:802 Value:{secret}")
+    assert h.store.commands[cid]["response"] == f"Param ID:3004 Value:{secret}"
+    assert secret not in caplog.text
+    assert "setparam 3003:***;3004:***" in caplog.text and "Param ID:802 Value:***" in caplog.text
 
 
 async def test_one_command_in_flight_at_a_time(h):

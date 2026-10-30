@@ -1,1 +1,1 @@
-export type { TripsTrip } from "@rada/contracts";
+export type { LiveTripOut, TripOut } from "@rada/contracts";

@@ -69,13 +69,17 @@ def lure(text: str, allowed: Sequence[tuple[int, int]] = ()) -> str | None:
     """Why `text` must not reach a recipient: `phone_shaped` (seven or more digits, however spaced) or `link`; None
     when it may. A number to call or a link to follow in a message we send is a lure, whoever wrote it.
 
-    A digit run lying wholly inside one `allowed` span (start, end) of `text` is passed over: a value its own
-    stricter grammar has already checked, such as a paybill the reader must type. Digits beside it join its run, and
-    that run is refused."""
+    A digit run or a link lying wholly inside one `allowed` span (start, end) of `text` is passed over: a value its
+    own stricter grammar has already checked, such as a paybill the reader must type or the invite link the platform
+    built. Digits or a link run into it from outside the span make one match with it, and that match is refused."""
     for run in PHONE_LIKE.finditer(text):
         end = run.end() if run.group()[-1].isdigit() else run.end() - 1
-        if not any(start <= run.start() and end <= stop for start, stop in allowed):
+        if not _inside(run.start(), end, allowed):
             return "phone_shaped"
-    if LINK.search(text):
+    if any(not _inside(link.start(), link.end(), allowed) for link in LINK.finditer(text)):
         return "link"
     return None
+
+
+def _inside(begin: int, end: int, allowed: Sequence[tuple[int, int]]) -> bool:
+    return any(start <= begin and end <= stop for start, stop in allowed)

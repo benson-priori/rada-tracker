@@ -70,8 +70,9 @@ def test_plate_validator():
     from pydantic import TypeAdapter
 
     plate = TypeAdapter(Plate)
-    assert plate.validate_python(" kdk  412b ") == "KDK 412B"
-    for bad in ("KDK412", "ABC 123D", "KDK 1234B", "kdk 412b; drop"):
+    for typed in (" kdk  412b ", "kdk412b", "KDK412B", "KDK\t412B", " kdk 412b "):
+        assert plate.validate_python(typed) == "KDK 412B", typed
+    for bad in ("KDK412", "ABC 123D", "KDK 1234B", "kdk 412b; drop", "KDK-412B", "KD 412B", "KDK 412", "KDK 412B\nX"):
         with pytest.raises(ValidationError):
             plate.validate_python(bad)
 

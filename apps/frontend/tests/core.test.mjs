@@ -1,12 +1,18 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 const load = (name) => import(pathToFileURL(`${process.env.RADA_CORE_BUILD}/${name}.mjs`).href);
 const { ApiClient, ApiError } = await load("client");
 const { SessionManager } = await load("session");
-const { formatMoney, parseMoney } = await load("format");
+const { formatMoney, operatingDay, parseMoney } = await load("format");
 const { imageMime, MAX_IMAGE_BYTES } = await load("images");
-const { requireSameOrigin, readJsonBody } = await load("guards");
+const { clientHeaders, clientIpSignature, isLoopbackApi, requireSameOrigin, readJsonBody } =
+  await load("guards");
+const { tripCovering } = await load("tripCover");
+const { tripEnd } = await load("tripJourney");
+const { contentSecurityPolicy, mapStyleOrigin, DEFAULT_MAP_STYLE_URL } = await load("csp");
+const { serverConfig } = await load("bffConfig");
 const json = (value, status = 200, headers = {}) =>
   new Response(JSON.stringify(value), {
     status,
@@ -102,6 +108,38 @@ test("API errors preserve the nested code, support reference and retry hint", as
       error.requestId === "reference123" &&
       error.retryAfter === 30,
   );
+});
+test("a refused payment assignment reads as what to do next, and an unconfirmed one never as a refusal", () => {
+  assert.match(new ApiError(409, "payment_time_outside_trip").message, /Choose another trip/);
+  assert.match(new ApiError(409, "payment_state").message, /no longer unmatched/);
+  assert.match(new ApiError(404, "payment_not_found").message, /Reload the list/);
+  assert.match(new ApiError(404, "trip_not_found").message, /Choose another trip/);
+  assert.match(
+    new ApiError(504, "payment_state", null, "unknown").message,
+    /could not be confirmed/,
+  );
+});
+test("a trip is preselected only when it alone was under way at the payment's time", () => {
+  const trip = (id, started_at, ended_at) => ({ id, started_at, ended_at });
+  const morning = trip("a", "2026-10-30T06:00:00+03:00", "2026-10-30T07:00:00+03:00");
+  const noon = trip("b", "2026-10-30T12:00:00+03:00", "2026-10-30T13:00:00+03:00");
+  const live = trip("c", "2026-10-30T15:00:00+03:00", null);
+  const trips = [live, noon, morning];
+  assert.equal(tripCovering(trips, "2026-10-30T06:30:00+03:00"), morning);
+  assert.equal(tripCovering(trips, "2026-10-30T07:00:00+03:00"), morning);
+  assert.equal(tripCovering(trips, "2026-10-30T03:00:00Z"), morning);
+  assert.equal(tripCovering(trips, "2026-10-30T16:00:00+03:00"), live);
+  assert.equal(tripCovering(trips, "2026-10-30T09:00:00+03:00"), null);
+  assert.equal(tripCovering(trips, "2026-10-30T05:59:59+03:00"), null);
+  const otherVehicle = trip("d", "2026-10-30T06:15:00+03:00", "2026-10-30T06:45:00+03:00");
+  assert.equal(tripCovering([...trips, otherVehicle], "2026-10-30T06:30:00+03:00"), null);
+  assert.equal(tripCovering([], "2026-10-30T06:30:00+03:00"), null);
+});
+test("a closed trip without an end zone reads as outside the zones, never in progress", () => {
+  const ended = "2026-10-30T07:00:00+03:00";
+  assert.equal(tripEnd({ end_zone: "Kencom", ended_at: ended }), "Kencom");
+  assert.equal(tripEnd({ end_zone: null, ended_at: ended }), "Outside named zones");
+  assert.equal(tripEnd({ end_zone: null, ended_at: null }), "In progress");
 });
 test("a malformed successful response fails closed at the decoder", async () => {
   const http = new ApiClient({
@@ -600,6 +638,11 @@ test("money parsing uses exact integer cents and respects API limits", () => {
   assert.equal(formatMoney(null), "Not available");
   assert.notEqual(formatMoney(0), "Not available");
 });
+test("the operating day turns over at 03:00 Nairobi, not at midnight", () => {
+  assert.equal(operatingDay(new Date("2026-10-28T23:59:00Z")), "2026-10-28");
+  assert.equal(operatingDay(new Date("2026-10-29T00:00:00Z")), "2026-10-29");
+  assert.equal(operatingDay(new Date("2026-10-29T20:30:00Z")), "2026-10-29");
+});
 test("image evidence rejects disguised content and oversized files", () => {
   assert.equal(imageMime(new Uint8Array([255, 216, 255, 0])), "image/jpeg");
   assert.equal(imageMime(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])), "image/png");
@@ -643,6 +686,210 @@ test("BFF mutations require an exact origin and the browser client header", () =
     );
   }
 });
+test("BFF reaches the API over plain HTTP only on a loopback address", () => {
+  for (const url of ["http://127.0.0.1:8000", "http://[::1]:8000"]) {
+    assert.equal(isLoopbackApi(url), true, url);
+    assert.doesNotThrow(
+      () => new ApiClient({ baseUrl: url, allowInsecureLocalhost: isLoopbackApi(url) }),
+    );
+  }
+  for (const url of [
+    "http://localhost:8000",
+    "http://127.0.0.1.evil.example:8000",
+    "http://api.example.invalid",
+    "https://127.0.0.1:8000",
+    "not a url",
+  ]) {
+    assert.equal(isLoopbackApi(url), false, url);
+  }
+  assert.throws(
+    () =>
+      new ApiClient({
+        baseUrl: "http://api.example.invalid",
+        allowInsecureLocalhost: isLoopbackApi("http://api.example.invalid"),
+      }),
+  );
+});
+test("BFF forwards the client address Caddy set and the browser's user agent", async () => {
+  const agent = `Mozilla/5.0 ${"x".repeat(300)}`;
+  let sent;
+  const http = new ApiClient({
+    baseUrl: "http://127.0.0.1:8000",
+    allowInsecureLocalhost: true,
+    getHeaders: async () =>
+      clientHeaders(new Headers({ "x-real-ip": " 203.0.113.7 ", "user-agent": agent })),
+    fetchImpl: async (_url, init) => {
+      sent = new Headers(init.headers);
+
+      return json({});
+    },
+  });
+  await http.request("/me", identity);
+  assert.equal(sent.get("x-real-ip"), "203.0.113.7");
+  assert.equal(sent.get("user-agent"), agent.slice(0, 200));
+  assert.deepEqual(clientHeaders(new Headers({ "x-real-ip": "2001:db8::1" })), {
+    "X-Real-IP": "2001:db8::1",
+  });
+  for (const ip of ["203.0.113.7, 198.51.100.1", "evil", "", "999.1.1.1"]) {
+    assert.deepEqual(clientHeaders(new Headers({ "x-real-ip": ip })), {}, ip);
+  }
+  assert.deepEqual(clientHeaders(new Headers()), {});
+});
+const CLIENT_IP_KEY = "k".repeat(32);
+const CLIENT_IP_NOW = 1_793_000_000_123;
+const withEnv = (vars, run) => {
+  const saved = Object.fromEntries(Object.keys(vars).map((name) => [name, process.env[name]]));
+  Object.assign(process.env, vars);
+  for (const [name, value] of Object.entries(vars)) {
+    if (value === undefined) {
+      delete process.env[name];
+    }
+  }
+  try {
+    return run();
+  } finally {
+    for (const [name, value] of Object.entries(saved)) {
+      if (value === undefined) {
+        delete process.env[name];
+      } else {
+        process.env[name] = value;
+      }
+    }
+  }
+};
+const bffEnv = (extra = {}) => ({
+  NODE_ENV: "production",
+  RADA_API_BASE_URL: "https://api.radatrack.example",
+  RADA_WEB_ORIGIN: "https://radatrack.example",
+  RADA_SESSION_KEY: "a".repeat(64),
+  RADA_CLIENT_IP_KEY_ID: undefined,
+  RADA_CLIENT_IP_KEY: undefined,
+  RADA_CLIENT_IP_SOURCE: undefined,
+  ...extra,
+});
+test("BFF signs the visitor's address for the API with the shared vector", () => {
+  const signing = {
+    keyId: "test",
+    key: createHash("sha256").update("rada-client-ip test vector", "utf8").digest("hex"),
+  };
+  const at = 1_700_000_000_999;
+  assert.deepEqual(
+    clientHeaders(
+      new Headers({ "x-real-ip": " 41.90.1.2 " }),
+      { source: "x-real-ip", signing },
+      at,
+    ),
+    {
+      "X-Real-IP": "41.90.1.2",
+      "X-Rada-Client-IP": "41.90.1.2",
+      "X-Rada-Client-Sig": "v1;k=test;t=1700000000;s=e61Ca0h2eqhxMRaXegDTes2hJpEuR_4kXhHhHZ4i3Os",
+    },
+  );
+  assert.equal(
+    clientIpSignature("2001:db8::1", signing, at),
+    "v1;k=test;t=1700000000;s=Wjbp53Q3BUhF-jzXDcJ-AwTp7Zut6sCo0v0PmEsh3i4",
+  );
+  assert.deepEqual(
+    clientHeaders(new Headers({ "x-real-ip": "203.0.113.7" }), { source: "x-real-ip" }),
+    {
+      "X-Real-IP": "203.0.113.7",
+    },
+  );
+  for (const ip of [
+    "evil",
+    "203.0.113.7, 198.51.100.1",
+    "",
+    "999.1.1.1",
+    "fe80::1%eth0",
+    `fe80::1%${"x".repeat(70)}`,
+  ]) {
+    assert.deepEqual(
+      clientHeaders(
+        new Headers({ "x-real-ip": ip }),
+        { source: "x-real-ip", signing },
+        CLIENT_IP_NOW,
+      ),
+      {},
+      ip,
+    );
+  }
+});
+test("BFF takes the visitor's address from the configured source only", () => {
+  const signing = { keyId: "owner-1", key: CLIENT_IP_KEY };
+  const incoming = new Headers({
+    "x-real-ip": "198.51.100.9",
+    "x-forwarded-for": "10.0.0.1, 192.0.2.44 , 203.0.113.7",
+  });
+  const forwarded = clientHeaders(
+    incoming,
+    { source: "x-forwarded-for-last", signing },
+    CLIENT_IP_NOW,
+  );
+  assert.equal(forwarded["X-Rada-Client-IP"], "203.0.113.7");
+  assert.equal(forwarded["X-Real-IP"], "203.0.113.7");
+  assert.equal(
+    clientHeaders(incoming, { source: "x-real-ip", signing }, CLIENT_IP_NOW)["X-Rada-Client-IP"],
+    "198.51.100.9",
+  );
+  assert.deepEqual(
+    clientHeaders(
+      new Headers({ "x-real-ip": "203.0.113.7", "x-forwarded-for": "203.0.113.7, spoofed" }),
+      { source: "x-forwarded-for-last", signing },
+      CLIENT_IP_NOW,
+    ),
+    {},
+  );
+});
+test("BFF client address config is checked at start-up and required in production off loopback", () => {
+  assert.throws(() => withEnv(bffEnv(), serverConfig), /required when the API is not on loopback/);
+  assert.throws(
+    () =>
+      withEnv(
+        bffEnv({ RADA_CLIENT_IP_KEY_ID: "owner-1", RADA_CLIENT_IP_KEY: CLIENT_IP_KEY }),
+        serverConfig,
+      ),
+    /RADA_CLIENT_IP_SOURCE is required when the API is not on loopback/,
+  );
+  assert.deepEqual(
+    withEnv(bffEnv({ RADA_API_BASE_URL: "http://127.0.0.1:8000" }), serverConfig).clientIp,
+    { source: "x-real-ip" },
+  );
+  assert.deepEqual(
+    withEnv(
+      bffEnv({
+        RADA_CLIENT_IP_KEY_ID: "owner-1",
+        RADA_CLIENT_IP_KEY: CLIENT_IP_KEY,
+        RADA_CLIENT_IP_SOURCE: "x-forwarded-for-last",
+      }),
+      serverConfig,
+    ).clientIp,
+    { source: "x-forwarded-for-last", signing: { keyId: "owner-1", key: CLIENT_IP_KEY } },
+  );
+  for (const [extra, message] of [
+    [{ RADA_CLIENT_IP_KEY_ID: "owner-1" }, /set together/],
+    [{ RADA_CLIENT_IP_KEY: CLIENT_IP_KEY }, /set together/],
+    [{ RADA_CLIENT_IP_KEY_ID: "Owner_1", RADA_CLIENT_IP_KEY: CLIENT_IP_KEY }, /KEY_ID must match/],
+    [
+      { RADA_CLIENT_IP_KEY_ID: "owner-1", RADA_CLIENT_IP_KEY: "k".repeat(31) },
+      /32 to 256 characters/,
+    ],
+    [
+      { RADA_CLIENT_IP_KEY_ID: "owner-1", RADA_CLIENT_IP_KEY: `${"k".repeat(32)},x` },
+      /32 to 256 characters/,
+    ],
+    [
+      { RADA_CLIENT_IP_KEY_ID: "owner-1", RADA_CLIENT_IP_KEY: "k".repeat(257) },
+      /32 to 256 characters/,
+    ],
+    [{ RADA_CLIENT_IP_SOURCE: "x-forwarded-for" }, /RADA_CLIENT_IP_SOURCE must be one of/],
+  ]) {
+    assert.throws(
+      () => withEnv(bffEnv({ RADA_API_BASE_URL: "http://127.0.0.1:8000", ...extra }), serverConfig),
+      message,
+      JSON.stringify(extra),
+    );
+  }
+});
 test("BFF body parsing accepts empty deletes and rejects extra-large JSON", async () => {
   assert.deepEqual(
     await readJsonBody(
@@ -676,4 +923,70 @@ test("BFF body parsing cancels a client that stalls mid-request", async () => {
     duplex: "half",
   });
   await assert.rejects(readJsonBody(request, 100, 10), (error) => error.status === 408);
+});
+
+test("the map style origin follows the API's style pattern and fails on anything else", () => {
+  assert.equal(DEFAULT_MAP_STYLE_URL, "https://tiles.openfreemap.org/styles/liberty");
+  assert.equal(mapStyleOrigin({}), "https://tiles.openfreemap.org");
+  assert.equal(mapStyleOrigin({ RADA_MAP_STYLE_URL: "  " }), "https://tiles.openfreemap.org");
+  assert.equal(
+    mapStyleOrigin({ RADA_MAP_STYLE_URL: "https://maps.rada.example:8443/styles/v1" }),
+    "https://maps.rada.example:8443",
+  );
+  assert.equal(
+    mapStyleOrigin({ RADA_MAP_STYLE_URL: "http://127.0.0.1:8080/style.json" }),
+    "http://127.0.0.1:8080",
+  );
+  for (const bad of [
+    "http://tiles.openfreemap.org/styles/liberty",
+    "https://*.openfreemap.org/styles/liberty",
+    "https://tiles.openfreemap.org/styles/liberty?key=abc",
+    "https://tiles.openfreemap.org/styles/liberty#x",
+    "https://user@tiles.openfreemap.org/styles/liberty",
+    "https://Tiles.OpenFreeMap.org/styles",
+    "https://tiles.openfreemap.org; script-src *",
+    "https://tiles.openfreemap.org 'unsafe-inline'",
+    "data:application/json,{}",
+    "javascript:alert(1)",
+    `https://${"a".repeat(200)}.example`,
+  ]) {
+    assert.throws(
+      () => mapStyleOrigin({ RADA_MAP_STYLE_URL: bad }),
+      /Invalid RADA_MAP_STYLE_URL/,
+      bad,
+    );
+  }
+});
+
+test("the content security policy adds only the map origin and same-origin workers when a map is drawn", () => {
+  const directives = (policy) =>
+    Object.fromEntries(policy.split("; ").map((d) => [d.split(" ")[0], d]));
+  const plain = directives(contentSecurityPolicy({ nonce: "bm9uY2U=", dev: false }));
+  assert.equal(plain["connect-src"], "connect-src 'self'");
+  assert.equal(plain["worker-src"], undefined);
+  assert.equal(plain["script-src"], "script-src 'self' 'nonce-bm9uY2U=' 'strict-dynamic'");
+  assert.equal(plain["style-src"], "style-src 'self' 'nonce-bm9uY2U='");
+  assert.equal(plain["base-uri"], "base-uri 'self'");
+  assert.equal(plain["object-src"], "object-src 'none'");
+  assert.equal(plain["frame-ancestors"], "frame-ancestors 'none'");
+  assert.ok("upgrade-insecure-requests" in plain);
+  const map = contentSecurityPolicy({
+    nonce: "bm9uY2U=",
+    dev: false,
+    mapOrigin: "https://tiles.openfreemap.org",
+  });
+  const mapped = directives(map);
+  assert.equal(mapped["connect-src"], "connect-src 'self' https://tiles.openfreemap.org");
+  assert.equal(mapped["worker-src"], "worker-src 'self'");
+  for (const key of Object.keys(plain)) {
+    if (key !== "connect-src" && key !== "worker-src") {
+      assert.equal(mapped[key], plain[key], key);
+    }
+  }
+  assert.doesNotMatch(map, /\*|unsafe-inline|unsafe-eval/);
+  const dev = directives(
+    contentSecurityPolicy({ nonce: "n", dev: true, mapOrigin: "http://127.0.0.1:8080" }),
+  );
+  assert.equal(dev["connect-src"], "connect-src 'self' http://127.0.0.1:8080 ws:");
+  assert.equal(dev["upgrade-insecure-requests"], undefined);
 });

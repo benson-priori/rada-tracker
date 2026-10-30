@@ -5,9 +5,9 @@
 -- RD409 zone_set_empty, zone_set_too_large, main_zone_required.
 -- Invariants: the previously published set is kept as history, because a trip records the version it was
 -- computed under and must stay explainable. The version is the tenant's previous maximum plus one, taken under
--- the row lock of the draft, so two publishes cannot collide on the unique index. Exactly one main zone is
--- required: it is the stage the trip engine measures from, and a set without one would silently produce no
--- trips. Audited and announced on the outbox so the worker can recompute.
+-- the row lock of the draft, so two publishes cannot collide on the unique index. At least one main zone is
+-- required: a main zone is a terminus, where an arriving trip closes as done, and a two-ended route marks both of
+-- its stages. Audited and announced on the outbox so the worker can recompute.
 create or replace function fleet.zone_set_publish(p_actor uuid, p_tenant uuid)
 returns fleet.zone_set_t
 language plpgsql volatile
@@ -33,8 +33,8 @@ begin
     if v_zones > 200 then
         raise exception 'a zone set holds at most 200 zones' using errcode = 'RD409', hint = 'zone_set_too_large';
     end if;
-    if v_main <> 1 then
-        raise exception 'exactly one zone must be the main stage' using errcode = 'RD409', hint = 'main_zone_required';
+    if v_main < 1 then
+        raise exception 'at least one zone must be a terminus' using errcode = 'RD409', hint = 'main_zone_required';
     end if;
     select coalesce(max(s.version), 0) + 1 into v_version from fleet.zone_sets s where s.tenant_id = p_tenant;
     update fleet.zone_sets s set status = 'published', version = v_version, published_at = now() where s.id = v_draft;

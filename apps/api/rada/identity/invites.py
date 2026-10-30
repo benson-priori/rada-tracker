@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from rada.adapters.sms.port import GSM7_BASIC
+from rada.adapters.sms.wording import Wordings
 from rada.adapters.validation import lure, one_line
 from rada.core.errors import Forbidden, Invalid, NotFound, StepUpRequired
 from rada.core.settings import Settings
@@ -31,10 +32,7 @@ log = logging.getLogger("rada.identity.invites")
 TOKEN_BYTES = 16
 TOKEN = re.compile(r"[A-Za-z0-9_-]{22}")
 INVITE_ROLES = ("manager", "viewer", "member")
-SMS_BODY = (
-    "Rada: {name} invited you to {fleet} as {role}. Open {link} and sign in with this number. "
-    "The invite expires in 3 days."
-)
+WORDING = "identity.invite"
 NAME_MAX = 30
 FLEET_MAX = 30
 ELLIPSIS = "..."
@@ -78,12 +76,21 @@ def sms_text(raw: str | None, limit: int, fallback: str) -> str:
 
 
 class Invites:
-    def __init__(self, invites: InviteStore, guard: IdentityStore, sms: SmsSender, clock: Clock, settings: Settings):
+    def __init__(
+        self,
+        invites: InviteStore,
+        guard: IdentityStore,
+        sms: SmsSender,
+        clock: Clock,
+        settings: Settings,
+        wordings: Wordings,
+    ):
         self.invites = invites
         self.guard = guard
         self.sms = sms
         self.clock = clock
         self.web_app_url = settings.web_app_url
+        self.wordings = wordings
 
     async def create(
         self, actor: Actor, phone: str, role: str, vehicle_scope: list[str] | None = None
@@ -103,13 +110,16 @@ class Invites:
         await self._limit(f"invite_send_tenant:{tenant}", DAY, SEND_PER_TENANT_PER_DAY)
         names = await self.invites.invite_names(actor.user_id, tenant)
         token = secrets.token_urlsafe(TOKEN_BYTES)
-        invite = await self.invites.invite_create(actor.user_id, tenant, phone, role, vehicle_scope, token_hash(token))
-        body = SMS_BODY.format(
-            name=sms_text(names.inviter, NAME_MAX, NAME_FALLBACK),
-            fleet=sms_text(names.fleet, FLEET_MAX, FLEET_FALLBACK),
-            role=invite.role,
-            link=f"{self.web_app_url}/invite#{token}",
+        template = await self.wordings.template(WORDING)
+        body = template.render(
+            {
+                "name": sms_text(names.inviter, NAME_MAX, NAME_FALLBACK),
+                "fleet": sms_text(names.fleet, FLEET_MAX, FLEET_FALLBACK),
+                "role": role,
+                "link": f"{self.web_app_url}/invite#{token}",
+            }
         )
+        invite = await self.invites.invite_create(actor.user_id, tenant, phone, role, vehicle_scope, token_hash(token))
         key = f"invite:{invite.id}"
 
         async def send_now() -> Outcome:

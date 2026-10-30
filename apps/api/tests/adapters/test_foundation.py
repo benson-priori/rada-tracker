@@ -148,6 +148,29 @@ def test_lure_passes_over_a_vetted_number_only_while_no_other_digit_runs_into_it
     assert lure(text, allowed) == reason
 
 
+INVITE = "https://app.rada.co.ke/invite#Ab3_9-1234567xyzQ"
+
+
+@pytest.mark.parametrize(
+    ("text", "allowed", "reason"),
+    [
+        (f"Open {INVITE} and sign in.", [], "phone_shaped"),
+        (f"Open {INVITE} and sign in.", [(5, 5 + len(INVITE))], None),
+        (f"Open {INVITE}", [(5, 5 + len(INVITE))], None),
+        (f"Open {INVITE}.evil.com and sign in.", [(5, 5 + len(INVITE))], "link"),
+        (f"Open x.{INVITE} and sign in.", [(7, 7 + len(INVITE))], "link"),
+        (f"Open {INVITE} or www.evil.com", [(5, 5 + len(INVITE))], "link"),
+        (f"Open {INVITE}-1 now", [(5, 5 + len(INVITE))], None),
+        (f"Open {INVITE[:-4]}89 now", [(5, 5 + len(INVITE) - 4)], "phone_shaped"),
+        (f"Open {INVITE} and sign in.", [(6, 5 + len(INVITE))], "link"),
+        ("Open https://app.rada.co.ke/invite and sign in.", [(5, 34)], None),
+        ("Open https://app.rada.co.ke/invite and sign in.", [(5, 20)], "link"),
+    ],
+)
+def test_lure_passes_over_a_vetted_link_only_while_nothing_outside_its_span_joins_it(text, allowed, reason):
+    assert lure(text, allowed) == reason
+
+
 DAMM_VECTORS = json.loads((Path(__file__).parent / "vectors" / "damm.json").read_text(encoding="utf-8"))
 
 

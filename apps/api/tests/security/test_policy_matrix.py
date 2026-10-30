@@ -214,6 +214,28 @@ def test_a_vehicle_scoped_manager_cannot_reach_unmatched_money():
     assert holders == {"owner", "manager"}, "a conductor (member) or viewer never reaches unmatched money"
 
 
+def test_a_vehicle_scoped_manager_cannot_redraw_the_fleets_zones():
+    """Sprint Z review of the zone routes (2026-10-30): zones are fleet-wide geometry that every trip is recognised
+    under, so a manager limited to some vehicles reads them but never edits or publishes them."""
+    tenant = uuid4()
+
+    def manager(scope):
+        return Actor(
+            user_id=uuid4(),
+            kind="owner_user",
+            session_id=uuid4(),
+            tenant_id=tenant,
+            role="manager",
+            vehicle_scope=scope,
+        )
+
+    assert manager(None).can("zones_edit")
+    for scope in (frozenset({"KDK 412B"}), frozenset()):
+        scoped = manager(scope)
+        assert not scoped.can("zones_edit"), scope
+        assert scoped.can("fleet_view"), "the published zones stay readable"
+
+
 def test_step_up_and_cooling_predicates():
     now = _now()
     a = Actor(

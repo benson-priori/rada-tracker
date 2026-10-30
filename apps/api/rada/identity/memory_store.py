@@ -632,12 +632,15 @@ class MemoryIdentityStore:
     async def phone_change_begin(
         self, actor: UUID, new_phone: str, code_hash: str, ttl_seconds: int
     ) -> PhoneChangeBeginOutcome:
-        if self._user(actor).kind not in ("owner_user", "technician"):
+        u = self._user(actor)
+        if u.kind not in ("owner_user", "technician"):
             raise Forbidden(code="not_mobile_user")
-        if any(u.phone == new_phone for u in self.users.values()):
-            return "phone_in_use"
+        if u.cooling_until and self.now() < u.cooling_until:
+            raise Forbidden(code="cooling_period")
         if not self._hit(f"phone_change:{actor}", 3600, PHONE_CHANGE_PER_HOUR).allowed:
             return "limited"
+        if any(other.phone == new_phone for other in self.users.values()):
+            return "phone_in_use"
         self.phone_changes[actor] = (new_phone, _Code(code_hash, self.now() + timedelta(seconds=ttl_seconds)))
         return "sent"
 

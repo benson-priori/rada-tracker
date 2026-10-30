@@ -28,7 +28,7 @@ and may change; SQLSTATE and hint are the contract. A hint appears here before a
 | `not_staff` | RD403 | `identity.assert_staff` | actor kind is not `staff` |
 | `permission_denied` | RD403 | `identity.assert_staff`, `tenancy.assert_member` | role lacks the permission |
 | `not_a_member` | RD403 | `tenancy.assert_member` | no active membership in the tenant |
-| `tenant_inactive` | RD403 | `tenancy.assert_member` | tenant status is not `active` |
+| `tenant_inactive` | RD403 | `tenancy.assert_member`, `devices.assign_to_fleet` | tenant status is not `active` |
 | `imei_invalid` | RD400 | `devices.add_to_stock`, `devices.attest_sim`, `telemetry.ingest_batch` | not 15 digits |
 | `imei_check_digit` | RD400 | `devices.add_to_stock` | Luhn check digit wrong |
 | `iccid_invalid` | RD400 | `devices.add_to_stock`, `devices.attest_sim` | not 18 to 22 digits |
@@ -37,18 +37,19 @@ and may change; SQLSTATE and hint are the contract. A hint appears here before a
 | `device_unknown` | RD404 | devices and telemetry procedures; `identity.session_create`, `identity.pin_device_approve` | IMEI not in inventory (staff and machine paths); or the mobile device is not an active device of the user |
 | `device_not_found` | RD404 | `devices.enqueue_command`, `telemetry.visible_device` (so `latest_for_device` and `positions_for_device`) | IMEI not in inventory, not owned by `p_tenant`, or outside the member's vehicle scope (tenant path) |
 | `device_retired` | RD409 | `telemetry.ingest_batch`, `devices.enqueue_command`, `devices.enqueue_identify`, `fleet.link_device`, `install.job_scan` | device status is `retired` |
-| `device_not_in_stock` | RD409 | `devices.add_to_stock` | IMEI exists in a status other than `stock` |
+| `device_not_in_stock` | RD409 | `devices.add_to_stock`, `devices.assign_to_fleet` | IMEI exists in a status other than `stock`, or (assign) is already in a fleet |
 | `plate_invalid` | RD400 | `devices.add_to_stock` | plate not 2 to 16 letters, digits, spaces or dashes after normalisation |
 | `iccid_in_use` | RD409 | `devices.add_to_stock`, `devices.clear_quarantine` | the SIM is already bound to another device |
 | `raw_immutable` | RD403 | trigger on `telemetry.raw_packets` | update or delete attempted (retention drops whole partitions instead) |
 | `command_length` | RD400 | `devices.enqueue_command` | empty after trim or longer than 1000 chars |
 | `command_not_ascii` | RD400 | `devices.enqueue_command` | characters outside printable ASCII |
 | `command_not_allowed` | RD403 | `devices.enqueue_command` | tenant actor used a verb that is staff-only |
+| `param_not_allowed` | RD403 | `devices.enqueue_command` | a tenant's getparam named a parameter not on `devices.tenant_readable_params`, or no parameter |
 | `source_invalid` | RD400 | `devices.enqueue_command`, `payments.inbox_append` | `p_source` empty or longer than 32 chars; or a payment source outside `daraja_c2b`, `daraja_status`, `sms`, `manual` |
 | `command_in_flight` | RD409 | `devices.mark_command_sent` | another command for the IMEI is already `sent` |
 | `command_not_found` | RD404 | `devices.cancel_command`, `devices.get_command`, `install.job_identify_get` | no such command, or the actor may not see it |
 | `response_too_long` | RD400 | `devices.mark_command_answered` | response longer than 65536 chars |
-| `filter_invalid` | RD400 | `devices.list_devices`, `alerts.list_for_tenant`, `fleet.learned_places_list` | unknown filter key or bad value type; for `alerts.list_for_tenant` also an unparseable value, half a cursor or a limit outside 1 to 500; for `fleet.learned_places_list` also a status, kind, `min_visits` or limit outside its values |
+| `filter_invalid` | RD400 | `devices.list_devices`, `alerts.list_for_tenant`, `fleet.learned_places_list`, `audit.list_all` | unknown filter key or bad value type; for `alerts.list_for_tenant` also an unparseable value, half a cursor or a limit outside 1 to 500; for `fleet.learned_places_list` also a status, kind, `min_visits` or limit outside its values; for `audit.list_all` an action outside `^[a-z0-9_.]{1,64}$` or a limit outside 1 to 500 |
 | `profile_invalid` | RD400 | `devices.set_profile` | params not an object of digit keys and string values |
 | `records_invalid` | RD400 | `telemetry.ingest_batch` | `p_records` not an array of well-typed objects |
 | `batch_too_large` | RD400 | `telemetry.ingest_batch` | more than 1000 records |
@@ -80,7 +81,7 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 | `until_invalid` | RD400 | `tenancy.support_grant_create` | grant end not inside the next 24 hours |
 | `key_invalid` | RD400 | `identity.rate_limit_hit`, `alerts.sms_budget_reserve`, `alerts.sms_budget_settle` | rate limit: key empty or longer than 200 characters; SMS budget: key not 1 to 128 characters of `[A-Za-z0-9:_.-]` |
 | `window_invalid` | RD400 | `identity.rate_limit_hit`, `trips.job_refresh_expected_takings`, `trips.job_close_stale_trips`, `alerts.job_release_stale_sms_reservations`, `alerts.job_trip_payment_alerts`, `alerts.job_prune`, `fleet.job_prune_learned_visits`, `identity.job_prune_rate_limits`, `identity.job_prune_login_events` | a window or sample size outside the bounds the procedure documents |
-| `limit_invalid` | RD400 | `identity.budget_hit`, `payments.job_process_inbox`, `payments.inbox_stuck_list`, `alerts.notification_claim_batch`, `alerts.notifications_list`, `core.job_prune_events`, `fleet.job_prune_place_cache`, `trips.engine_work_list`, `alerts.job_prune`, `telemetry.job_prune_device_events`, `trips.job_refresh_expected_takings`, `devices.job_prune_rejected`, `fleet.job_prune_learned_visits`, `reports.vehicle_days`, `reports.export_rows`, `billing.job_verify_receipts`, `billing.statement_lines_for_day`, `identity.job_prune_rate_limits`, `identity.job_prune_login_events` | missing principal or day, or a limit outside the bounds the procedure documents |
+| `limit_invalid` | RD400 | `identity.budget_hit`, `trips.list_for_day`, `payments.job_process_inbox`, `payments.inbox_stuck_list`, `alerts.notification_claim_batch`, `alerts.notifications_list`, `core.job_prune_events`, `fleet.job_prune_place_cache`, `trips.engine_work_list`, `alerts.job_prune`, `telemetry.job_prune_device_events`, `trips.job_refresh_expected_takings`, `devices.job_prune_rejected`, `fleet.job_prune_learned_visits`, `reports.vehicle_days`, `reports.export_rows`, `billing.job_verify_receipts`, `billing.statement_lines_for_day`, `identity.job_prune_rate_limits`, `identity.job_prune_login_events` | missing principal or day, or a limit outside the bounds the procedure documents |
 | `settle_invalid` | RD400 | `payments.job_process_inbox` | a settle interval shorter than the stage window or longer than 6 hours |
 | `stage_invalid` | RD400 | `payments.job_process_inbox` | a stage window outside 1 minute to 2 hours (`payments.stage_window_max()`) |
 | `estimate_invalid` | RD400 | `alerts.sms_budget_reserve`, `alerts.sms_budget_settle` | an estimate (or an actual cost that is not null) outside 0 to 100000 cents |
@@ -93,7 +94,7 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 | `invite_phone_mismatch` | RD403 | `tenancy.invite_accept` | the invite was sent to another number than the actor's |
 | `user_unknown` | RD404 | `identity.*` user and credential procedures, `tenancy.tenant_create` | no such user, not active, or not of the kind the procedure needs |
 | `session_unknown` | RD404 | `identity.stepup_grant`, `identity.stepup_code_issue` | the session does not exist, is revoked or is past its absolute lifetime. `identity.stepup_code_verify` does **not** raise it: a session that died between issuing a code and verifying it answers the outcome `expired` |
-| `tenant_not_found` | RD404 | `tenancy.tenant_get`, `tenancy.tenant_set_status`, `alerts.raise_alert`, `alerts.notify_members`, `alerts.notification_enqueue`, `alerts.tenant_cap_set` | no such tenant (staff and machine paths) |
+| `tenant_not_found` | RD404 | `tenancy.tenant_get`, `tenancy.tenant_set_status`, `alerts.raise_alert`, `alerts.notify_members`, `alerts.notification_enqueue`, `alerts.tenant_cap_set`, `devices.assign_to_fleet` | no such tenant (staff and machine paths) |
 | `member_not_found` | RD404 | `tenancy.member_set_role` | no active membership for that user in the tenant |
 | `invite_not_found` | RD404 | `tenancy.invite_accept`, `tenancy.invite_revoke` | unknown, expired, revoked or already used token |
 | `grant_not_found` | RD404 | `tenancy.support_view_record` | no active support grant with that id |
@@ -123,14 +124,14 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 | `target_invalid` | RD400 | `fleet.vehicle_set_payment_target` | a till that is not 5 to 9 digits, a paybill without an account reference, or both kinds at once |
 | `target_in_use` | RD409 | `fleet.vehicle_set_payment_target` | that till, or that paybill plus account reference, is in force for another vehicle |
 | `effective_from_invalid` | RD400 | `fleet.vehicle_set_payment_target`, `fleet.link_device` | an effective date in the past; history is never rewritten |
-| `cooling_period` | RD403 | `fleet.vehicle_set_payment_target` | the actor changed phone or device less than 24 hours ago |
+| `cooling_period` | RD403 | `fleet.vehicle_set_payment_target`, `identity.phone_change_begin` | the actor changed phone or device less than 24 hours ago |
 | `device_in_use` | RD409 | `fleet.link_device` (so both link paths) | that device is on another vehicle |
 | `zone_invalid` | RD400 | `fleet.zone_upsert` | name, latitude, longitude or a radius outside 20 to 20000 m |
 | `zone_not_found` | RD404 | `fleet.zone_upsert` | no such zone in the tenant's draft |
 | `zone_set_published` | RD409 | `fleet.zone_upsert`, `fleet.zone_delete` | that zone belongs to a published set, which is immutable |
 | `zone_set_empty` | RD409 | `fleet.zone_set_publish` | there is no draft, or the draft holds no zones |
 | `zone_set_too_large` | RD409 | `fleet.zone_set_publish`, `fleet.zone_upsert` | more than 200 zones in one set |
-| `main_zone_required` | RD409 | `fleet.zone_set_publish` | a set must have exactly one main stage, which is what the trip engine measures from |
+| `main_zone_required` | RD409 | `fleet.zone_set_publish` | a set must have at least one main zone (a terminus), where an arriving trip closes as done |
 | `place_invalid` | RD400 | `fleet.place_cache_put` | a provider or source outside `^[a-z][a-z0-9_]{0,31}$`, a cell size outside 1..1000000, a point off the earth (NaN included), a name over 80 characters or with a control, line-break or bidi character (null is refused; no name is `''`), an unknown kind, or a ttl outside 1..31536000 seconds |
 | `purge_invalid` | RD400 | `fleet.place_cache_purge` | no provider; neither or both of a whole cell and a name piece; a name piece under 3 or over 80 characters; a block outside 0..365 days; `p_apply` null |
 | `cell_invalid` | RD400 | `fleet.learned_place_observe` | a cell size outside 1..1000000, or cell indices of no point on earth at that size |
@@ -216,7 +217,7 @@ not be allowed to confuse.
 
 The worker's machine paths (`raise_alert`, `notify_members`, `notification_enqueue`, the claim and the marks) raise
 these for malformed calls only. A full budget, a full tenant cap, a missing phone or a recipient who left is never an
-error: the row is parked or failed with a `last_error` code (`tenant_cap`, `no_contact`, `recipient_inactive`,
+error: the row is parked or failed with a `last_error` code (`tenant_cap`, `no_contact`, `alert_resolved`, `alert_acknowledged`, `recipient_inactive`,
 `claim_expired`, `expired`) and the worker reads that, not an exception. In the same way, a provider ref that
 another notification already holds is not an error: the row is `sent` with no ref and `last_error`
 `provider_ref_taken`.
@@ -226,7 +227,7 @@ another notification already holds is not an error: the row is `sent` with no re
 | `kind_invalid` | RD400 | `alerts.raise_alert` | kind not 1 to 34 characters of `[a-z_.]` (34, so `alert.<kind>` is a template) |
 | `severity_invalid` | RD400 | `alerts.raise_alert`, `alerts.notify_members`, `alerts.notification_enqueue` | not `info`, `warning` or `critical` |
 | `dedupe_key_invalid` | RD400 | same | empty, null or over 200 characters |
-| `text_invalid` | RD400 | `alerts.raise_alert` | title not 1 to 120 characters, body over 500, or either carrying a phone number |
+| `text_invalid` | RD400 | `alerts.raise_alert`, `core.sms_wording_set` (see SMS wordings) | title not 1 to 120 characters, body over 500, or either carrying a phone number |
 | `payload_invalid` | RD400 | `alerts.raise_alert` | payload not a json object under 8 KiB |
 | `expiry_invalid` | RD400 | `alerts.raise_alert`, `alerts.notify_members`, `alerts.notification_enqueue` | expiry outside 5 minutes to 7 days |
 | `template_invalid` | RD400 | `alerts.notify_members`, `alerts.notification_enqueue` | template not 1 to 40 characters of `[a-z_.]` |
@@ -265,7 +266,7 @@ another notification already holds is not an error: the row is `sent` with no re
 
 | Hint | SQLSTATE | Raised by | When |
 |---|---|---|---|
-| `feature_off` | RD403 | `billing.require_feature`, after the membership: `alerts.list_for_tenant`, `alert_get`, `acknowledge`, `resolve` (`alerts`); `fleet.learned_places_list`, `learned_place_rename`, `learned_place_dismiss`, `learned_place_promote` (`learned_places`); `devices.enqueue_command`, tenant path (`remote_commands`); `payments.assign_unmatched`, `cash_handin_get`, `cash_handin_set`, `list_for_day`, `hesabu`, `unmatched_list`, tenant path (`payments`); `reports.fleet_days`, `vehicle_days` (`reports`); `reports.export_rows` (`reports_csv`) | the tenant's package does not give it that feature now; a paused tenant has Basic's features |
+| `feature_off` | RD403 | `billing.require_feature`, after the membership: `alerts.list_for_tenant`, `alert_get`, `acknowledge`, `resolve` (`alerts`); `fleet.learned_places_list`, `learned_place_rename`, `learned_place_dismiss`, `learned_place_promote` (`learned_places`); `devices.enqueue_command`, tenant path (`remote_commands`); `payments.assign_unmatched`, `cash_handin_get`, `cash_handin_set`, `list_for_day`, `hesabu`, `unmatched_list`, tenant path, and `trips.expected_for_route` (`payments`); `reports.fleet_days`, `vehicle_days` (`reports`); `reports.export_rows` (`reports_csv`) | the tenant's package does not give it that feature now; a paused tenant has Basic's features |
 | `account_no_taken` | RD409 | `billing.job_issue_invoices` | no free account number |
 | `account_not_found` | RD404 | `billing.account_get`, `billing.accounts_lock`, `billing.receipt_assign`, `billing.receipt_reassign`, `billing.receipt_record`, `billing.subscription_change` | no billing account yet; that tenant has no billing account |
 | `action_unknown` | RD400 | `billing.approval_rule_set`, `billing.movement_open` | unknown action <value> |
@@ -320,9 +321,20 @@ another notification already holds is not an error: the row is `sent` with no re
 | `shortcode_unlisted` | RD409 | `billing.collection_record` | that shortcode is not one of Rada's at that time |
 | `shortcode_unproven` | RD409 | `core.collection_shortcode_advertise_approve`, `core.collection_shortcode_set_advertised` | no confirmation from Safaricom has reached this paybill yet |
 | `sort_order_invalid` | RD400 | `billing.package_upsert` | the display order is 1..999 |
-| `staff_untrusted` | RD403 | `billing.approval_decide`, `billing.movement_open`, `core.collection_shortcode_advertise_approve`, `core.collection_shortcode_retire`, `core.collection_shortcode_retire_approve`, `core.collection_shortcode_set_advertised` | a staff account takes part in a two-person rule 72 hours after it is created or reset |
+| `staff_untrusted` | RD403 | `billing.approval_decide`, `billing.movement_open`, `core.collection_shortcode_advertise_approve`, `core.collection_shortcode_retire`, `core.collection_shortcode_retire_approve`, `core.collection_shortcode_set_advertised`, `core.sms_wording_set` (a guarded key) | a staff account takes part in a two-person rule 72 hours after it is created or reset |
 | `time_invalid` | RD400 | `billing.collection_record` | the time is not in the future |
 | `version_conflict` | RD409 | `billing.approval_decide`, `billing.approval_rule_set`, `billing.approval_withdraw`, `billing.billing_from_set`, `billing.invoice_extend`, `billing.package_upsert`, `billing.receipt_lock`, `billing.receipt_verify`, `billing.settings_set`, `billing.subscription_change`, `billing.verify_mpesa_set`, `core.collection_shortcode_advertise_approve`, `core.collection_shortcode_retire`, `core.collection_shortcode_retire_approve`, `core.collection_shortcode_set_advertised` | the request changed since it was read; the rule changed since it was read; the account changed since it was read |
+
+## Hints: SMS wordings
+
+| Hint | SQLSTATE | Raised by | Meaning |
+|---|---|---|---|
+| `wording_not_found` | RD404 | `core.sms_wording_history`, `core.sms_wording_set` | no SMS wording has that key; keys come from migrations only |
+| `placeholders_changed` | RD400 | `core.sms_wording_set` | the `{name}` set differs from the text in force, or a brace is left outside a bare placeholder |
+| `stale_version` | RD409 | `core.sms_wording_set` | the wording changed since it was read; read it again |
+
+`core.sms_wording_set` also raises `text_invalid` (RD400: null, empty or over 1000 characters) and `staff_untrusted`
+(RD403: a guarded key, by an account in its first 72 hours or the setup account), as in their rows above.
 
 ## Adding a code
 

@@ -86,6 +86,9 @@ const { createTelemetryGateway } = await load("features/telemetry/src/index.ts")
 const { nativeScopeKey } = await load("packages/native-runtime/src/scope.ts");
 const { canRestoreNativeSession } = await load("packages/native-runtime/src/restore.ts");
 const { takingsGeometry } = await load("packages/ui-web/src/chart-data.ts");
+const { mapBounds, markerFeatures, markerState, popupLines, styleFont, zoneFeatures, zoneRing } =
+  await load("packages/ui-web/src/map-data.ts");
+const { POLL_MAX_MS, pollDelay, pollRetryable } = await load("packages/ui-web/src/polling.ts");
 const { createUiRecorder } = await load("packages/observability/src/index.ts");
 const root = process.env.RADA_SOURCE_ROOT;
 const evidence = JSON.parse(
@@ -159,7 +162,7 @@ test("hidden money remains null and unsafe numeric amounts are rejected", () => 
   assert.equal(result.taken_cents, null);
   assert.equal(result.cash_cents, null);
   assert.equal(
-    contracts.PaymentsHesabuSchema.safeParse({
+    contracts.HesabuRowOutSchema.safeParse({
       ...fixtures.data.hesabu[0],
       cash_cents: Number.MAX_SAFE_INTEGER + 1,
     }).success,
@@ -250,7 +253,6 @@ test("proxy query and mutation contracts reject mass assignment and unbounded re
   );
   const cash = contracts.operations.find((value) => value.key === "cashHandin");
   const body = {
-    operating_day: "2026-10-27",
     amount_cents: 12300,
     note: null,
     version: null,
@@ -276,7 +278,9 @@ test("every owner and office read adapter accepts schema-valid sample responses"
     owner.fleet.list({}),
     owner.positions.latest(),
     owner.positions.zones(),
-    owner.trips.list({}),
+    owner.positions.mapStyle(),
+    owner.trips.list("2026-10-27", {}),
+    owner.trips.live(),
     owner.alerts.list({}),
     owner.reports.list({
       days: 7,
@@ -303,12 +307,12 @@ test("every owner and office read adapter accepts schema-valid sample responses"
 });
 test("search and pagination return distinct bounded pages", async () => {
   const owner = createOwnerServices(createDemoTransport("owner"));
-  const first = await owner.trips.list({
+  const first = await owner.trips.list("2026-10-27", {
     limit: 3,
   });
   assert.equal(first.items.length, 3);
   assert.ok(first.next_cursor);
-  const second = await owner.trips.list({
+  const second = await owner.trips.list("2026-10-27", {
     limit: 3,
     cursor: first.next_cursor,
   });
@@ -326,7 +330,6 @@ test("auxiliary tables pass their page cursor through to the API", async () => {
   const owner = createOwnerServices(createDemoTransport("owner"));
   const office = createOfficeServices(createDemoTransport("office"));
   for (const read of [
-    owner.positions.zones,
     owner.members.list,
     owner.unmatched.list,
     office.identity.staff,
@@ -421,6 +424,87 @@ test("cash edits preserve cents, require the current version and isolate operati
     ).version,
     1,
   );
+});
+test("a trip reads by id and a hand assignment leaves the unmatched list with its trip", async () => {
+  const owner = createOwnerServices(createDemoTransport("owner"));
+  const trip = fixtures.data.trips[0];
+  assert.equal((await owner.trips.get(trip.id)).plate, trip.plate);
+  await assert.rejects(
+    owner.trips.get("00000000-0000-4000-8000-0000000009ff"),
+    (error) => error.status === 404,
+  );
+  assert.throws(() => owner.trips.get("../payments/unmatched"));
+  const [payment] = (await owner.unmatched.list()).items;
+  assert.throws(() =>
+    owner.paymentCommands.assign({ paymentId: payment.id, tripId: trip.id, reason: "  " }),
+  );
+  const assigned = await owner.paymentCommands.assign({
+    paymentId: payment.id,
+    tripId: trip.id,
+    reason: "Conductor confirmed the passenger",
+  });
+  assert.equal(assigned.state, "assigned");
+  assert.equal(assigned.trip_id, trip.id);
+  assert.ok(!(await owner.unmatched.list()).items.some((item) => item.id === payment.id));
+  await assert.rejects(
+    owner.paymentCommands.assign({ paymentId: payment.id, tripId: trip.id, reason: "Again" }),
+    (error) => error.status === 404,
+  );
+});
+test("office onboards an owner, then their fleet, and the strict bodies refuse anything else", async () => {
+  const office = createOfficeServices(createDemoTransport("office"));
+  assert.throws(() =>
+    office.userCommands.createOwner({ name: " ", phone: "0712000111", email: null }),
+  );
+  const owner = await office.userCommands.createOwner({
+    name: "  Wanjiru Kamau ",
+    phone: "0712 000 111",
+    email: null,
+  });
+  assert.equal(owner.kind, "owner_user");
+  assert.equal(owner.phone, "+254712000111");
+  assert.equal(owner.name, "Wanjiru Kamau");
+  await assert.rejects(
+    office.userCommands.createOwner({ name: "Again", phone: "+254712000111", email: null }),
+    (error) => error.status === 409 && error.code === "phone_in_use",
+  );
+  assert.ok((await office.identity.owners({ q: "Wanjiru" })).items.some((u) => u.id === owner.id));
+  assert.equal((await office.identity.user(owner.id)).phone, owner.phone);
+  assert.throws(() => office.identity.user("../fleets"));
+  assert.throws(() =>
+    office.fleetCommands.create({ kind: "matatu", name: "Line 9", ownerUserId: owner.id }),
+  );
+  const fleet = await office.fleetCommands.create({
+    kind: "sacco",
+    name: " Githurai Line ",
+    ownerUserId: owner.id,
+  });
+  assert.equal(fleet.owner_user_id, owner.id);
+  assert.equal(fleet.name, "Githurai Line");
+  assert.equal((await office.customers.get(fleet.id)).status, "active");
+  await office.fleetCommands.setStatus(fleet.id, "suspended");
+  assert.equal((await office.customers.get(fleet.id)).status, "suspended");
+  await assert.rejects(
+    office.fleetCommands.create({
+      kind: "group",
+      name: "Nobody's",
+      ownerUserId: "00000000-0000-4000-8000-0000000009ff",
+    }),
+    (error) => error.status === 404 && error.code === "user_unknown",
+  );
+  const create = contracts.operations.find((item) => item.key === "createUser");
+  assert.ok(create.confirmed);
+  assert.throws(() =>
+    contracts.validateMutationBody(create, {
+      kind: "owner_user",
+      name: "X",
+      role: "super",
+      is_admin: true,
+    }),
+  );
+  for (const key of ["createCustomer", "customer", "customerStatus", "user", "userStatus"]) {
+    assert.ok(contracts.isOperationAvailable(key), key);
+  }
 });
 test("acknowledgements and session revocations are visible on the next read", async () => {
   const owner = createOwnerServices(createDemoTransport("owner"));
@@ -654,6 +738,46 @@ test("confirmed list adapters consume real HTTP projections and do not invent pa
   assert.deepEqual(calls.at(-1).options.query, { limit: 100, imei: "352093" });
 });
 
+test("the zones adapter reads the published set whole and sends no paging", async () => {
+  const calls = [];
+  const zone = {
+    id: "00000000-0000-4000-8000-000000000300",
+    name: "CBD",
+    lat: -1.286,
+    lon: 36.817,
+    radius_m: 250,
+    main: true,
+  };
+  const transport = {
+    async request(path, decoder, options = {}) {
+      calls.push({ path, options });
+
+      return decoder.parse({
+        zone_set: {
+          id: "00000000-0000-4000-8000-000000000350",
+          version: 2,
+          published_at: "2026-10-28T09:00:00Z",
+          zones: 1,
+        },
+        items: [zone],
+      });
+    },
+  };
+  const zones = await createOwnerServices(transport).positions.zones();
+  assert.equal(calls[0].path, "/fleet/zones");
+  assert.equal(Object.hasOwn(calls[0].options, "query"), false);
+  assert.equal(zones.zone_set.version, 2);
+  assert.equal(zones.items[0].main, true);
+  const operation = contracts.operations.find((row) => row.key === "zones");
+  assert.equal(operation.confirmed, true);
+  assert.deepEqual(contracts.validateOperationQuery(operation, {}), {});
+  assert.throws(() => contracts.validateOperationQuery(operation, { limit: "50" }));
+  assert.ok(contracts.ZonesOutSchema.parse({ zone_set: null, items: Array(200).fill(zone) }));
+  assert.throws(() =>
+    contracts.ZonesOutSchema.parse({ zone_set: null, items: Array(201).fill(zone) }),
+  );
+});
+
 test("confirmed query gates enforce each endpoint's real filters and maximum period", () => {
   const reports = contracts.operations.find((row) => row.key === "reports");
   assert.deepEqual(contracts.validateOperationQuery(reports, { days: "31" }), { days: 31 });
@@ -717,4 +841,220 @@ test("served alert contracts hide internal fields and refuse client-defined stat
   assert.equal(list.confirmed, true);
   assert.throws(() => contracts.validateOperationQuery(list, { limit: "101" }));
   assert.throws(() => contracts.validateOperationQuery(list, { q: "unsupported" }));
+});
+
+const position = (overrides = {}) => ({
+  angle: null,
+  ignition: true,
+  imei: null,
+  lat: -1.286,
+  lon: 36.817,
+  moving: true,
+  online: true,
+  plate: "KDA 482Q",
+  quarantined: false,
+  received_at: "2026-10-27T07:42:00Z",
+  speed: 42,
+  stale: false,
+  time: "2026-10-27T07:42:00Z",
+  vehicle_id: "00000000-0000-4000-8000-000000000010",
+  zone_name: "CBD",
+  ...overrides,
+});
+const metres = ([lon1, lat1], [lon2, lat2]) => {
+  const rad = Math.PI / 180;
+  const a =
+    Math.sin(((lat2 - lat1) * rad) / 2) ** 2 +
+    Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(((lon2 - lon1) * rad) / 2) ** 2;
+
+  return 2 * 6_371_008.8 * Math.asin(Math.sqrt(a));
+};
+
+test("live map markers: unverified beats stale, stale beats moving, and off-earth fixes are dropped", () => {
+  assert.equal(markerState(position({ quarantined: true, stale: true })), "unverified");
+  assert.equal(markerState(position({ stale: true })), "stale");
+  assert.equal(markerState(position({ online: false })), "stale");
+  assert.equal(markerState(position()), "moving");
+  assert.equal(markerState(position({ moving: false })), "stopped");
+  const markers = markerFeatures([
+    position(),
+    position({ vehicle_id: "b", lat: null }),
+    position({ vehicle_id: "c", lat: 91 }),
+    position({ vehicle_id: "d", lon: -181 }),
+    position({ vehicle_id: "e", lat: Number.NaN }),
+  ]);
+  assert.deepEqual(
+    markers.features.map((item) => item.geometry.coordinates),
+    [[36.817, -1.286]],
+  );
+  assert.deepEqual(markers.features[0].properties, {
+    vehicle_id: "00000000-0000-4000-8000-000000000010",
+    plate: "KDA 482Q",
+    state: "moving",
+  });
+});
+
+test("live map popups carry the zone as text and never markup", () => {
+  assert.deepEqual(popupLines(position()), ["KDA 482Q", "Moving", "CBD", "42 km/h"]);
+  assert.deepEqual(popupLines(position({ zone_name: null, moving: false })), [
+    "KDA 482Q",
+    "Stopped",
+    "Outside named zones",
+  ]);
+  const hostile = '<img src=x onerror="alert(1)">';
+  assert.equal(popupLines(position({ plate: hostile, zone_name: hostile }))[0], hostile);
+  const source = fs.readFileSync(path.join(root, "packages/ui-web/src/live-map.tsx"), "utf8");
+  assert.match(source, /setDOMContent\(popupContent\(/);
+  assert.match(source, /textContent = line/);
+  assert.doesNotMatch(
+    source,
+    /setHTML|innerHTML|outerHTML|insertAdjacentHTML|dangerouslySetInnerHTML/,
+  );
+});
+
+test("zone circles are true-metre rings, closed, and wrap at the antimeridian", () => {
+  const ring = zoneRing(-1.286, 36.817, 250);
+  assert.equal(ring.length, 65);
+  assert.deepEqual(ring.at(-1), ring[0]);
+  for (const point of ring) {
+    assert.ok(Math.abs(metres([36.817, -1.286], point) - 250) < 0.5, String(point));
+  }
+  const north = zoneRing(60, 10, 1000);
+  assert.ok(Math.abs(metres([10, 60], north[16]) - 1000) < 1);
+  for (const [lon] of zoneRing(0, 179.999, 5000)) {
+    assert.ok(lon >= -180 && lon <= 180, String(lon));
+  }
+});
+
+test("zone features mark main, draft and the selected circle, and skip unusable circles", () => {
+  const zone = { id: "z1", name: "CBD", lat: -1.286, lon: 36.817, radius_m: 250, main: true };
+  const circles = zoneFeatures(
+    [
+      zone,
+      { ...zone, id: "z2", name: "Westlands", main: false },
+      { ...zone, id: "z3", radius_m: 0 },
+    ],
+    [
+      { ...zone, id: "d1", name: "New stage", main: false },
+      { ...zone, id: "d2", lat: 95 },
+    ],
+    "z2",
+  );
+  assert.deepEqual(
+    circles.features.map((item) => item.properties),
+    [
+      { id: "z1", name: "CBD", kind: "main", selected: false },
+      { id: "z2", name: "Westlands", kind: "zone", selected: true },
+      { id: "d1", name: "New stage", kind: "draft", selected: false },
+    ],
+  );
+  assert.equal(
+    zoneFeatures([{ ...zone, id: undefined }], [], null).features[0].properties.selected,
+    false,
+  );
+});
+
+test("the live map frames every marker and circle, or nothing when empty", () => {
+  const empty = { type: "FeatureCollection", features: [] };
+  assert.equal(mapBounds(empty, empty), null);
+  const circles = zoneFeatures([{ name: "CBD", lat: -1.3, lon: 36.8, radius_m: 1000, main: true }]);
+  const [[west, south], [east, north]] = mapBounds(markerFeatures([position()]), circles);
+  assert.ok(west < 36.8 - 0.008 && east >= 36.817 && south < -1.3 - 0.008 && north >= -1.286);
+});
+
+test("plate labels reuse the style's own font stack, or are left out", () => {
+  assert.deepEqual(
+    styleFont([
+      { id: "bg" },
+      { layout: { "text-font": ["literal", ["Other"]] } },
+      { layout: { "text-font": ["Noto Sans Regular"] } },
+    ]),
+    ["Noto Sans Regular"],
+  );
+  assert.equal(styleFont([{ layout: { visibility: "visible" } }]), null);
+});
+
+test("live polling backs off on failures up to five minutes and never storms", () => {
+  assert.equal(pollDelay(15_000, 0, 1), 15_000);
+  assert.equal(pollDelay(15_000, 0, 0), 11_250);
+  assert.equal(pollDelay(15_000, 1, 1), 30_000);
+  assert.equal(pollDelay(15_000, 3, 1), 120_000);
+  assert.equal(pollDelay(15_000, 40, 1), POLL_MAX_MS);
+  assert.equal(POLL_MAX_MS, 300_000);
+  assert.equal(pollDelay(15_000, -2, 7), 15_000);
+  for (let failures = 0; failures < 12; failures += 1) {
+    assert.ok(pollDelay(15_000, failures, Math.random()) >= 11_250);
+  }
+  for (const status of [undefined, 408, 429, 500, 502, 503]) {
+    assert.equal(pollRetryable(status), true, String(status));
+  }
+  for (const status of [400, 401, 403, 404, 409, 422]) {
+    assert.equal(pollRetryable(status), false, String(status));
+  }
+});
+
+test("office tracker actions send only validated bodies to the landed device routes", async () => {
+  const tracker = fixtures.data.devices[0];
+  const calls = [];
+  const office = createOfficeServices({
+    async request(path, decoder, request) {
+      calls.push({ path, request });
+
+      return decoder.parse(
+        path === "/auth/step-up"
+          ? { until: "2026-10-30T12:05:00Z" }
+          : path === "/staff/devices" || request?.method === undefined
+            ? tracker
+            : undefined,
+      );
+    },
+  });
+  const stock = { imei: tracker.imei, model: "FMB140", sim_iccid: null, plate: "KDA 482Q" };
+  assert.equal((await office.deviceCommands.addToStock(stock)).imei, tracker.imei);
+  await office.deviceCommands.markCommissioned(tracker.imei);
+  await office.deviceCommands.clearQuarantine(tracker.imei, true);
+  await office.devices.get(tracker.imei);
+  await office.identity.stepUp("totp", "123456");
+  assert.deepEqual(calls, [
+    { path: "/staff/devices", request: { method: "POST", body: stock } },
+    { path: `/staff/devices/${tracker.imei}/commissioned`, request: { method: "POST", body: {} } },
+    {
+      path: `/staff/devices/${tracker.imei}/quarantine/clear`,
+      request: { method: "POST", body: { accept_iccid: true } },
+    },
+    { path: `/staff/devices/${tracker.imei}`, request: {} },
+    {
+      path: "/auth/step-up",
+      request: { method: "POST", body: { method: "totp", code: "123456" } },
+    },
+  ]);
+  assert.throws(() => office.deviceCommands.addToStock({ ...stock, status: "assigned" }));
+  assert.throws(() => office.deviceCommands.addToStock({ ...stock, imei: "35209308963451" }));
+  assert.throws(() => office.deviceCommands.addToStock({ ...stock, model: "" }));
+  assert.throws(() => office.deviceCommands.markCommissioned("../../me"));
+  assert.throws(() => office.deviceCommands.clearQuarantine(tracker.imei, "yes"));
+  assert.throws(() => office.devices.get("352093089634510/commands"));
+  assert.throws(() => office.identity.stepUp("totp", "12345"));
+  assert.equal(calls.length, 5);
+
+  const gate = (method, path) => contracts.matchOperation(method, path)?.key;
+  assert.equal(gate("POST", "/staff/devices"), "stockAdd");
+  assert.equal(gate("GET", `/staff/devices/${tracker.imei}`), "device");
+  assert.equal(gate("GET", "/staff/devices/rejected"), "rejectedDevices");
+  assert.equal(gate("POST", `/staff/devices/${tracker.imei}/commissioned`), "deviceCommissioned");
+  assert.equal(gate("POST", `/staff/devices/${tracker.imei}/quarantine/clear`), "quarantineClear");
+  assert.equal(gate("POST", "/staff/devices/rejected/commissioned"), undefined);
+  const stockAdd = contracts.operations.find((row) => row.key === "stockAdd");
+  const clear = contracts.operations.find((row) => row.key === "quarantineClear");
+  assert.deepEqual(contracts.validateMutationBody(stockAdd, stock), stock);
+  assert.throws(() =>
+    contracts.validateMutationBody(stockAdd, {
+      ...stock,
+      tenant_id: fixtures.actors.owner.tenant_id,
+    }),
+  );
+  assert.throws(() =>
+    contracts.validateMutationBody(clear, { accept_iccid: true, imei: tracker.imei }),
+  );
+  assert.throws(() => contracts.validateMutationBody(clear, {}));
 });

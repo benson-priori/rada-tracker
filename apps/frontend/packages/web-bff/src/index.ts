@@ -20,7 +20,7 @@ import { cookies } from "next/headers";
 import { z } from "zod";
 
 import { serverConfig } from "./config";
-import { readJsonBody, requireSameOrigin } from "./guards";
+import { clientHeaders, readJsonBody, requireSameOrigin } from "./guards";
 type PortalKind = "owner" | "office";
 interface WebSession {
   tokens?: SessionTokens;
@@ -88,8 +88,9 @@ function apiFor(request: Request, trace: RequestTrace, token?: string) {
   return new ApiClient({
     baseUrl: config.apiUrl,
     timeoutMs: 12_000,
-    allowInsecureLocalhost: process.env.NODE_ENV !== "production",
+    allowInsecureLocalhost: config.insecureApi,
     getHeaders: async () => ({
+      ...clientHeaders(request.headers, config.clientIp),
       ...(token
         ? {
             Authorization: `Bearer ${token}`,

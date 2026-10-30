@@ -5,7 +5,7 @@ from rada.api.security.deps import SecurityRuntime, client_ip, route_template
 from rada.api.security.errors import install_error_handlers
 from rada.api.security.headers import SecurityMiddleware
 from rada.api.security.ratelimit import AlertSink, Escalator, RateLimiter, RateLimitStore
-from rada.api.security.routers import account, auth, sessions
+from rada.api.security.routers import account, audit, auth, sessions
 from rada.core.settings import Settings
 from rada.identity.ports import Clock
 from rada.identity.service import Identity, SystemClock
@@ -48,7 +48,7 @@ def install_security(
         if response.status_code in (401, 403, 404, 429):
             actor = getattr(request.state, "actor", None)
             await limiter.observe(
-                client_ip(request, settings),
+                client_ip(request, settings, clock),
                 str(actor.user_id) if actor else None,
                 response.status_code,
                 route_template(request),
@@ -58,4 +58,5 @@ def install_security(
     app.include_router(auth.router)
     app.include_router(sessions.router)
     app.include_router(account.router)
+    app.include_router(audit.router)
     return runtime

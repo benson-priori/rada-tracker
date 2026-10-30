@@ -1,6 +1,6 @@
 """Staff's tracker inventory: what is in stock and fitted, the trackers refused at connect, one tracker's commands, and
-the three inventory decisions (add to stock, commissioned, quarantine cleared). Staff see every tracker; the
-procedures check `inventory_view` and `inventory_edit` again and audit every change."""
+the four inventory decisions (add to stock, assign to a fleet, commissioned, quarantine cleared). Staff see every
+tracker; the procedures check `inventory_view` and `inventory_edit` again and audit every change."""
 
 from typing import Annotated
 from uuid import UUID
@@ -16,6 +16,7 @@ from rada.api.models_devices import (
     RejectedListOut,
     RejectedOut,
     StockIn,
+    TrackerAssignIn,
     TrackerOut,
     TrackersOut,
 )
@@ -78,6 +79,14 @@ async def commands_list(imei: ImeiPath, limit: Limit = None, adm: DeviceAdmin = 
     """Newest first, 20 when `limit` is unset. SMS login, SMS password and Bluetooth PIN values read as ***."""
     found = await adm.list_commands(imei, limit or 20)
     return CommandsOut(items=[CommandOut.of(c) for c in found])
+
+
+@router.post("/{imei}/assign", response_model=TrackerOut, dependencies=EDIT)
+async def assign(imei: ImeiPath, body: TrackerAssignIn, adm: DeviceAdmin = Depends(device_admin)) -> TrackerOut:
+    """Moves a tracker from stock into a fleet's inventory, where its owner can link it to a vehicle; it reads
+    `online` if connected now, else `assigned`. Only a tracker in stock and in no fleet moves (409
+    `device_not_in_stock`), and only into an active fleet (403 `tenant_inactive`, 404 `tenant_not_found`)."""
+    return TrackerOut.of(await adm.assign_to_fleet(imei, body.tenant_id))
 
 
 @router.post("/{imei}/commissioned", status_code=204, dependencies=EDIT)

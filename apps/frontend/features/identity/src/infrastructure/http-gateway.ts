@@ -1,11 +1,16 @@
 import type { ApiTransport } from "@rada/api-client";
 import { operationPath } from "@rada/contracts";
 import {
+  AcceptedOutSchema,
   boundedPage,
   type ListParams,
   MeSchema,
   ProfileOutSchema,
   SessionsOutSchema,
+  StepUpInSchema,
+  StepUpOutSchema,
+  type UserOut,
+  UserOutSchema,
   UsersOutSchema,
 } from "@rada/contracts";
 import { z } from "zod";
@@ -44,6 +49,13 @@ export function createIdentityGateway(http: ApiTransport): IdentityGateway {
           method: "DELETE",
         },
       ),
+    stepUpSend: () =>
+      http.request(operationPath("stepUpSend"), AcceptedOutSchema, { method: "POST", body: {} }),
+    stepUp: (method, code) =>
+      http.request(operationPath("stepUp"), StepUpOutSchema, {
+        method: "POST",
+        body: StepUpInSchema.parse({ method, code }),
+      }),
     profile: (signal?: AbortSignal) =>
       http.request(operationPath("profile"), ProfileOutSchema, signal ? { signal } : {}),
     async staff(params: ListParams = {}, signal?: AbortSignal) {
@@ -55,14 +67,34 @@ export function createIdentityGateway(http: ApiTransport): IdentityGateway {
 
       return boundedPage(result.items, limit);
     },
-    async technicians(params: ListParams = {}, signal?: AbortSignal) {
-      const limit = params.limit ?? 100;
-      const result = await http.request(operationPath("staff"), UsersOutSchema, {
-        query: { kind: "technician", limit, ...(params.q ? { q: params.q } : {}) },
-        ...(signal ? { signal } : {}),
-      });
-
-      return boundedPage(result.items, limit);
-    },
+    technicians: (params: ListParams = {}, signal?: AbortSignal) =>
+      usersOfKind("technician", params, signal),
+    owners: (params: ListParams = {}, signal?: AbortSignal) =>
+      usersOfKind("owner_user", params, signal),
+    user: (userId: string, signal?: AbortSignal) =>
+      http.request(
+        operationPath("user", { userId: z.string().uuid().parse(userId) }),
+        UserOutSchema,
+        signal ? { signal } : {},
+      ),
   };
+
+  async function usersOfKind(
+    kind: UserOut["kind"],
+    params: ListParams,
+    signal: AbortSignal | undefined,
+  ) {
+    const limit = params.limit ?? 100;
+    const result = await http.request(operationPath("staff"), UsersOutSchema, {
+      query: {
+        kind,
+        limit,
+        ...(params.q ? { q: params.q } : {}),
+        ...(params.status ? { status: params.status } : {}),
+      },
+      ...(signal ? { signal } : {}),
+    });
+
+    return boundedPage(result.items, limit);
+  }
 }

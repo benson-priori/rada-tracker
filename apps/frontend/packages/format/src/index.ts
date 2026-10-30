@@ -56,3 +56,15 @@ export function formatDate(instant: string | null | undefined): string {
     year: "numeric",
   }).format(new Date(instant));
 }
+
+const operatingDate = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Africa/Nairobi",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+/** The operating day runs 03:00 to 03:00 Nairobi, so 02:00 still belongs to the previous date. */
+export function operatingDay(now: Date): string {
+  return operatingDate.format(new Date(now.getTime() - 3 * 60 * 60 * 1000));
+}

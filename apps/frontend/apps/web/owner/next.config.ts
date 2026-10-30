@@ -3,6 +3,7 @@ if (process.env.NODE_ENV === "production" && process.env.NEXT_PUBLIC_DATA_MODE =
   throw new Error("Demo mode cannot be deployed");
 }
 const config: NextConfig = {
+  output: "standalone",
   poweredByHeader: false,
   allowedDevOrigins: ["127.0.0.1"],
   reactStrictMode: true,

@@ -84,7 +84,7 @@ def test_check_exits_one_and_names_the_adapter_when_one_is_unhealthy(monkeypatch
 
 def test_a_misconfiguration_is_reported_not_raised_as_a_traceback(monkeypatch, capsys):
     """This command is what an operator runs to diagnose configuration, so it must survive a bad one."""
-    monkeypatch.setattr(cli, "settings", lambda: Settings(environment="production", _env_file=None))
+    monkeypatch.setattr(cli, "settings", lambda: Settings(environment="production", geocoder="none", _env_file=None))
     assert cli.cmd_adapters_check(args()) == 1
     captured = capsys.readouterr()
     assert "FAIL selection" in captured.err

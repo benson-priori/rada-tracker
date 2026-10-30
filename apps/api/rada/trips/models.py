@@ -1,6 +1,7 @@
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, Self
 from uuid import UUID
 
 
@@ -29,6 +30,22 @@ class Trip:
     expected_cents: int | None
     taken_cents: int | None
     close_reason: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class TripsPage:
+    """Up to `limit` trips, newest first with ties broken by id. `before` is the next page's cursor, the id of this
+    page's last trip, and None on the last page."""
+
+    trips: tuple[Trip, ...]
+    before: UUID | None
+
+    @classmethod
+    def probed(cls, trips: Sequence[Trip], limit: int) -> Self:
+        """`trips` is what the read gave when asked for `limit + 1`, in its order: a trip beyond `limit` says
+        another page follows."""
+        page = tuple(trips[:limit])
+        return cls(page, page[-1].id if len(trips) > limit else None)
 
 
 @dataclass(frozen=True, slots=True)

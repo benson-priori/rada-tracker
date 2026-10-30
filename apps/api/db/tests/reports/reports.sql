@@ -132,7 +132,7 @@ select is((select count(*)::integer from payments.hesabu(:'owner_a', :'a', :'d')
            join reports.vehicle_days(:'owner_a', :'a', :'d', 1) v on v.vehicle_id = h.vehicle_id
            where (h.trips, h.expected_cents, h.mpesa_cents, h.cash_cents)
                  = (v.trips, v.expected_cents, v.taken_cents, v.cash_cents)),
-          2, 'the reports and hesabu agree for every vehicle hesabu shows that day');
+          3, 'the reports and hesabu agree for every vehicle that day, the sold one that drove included');
 select set_config('app.tenant_id', :'a', true);
 select is((select string_agg(k.vehicle_id || '/' || k.operating_day || '/' || k.mpesa_cents, ','
                              order by k.vehicle_id, k.operating_day)

@@ -2,11 +2,12 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal
 
+from rada.adapters.sms.wording import Wordings
 from rada.core.errors import Forbidden, Invalid
 from rada.identity.actor import Actor
 from rada.identity.delivery import deliver
 from rada.identity.errors import TooManyAttempts, Unauthenticated, Unavailable
-from rada.identity.otp import CODE_TTL_SECONDS, LOCK_SECONDS, SMS_BODY
+from rada.identity.otp import CODE_TTL_SECONDS, LOCK_SECONDS, send_code_sms
 from rada.identity.ports import Clock, SmsSender, TotpVerifier
 from rada.identity.secretbox import SecretBox
 from rada.identity.store import IdentityStore
@@ -14,6 +15,7 @@ from rada.identity.tokens import code_hash, new_code, token_hash, token_kind
 
 GRANT_SECONDS = 300
 COOLING_HOURS = 24
+STEP_UP_CODE = "identity.step_up_code"
 Method = Literal["sms_code", "device", "totp"]
 
 
@@ -31,6 +33,7 @@ class StepUp:
         pepper: bytes,
         totp_verifier: TotpVerifier,
         box: SecretBox,
+        wordings: Wordings,
     ):
         self.store = store
         self.sms = sms
@@ -38,6 +41,7 @@ class StepUp:
         self.pepper = pepper
         self.totp = totp_verifier
         self.box = box
+        self.wordings = wordings
 
     async def send_code(self, actor: Actor) -> str:
         if actor.kind == "staff":
@@ -49,11 +53,11 @@ class StepUp:
         )
         if issued.outcome != "sent" or not issued.phone:
             raise TooManyAttempts(3600)
-        phone, body = issued.phone, SMS_BODY.format(code=code)
+        phone = issued.phone
         key = f"stepup:{actor.session_id}:{code_hash(code, scope, self.pepper)[:16]}"
         outcome = await deliver(
             self.store,
-            lambda: self.sms.send(phone, body, key),
+            lambda: send_code_sms(self.sms, self.wordings, STEP_UP_CODE, phone, code, key),
             purpose="step_up",
             subject=f"user:{actor.user_id}",
         )

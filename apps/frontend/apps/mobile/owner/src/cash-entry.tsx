@@ -1,5 +1,5 @@
 import { ApiError } from "@rada/api-client";
-import type { PaymentsHesabu } from "@rada/contracts";
+import type { HesabuRowOut } from "@rada/contracts";
 import { colors } from "@rada/design-tokens";
 import { formatMoney, parseMoney } from "@rada/format";
 import { useNativeMutation, useNativeQuery } from "@rada/native-runtime";
@@ -25,7 +25,7 @@ export function CashEntry({
   day,
   onClose,
 }: {
-  row: PaymentsHesabu;
+  row: HesabuRowOut;
   day: string;
   onClose: () => void;
 }) {

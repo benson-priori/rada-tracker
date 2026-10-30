@@ -22,7 +22,7 @@ tests: `apps/api/tests/adapters/geocoder/contract.py`, run against the fake and 
 
 | Setting | Default | Notes |
 |---|---|---|
-| `RADA_GEOCODER` | `fake` | `nominatim`, `google` or `fake`; unknown names fail at start-up with the valid list |
+| `RADA_GEOCODER` | `fake` | `nominatim`, `google`, `none` or `fake`; unknown names fail at start-up with the valid list. `none` (`geocoder/none.py`) names no place and calls nothing, so `select` returns it without the cache, rate limit or retry; it is production's value until a provider is vetted (Sprint Z, 2026-10-30). Never `fake` in production: it invents "Grid R… C…" names |
 | `RADA_NOMINATIM_URL` | `http://127.0.0.1:8080` | plain http only to loopback; any other host must be https and a hostname, never an IP literal (SSRF guard) |
 | `RADA_GEOCODER_RATE_PER_SECOND` | `1.0` | token bucket; the public Nominatim policy is one request per second, a self-hosted container can go higher |
 | `RADA_GEOCODER_CACHE_TTL_SECONDS` | `2592000` | thirty days |

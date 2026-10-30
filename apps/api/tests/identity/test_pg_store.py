@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from rada.adapters.sms.wording import SeedWordings
 from rada.core.errors import RadaError
 from rada.core.outbox import Outbox
 from rada.identity import tokens
@@ -58,7 +59,9 @@ async def test_otp_issue_and_verify_roundtrip(pg, api_db):
 
 async def test_session_lifecycle_with_rotation_and_reuse(pg, api_db):
     user = await seed_owner(api_db, "+254712000002")
-    identity = Identity(pg, FakeSms(), settings_for_tests(), breach_checker=FakeBreachChecker())
+    identity = Identity(
+        pg, FakeSms(), settings_for_tests(), breach_checker=FakeBreachChecker(), wordings=SeedWordings()
+    )
     pair = await identity.sessions.create(
         user, "web", device_id=None, trusted=False, ip="41.90.1.2", user_agent="pytest"
     )

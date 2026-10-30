@@ -19,12 +19,12 @@ from rada.adapters.sms.fake import FakeSmsGateway
 from rada.adapters.sms.meter import BudgetExceeded, MeterUnavailable
 from rada.adapters.sms.pg_meter import PgCostMeter
 from rada.adapters.sms.port import SmsIndeterminate, SmsPermanent, SmsResult, SmsTemporary
+from rada.adapters.sms.wording import CATALOGUE, RenderRefused, SeedWordings, Template
 from rada.alerts import sender as sender_module
 from rada.alerts.models import Claimed
 from rada.alerts.notices import Notices
 from rada.alerts.sender import FaultStep, NoticeSender, SendRun, max_claim
 from rada.alerts.store import AlertsStore
-from rada.alerts.templates import render
 from rada.core.errors import Conflict, DbUnavailable, Invalid, error_code
 from rada.fleet.store import FleetStore
 from tests.contract import RecordingDb
@@ -63,6 +63,7 @@ def worker_db(rows: list[dict[str, Any]], **script: Any) -> RecordingDb:
 
 def sender(db: RecordingDb, gateway: Any = None, **kw: Any) -> NoticeSender:
     kw.setdefault("send_deadline", 5.0)
+    kw.setdefault("wordings", SeedWordings())
     return NoticeSender(Notices(db), gateway or FakeSmsGateway(), FakeClock(), **kw)  # type: ignore[arg-type]
 
 
@@ -109,7 +110,11 @@ async def test_a_notice_goes_claim_begin_send_render_send_mark_in_that_order():
     assert db.args_of("alerts.notification_claim_batch") == ("worker-1", 10, 120)
     assert db.args_of("alerts.notification_begin_send") == (1, TOKEN + 1)
     [sms] = gateway.sent
-    assert (sms.to, sms.body, sms.idempotency_key) == (PHONE, render("install.vehicle_live", PARAMS), "ntf:1")
+    assert (sms.to, sms.body, sms.idempotency_key) == (
+        PHONE,
+        CATALOGUE["install.vehicle_live"].seeded.render(PARAMS),
+        "ntf:1",
+    )
     assert marks(db) == [(1, TOKEN + 1, "sent", None, None, "fake", sms.result.provider_id)]
     assert result == SendRun(1, False, {"sent": 1}, {}, 0, 0, {})
 
@@ -175,6 +180,39 @@ async def test_a_notice_that_cannot_be_written_is_failed_after_begin_send_and_no
     await run(sender(db, gateway))
     assert [fn for fn, _ in db.calls][1:] == ["alerts.notification_begin_send", "alerts.notification_mark"]
     assert marks(db) == [(1, TOKEN + 1, "failed", code, None)]
+    assert gateway.sent == []
+
+
+class Reworded:
+    def __init__(self, text: str = "Rada: {plate} is live. Open the Rada app.", fault: Exception | None = None):
+        self.text, self.fault, self.keys = text, fault, []
+
+    async def template(self, key: str) -> Template:
+        self.keys.append(key)
+        if self.fault:
+            raise self.fault
+        return CATALOGUE[key].template(self.text)
+
+
+async def test_the_wording_the_reader_gives_is_the_one_sent():
+    db, gateway, wordings = worker_db([row()]), FakeSmsGateway(), Reworded()
+    await run(sender(db, gateway, wordings=wordings))
+    assert wordings.keys == ["install.vehicle_live"]
+    assert [sms.body for sms in gateway.sent] == ["Rada: KDA 123X is live. Open the Rada app."]
+
+
+@pytest.mark.parametrize(
+    ("fault", "outcome", "code"),
+    [
+        (RenderRefused("no wording for this template", "template_unknown"), "failed", "template_unknown"),
+        (DbUnavailable("down"), "retry", "db_unavailable"),
+        (RuntimeError("reader bug"), "retry", "runtime_error"),
+    ],
+)
+async def test_a_wording_read_that_fails_is_failed_when_refused_and_retried_otherwise(fault, outcome, code):
+    db, gateway = worker_db([row()]), FakeSmsGateway()
+    await run(sender(db, gateway, wordings=Reworded(fault=fault)))
+    assert marks(db) == [(1, TOKEN + 1, outcome, code, None)]
     assert gateway.sent == []
 
 
@@ -352,7 +390,7 @@ async def test_nothing_logged_carries_the_destination_the_claim_token_or_the_bod
     )
     db = worker_db([row(1), row(2), row(3), row(4)], **{"alerts.notification_mark": lambda *a: marked(a[2])})
     await run(sender(db, gateway, concurrency=1))
-    body = render("install.vehicle_live", PARAMS)
+    body = CATALOGUE["install.vehicle_live"].seeded.render(PARAMS)
     events = {r.__dict__.get("event") for r in caplog.records}
     assert {"alerts.notice_marked"} <= events
     for record in caplog.records:
@@ -445,7 +483,7 @@ async def raise_alerts(api_db, notices: Notices, n: int) -> tuple[UUID, UUID, st
     return owner, tenant, vehicle.plate
 
 
-COVERED = {"concurrency": 5, "send_deadline": 5.0}
+COVERED = {"concurrency": 5, "send_deadline": 5.0, "wordings": SeedWordings()}
 """5 sends of at most 5 s each, 24 times over in a 120 s lease: a claim of 100 fits."""
 
 

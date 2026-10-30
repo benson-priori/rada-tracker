@@ -1,10 +1,12 @@
 import type { ApiTransport } from "@rada/api-client";
-import { type ListParams, operationPath, pageQuery } from "@rada/contracts";
 import {
+  boundedPage,
+  CashHandinOutSchema,
+  type ListParams,
   MinorUnits,
-  pageSchema,
-  PaymentsCashHandinSchema,
-  PaymentsPaymentSchema,
+  operationPath,
+  PaymentOutSchema,
+  PaymentsOutSchema,
 } from "@rada/contracts";
 import { z } from "zod";
 
@@ -15,12 +17,36 @@ const CashInput = z
     day: z.iso.date(),
     amountCents: MinorUnits,
     note: z.string().trim().max(200),
-    version: z.number().int().nonnegative().nullable(),
+    version: z.number().int().positive().nullable(),
+  })
+  .strict();
+const AssignInput = z
+  .object({
+    paymentId: z.string().uuid(),
+    tripId: z.string().uuid(),
+    reason: z.string().trim().min(1).max(200),
   })
   .strict();
 
 export function createPaymentCommands(http: ApiTransport): PaymentCommands {
   return {
+    assign: (raw) => {
+      const input = AssignInput.parse(raw);
+
+      return http.request(
+        operationPath("assignPayment", {
+          paymentId: input.paymentId,
+        }),
+        PaymentOutSchema,
+        {
+          method: "POST",
+          body: {
+            trip_id: input.tripId,
+            reason: input.reason,
+          },
+        },
+      );
+    },
     recordCash: (raw) => {
       const input = CashInput.parse(raw);
 
@@ -28,11 +54,13 @@ export function createPaymentCommands(http: ApiTransport): PaymentCommands {
         operationPath("cashHandin", {
           vehicleId: input.vehicleId,
         }),
-        PaymentsCashHandinSchema,
+        CashHandinOutSchema,
         {
           method: "PUT",
+          query: {
+            day: input.day,
+          },
           body: {
-            operating_day: input.day,
             amount_cents: input.amountCents,
             note: input.note || null,
             version: input.version,
@@ -45,15 +73,21 @@ export function createPaymentCommands(http: ApiTransport): PaymentCommands {
 
 export function createUnmatchedPaymentsGateway(http: ApiTransport) {
   return {
-    list: (params: ListParams = {}, signal?: AbortSignal) =>
-      http.request(operationPath("unmatched"), pageSchema(PaymentsPaymentSchema), {
-        query: pageQuery(params),
+    async list(params: ListParams = {}, signal?: AbortSignal) {
+      const limit = params.limit ?? 100;
+      const response = await http.request(operationPath("unmatched"), PaymentsOutSchema, {
+        query: {
+          limit,
+        },
         ...(signal
           ? {
               signal,
             }
           : {}),
-      }),
+      });
+
+      return boundedPage(response.items, limit);
+    },
   };
 }
 
@@ -64,10 +98,10 @@ export function createCashReadGateway(http: ApiTransport) {
         operationPath("cashGet", {
           vehicleId: z.string().uuid().parse(vehicleId),
         }),
-        PaymentsCashHandinSchema.nullable(),
+        CashHandinOutSchema.nullable(),
         {
           query: {
-            operating_day: z.iso.date().parse(day),
+            day: z.iso.date().parse(day),
           },
           ...(signal
             ? {

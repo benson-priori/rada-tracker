@@ -1,6 +1,6 @@
-export type { PaymentCommands, RecordCash } from "./application/ports/commands";
-export type { PaymentsGateway } from "./application/ports/gateway";
-export type { PaymentsHesabu } from "./domain/models";
+export type { AssignPayment, PaymentCommands, RecordCash } from "./application/ports/commands";
+export type { HesabuPage, PaymentsGateway } from "./application/ports/gateway";
+export type { CashHandinOut, HesabuRowOut, PaymentOut } from "./domain/models";
 export {
   createCashReadGateway,
   createPaymentCommands,

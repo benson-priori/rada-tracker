@@ -8,10 +8,18 @@
 #   deploy.sh <commit-sha>       deploy that commit, a full 40-character SHA (or a label, when RADA_SOURCE_DIR is set)
 #   deploy.sh rollback           switch back to the previous release (or the legacy unit) and restart
 #   deploy.sh health             report the readiness of every unit; exit 1 if any is not ready
+#   deploy.sh check <commit-sha> the dry run: install the release beside current, check the env files, lint the
+#                                database tree and nginx; migrate, switch and restart nothing
 #
 # Settings come from /etc/rada/env: RADA_UNITS (default "rada-listener"), RADA_TIMERS (default none),
 # RADA_APP_DIR (default "apps/api"), RADA_PYTHON (default python3.13), RADA_REPO or RADA_SOURCE_DIR,
-# RADA_LEGACY_UNIT (for example fmb-listener), RADA_READY_TIMEOUT. The harness in
+# RADA_LEGACY_UNIT (for example fmb-listener), RADA_READY_TIMEOUT. A release from git ships only when the commit's
+# ci run is green, which deploy.sh asks GitHub with RADA_ARTEFACT_REPO (owner/name) and RADA_ARTEFACT_TOKEN
+# (read-only, Actions: read). A rada-web-* unit in RADA_UNITS also installs the web artefact CI built for the
+# commit: from RADA_WEB_ARTEFACT (a local .tar.gz with its .sha256 beside it) or from GitHub, and needs
+# /etc/rada/web-<app>.env (root 0600: RADA_WEB_ORIGIN, RADA_SESSION_KEY). RADA_MAP_STYLE_URL is set once, in
+# /etc/rada/env; every switch copies it into /etc/rada/web-shared.env, so the style the API hands out and the host
+# the owner web's CSP allows cannot drift. The harness in
 # deploy/tests/deploy_harness.sh overrides the system paths through RADA_DEPLOY_BASE, RADA_DEPLOY_ENV_FILE,
 # RADA_SYSTEMD_DIR and RADA_EGRESS_HELPER.
 set -euo pipefail
@@ -25,12 +33,13 @@ SYSTEMD_DIR="${RADA_SYSTEMD_DIR:-/etc/systemd/system}"
 EGRESS_HELPER="${RADA_EGRESS_HELPER:-/usr/local/sbin/rada-egress}"
 KEEP_RELEASES=3
 EGRESS_OPEN=0
+GREEN_RELEASE=
 
 log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*"; }
 die() { log "ERROR: $*"; exit 1; }
 
 usage() {
-  sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
   exit 2
 }
 
@@ -49,6 +58,10 @@ load_env() {
   TIMERS="${RADA_TIMERS:-}"
   LEGACY_UNIT="${RADA_LEGACY_UNIT:-}"
   READY_TIMEOUT="${RADA_READY_TIMEOUT:-60}"
+  WEB_ARTEFACT="${RADA_WEB_ARTEFACT:-}"
+  ARTEFACT_REPO="${RADA_ARTEFACT_REPO:-}"
+  ARTEFACT_TOKEN="${RADA_ARTEFACT_TOKEN:-}"
+  WEB_ENV_DIR="$(dirname "$ENV_FILE")"
 }
 
 preflight() {
@@ -90,6 +103,8 @@ ready_once() {
   case "$unit" in
     rada-listener) port_5027_listening ;;
     rada-api) curl -fsS --max-time 3 http://127.0.0.1:8000/readyz >/dev/null ;;
+    rada-web-owner) curl -fsS --max-time 3 http://127.0.0.1:3000/api/health/ready >/dev/null ;;
+    rada-web-office) curl -fsS --max-time 3 http://127.0.0.1:3001/api/health/ready >/dev/null ;;
     *) [ -n "$port" ] ;;
   esac
 }
@@ -132,6 +147,7 @@ switch_to() {
   if ls "$target"/deploy/systemd/*.timer >/dev/null 2>&1; then
     install -m 0644 "$target"/deploy/systemd/*.timer "$SYSTEMD_DIR/"
   fi
+  write_web_shared
   systemctl daemon-reload
   stop_legacy
   for unit in $UNITS; do
@@ -160,6 +176,58 @@ copy_source() {
       -cf - . | tar -C "$target" -xf -
 }
 
+web_units() {
+  local unit
+  for unit in $UNITS; do
+    case "$unit" in rada-web-*) printf '%s\n' "$unit" ;; esac
+  done
+}
+
+github_api() {
+  printf 'header = "Authorization: Bearer %s"\nheader = "Accept: application/vnd.github+json"\n' "$ARTEFACT_TOKEN" \
+    | curl -fsSL --proto '=https' --proto-redir '=https' --max-time 300 --config - "$1"
+}
+
+require_green_ci() {
+  local release="$1"
+  [ "$GREEN_RELEASE" != "$release" ] || return 0
+  [ -n "$ARTEFACT_REPO" ] && [ -n "$ARTEFACT_TOKEN" ] \
+    || die "set RADA_ARTEFACT_REPO and RADA_ARTEFACT_TOKEN in $ENV_FILE: a release ships only when CI is green for its commit"
+  log "checking CI for $release in $ARTEFACT_REPO"
+  github_api "https://api.github.com/repos/$ARTEFACT_REPO/actions/runs?head_sha=$release&event=push&per_page=20" \
+    | "$PYTHON" -c 'import json,sys; r=json.load(sys.stdin).get("workflow_runs") or []; sys.exit(0 if any(x.get("name")=="ci" and x.get("conclusion")=="success" for x in r) else 1)' \
+    || die "no green CI run for $release: every job (the PG pytest, the deploy harness, the e2e journeys, the scans) must pass before it ships"
+  GREEN_RELEASE="$release"
+}
+
+fetch_web() {
+  local release="$1" target="$2" work="$2/.web-download" tarball url
+  [ -n "$(web_units)" ] || return 0
+  install -d -m 0700 "$work"
+  if [ -n "$WEB_ARTEFACT" ]; then
+    cp "$WEB_ARTEFACT" "$WEB_ARTEFACT.sha256" "$work/" || die "$WEB_ARTEFACT or its .sha256 is missing"
+    tarball="$work/$(basename "$WEB_ARTEFACT")"
+  else
+    require_green_ci "$release"
+    log "fetching the web artefact rada-web-$release from $ARTEFACT_REPO"
+    url="$(github_api "https://api.github.com/repos/$ARTEFACT_REPO/actions/artifacts?name=rada-web-$release&per_page=1" \
+      | "$PYTHON" -c 'import json,sys; a=(json.load(sys.stdin).get("artifacts") or [{}])[0]; print("" if a.get("expired", True) else a["archive_download_url"])')"
+    [ -n "$url" ] || die "CI has no unexpired artefact rada-web-$release (it is uploaded for main and release-* tags)"
+    github_api "$url" > "$work/web.zip"
+    "$PYTHON" -m zipfile -e "$work/web.zip" "$work/"
+    tarball="$work/rada-web-$release.tar.gz"
+  fi
+  (cd "$work" && sha256sum -c --quiet "$(basename "$tarball").sha256") || die "the web artefact fails its checksum"
+  rm -rf "$target/web"
+  install -d -m 0755 "$target/web"
+  tar -C "$target/web" --no-same-owner -xzf "$tarball"
+  if [ -z "$SOURCE_DIR" ] && ! grep -qx "release=$release" "$target/web/MANIFEST"; then
+    die "the web artefact was built from another commit than $release"
+  fi
+  rm -rf "$work"
+  log "installed the web artefact (node $(sed -n 's/^node=//p' "$target/web/MANIFEST")) into $target/web"
+}
+
 fetch_release() {
   local release="$1" target="$2" app="$2/$APP_DIR" sha
   if [ -n "$SOURCE_DIR" ]; then
@@ -167,8 +235,9 @@ fetch_release() {
     copy_source "$SOURCE_DIR" "$target"
     sha="$(git -C "$SOURCE_DIR" rev-parse HEAD 2>/dev/null || echo "$release")"
   else
-    log "fetching $release from $REPO"
     egress open
+    require_green_ci "$release"
+    log "fetching $release from $REPO"
     if ! git clone --quiet --depth 1 --revision "$release" "$REPO" "$target" 2>/dev/null; then
       rm -rf "$target"
       git clone --quiet "$REPO" "$target"
@@ -182,6 +251,7 @@ fetch_release() {
   [ "$EGRESS_OPEN" = 1 ] || egress open
   "$PYTHON" -m venv "$target/.venv"
   "$target/.venv/bin/pip" install --quiet --no-deps --only-binary :all: --require-hashes -r "$app/requirements.lock"
+  fetch_web "$release" "$target"
   egress close
   "$target/.venv/bin/pip" install --quiet --no-deps --no-index --no-build-isolation "$app"
   chown -R root:rada "$target"
@@ -204,6 +274,34 @@ check_env() {
   local target="$1"
   log "checking $ENV_FILE for this release (radactl ops env-check)"
   "$target/.venv/bin/radactl" ops env-check --file "$ENV_FILE"
+  check_web_env
+}
+
+check_web_env() {
+  local unit file key origin keys=""
+  for unit in $(web_units); do
+    file="$WEB_ENV_DIR/web-${unit#rada-web-}.env"
+    [ -f "$file" ] || die "missing $file for $unit (RADA_WEB_ORIGIN and RADA_SESSION_KEY)"
+    [ "$(stat -c '%U:%a' "$file")" = "root:600" ] || die "$file must be root-owned and mode 0600"
+    key="$(sed -n 's/^RADA_SESSION_KEY=//p' "$file")"
+    origin="$(sed -n 's/^RADA_WEB_ORIGIN=//p' "$file")"
+    [[ "$key" =~ ^[0-9a-fA-F]{64}$ ]] || die "$file: RADA_SESSION_KEY must be 64 hex characters (openssl rand -hex 32)"
+    [[ "$origin" =~ ^https://[a-z0-9.-]+$ ]] || die "$file: RADA_WEB_ORIGIN must be https://<host>, with no path or slash"
+    case " $keys " in *" $key "*) die "$file reuses another web app's RADA_SESSION_KEY; each app needs its own" ;; esac
+    keys="$keys $key"
+    ! grep -q '^RADA_MAP_STYLE_URL=' "$file" || die "$file sets RADA_MAP_STYLE_URL; it is set once, in $ENV_FILE"
+  done
+  [ -z "$(web_units)" ] || [ -n "${RADA_MAP_STYLE_URL:-}" ] \
+    || die "set RADA_MAP_STYLE_URL in $ENV_FILE: the API hands it out and the owner web's CSP allows its host"
+}
+
+write_web_shared() {
+  local file="$WEB_ENV_DIR/web-shared.env"
+  [ -n "$(web_units)" ] || return 0
+  printf '# Written by deploy.sh from %s on every switch. No secret; edit %s instead.\nRADA_MAP_STYLE_URL=%s\n' \
+    "$ENV_FILE" "$ENV_FILE" "${RADA_MAP_STYLE_URL:-}" > "$file.new"
+  chmod 0644 "$file.new"
+  mv -f "$file.new" "$file"
 }
 
 migrate() {
@@ -263,6 +361,22 @@ do_deploy() {
   log "deployed $release"
 }
 
+do_check() {
+  local release="$1" target="$RELEASES/$1"
+  check_release "$release"
+  preflight
+  if [ ! -f "$target/$APP_DIR/RELEASE" ]; then
+    rm -rf "$target"
+    fetch_release "$release" "$target"
+  fi
+  check_env "$target"
+  log "linting the database tree (radactl db lint); nothing is migrated"
+  "$target/.venv/bin/radactl" db lint
+  if command -v nginx >/dev/null 2>&1; then nginx -t -q || die "nginx -t fails"; fi
+  log "dry run passed for $release, installed beside current; deploy.sh $release would migrate, stop" \
+    "${LEGACY_UNIT:-no legacy unit}, then restart: $UNITS"
+}
+
 do_rollback() {
   preflight
   if [ -L "$PREVIOUS" ]; then
@@ -295,5 +409,6 @@ case "${1:-}" in
   "" | -h | --help) usage ;;
   rollback) load_env; do_rollback ;;
   health) load_env; do_health ;;
+  check) load_env; do_check "${2:?usage: deploy.sh check <commit-sha>}" ;;
   *) load_env; do_deploy "$1" ;;
 esac

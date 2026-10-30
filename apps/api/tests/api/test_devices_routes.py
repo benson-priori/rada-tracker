@@ -7,6 +7,7 @@ import random
 from uuid import uuid4
 
 from rada.devices.admin import DeviceAdmin
+from tests.api.test_fleet_routes import added
 from tests.api.world import BOOTSTRAP, fleet, invalid, member, refused, staff, staff_user
 from tests.core.test_db_errors import luhn_imei
 
@@ -26,6 +27,14 @@ async def stocked(world) -> str:
     imei = new_imei()
     r = await world.client.post(DEVICES, json={"imei": imei, "model": "FMB140"})
     assert r.status_code == 201, r.text
+    return imei
+
+
+async def assigned(world, tenant) -> str:
+    """A tracker the office stocked and assigned to the fleet, ready for its owner to link."""
+    imei = await stocked(world)
+    r = await world.client.post(f"{DEVICES}/{imei}/assign", json={"tenant_id": str(tenant)})
+    assert r.status_code == 200, r.text
     return imei
 
 
@@ -56,6 +65,42 @@ async def test_ops_stock_a_tracker_find_it_commission_it_and_clear_its_quarantin
     assert (await world.client.post(clear, json={"accept_iccid": True})).status_code == 204
     d = (await world.client.get(f"{DEVICES}/{imei}")).json()
     assert (d["quarantined"], d["sim_iccid"], d["sim_matches"]) == (False, swapped, True)
+
+
+async def test_ops_assign_a_stocked_tracker_to_a_fleet_whose_owner_then_links_it(world):
+    owner, tenant = await fleet(world)
+    ops = await staff_user(world, "ops")
+    world.act_as(staff(ops, "ops"))
+    imei = new_imei()
+    assert (await world.client.post(DEVICES, json={"imei": imei, "model": "FMB140"})).status_code == 201
+    assign = f"{DEVICES}/{imei}/assign"
+    r = await world.client.post(assign, json={"tenant_id": str(tenant)})
+    assert r.status_code == 200, r.text
+    assert (r.json()["status"], r.json()["tenant_id"]) == ("assigned", str(tenant))
+    refused(await world.client.post(assign, json={"tenant_id": str(tenant)}), 409, "device_not_in_stock")
+
+    world.act_as(member(owner, tenant, "owner"))
+    vehicle = await added(world)
+    r = await world.client.put(f"/fleet/vehicles/{vehicle['id']}/tracker", json={"imei": imei})
+    assert r.status_code == 200, r.text
+    assert r.json()["current_imei"] == imei
+
+
+async def test_assigning_a_tracker_refuses_an_unknown_tracker_or_fleet_and_an_inactive_fleet(world):
+    imei = await stocked(world)
+    assign = f"{DEVICES}/{imei}/assign"
+    invalid(await world.client.post(assign, json={}), "body.tenant_id", "missing")
+    invalid(await world.client.post(assign, json={"tenant_id": "fleet-one"}), "body.tenant_id", "uuid_parsing")
+    _, tenant = await fleet(world)
+    body = {"tenant_id": str(tenant)}
+    invalid(await world.client.post(assign, json={**body, "status": "online"}), "body.status", "extra_forbidden")
+    refused(await world.client.post(assign, json={"tenant_id": str(uuid4())}), 404, "tenant_not_found")
+    refused(await world.client.post(f"{DEVICES}/{new_imei()}/assign", json=body), 404, "device_unknown")
+    world.act_as(staff(BOOTSTRAP, "super", step_up=True))
+    suspend = {"status": "suspended"}
+    assert (await world.client.post(f"/staff/fleets/{tenant}/status", json=suspend)).status_code == 204
+    refused(await world.client.post(assign, json=body), 403, "tenant_inactive")
+    assert (await world.client.get(f"{DEVICES}/{imei}")).json()["tenant_id"] is None
 
 
 async def test_a_trackers_commands_come_newest_first_with_its_access_secrets_masked(world, api_db):
@@ -103,6 +148,7 @@ async def test_only_staff_with_the_inventory_permissions_reach_the_tracker_route
     ]
     writes = [
         ("POST", DEVICES, {"imei": new_imei(), "model": "FMB140"}),
+        ("POST", f"{DEVICES}/{imei}/assign", {"tenant_id": str(tenant)}),
         ("POST", f"{DEVICES}/{imei}/commissioned", None),
         ("POST", f"{DEVICES}/{imei}/quarantine/clear", {"accept_iccid": False}),
     ]

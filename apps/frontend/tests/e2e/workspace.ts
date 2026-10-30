@@ -7,6 +7,11 @@ export class Workspace {
   readonly kind: "owner" | "office";
   readonly errors: string[] = [];
   private readonly acknowledged = new Set<string>();
+  private readonly assigned = new Set<string>();
+  private cash: typeof fixtures.cashHandin | null = null;
+  private readonly owners: (typeof fixtures.data.ownerUsers)[number][] = [];
+  private readonly fleets: (typeof fixtures.data.customers)[number][] = [];
+  mapStyleStatus = 200;
 
   constructor(page: Page, kind: "owner" | "office" = "owner") {
     this.page = page;
@@ -15,6 +20,19 @@ export class Workspace {
   }
 
   async open(path: string) {
+    await this.page.route(`${new URL(fixtures.liveMap.style_url).origin}/**`, (route) =>
+      this.mapStyleStatus === 200
+        ? route.fulfill({
+            json: {
+              version: 8,
+              sources: {},
+              layers: [
+                { id: "land", type: "background", paint: { "background-color": "#edf2ed" } },
+              ],
+            },
+          })
+        : route.fulfill({ status: this.mapStyleStatus, body: "" }),
+    );
     await this.page.route("**/api/**", async (route) => {
       const url = new URL(route.request().url());
       const resource = url.pathname.replace(/^\/api\/rada/, "");
@@ -79,13 +97,141 @@ export class Workspace {
         }
         this.acknowledged.add(alert.id);
         body = { ...alert, status: "acknowledged", acknowledged_at: "2026-10-29T08:00:00Z" };
+      } else if (resource === "/live/positions") {
+        body = { items: fixtures.data.positions };
+      } else if (resource === "/live/trips") {
+        body = { items: fixtures.data.liveTrips };
+      } else if (resource === "/live/map") {
+        body = fixtures.liveMap;
+      } else if (resource === "/fleet/zones") {
+        body = {
+          zone_set: {
+            id: fixtures.data.zones[0]?.zone_set_id,
+            version: 3,
+            published_at: "2026-10-28T09:00:00Z",
+            zones: fixtures.data.zones.length,
+          },
+          items: fixtures.data.zones.map(({ zone_set_id, ...zone }) => {
+            void zone_set_id;
+
+            return zone;
+          }),
+        };
+      } else if (resource === "/fleet/zones/draft" && route.request().method() === "GET") {
+        body = { zone_set: null, items: [] };
+      } else if (resource === "/trips") {
+        body = {
+          items: fixtures.data.trips.slice(0, Number(url.searchParams.get("limit") ?? 50)),
+          before: null,
+        };
+      } else if (resource === "/payments/hesabu") {
+        body = { day: "2026-10-27", items: fixtures.data.hesabu };
+      } else if (/^\/trips\/[0-9a-f-]+$/.test(resource)) {
+        body = fixtures.data.trips.find((row) => row.id === resource.split("/")[2]);
+        if (!body) {
+          await route.fulfill({
+            status: 404,
+            json: { error: { code: "trip_not_found", status: 404, request_id: "e2e-trip" } },
+          });
+
+          return;
+        }
+      } else if (resource === "/payments/unmatched") {
+        body = { items: fixtures.data.unmatched.filter((row) => !this.assigned.has(row.id)) };
+      } else if (
+        /^\/payments\/[0-9a-f-]+\/assign$/.test(resource) &&
+        route.request().method() === "POST"
+      ) {
+        const payment = fixtures.data.unmatched.find((row) => row.id === resource.split("/")[2]);
+        const input = route.request().postDataJSON() as { trip_id: string; reason: string };
+        const trip = fixtures.data.trips.find((row) => row.id === input.trip_id);
+        if (!payment || !trip) {
+          await route.fulfill({
+            status: 404,
+            json: { error: { code: "not_found", status: 404, request_id: "e2e-assign" } },
+          });
+
+          return;
+        }
+        this.assigned.add(payment.id);
+        body = {
+          ...payment,
+          state: "assigned",
+          reason: null,
+          trip_id: trip.id,
+          vehicle_id: trip.vehicle_id,
+          plate: trip.plate,
+        };
+      } else if (/^\/payments\/vehicles\/[0-9a-f-]+\/cash-handin$/.test(resource)) {
+        const vehicle = fixtures.data.vehicles.find((row) => row.id === resource.split("/")[3]);
+        const day = url.searchParams.get("day");
+        if (route.request().method() === "PUT") {
+          const input = route.request().postDataJSON() as {
+            amount_cents: number;
+            note: string | null;
+          };
+          this.cash = {
+            ...fixtures.cashHandin,
+            vehicle_id: vehicle?.id ?? fixtures.cashHandin.vehicle_id,
+            plate: vehicle?.plate ?? fixtures.cashHandin.plate,
+            operating_day: day ?? fixtures.cashHandin.operating_day,
+            amount_cents: input.amount_cents,
+            note: input.note,
+            version: (this.cash?.version ?? 0) + 1,
+          };
+        }
+        body = this.cash;
       } else if (resource === "/team/members") {
         body = { items: fixtures.data.members };
       } else if (resource === "/team/invites") {
         body = { items: fixtures.data.invites };
+      } else if (resource === "/staff/users" && route.request().method() === "POST") {
+        const input = route.request().postDataJSON() as { name: string; email: string | null };
+        const [template] = fixtures.data.ownerUsers;
+        if (!template) {
+          throw new Error("Missing owner user fixture");
+        }
+        const owner = {
+          ...template,
+          id: "00000000-0000-4000-8000-000000000611",
+          name: input.name,
+          phone: "+254712000111",
+          email: input.email,
+          created_at: "2026-10-30T08:00:00Z",
+        };
+        this.owners.push(owner);
+        await route.fulfill({ status: 201, json: owner });
+
+        return;
+      } else if (resource === "/staff/fleets" && route.request().method() === "POST") {
+        const input = route.request().postDataJSON() as {
+          kind: string;
+          name: string;
+          owner_user_id: string;
+        };
+        const fleet = {
+          id: "00000000-0000-4000-8000-000000000011",
+          kind: input.kind,
+          name: input.name,
+          status: "active",
+          owner_user_id: input.owner_user_id,
+          created_at: "2026-10-30T08:00:00Z",
+        };
+        this.fleets.push(fleet);
+        await route.fulfill({ status: 201, json: fleet });
+
+        return;
+      } else if (/^\/staff\/fleets\/[0-9a-f-]{36}$/.test(resource)) {
+        body = [...this.fleets, ...fixtures.data.customers].find(
+          (row) => row.id === resource.split("/")[3],
+        );
+      } else if (/^\/staff\/users\/[0-9a-f-]{36}$/.test(resource)) {
+        body = [...this.owners, ...fixtures.data.ownerUsers].find(
+          (row) => row.id === resource.split("/")[3],
+        );
       } else if (resource === "/staff/fleets") {
         body = {
-          items: fixtures.data.customers.filter(
+          items: [...this.fleets, ...fixtures.data.customers].filter(
             (row) =>
               !url.searchParams.get("status") || row.status === url.searchParams.get("status"),
           ),
@@ -95,7 +241,9 @@ export class Workspace {
           items:
             url.searchParams.get("kind") === "technician"
               ? fixtures.data.technicianUsers
-              : fixtures.data.staff,
+              : url.searchParams.get("kind") === "owner_user"
+                ? [...this.owners, ...fixtures.data.ownerUsers]
+                : fixtures.data.staff,
         };
       } else if (resource === "/staff/devices") {
         body = {
@@ -116,7 +264,7 @@ export class Workspace {
 
         return;
       }
-      await route.fulfill({ json: body });
+      await route.fulfill({ contentType: "application/json", body: JSON.stringify(body) });
     });
     await this.page.goto(`http://127.0.0.1:${this.kind === "owner" ? 3000 : 3001}${path}`);
     await expect(this.page.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();

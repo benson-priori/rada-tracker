@@ -206,12 +206,18 @@ With `p_tenant`: the actor needs `commands_send` in that tenant, the package mus
 (`RD403 feature_off`, after the membership), the device must belong to it
 (`RD404 device_not_found` otherwise) and the command verb (first word, lower-cased) must be in
 `devices.command_verbs` with `tenant_allowed` (`RD403 command_not_allowed`; the seeded list is
-`getinfo getgps getver getstatus getparam getio getrecord battery`). With `p_tenant = null`: staff
+`getinfo getgps getver getstatus getparam getio getrecord battery`). A tenant's `getparam` names one or more
+`;`-separated parameter ids (digits, spaces around them allowed), each on `devices.tenant_readable_params`, else
+`RD403 param_not_allowed`: that table is policy data (seeded 800, 1002, 2001, 2010) and refuses 3003, 3004 and 802,
+the SMS login, SMS password and Bluetooth PIN. With `p_tenant = null`: staff
 `inventory_edit`, any verb, any device, never gated by package (`RD404 device_unknown`). A retired device raises
-`RD409 device_retired`. The command inherits the device's `tenant_id`. Audit `devices.command_enqueued`.
+`RD409 device_retired`. The command inherits the device's `tenant_id`. Audit `devices.command_enqueued`, its
+`command` masked by `devices.mask_secrets`. The stored text stays as written while the command is `queued`, for
+the listener; from any other state (a trigger, `devices.commands_mask`) the text and the tracker's answer are stored
+masked, and `post_migrate.sql` runs `devices.scrub_command_secrets()` over rows stored before.
 Errors in order: `command_length`, `command_not_ascii`, `source_invalid`, then tenant path
 `actor_unknown`, `actor_disabled`, `not_a_member`, `tenant_inactive`, `permission_denied`,
-`device_not_found`, `command_not_allowed`, `device_retired`; staff path `actor_unknown`,
+`device_not_found`, `command_not_allowed`, `param_not_allowed`, `device_retired`; staff path `actor_unknown`,
 `actor_disabled`, `not_staff`, `permission_denied`, `device_unknown`, `device_retired`.
 
 ### `devices.cancel_command(p_actor uuid, p_id bigint) returns boolean`
@@ -254,6 +260,15 @@ Staff `inventory_edit`. Clears `quarantined`; with `p_accept_iccid` the last att
 inventory ICCID. Rows already stored as quarantined stay flagged. Audit `devices.quarantine_cleared`.
 Errors in order: `actor_unknown`, `actor_disabled`, `not_staff`, `permission_denied`, `device_unknown`.
 
+### `devices.assign_to_fleet(p_actor uuid, p_imei text, p_tenant uuid) returns devices.device_t`
+Staff `inventory_edit`, behind `POST /staff/devices/{imei}/assign`; since 2026-10-30. Puts a `stock` unit with no
+fleet into an active fleet, so its owner can link it to a vehicle (`fleet.vehicle_link_device`). Allocates as
+`install.job_activate` does: status `online` when the unit is online now, else `assigned`; its `telemetry.latest`
+row joins the fleet when it had none. A unit already in a fleet is never moved. Audit `devices.device_allocated`
+(tenant the fleet, meta `{imei, from: "stock", by: "staff"}`). Returns the updated row.
+Errors in order: `actor_unknown`, `actor_disabled`, `not_staff`, `permission_denied`, `tenant_not_found` (RD404),
+`tenant_inactive` (RD403), `device_unknown` (RD404), `device_not_in_stock` (RD409: not `stock`, or in a fleet).
+
 ### `telemetry.latest_for_tenant(p_actor uuid, p_tenant uuid) returns setof telemetry.latest_t`
 Member with `devices_view`. One row per device assigned to the tenant, with its latest position if
 any. A `member` role with a `vehicle_scope` sees only devices whose `plate` is in the scope.
@@ -263,6 +278,15 @@ Errors in order: `actor_unknown`, `actor_disabled`, `not_a_member`, `tenant_inac
 ### `audit.list_for_tenant(p_actor uuid, p_tenant uuid, p_limit integer default 100) returns table(id bigint, at timestamptz, actor uuid, what text, meta jsonb)`
 Member with `audit_view`. Newest first; `p_limit` clamped to 1..1000.
 Errors in order: `actor_unknown`, `actor_disabled`, `not_a_member`, `tenant_inactive`, `permission_denied`.
+
+### `audit.list_all(p_actor uuid, p_tenant uuid, p_who uuid, p_what text, p_before bigint, p_limit integer) returns table(id bigint, at timestamptz, actor uuid, tenant uuid, what text, meta jsonb)`
+Staff with `audit_view_all` (super only), behind `GET /staff/audit`; since 2026-10-30. The whole log, newest first
+by id: `p_tenant` keeps one tenant (null: every tenant and the platform's own rows), `p_who` one actor, `p_what` an
+exact action, or a prefix when it ends in a dot (`payments.`), matched by `left()`, never LIKE. `p_before` is the
+last id of the previous page. `RD400 filter_invalid` for a `p_what` outside `^[a-z0-9_.]{1,64}$` or a `p_limit`
+outside 1..500 (refused, not clamped). Each answered call writes one `audit.viewed` row after the read (actor the
+staff member, tenant `p_tenant`, meta the filters and the row count), so a page never holds its own trace and a
+fleet's own `audit.list_for_tenant` shows that Rada staff read its log.
 
 ### `core.operating_day(p_at timestamptz) returns date`, `core.operating_day_bounds(p_day date) returns (start_at, end_at)`
 Pure helpers.
@@ -339,11 +363,16 @@ Zero rows when the user does not exist.
 
 #### `identity.phone_change_begin(p_actor uuid, p_new_phone text, p_code_hash text, p_ttl interval) returns text`
 Owner users and technicians. Outcomes `sent` (code stored for the new phone, 3 per hour per user),
-`limited`, `phone_in_use`. `RD400 phone_invalid`. The app sends the code to the new phone.
+`limited`, `phone_in_use`. Every begin counts against the limit before the number is looked up, so a taken number
+is limited like a free one. `RD403 cooling_period` inside the 24 hours after a phone or device change (nothing
+is counted), so a second change cannot replace the number the notice needs. `RD400 phone_invalid`. The app sends
+the code to the new phone.
 
 #### `identity.phone_change_complete(p_actor uuid, p_code_hash text) returns text`
 `ok` (phone replaced, `cooling_until = now() + 24 h`, audit and event `identity.phone_changed`), `wrong`,
-`expired`, `locked` (5 wrong, 30 min), `phone_in_use` (the number was taken meanwhile). Neither the audit row
+`expired`, `locked` (5 wrong, 30 min), `phone_in_use` (the number was taken meanwhile). With no code pending
+(none begun, or the change already completed) every code is `expired` and nothing is counted, logged or changed,
+so a completed change keeps the replaced number for the notice. Neither the audit row
 nor the event carries a full number, only `old_last3` and `new_last3`; the worker gets the number to notify from
 `identity.phone_change_notice`.
 
@@ -722,6 +751,12 @@ The number a phone change replaced, for the notice to the old number. Driven by 
 event, which carries the user id and no full number. Zero rows unless that user has a completed change on file;
 the row survives until the next change, so delivery is at-least-once like every other outbox consumer.
 
+### `identity.security_alert_recipients(p_users uuid[] default null) returns table(user_id uuid, phone text)`
+Who the security notice consumer texts about a `security.alert`. Active staff among `p_users` (the alert's
+`notify`), or every active super when `p_users` is null; by user id. A disabled, unknown or non-staff id is dropped,
+and an empty array returns no rows (the worker passes null for an empty `notify`). `phone` may be null: staff sign
+in by email, and the worker logs those users by id. Raises nothing.
+
 ### `identity.login_events_since(p_since timestamptz, p_limit integer default 1000) returns table(id bigint, at timestamptz, kind text, outcome text, user_id uuid, phone_last3 text, ip text, user_agent text, meta jsonb)`
 For the detection job: events with `id` order after `p_since`, oldest first, `p_limit` clamped to 1..10000.
 
@@ -820,16 +855,17 @@ editing starts from what is live. One draft per tenant: a second call returns th
 ### `fleet.zone_upsert(p_actor uuid, p_tenant uuid, p_zone uuid, p_name text, p_lat double precision, p_lon double precision, p_radius_m integer, p_main boolean default false) returns fleet.zone_t`
 Member with `zones_edit`. Writes into the tenant's draft set, creating it when absent. `p_zone` null inserts,
 otherwise it updates that zone (`RD404 zone_not_found`). `p_name` is 1 to 60 characters, `p_lat` is -90 to 90,
-`p_lon` is -180 to 180, `p_radius_m` is 20 to 20000 (`RD400 zone_invalid`). `p_main` true moves the main flag to
-this zone; a set has at most one main zone, which is the stage the trip engine measures trips from.
-Audit `fleet.zone_upserted`.
+`p_lon` is -180 to 180, `p_radius_m` is 20 to 20000 (`RD400 zone_invalid`). `p_main` is this zone's own terminus
+flag: an update sets it to what was sent (null keeps it), and the other zones are left alone, so a set may have
+several main zones (since 2026-10-30; before, true moved the flag here and false left it). A trip that arrives at
+a main zone closes as done. Audit `fleet.zone_upserted`.
 
 ### `fleet.zone_delete(p_actor uuid, p_tenant uuid, p_zone uuid) returns boolean`
 Member with `zones_edit`. Only from the draft set (`RD409 zone_set_published`). Audit `fleet.zone_deleted`.
 
 ### `fleet.zone_set_publish(p_actor uuid, p_tenant uuid) returns fleet.zone_set_t`
 Member with `zones_edit`. Publishes the tenant's draft: it must hold 1 to 200 zones
-(`RD409 zone_set_empty`, `RD409 zone_set_too_large`) and exactly one main zone (`RD409 main_zone_required`).
+(`RD409 zone_set_empty`, `RD409 zone_set_too_large`) and at least one main zone (`RD409 main_zone_required`).
 The set takes the next version for the tenant, the previously published set stays as history, and trips record
 the version they were computed under. Audit `fleet.zone_set_published`, event `fleet.zone_set_published` so the
 worker can recompute. Returns the published set.
@@ -1279,10 +1315,17 @@ stamp does.
 
 ## Role `rada_api`: trips
 
-### `trips.list_for_day(p_actor uuid, p_tenant uuid, p_day date, p_vehicle uuid default null) returns setof trips.trip_t`
+### `trips.list_for_day(p_actor uuid, p_tenant uuid, p_day date, p_vehicle uuid default null, p_before uuid default null, p_limit integer default null) returns setof trips.trip_t`
 Member with `fleet_view`. The trips of one operating day (03:00 to 03:00 Nairobi, `core.operating_day_bounds`),
-newest first, optionally for one vehicle. A member with a `vehicle_scope` sees only their plates; a vehicle
-outside the scope, or of another tenant, yields no rows rather than an error, because this is a list.
+newest first by `started_at`, then `id`, optionally for one vehicle. A member with a `vehicle_scope` sees only
+their plates; a vehicle outside the scope, or of another tenant, yields no rows rather than an error, because
+this is a list. Pages (since 2026-10-30, replacing the four-argument form): `p_before` is the last trip id of the
+previous page, and one this call would not list (another day, another vehicle filter, out of scope, another
+tenant's, unknown) gives no rows, so a cursor cannot probe; `p_limit` 1..500, else `RD400 limit_invalid`, and null
+for the whole day.
+`expected_cents` and `taken_cents` are null unless `payments.sees_money` (the member's `payments_view` and the
+package's `payments`), here and in `trips.trip_get` and `trips.live_for_tenant`; every other column is unchanged
+and the read is never refused for it.
 
 ### `trips.trip_get(p_actor uuid, p_tenant uuid, p_trip uuid) returns trips.trip_t`
 Member with `fleet_view`. `RD404 trip_not_found` for an unknown trip, one of another tenant, or one on a
@@ -1292,9 +1335,9 @@ vehicle outside the actor's scope.
 Member with `fleet_view`. The open trips of the tenant, one per vehicle at most, for the "on a trip now" tile.
 
 ### `trips.expected_for_route(p_actor uuid, p_tenant uuid, p_route_key text, p_at timestamptz default null) returns table(median_cents integer, n integer, hour_band integer)`
-Member with `payments_view`. What a trip on that route at that time of day usually takes, with the number of
-trips behind the number so a screen can say "based on 12 trips" or stay quiet. Zero rows when the cell has not
-reached the minimum.
+Member with `payments_view`, on a package with payments (else `RD403 feature_off`, as the payments reads). What a
+trip on that route at that time of day usually takes, with the number of trips behind the number so a screen can
+say "based on 12 trips" or stay quiet. Zero rows when the cell has not reached the minimum.
 
 ## Role `rada_api`: payments inbox
 
@@ -1440,6 +1483,8 @@ at the payment's time**, that is more than 2 hours before the trip started (the 
 because the whole value of the number is that it is not guessed; the reason (1 to 200 characters) is required and audited,
 and the assignment is kept in `payments.assignments` with who did it. The payment becomes `assigned`, not
 `matched`, so a report can always separate measured from stated. The trip's `taken_cents` grows by the amount.
+The `payments.assigned` audit row carries `vehicle_id` (the trip's) and `vehicle_was` (the vehicle whose till the
+money reached), because a hand assignment may move a fare onto another plate.
 Errors in order: `actor_unknown`, `actor_disabled`, `not_a_member`, `tenant_inactive`, `permission_denied`,
 `feature_off` (the package lacks `payments`), `payment_not_found`, `payment_state`, `trip_not_found`, `reason_invalid`, `payment_time_outside_trip`.
 
@@ -1468,7 +1513,8 @@ audit row keeps the old and the new amount and note. The day must be within the 
 future (`RD400 day_invalid`).
 
 ### `payments.hesabu(p_actor uuid, p_tenant uuid, p_day date) returns table(vehicle_id uuid, plate text, trips integer, expected_cents bigint, mpesa_cents bigint, cash_cents bigint, variance_cents bigint)`
-Member with `payments_view`. The day's reckoning, one row per vehicle in scope: how many paid runs
+Member with `payments_view`. The day's reckoning, one row per vehicle in scope that is active now or has a figure
+that day (a paid run, M-Pesa or a hand-in), so selling or retiring a vehicle never changes a past day: how many paid runs
 (`trips.is_paid_run`: closed by `arrived` or `short_turn`, the rule expected takings also use), what those trips
 were expected to take (from `trips.expected_takings`, zero where there is no published median), what arrived by
 M-Pesa, what was handed over in cash, and the
@@ -1517,12 +1563,15 @@ Vocabularies: `template` is `[a-z_.]` up to 40 characters and `kind` up to 34, s
 | `expired` | not sent before `expires_at` | terminal |
 
 `last_error` is a stable snake_case code (`^[a-z][a-z0-9_]{0,63}$`), never provider prose; the codes the database
-itself writes are `tenant_cap`, `no_contact`, `recipient_inactive`, `recipient_out_of_scope`, `claim_expired`,
+itself writes are `tenant_cap`, `no_contact`, `alert_resolved`, `alert_acknowledged`, `recipient_inactive`,
+`recipient_out_of_scope`, `claim_expired`,
 `expired` and `provider_ref_taken` (on a `sent` row, see `notification_mark`).
 
 **A notification's life.** `notification_claim_batch` takes `queued` rows, and `parked` rows whose `not_before` has
-passed, that have not expired. Under the claim it does three things the worker would otherwise have to ask
-about:
+passed, that have not expired. Under the claim it does what the worker would otherwise have to ask about:
+- it drops a row whose alert was closed in the app before the SMS went out (since 2026-10-30): resolved gives
+  `failed` `alert_resolved`, and acknowledged gives `failed` `alert_acknowledged` unless the row is `critical`,
+  which still goes out. Neither takes a slot of the daily cap;
 - it resolves the destination (the recipient's current phone; none: the row is `parked` `no_contact` and retried
   hourly, so adding a phone releases it);
 - it drops a row whose recipient is no longer an active member of the tenant (`failed` `recipient_inactive`);
@@ -1774,9 +1823,14 @@ members only). The package must have `alerts` (`RD403 feature_off`, after the me
 
 Anything else is `RD400 filter_invalid`.
 
+The money kinds (`no_payment`, `low_payment`, `alerts.is_money_kind`) are listed only when `payments.sees_money`
+(the member's `payments_view` and the package's `payments`), as the trip reads gate their money columns. Without
+it they are left out, so a `kind` filter on one gives an empty page, not a refusal; `alert_get`, `acknowledge` and
+`resolve` answer `RD404 alert_not_found` for them, through `alerts.visible_alert`.
+
 #### `alerts.alert_get(p_actor uuid, p_tenant uuid, p_alert uuid) returns alerts.alert_t`
-Member with `fleet_view`. `RD404 alert_not_found` for an unknown alert, one of another tenant or one outside the
-actor's scope.
+Member with `fleet_view`. `RD404 alert_not_found` for an unknown alert, one of another tenant, one outside the
+actor's scope, or a money kind the actor may not see.
 
 #### `alerts.acknowledge(p_actor uuid, p_tenant uuid, p_alert uuid) returns alerts.alert_t`
 #### `alerts.resolve(p_actor uuid, p_tenant uuid, p_alert uuid, p_note text default null) returns alerts.alert_t`
@@ -2199,6 +2253,42 @@ Mark a paybill's statement as stored whole up to the end of a range (section 5.2
 - `billing.statement_pays(p_kind text) returns boolean`: Whether a statement line's transaction type is money paid into the paybill
 - `billing.account_text(p_text text) returns text`: A payer's account text in the form both Daraja APIs are read into
 
+## SMS wordings (migration 0041, 2026-10-30)
+
+Every SMS Rada sends is staff-editable (the user's decision of 2026-10-29). The catalogue of keys, the placeholder
+kinds and limits, the fixed clauses and the seed are code (`rada.adapters.sms.wording`): the route runs `validate`
+before a write, and the reader sends the seed when a read fails, a row is missing or a stored text is refused.
+`core.sms_wordings` holds the text in force for each of the 15 keys, `core.sms_wording_versions` every version
+(the seed is version 1, with no author). A key is added by a migration, never by staff. Eleven keys are `guarded`:
+the five `identity.*` keys (sign-in code, phone-change code, staff step-up code from migration 0044, invite,
+old-number notice), the five `billing.*`
+keys, which carry the M-Pesa payment instruction (security's W4), and `security.alert` (migration 0042), the
+staff alert SMS, whose text would otherwise send staff to a fake panel. A key's row never lands before its
+catalogue entry: the staff wording read fails on an uncatalogued row.
+
+### `core.sms_wording_get(p_key text) returns table(text text, version integer)`
+`rada_api` and `rada_worker`, at every send; no actor. No row for an unknown key.
+
+### `core.sms_wordings_list(p_actor uuid) returns setof core.sms_wording_t`
+Staff with `platform_settings`. `core.sms_wording_t` is `(key, text, version, guarded, updated_at, updated_by)`,
+one row per key, by key. Not paged: the catalogue is small.
+
+### `core.sms_wording_history(p_actor uuid, p_key text, p_before integer default null, p_limit integer default null) returns table(version integer, text text, updated_at timestamptz, updated_by uuid)`
+Staff with `platform_settings`. Newest first; `p_before` is a version (the page holds the versions below it);
+`p_limit` is clamped to 1..200, 50 when null. `RD404 wording_not_found` for an unknown key.
+
+### `core.sms_wording_set(p_actor uuid, p_key text, p_text text, p_version integer) returns core.sms_wording_t`
+Staff with `platform_settings`; the route's revert writes the seed through here. Order of checks: `RD403` from the
+staff gate; `RD400 text_invalid` (null, empty, over 1000 characters); `RD404 wording_not_found`; the text in force
+asked again returns the row and writes nothing, whatever the version (a retried save is safe); a `guarded` key
+by an account in its first 72 hours, or by the setup account, `RD403 staff_untrusted` (`identity.staff_trusted`);
+`RD409 stale_version`; `RD400 placeholders_changed` when the `{name}` set differs from the text in force or a brace
+is left outside a bare placeholder (a backstop under `validate`, which holds every other content rule). Writes the
+next version, audited `core.sms_wording_set` with `key`, `guarded`, `version`, `was`, `old` and `new`. A change to a
+`guarded` key also raises `core.security_alert('sms_wording_changed', 'high', key, ...)` with `actor`, `key`,
+`version`, `old`, `new` and `notify`: the ids of every other active staff member holding `platform_settings` and every
+active super, for the consumer that tells them.
+
 ## Owner-only maintenance (`rada_owner`, no process role)
 
 ### `core.assert_rada_owned() returns void`
@@ -2557,3 +2647,29 @@ transaction left behind (`db/REVIEW.md`, enforced by `db/tests/core/conventions.
   security's info). Signature, grants and filter keys unchanged.
 - 2026-10-28: `billing.period_at` is plpgsql, so its plan is kept for the session (about 0.5 ms a call down to
   0.07, and `feature_enabled` with it; app's cost item). Signature, result and grants unchanged.
+- 2026-10-29: `trips.list_for_day`, `trip_get` and `live_for_tenant` null `expected_cents` and `taken_cents` unless
+  `payments.sees_money` (written by the release session on db's behalf, reviewed by db 2026-10-30). Signatures and
+  grants unchanged.
+- 2026-10-30: `trips.expected_for_route` raises `RD403 feature_off` on a package without payments, as the payments
+  reads do. Signature and grants unchanged.
+- 2026-10-30: SMS wordings (section "SMS wordings", migration 0041): `core.sms_wording_get` (rada_api,
+  rada_worker), `sms_wordings_list`, `sms_wording_history` and `sms_wording_set` (rada_api, staff
+  `platform_settings`); nine keys `guarded` (identity and billing, security's W4).
+- 2026-10-30: `alerts.notification_claim_batch` fails a row whose alert was resolved (`alert_resolved`) or
+  acknowledged and not critical (`alert_acknowledged`) before the SMS went out (worker's ask). Signature unchanged.
+- 2026-10-30: `trips.list_for_day` pages with `p_before` and `p_limit` (the four-argument form is dropped; its
+  calls still resolve through the defaults), and the three trip reads call `trips.trip_row` once per row.
+- 2026-10-30: `audit.list_all` (rada_api, staff `audit_view_all`), drafted by security.
+- 2026-10-30: security's P1, P2 and A1, bodies only, no signature or grant change. The `payments.assigned` audit
+  row carries `vehicle_was`; `payments.hesabu` keeps a vehicle that is no longer active on a day it has a figure;
+  the alert reads hide `no_payment` and `low_payment` without `payments.sees_money` (internal
+  `alerts.is_money_kind`).
+- 2026-10-30: migration 0042 seeds the guarded `security.alert` wording (the user's go-live, text approved as
+  written), in one window with adapters' catalogue key. No procedure, grant or signature change.
+- 2026-10-30: zones may have several termini (the user's decision on adapters-3's Z6 finding). Migration 0043 drops
+  `fleet.zones_one_main`; `fleet.zone_upsert` sets only this zone's `main` (an update takes what was sent);
+  `fleet.zone_set_publish` refuses only a set with no main zone. No signature or grant change.
+- 2026-10-30: new `devices.assign_to_fleet` (rada_api, staff `inventory_edit`): a stock tracker into an active
+  fleet, so the owner's tracker link works before install jobs ship (Sprint Z gap, approved by the coordinator).
+- 2026-10-30: migration 0044 seeds the guarded `identity.step_up_code` wording (security's ask; the sign-in text
+  word for word), after adapters' catalogue key. No procedure, grant or signature change.

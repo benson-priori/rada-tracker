@@ -22,6 +22,7 @@ export default tseslint.config(
       "**/playwright-report/**",
       "**/generated/**",
       "**/next-env.d.ts",
+      "apps/web/*/public/maplibre-gl-worker.mjs",
     ],
   },
   {

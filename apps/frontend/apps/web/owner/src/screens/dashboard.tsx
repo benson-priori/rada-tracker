@@ -1,6 +1,6 @@
 "use client";
 
-import { type FleetVehiclePosition, isOperationAvailable, type Me } from "@rada/contracts";
+import { isOperationAvailable, type LiveTripOut, type Me, type PositionOut } from "@rada/contracts";
 import { formatDistance, formatMoney, formatTime } from "@rada/format";
 import {
   Button,
@@ -12,10 +12,15 @@ import {
   scopedPath,
   StatusPill,
 } from "@rada/ui-web";
-import { DataTable, ErrorNotice, useResource } from "@rada/ui-web/client";
+import { DataTable, ErrorNotice, LiveMap, usePolling, useResource } from "@rada/ui-web/client";
 import { useCallback } from "react";
 
 import type { OwnerServices } from "../services";
+
+const LIVE_POLL_MS = 15_000;
+
+const tripRoute = (trip: LiveTripOut) =>
+  [trip.start_zone ?? "Unknown start", ...trip.via].join(" → ");
 
 export default function Dashboard({
   services,
@@ -28,6 +33,9 @@ export default function Dashboard({
 }) {
   const positionsAvailable = demo || isOperationAvailable("positions");
   const alertsAvailable = demo || isOperationAvailable("alerts");
+  const liveTripsAvailable = demo || isOperationAvailable("liveTrips");
+  const mapAvailable = demo || isOperationAvailable("liveMap");
+  const zonesAvailable = demo || isOperationAvailable("zones");
   const days = useResource(
     useCallback(
       (signal: AbortSignal) =>
@@ -40,13 +48,36 @@ export default function Dashboard({
       [services],
     ),
   );
-  const positions = useResource(
+  const positions = usePolling(
     useCallback(
       (signal: AbortSignal) =>
-        positionsAvailable
-          ? services.positions.latest(signal)
-          : Promise.resolve({ items: [], next_cursor: null }),
+        positionsAvailable ? services.positions.latest(signal) : Promise.resolve({ items: [] }),
       [services, positionsAvailable],
+    ),
+    LIVE_POLL_MS,
+  );
+  const liveTrips = usePolling(
+    useCallback(
+      (signal: AbortSignal) =>
+        liveTripsAvailable ? services.trips.live(signal) : Promise.resolve({ items: [] }),
+      [services, liveTripsAvailable],
+    ),
+    LIVE_POLL_MS,
+  );
+  const mapStyle = useResource(
+    useCallback(
+      (signal: AbortSignal) =>
+        mapAvailable && positionsAvailable
+          ? services.positions.mapStyle(signal)
+          : Promise.resolve(null),
+      [services, mapAvailable, positionsAvailable],
+    ),
+  );
+  const zones = useResource(
+    useCallback(
+      (signal: AbortSignal) =>
+        zonesAvailable ? services.positions.zones(signal) : Promise.resolve(null),
+      [services, zonesAvailable],
     ),
   );
   const alerts = useResource(
@@ -68,6 +99,8 @@ export default function Dashboard({
   const refresh = () => {
     days.reload();
     positions.reload();
+    liveTrips.reload();
+    zones.reload();
     alerts.reload();
   };
 
@@ -105,7 +138,7 @@ export default function Dashboard({
           <div className="panel-heading">
             <div>
               <h2>Current positions</h2>
-              <span>See where your vehicles last reported</span>
+              <span>See where your vehicles are and which zone they are in</span>
             </div>
             <StatusPill
               status={
@@ -118,10 +151,22 @@ export default function Dashboard({
               title="Location feed is not connected"
               detail="Vehicle details and operating-day reports are available from your fleet workspace."
             />
-          ) : positions.error ? (
+          ) : positions.error && !positions.data ? (
             <ErrorNotice error={positions.error} retry={positions.reload} />
           ) : positions.data?.items.length ? (
-            <PositionMap positions={positions.data.items} />
+            mapStyle.data ? (
+              <LiveMap
+                styleUrl={mapStyle.data.style_url}
+                label="Live map of your vehicles and zones"
+                positions={positions.data.items}
+                zones={zones.data?.items}
+                fallback={<PositionMap positions={positions.data.items} />}
+              />
+            ) : mapStyle.loading ? (
+              <div className="live-map" aria-busy="true" />
+            ) : (
+              <PositionMap positions={positions.data.items} />
+            )
           ) : (
             <EmptyState
               title={positions.loading ? "Loading positions…" : "No positions yet"}
@@ -129,43 +174,74 @@ export default function Dashboard({
             />
           )}
         </Panel>
-        <Panel>
-          <div className="panel-heading">
-            <div>
-              <h2>Needs your attention</h2>
-              <span>Open alerts for your fleet</span>
-            </div>
-            <a href={scopedPath("/alerts", actor.tenant_id)}>View all →</a>
-          </div>
-          {!alertsAvailable ? (
-            <EmptyState
-              title="Alerts are not available in this workspace"
-              detail="Review your vehicles and reports while the alert service is connected."
-            />
-          ) : alerts.error ? (
-            <ErrorNotice error={alerts.error} retry={alerts.reload} />
-          ) : alerts.data?.items.length ? (
-            alerts.data.items.slice(0, 3).map((alert) => (
-              <article className="alert-row" key={alert.id}>
-                <span className="alert-icon" aria-hidden="true">
-                  !
-                </span>
+        <div className="stack">
+          {liveTripsAvailable ? (
+            <Panel>
+              <div className="panel-heading">
                 <div>
-                  <h3>{alert.title}</h3>
-                  <p>{alert.body}</p>
-                  <small>
-                    {alert.plate ?? "Fleet"} · {formatTime(alert.raised_at)}
-                  </small>
+                  <h2>On the road now</h2>
+                  <span>Trips under way, from their start zone</span>
                 </div>
-              </article>
-            ))
-          ) : (
-            <EmptyState
-              title={alerts.loading ? "Loading alerts…" : "All clear"}
-              detail="Open alerts will appear here when your fleet needs attention."
-            />
-          )}
-        </Panel>
+                <a href={scopedPath("/trips", actor.tenant_id)}>All trips →</a>
+              </div>
+              {liveTrips.error && !liveTrips.data ? (
+                <ErrorNotice error={liveTrips.error} retry={liveTrips.reload} />
+              ) : liveTrips.data?.items.length ? (
+                liveTrips.data.items.map((trip) => (
+                  <article className="live-trip-row" key={trip.id}>
+                    <h3>{trip.plate}</h3>
+                    <p>{tripRoute(trip)}</p>
+                    <small>
+                      Departed {formatTime(trip.started_at)} · {formatDistance(trip.distance_m)}
+                    </small>
+                  </article>
+                ))
+              ) : (
+                <EmptyState
+                  title={liveTrips.loading ? "Loading trips…" : "No trips in progress"}
+                  detail="A trip appears here once a vehicle leaves its starting area."
+                />
+              )}
+            </Panel>
+          ) : null}
+          <Panel>
+            <div className="panel-heading">
+              <div>
+                <h2>Needs your attention</h2>
+                <span>Open alerts for your fleet</span>
+              </div>
+              <a href={scopedPath("/alerts", actor.tenant_id)}>View all →</a>
+            </div>
+            {!alertsAvailable ? (
+              <EmptyState
+                title="Alerts are not available in this workspace"
+                detail="Review your vehicles and reports while the alert service is connected."
+              />
+            ) : alerts.error ? (
+              <ErrorNotice error={alerts.error} retry={alerts.reload} />
+            ) : alerts.data?.items.length ? (
+              alerts.data.items.slice(0, 3).map((alert) => (
+                <article className="alert-row" key={alert.id}>
+                  <span className="alert-icon" aria-hidden="true">
+                    !
+                  </span>
+                  <div>
+                    <h3>{alert.title}</h3>
+                    <p>{alert.body}</p>
+                    <small>
+                      {alert.plate ?? "Fleet"} · {formatTime(alert.raised_at)}
+                    </small>
+                  </div>
+                </article>
+              ))
+            ) : (
+              <EmptyState
+                title={alerts.loading ? "Loading alerts…" : "All clear"}
+                detail="Open alerts will appear here when your fleet needs attention."
+              />
+            )}
+          </Panel>
+        </div>
       </div>
       <Panel>
         <div className="panel-heading">
@@ -178,7 +254,7 @@ export default function Dashboard({
         {positions.data?.items.length ? (
           <DataTable
             rows={positions.data.items}
-            rowKey={(row: FleetVehiclePosition) => row.vehicle_id}
+            rowKey={(row: PositionOut) => row.vehicle_id}
             columns={[
               {
                 key: "plate",

@@ -1,6 +1,5 @@
 import { z } from "zod";
 
-import { MinorUnits } from "./auth";
 import * as generated from "./generated/api";
 import { ListParamsSchema } from "./pagination";
 type Method = "GET" | "POST" | "PUT" | "DELETE";
@@ -67,19 +66,37 @@ const bindings: readonly OperationDefinition[] = [
   {
     key: "positions",
     method: "GET",
-    path: "/fleet/positions/latest",
+    path: "/live/positions",
     confirmed: false,
   },
   {
     key: "zones",
     method: "GET",
     path: "/fleet/zones",
-    confirmed: false,
+    confirmed: true,
   },
   {
     key: "trips",
     method: "GET",
     path: "/trips",
+    confirmed: false,
+  },
+  {
+    key: "trip",
+    method: "GET",
+    path: "/trips/{tripId}",
+    confirmed: false,
+  },
+  {
+    key: "liveTrips",
+    method: "GET",
+    path: "/live/trips",
+    confirmed: false,
+  },
+  {
+    key: "liveMap",
+    method: "GET",
+    path: "/live/map",
     confirmed: false,
   },
   {
@@ -104,6 +121,12 @@ const bindings: readonly OperationDefinition[] = [
     key: "unmatched",
     method: "GET",
     path: "/payments/unmatched",
+    confirmed: false,
+  },
+  {
+    key: "assignPayment",
+    method: "POST",
+    path: "/payments/{paymentId}/assign",
     confirmed: false,
   },
   {
@@ -221,9 +244,45 @@ const bindings: readonly OperationDefinition[] = [
     confirmed: false,
   },
   {
+    key: "createCustomer",
+    method: "POST",
+    path: "/staff/fleets",
+    confirmed: false,
+  },
+  {
+    key: "customer",
+    method: "GET",
+    path: "/staff/fleets/{tenantId}",
+    confirmed: false,
+  },
+  {
+    key: "customerStatus",
+    method: "POST",
+    path: "/staff/fleets/{tenantId}/status",
+    confirmed: false,
+  },
+  {
     key: "staff",
     method: "GET",
     path: "/staff/users",
+    confirmed: false,
+  },
+  {
+    key: "createUser",
+    method: "POST",
+    path: "/staff/users",
+    confirmed: false,
+  },
+  {
+    key: "user",
+    method: "GET",
+    path: "/staff/users/{userId}",
+    confirmed: false,
+  },
+  {
+    key: "userStatus",
+    method: "POST",
+    path: "/staff/users/{userId}/status",
     confirmed: false,
   },
   {
@@ -260,7 +319,52 @@ export const operations: readonly OperationDefinition[] = (
       path: "/staff/devices/{imei}/commands",
       confirmed: true,
     },
+    { key: "device", method: "GET", path: "/staff/devices/{imei}", confirmed: true },
+    { key: "stockAdd", method: "POST", path: "/staff/devices", confirmed: true },
+    { key: "deviceAssign", method: "POST", path: "/staff/devices/{imei}/assign", confirmed: true },
+    {
+      key: "deviceCommissioned",
+      method: "POST",
+      path: "/staff/devices/{imei}/commissioned",
+      confirmed: true,
+    },
+    {
+      key: "quarantineClear",
+      method: "POST",
+      path: "/staff/devices/{imei}/quarantine/clear",
+      confirmed: true,
+    },
     { key: "invites", method: "GET", path: "/team/invites", confirmed: true },
+    { key: "zoneDraft", method: "GET", path: "/fleet/zones/draft", confirmed: true },
+    { key: "zoneDraftOpen", method: "POST", path: "/fleet/zones/draft", confirmed: true },
+    { key: "zoneAdd", method: "POST", path: "/fleet/zones/draft/zones", confirmed: true },
+    {
+      key: "zoneReplace",
+      method: "PUT",
+      path: "/fleet/zones/draft/zones/{zoneId}",
+      confirmed: true,
+    },
+    {
+      key: "zoneRemove",
+      method: "DELETE",
+      path: "/fleet/zones/draft/zones/{zoneId}",
+      confirmed: true,
+    },
+    { key: "zonePublish", method: "POST", path: "/fleet/zones/draft/publish", confirmed: true },
+    { key: "vehicleCreate", method: "POST", path: "/fleet/vehicles", confirmed: true },
+    { key: "vehicle", method: "GET", path: "/fleet/vehicles/{vehicleId}", confirmed: true },
+    {
+      key: "vehicleTrackerLink",
+      method: "PUT",
+      path: "/fleet/vehicles/{vehicleId}/tracker",
+      confirmed: true,
+    },
+    {
+      key: "vehicleTrackerUnlink",
+      method: "DELETE",
+      path: "/fleet/vehicles/{vehicleId}/tracker",
+      confirmed: true,
+    },
   ] satisfies OperationDefinition[]
 ).map((binding) => {
   const route = generated.apiRoutes.find(
@@ -348,14 +452,6 @@ export function validateMutationBody(operation: OperationDefinition, body: unkno
         code: z.string().regex(/^\d{6}$/),
       })
       .strict(),
-    cashHandin: z
-      .object({
-        operating_day: z.iso.date(),
-        amount_cents: MinorUnits,
-        note: z.string().max(200).nullable(),
-        version: z.number().int().nonnegative().nullable(),
-      })
-      .strict(),
     jobScan: z
       .object({
         imei: z.string().regex(/^\d{15}$/),
@@ -379,12 +475,7 @@ export function validateMutationBody(operation: OperationDefinition, body: unkno
 }
 const pagedOperations = new Set([
   "vehicles",
-  "positions",
-  "zones",
-  "trips",
   "alerts",
-  "hesabu",
-  "unmatched",
   "reports",
   "jobs",
   "installRequests",
@@ -410,14 +501,6 @@ export function validateOperationQuery(
       z.strictObject({});
 
     return schema.parse(values) as Record<string, string | number | boolean>;
-  }
-  if (operation.key === "cashGet") {
-    return z
-      .object({
-        operating_day: z.iso.date(),
-      })
-      .strict()
-      .parse(values);
   }
   if (operation.key === "jobPhotos") {
     return z

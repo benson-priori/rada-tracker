@@ -15,6 +15,10 @@ const modules = {
   images: "packages/api-client/src/images.ts",
   format: "packages/format/src/index.ts",
   guards: "packages/web-bff/src/guards.ts",
+  csp: "packages/web-bff/src/csp.ts",
+  bffConfig: "packages/web-bff/src/config.ts",
+  tripCover: "features/trips/src/domain/cover.ts",
+  tripJourney: "features/trips/src/domain/journey.ts",
 };
 for (const [name, source] of Object.entries(modules)) {
   let code = stripTypeScriptTypes(fs.readFileSync(path.join(root, source), "utf8"), {
@@ -23,7 +27,8 @@ for (const [name, source] of Object.entries(modules)) {
   code = code
     .replaceAll('"@rada/contracts/errors"', '"./errors.mjs"')
     .replaceAll('"@rada/api-client"', '"./client.mjs"')
-    .replaceAll('"./client"', '"./client.mjs"');
+    .replaceAll('"./client"', '"./client.mjs"')
+    .replaceAll('"./guards"', '"./guards.mjs"');
   fs.writeFileSync(path.join(target, `${name}.mjs`), code);
 }
 const result = spawnSync(

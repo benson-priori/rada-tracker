@@ -4,14 +4,19 @@ from uuid import UUID
 
 from fastapi import Request
 
+from rada.adapters.sms.wording_admin import SmsWordingAdmin
 from rada.alerts.store import AlertsStore
 from rada.devices.admin import DeviceAdmin
 from rada.fleet.store import FleetStore
+from rada.identity.audit import AuditLog
 from rada.identity.invites import Invites
+from rada.identity.ports import Clock
 from rada.identity.users import IdentityUsers
+from rada.payments.store import PaymentsStore
 from rada.reports.export import TripsExport
 from rada.reports.store import ReportsStore
 from rada.tenancy.store import TenancyStore
+from rada.trips.store import TripsStore
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,6 +32,14 @@ class Services:
     alerts: AlertsStore
     devices: Callable[[UUID], DeviceAdmin]
     """A `DeviceAdmin` bound to the signed-in staff user, one per request."""
+    trips: TripsStore
+    map_style_url: str
+    """`Settings.map_style_url`, the style the live map draws on."""
+    payments: PaymentsStore
+    sms_wordings: SmsWordingAdmin
+    clock: Clock
+    """The app's clock, the one security reads; "today" comes from here, never from the wall."""
+    audit: AuditLog
 
 
 def services(request: Request) -> Services:

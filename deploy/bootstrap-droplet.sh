@@ -124,7 +124,7 @@ CHECKLIST
 fi
 
 SSH_PORT="${RADA_SSH_PORT:-22}"
-API_HOSTNAME="${RADA_API_HOSTNAME:-api.rada.priori.co.ke}"
+API_HOSTNAME="${RADA_API_HOSTNAME:-api.radatrack.veripay.ke}"
 UPSTREAM_DNS="${RADA_UPSTREAM_DNS:-67.207.67.2,67.207.67.3}"
 DNS1="${UPSTREAM_DNS%%,*}"
 DNS2="${UPSTREAM_DNS##*,}"
@@ -220,7 +220,7 @@ log "caddy (admin API on a socket only the caddy user can reach)"
 install -d /etc/systemd/system/caddy.service.d
 install -m 0644 "$HERE/caddy-rada.conf" /etc/systemd/system/caddy.service.d/rada.conf
 systemctl daemon-reload
-sed "s/api\.rada\.priori\.co\.ke/$API_HOSTNAME/g" "$HERE/Caddyfile" > /etc/caddy/Caddyfile
+sed "s/api\.radatrack\.veripay\.ke/$API_HOSTNAME/g" "$HERE/Caddyfile" > /etc/caddy/Caddyfile
 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile || die "Caddyfile invalid"
 systemctl enable --quiet caddy
 systemctl restart caddy

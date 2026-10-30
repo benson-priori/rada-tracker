@@ -5,6 +5,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
+from rada.adapters.sms.wording import SeedWordings
 from rada.api.security.app import install_security
 from rada.api.security.ratelimit import CLASSES, FAIL_CLOSED, Decision, Escalator, MemoryRateLimitStore, RateLimiter
 from rada.identity.testing import FakeClock
@@ -78,7 +79,8 @@ async def test_client_ip_ignores_spoofed_header_from_untrusted_peer():
     store = MemoryIdentityStore(clock)
     store.seed_user("owner_user", phone=OWNER_PHONE)
     app = FastAPI()
-    install_security(app, settings=settings, identity=Identity(store, FakeSms(), settings, clock=clock))
+    identity = Identity(store, FakeSms(), settings, clock=clock, wordings=SeedWordings())
+    install_security(app, settings=settings, identity=identity)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as c:
         for i in range(20):
             r = await c.post(

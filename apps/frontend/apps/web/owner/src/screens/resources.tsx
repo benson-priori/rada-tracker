@@ -1,15 +1,41 @@
 "use client";
 
-import type { ListParams, VehicleOut } from "@rada/contracts";
-import { formatDate, formatDistance, formatMoney, formatTime } from "@rada/format";
+import { ApiError } from "@rada/api-client";
+import {
+  isOperationAvailable,
+  type ListParams,
+  type Me,
+  type TripOut,
+  type VehicleOut,
+} from "@rada/contracts";
+import { formatDate, formatDistance, formatMoney, formatTime, operatingDay } from "@rada/format";
+import { tripEnd } from "@rada/trips";
 import { Button, PageTitle, Panel, Spinner, StatusPill } from "@rada/ui-web";
 import { DataTable, ErrorNotice, Modal, Records, useResource } from "@rada/ui-web/client";
 import { useCallback, useState } from "react";
 
 import type { OwnerServices } from "../services";
+import { AddVehicle, TrackerLink } from "./vehicle-actions";
 
-export function FleetScreen({ services }: { services: OwnerServices }) {
+export function FleetScreen({
+  services,
+  actor,
+  demo = false,
+}: {
+  services: OwnerServices;
+  actor: Me;
+  demo?: boolean;
+}) {
+  const canEdit = actor.permissions.includes("vehicles_edit");
+  const canAdd = canEdit && (demo || isOperationAvailable("vehicleCreate"));
+  const canTrack = canEdit && (demo || isOperationAvailable("vehicleTrackerLink"));
   const [selected, setSelected] = useState<VehicleOut | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [listed, setListed] = useState(0);
+  const changed = (vehicle: VehicleOut) => {
+    setSelected(vehicle);
+    setListed((value) => value + 1);
+  };
   const load = useCallback(
     (params: ListParams, signal: AbortSignal) => services.fleet.list(params, signal),
     [services],
@@ -21,8 +47,11 @@ export function FleetScreen({ services }: { services: OwnerServices }) {
         eyebrow="FLEET"
         title="Your vehicles."
         description="Review the vehicles you have access to, their trackers and payment details."
-      />
+      >
+        {canAdd ? <Button onClick={() => setAdding(true)}>Add vehicle</Button> : null}
+      </PageTitle>
       <Records
+        key={listed}
         title="Vehicles"
         searchMaxLength={16}
         load={load}
@@ -99,19 +128,44 @@ export function FleetScreen({ services }: { services: OwnerServices }) {
               </dd>
             </div>
           </dl>
+          {canTrack ? (
+            <TrackerLink
+              key={selected.id}
+              services={services}
+              vehicle={selected}
+              onChanged={changed}
+            />
+          ) : null}
           <div className="form-actions">
             <Button onClick={() => setSelected(null)}>Done</Button>
           </div>
         </Modal>
       ) : null}
+      {adding ? (
+        <AddVehicle
+          services={services}
+          onClose={() => setAdding(false)}
+          onAdded={(vehicle) => {
+            setAdding(false);
+            changed(vehicle);
+          }}
+        />
+      ) : null}
     </>
   );
 }
 
+function formatDuration(seconds: number | null): string {
+  return seconds === null ? "Not available" : `${Math.round(seconds / 60)} min`;
+}
+
 export function TripsScreen({ services }: { services: OwnerServices }) {
+  const [today] = useState(() => operatingDay(new Date()));
+  const [day, setDay] = useState(today);
+  const [selected, setSelected] = useState<TripOut | null>(null);
   const load = useCallback(
-    (params: ListParams, signal: AbortSignal) => services.trips.list(params, signal),
-    [services],
+    (params: ListParams, signal: AbortSignal) => services.trips.list(day, params, signal),
+    [services, day],
   );
 
   return (
@@ -119,24 +173,46 @@ export function TripsScreen({ services }: { services: OwnerServices }) {
       <PageTitle
         eyebrow="TRIPS"
         title="Every trip accounted for."
-        description="Trips and collections are matched by your fleet service."
+        description="Trips and collections are matched by your fleet service, one operating day at a time."
       />
       <Records
+        key={day}
         title="Trips"
+        search={false}
         load={load}
         rowKey={(row) => row.id}
+        toolbar={
+          <label>
+            Operating day
+            <input
+              type="date"
+              value={day}
+              max={today}
+              required
+              onChange={(event) => {
+                if (event.target.value) {
+                  setDay(event.target.value);
+                }
+              }}
+            />
+          </label>
+        }
         columns={[
           {
             key: "plate",
             label: "Vehicle",
-            cell: (row) => <strong>{row.plate}</strong>,
+            cell: (row) => (
+              <button type="button" className="text-button" onClick={() => setSelected(row)}>
+                {row.plate}
+              </button>
+            ),
           },
           {
             key: "route",
             label: "Journey",
             cell: (row) => (
               <>
-                {row.start_zone ?? "Unknown start"} → {row.end_zone ?? "In progress"}
+                {row.start_zone ?? "Unknown start"} → {tripEnd(row)}
               </>
             ),
           },
@@ -162,52 +238,96 @@ export function TripsScreen({ services }: { services: OwnerServices }) {
           },
         ]}
       />
+      {selected ? (
+        <TripDetails trip={selected} services={services} onClose={() => setSelected(null)} />
+      ) : null}
     </>
   );
 }
 
-export function ZonesScreen({ services }: { services: OwnerServices }) {
-  const load = useCallback(
-    (params: ListParams, signal: AbortSignal) => services.positions.zones(params, signal),
-    [services],
+function TripDetails({
+  trip,
+  services,
+  onClose,
+}: {
+  trip: TripOut;
+  services: OwnerServices;
+  onClose: () => void;
+}) {
+  const latest = useResource(
+    useCallback((signal: AbortSignal) => services.trips.get(trip.id, signal), [services, trip.id]),
   );
+  const gone = latest.error instanceof ApiError && latest.error.status === 404;
+  const shown = latest.data ?? trip;
 
   return (
-    <>
-      <PageTitle
-        eyebrow="DESTINATIONS & AREAS"
-        title="Places your fleet serves."
-        description="Destinations and service areas used to recognise trips."
-      />
-      <Records
-        title="Published zones"
-        search={false}
-        load={load}
-        rowKey={(row) => row.id}
-        columns={[
-          {
-            key: "name",
-            label: "Place",
-            cell: (row) => <strong>{row.name}</strong>,
-          },
-          {
-            key: "kind",
-            label: "Use",
-            cell: (row) => (row.main ? "Main destination" : "Service area"),
-          },
-          {
-            key: "radius",
-            label: "Radius",
-            cell: (row) => `${row.radius_m} m`,
-          },
-          {
-            key: "coordinates",
-            label: "Coordinates",
-            cell: (row) => `${row.lat.toFixed(5)}, ${row.lon.toFixed(5)}`,
-          },
-        ]}
-      />
-    </>
+    <Modal title={`Trip · ${shown.plate}`} onClose={onClose}>
+      {latest.error ? (
+        <ErrorNotice error={latest.error} retry={gone ? undefined : latest.reload} />
+      ) : null}
+      {latest.loading ? <Spinner label="Fetching the latest trip details" /> : null}
+      {gone ? null : <TripFacts trip={shown} />}
+      <div className="form-actions">
+        <Button onClick={onClose}>Done</Button>
+      </div>
+    </Modal>
+  );
+}
+
+function TripFacts({ trip }: { trip: TripOut }) {
+  return (
+    <dl className="detail-list">
+      <div>
+        <dt>Status</dt>
+        <dd>
+          <StatusPill status={trip.status} />
+        </dd>
+      </div>
+      <div>
+        <dt>Journey</dt>
+        <dd>{[trip.start_zone ?? "Unknown start", ...trip.via, tripEnd(trip)].join(" → ")}</dd>
+      </div>
+      <div>
+        <dt>Departed</dt>
+        <dd>
+          {formatDate(trip.started_at)} · {formatTime(trip.started_at)}
+        </dd>
+      </div>
+      <div>
+        <dt>Arrived</dt>
+        <dd>{trip.ended_at ? formatTime(trip.ended_at) : "Still on the road"}</dd>
+      </div>
+      <div>
+        <dt>Duration</dt>
+        <dd>{formatDuration(trip.duration_s)}</dd>
+      </div>
+      <div>
+        <dt>Distance</dt>
+        <dd>{formatDistance(trip.distance_m)}</dd>
+      </div>
+      <div>
+        <dt>Stops</dt>
+        <dd>{trip.stops ?? "Not available"}</dd>
+      </div>
+      <div>
+        <dt>Top speed</dt>
+        <dd>{trip.max_speed === null ? "Not available" : `${trip.max_speed} km/h`}</dd>
+      </div>
+      <div>
+        <dt>Expected takings</dt>
+        <dd>{formatMoney(trip.expected_cents)}</dd>
+      </div>
+      <div>
+        <dt>M-Pesa matched</dt>
+        <dd>{formatMoney(trip.taken_cents)}</dd>
+      </div>
+      {trip.stale_close ? (
+        <div>
+          <dt>Closed</dt>
+          <dd>The tracker stopped reporting, so this trip was closed without an arrival</dd>
+        </div>
+      ) : null}
+    </dl>
   );
 }
 

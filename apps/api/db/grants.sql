@@ -24,6 +24,7 @@ grant execute on function core.operating_day(timestamptz) to rada_api;
 grant execute on function core.operating_day_bounds(date) to rada_api;
 grant execute on function core.security_alert(text, text, text, jsonb) to rada_api;
 grant execute on function audit.list_for_tenant(uuid, uuid, integer) to rada_api;
+grant execute on function audit.list_all(uuid, uuid, uuid, text, bigint, integer) to rada_api;
 grant execute on function devices.add_to_stock(uuid, text, text, text, text) to rada_api;
 grant execute on function devices.mark_commissioned(uuid, text) to rada_api;
 grant execute on function devices.enqueue_command(uuid, uuid, text, text, text) to rada_api;
@@ -35,6 +36,7 @@ grant execute on function devices.list_rejected(uuid) to rada_api;
 grant execute on function devices.get_profile(text) to rada_api;
 grant execute on function devices.set_profile(uuid, text, text, jsonb) to rada_api;
 grant execute on function devices.clear_quarantine(uuid, text, boolean) to rada_api;
+grant execute on function devices.assign_to_fleet(uuid, text, uuid) to rada_api;
 grant execute on function telemetry.latest_for_tenant(uuid, uuid) to rada_api;
 grant execute on function telemetry.latest_for_device(uuid, text) to rada_api;
 grant execute on function telemetry.positions_for_device(uuid, text, timestamptz, integer) to rada_api;
@@ -151,7 +153,7 @@ grant execute on function install.job_device_status(uuid, uuid) to rada_api;
 grant execute on function install.job_positions(uuid, uuid, timestamptz) to rada_api;
 
 -- rada_api, trips: the owner's day screen and the live tile.
-grant execute on function trips.list_for_day(uuid, uuid, date, uuid) to rada_api;
+grant execute on function trips.list_for_day(uuid, uuid, date, uuid, uuid, integer) to rada_api;
 grant execute on function trips.trip_get(uuid, uuid, uuid) to rada_api;
 grant execute on function trips.live_for_tenant(uuid, uuid) to rada_api;
 grant execute on function trips.expected_for_route(uuid, uuid, text, timestamptz) to rada_api;
@@ -211,6 +213,7 @@ grant execute on function identity.job_prune_rate_limits(interval, integer) to r
 grant execute on function identity.job_prune_login_events(interval, integer) to rada_worker;
 grant execute on function identity.login_events_since(timestamptz, integer) to rada_worker;
 grant execute on function identity.phone_change_notice(uuid) to rada_worker;
+grant execute on function identity.security_alert_recipients(uuid[]) to rada_worker;
 grant execute on function fleet.vehicle_for_imei(text, timestamptz) to rada_worker;
 grant execute on function fleet.vehicle_by_payment_target(text, text, timestamptz) to rada_worker;
 grant execute on function fleet.zone_set_for_engine(uuid) to rada_worker;
@@ -256,6 +259,11 @@ grant execute on function core.collection_shortcode_set_advertised(uuid, text, b
 grant execute on function core.collection_shortcode_retire(uuid, text, boolean, text, integer) to rada_api;
 grant execute on function core.collection_shortcode_retire_approve(uuid, text, boolean, text, integer) to rada_api;
 grant execute on function core.collection_shortcode_advertise_approve(uuid, text, boolean, text, integer) to rada_api;
+grant execute on function core.sms_wording_get(text) to rada_api;
+grant execute on function core.sms_wording_get(text) to rada_worker;
+grant execute on function core.sms_wordings_list(uuid) to rada_api;
+grant execute on function core.sms_wording_history(uuid, text, integer, integer) to rada_api;
+grant execute on function core.sms_wording_set(uuid, text, text, integer) to rada_api;
 grant execute on function billing.approval_decide(uuid, uuid, boolean, text, integer) to rada_api;
 grant execute on function billing.approval_withdraw(uuid, uuid, text, integer) to rada_api;
 grant execute on function billing.approval_rule_set(uuid, text, integer, bigint, interval, text, integer) to rada_api;

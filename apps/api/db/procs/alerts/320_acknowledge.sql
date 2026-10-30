@@ -1,8 +1,8 @@
 -- alerts.acknowledge: a member says they have seen an open alert.
 -- Callers: rada_api.
 -- Parameters: p_actor (member with alerts_manage), p_tenant, p_alert.
--- Raises: RD403 from tenancy.assert_member, then feature_off; RD404 alert_not_found; RD409 alert_state (the alert
--- is resolved).
+-- Raises: RD403 from tenancy.assert_member, then feature_off; RD404 alert_not_found (what alerts.visible_alert
+-- hides, money kinds included); RD409 alert_state (the alert is resolved).
 -- Invariants: open -> acknowledged, under the row lock, audited. Acknowledging an acknowledged alert returns it
 -- unchanged and records nothing, so a double tap is harmless.
 create or replace function alerts.acknowledge(p_actor uuid, p_tenant uuid, p_alert uuid)

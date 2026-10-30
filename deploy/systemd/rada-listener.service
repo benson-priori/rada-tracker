@@ -38,6 +38,7 @@ SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM
 CapabilityBoundingSet=
 MemoryMax=256M
+OOMScoreAdjust=100
 TasksMax=256
 LimitNOFILE=4096
 

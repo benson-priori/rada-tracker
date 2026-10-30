@@ -1,0 +1,288 @@
+"use client";
+
+import { ApiError } from "@rada/api-client";
+import type { TrackerOut } from "@rada/contracts";
+import { formatDate } from "@rada/format";
+import { Button, Notice, Panel, Spinner } from "@rada/ui-web";
+import { ErrorNotice, StepUpForm, useMutation, useResource } from "@rada/ui-web/client";
+import { useCallback, useState } from "react";
+
+import type { OfficeServices } from "../services";
+
+interface ActionProps {
+  tracker: TrackerOut;
+  services: OfficeServices;
+  onDone: () => void;
+}
+
+const uncertain = (error: unknown) => error instanceof ApiError && error.outcome === "unknown";
+
+function Commission({ tracker, services, onDone }: ActionProps) {
+  const [confirming, setConfirming] = useState(false);
+  const mutation = useMutation(
+    useCallback(
+      () => services.deviceCommands.markCommissioned(tracker.imei),
+      [services, tracker.imei],
+    ),
+  );
+  const confirm = async () => {
+    const result = await mutation.run(undefined);
+    if (result.ok) {
+      setConfirming(false);
+      onDone();
+    }
+  };
+
+  return (
+    <section aria-label="Commissioning">
+      <h3>Commissioning</h3>
+      {confirming ? (
+        <>
+          <Notice>
+            {tracker.commissioned_at
+              ? `This moves the commissioned date from ${formatDate(tracker.commissioned_at)} to now.`
+              : "This records that the tracker passed its commissioning checks, dated now."}{" "}
+            The change is written to the audit log.
+          </Notice>
+          {mutation.error ? (
+            <ErrorNotice
+              error={mutation.error}
+              retry={uncertain(mutation.error) ? onDone : undefined}
+            />
+          ) : null}
+          <div className="form-actions">
+            <Button
+              className="ghost"
+              disabled={mutation.pending}
+              onClick={() => {
+                mutation.reset();
+                setConfirming(false);
+              }}
+            >
+              Cancel
+            </Button>
+            <Button disabled={mutation.pending} onClick={() => void confirm()}>
+              {mutation.pending ? "Saving…" : "Confirm commissioned"}
+            </Button>
+          </div>
+        </>
+      ) : (
+        <Button className="ghost" onClick={() => setConfirming(true)}>
+          Mark commissioned
+        </Button>
+      )}
+    </section>
+  );
+}
+
+function AssignToFleet({ tracker, services, onDone }: ActionProps) {
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [search, setSearch] = useState("");
+  const [tenantId, setTenantId] = useState("");
+  const fleets = useResource(
+    useCallback(
+      (signal: AbortSignal) =>
+        open
+          ? services.customers.list({ status: "active", ...(search ? { q: search } : {}) }, signal)
+          : Promise.resolve(null),
+      [services, open, search],
+    ),
+  );
+  const mutation = useMutation(
+    useCallback(
+      (id: string) => services.deviceCommands.assignToFleet(tracker.imei, id),
+      [services, tracker.imei],
+    ),
+  );
+  const chosen = fleets.data?.items.find((fleet) => fleet.id === tenantId);
+  const assign = async () => {
+    if (chosen && (await mutation.run(chosen.id)).ok) {
+      setOpen(false);
+      onDone();
+    }
+  };
+  const cancel = () => {
+    mutation.reset();
+    setOpen(false);
+  };
+
+  return (
+    <section aria-label="Fleet">
+      <h3>Fleet</h3>
+      {!open ? (
+        <Button className="ghost" onClick={() => setOpen(true)}>
+          Assign to a fleet
+        </Button>
+      ) : (
+        <>
+          <form
+            role="search"
+            onSubmit={(event) => {
+              event.preventDefault();
+              setTenantId("");
+              setSearch(query.trim());
+            }}
+          >
+            <label>
+              Find a fleet
+              <input
+                type="search"
+                maxLength={100}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+            </label>
+            <Button className="ghost" type="submit">
+              Search
+            </Button>
+          </form>
+          {fleets.error ? <ErrorNotice error={fleets.error} retry={fleets.reload} /> : null}
+          {fleets.loading ? <Spinner label="Loading active fleets" /> : null}
+          <label>
+            Fleet
+            <select
+              value={tenantId}
+              disabled={mutation.pending || !fleets.data?.items.length}
+              onChange={(event) => setTenantId(event.target.value)}
+            >
+              <option value="">
+                {fleets.data && !fleets.data.items.length
+                  ? "No active fleet matches"
+                  : "Choose a fleet"}
+              </option>
+              {fleets.data?.items.map((fleet) => (
+                <option key={fleet.id} value={fleet.id}>
+                  {fleet.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {chosen ? (
+            <Notice tone="warning">
+              The tracker leaves stock and joins {chosen.name}&apos;s inventory, where only that
+              fleet&apos;s owner can link it to a vehicle. It cannot be moved back from this screen.
+              The change is written to the audit log.
+            </Notice>
+          ) : null}
+          {mutation.error ? (
+            <ErrorNotice
+              error={mutation.error}
+              retry={uncertain(mutation.error) ? onDone : undefined}
+            />
+          ) : null}
+          <div className="form-actions">
+            <Button className="ghost" disabled={mutation.pending} onClick={cancel}>
+              Cancel
+            </Button>
+            <Button disabled={mutation.pending || !chosen} onClick={() => void assign()}>
+              {mutation.pending ? "Assigning…" : "Confirm assignment"}
+            </Button>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+function QuarantineClear({ tracker, services, onDone }: ActionProps) {
+  const [confirming, setConfirming] = useState(false);
+  const [accept, setAccept] = useState(false);
+  const mutation = useMutation(
+    useCallback(
+      (acceptIccid: boolean) => services.deviceCommands.clearQuarantine(tracker.imei, acceptIccid),
+      [services, tracker.imei],
+    ),
+  );
+  const canAccept = tracker.attested_iccid !== null && tracker.attested_iccid !== tracker.sim_iccid;
+  const clear = async () => {
+    const result = await mutation.run(accept && canAccept);
+    if (result.ok) {
+      setConfirming(false);
+      onDone();
+    }
+  };
+  const stepUpRequired =
+    mutation.error instanceof ApiError && mutation.error.code === "step_up_required";
+  const cancel = () => {
+    mutation.reset();
+    setConfirming(false);
+  };
+
+  return (
+    <section aria-label="Quarantine">
+      <h3>Quarantine</h3>
+      {!confirming ? (
+        <Button className="ghost" onClick={() => setConfirming(true)}>
+          Clear quarantine
+        </Button>
+      ) : stepUpRequired ? (
+        <StepUpForm
+          verify={(code) => services.identity.stepUp("totp", code)}
+          onVerified={() => void clear()}
+          onCancel={cancel}
+        />
+      ) : (
+        <>
+          <fieldset disabled={mutation.pending}>
+            <legend>Inventory SIM after clearing</legend>
+            <label>
+              <input type="radio" checked={!accept} onChange={() => setAccept(false)} />
+              Keep the inventory SIM ({tracker.sim_iccid ?? "none recorded"})
+            </label>
+            <label>
+              <input
+                type="radio"
+                checked={accept && canAccept}
+                disabled={!canAccept}
+                onChange={() => setAccept(true)}
+              />
+              Use the SIM the tracker reported ({tracker.attested_iccid ?? "none reported"})
+            </label>
+          </fieldset>
+          <Notice tone="warning">
+            From now on this tracker&apos;s positions count again for trips, zones and the live map.
+            Positions stored while it was quarantined stay flagged.
+            {accept && canAccept
+              ? ` The inventory SIM becomes ${tracker.attested_iccid}.`
+              : ""}{" "}
+            Clearing needs a fresh authenticator check and is written to the audit log.
+          </Notice>
+          {mutation.error ? (
+            <ErrorNotice
+              error={mutation.error}
+              retry={uncertain(mutation.error) ? onDone : undefined}
+            />
+          ) : null}
+          <div className="form-actions">
+            <Button className="ghost" disabled={mutation.pending} onClick={cancel}>
+              Cancel
+            </Button>
+            <Button disabled={mutation.pending} onClick={() => void clear()}>
+              {mutation.pending ? "Clearing…" : "Confirm clear quarantine"}
+            </Button>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+/** Shown only to staff with `inventory_edit`; the API checks it again on every call. */
+export function TrackerActions(props: ActionProps) {
+  return (
+    <Panel>
+      <div className="panel-heading">
+        <div>
+          <h3>Inventory actions</h3>
+          <span>Every change is checked by Rada and recorded in the audit log</span>
+        </div>
+      </div>
+      <Commission {...props} />
+      {props.tracker.status === "stock" && props.tracker.tenant_id === null ? (
+        <AssignToFleet {...props} />
+      ) : null}
+      {props.tracker.quarantined ? <QuarantineClear {...props} /> : null}
+    </Panel>
+  );
+}

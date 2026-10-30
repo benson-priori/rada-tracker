@@ -9,6 +9,7 @@ from rada.core.settings import Settings, settings
 from rada.devices.cli import add_device_commands
 from rada.ops import dbtest, migrate as m
 from rada.ops.ops_cli import add_ops_commands
+from rada.ops.staff_cli import add_staff_commands
 
 
 def admin_dsn_for_db(s):
@@ -128,6 +129,7 @@ def main(argv=None):
         **adapter_handlers,
     }
     add_device_commands(sub, handlers)
+    add_staff_commands(sub, handlers)
     args = p.parse_args(argv)
     try:
         return handlers[(args.group, args.action)](args)

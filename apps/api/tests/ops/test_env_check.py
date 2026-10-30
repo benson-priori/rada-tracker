@@ -20,6 +20,14 @@ NOT_IN_THE_ENV_FILE = {
     "RADA_SYSTEMD_DIR",
     "RADA_EGRESS_HELPER",
     "RADA_TAILSCALE_FIREWALL_TRIAL",
+    "RADA_NGINX_CONF_DIR",
+    "RADA_ACME_ROOT",
+    "RADA_API_BASE_URL",
+    "RADA_WEB_ORIGIN",
+    "RADA_SESSION_KEY",
+    "RADA_CLIENT_IP_KEY_ID",
+    "RADA_CLIENT_IP_KEY",
+    "RADA_CLIENT_IP_SOURCE",
 }
 
 
@@ -293,6 +301,20 @@ def test_the_invite_link_base_is_https_with_no_trailing_slash(url):
     assert found.startswith("RADA_WEB_APP_URL: is invalid")
 
 
+@pytest.mark.parametrize("key", ["RADA_WEB_APP_URL", "RADA_MAP_STYLE_URL"])
+def test_a_local_http_address_the_settings_allow_is_refused_on_a_host(key):
+    api = {
+        "RADA_UNITS": "'rada-listener rada-api'",
+        "RADA_OTP_PEPPER": PW,
+        "RADA_TOTP_KEY": TOTP_KEY,
+        "RADA_WEB_APP_URL": "https://app.rada.example",
+    }
+    assert faults(**api) == []
+    assert faults(**api | {key: "http://localhost:8080/styles/dev"}) == [
+        f"{key}: must be https on a host; a local http address is for a laptop"
+    ]
+
+
 def test_adapter_selection_is_checked_only_when_a_unit_composes_adapters():
     sms = {"RADA_SMS_GATEWAY": "africastalking"}
     assert faults(**sms) == []
@@ -301,8 +323,13 @@ def test_adapter_selection_is_checked_only_when_a_unit_composes_adapters():
         "adapters: missing_setting: RADA_AT_USERNAME and RADA_AT_API_KEY are required when "
         "RADA_SMS_GATEWAY=africastalking"
     ]
-    found = faults(RADA_UNITS="rada-worker", RADA_ENVIRONMENT="production")
-    assert [fault.split(":")[1].strip() for fault in found] == ["fake_breach_checker_in_production"]
+    production = {"RADA_UNITS": "rada-worker", "RADA_ENVIRONMENT": "production"}
+    fakes = {"fake_geocoder_in_production", "fake_breach_checker_in_production"}
+    found = faults(**production)
+    assert len(found) == 1 and found[0].split(":")[1].strip() in fakes
+    found = faults(**production, RADA_GEOCODER="none") + faults(**production, RADA_BREACHED_PASSWORD_CHECKER="hibp")
+    assert {fault.split(":")[1].strip() for fault in found} == fakes
+    assert faults(**production, RADA_GEOCODER="none", RADA_BREACHED_PASSWORD_CHECKER="hibp") == []
 
 
 @pytest.mark.parametrize(

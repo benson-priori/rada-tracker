@@ -1,6 +1,14 @@
 import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from "react";
 
 export * from "./charts";
+export {
+  type MapZone,
+  MARKER_STYLE,
+  type MarkerState,
+  markerState,
+  zoneFeatures,
+  zoneRing,
+} from "./map-data";
 export { scopedPath } from "./navigation";
 
 export function Button({

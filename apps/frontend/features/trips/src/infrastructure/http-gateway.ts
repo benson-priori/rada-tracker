@@ -1,19 +1,28 @@
 import type { ApiTransport } from "@rada/api-client";
-import { operationPath, pageQuery, pageSchema, TripsTripSchema } from "@rada/contracts";
+import { LiveTripsOutSchema, operationPath, TripOutSchema, TripsOutSchema } from "@rada/contracts";
+import { z } from "zod";
 
 import type { TripsGateway } from "../application/ports/gateway";
 
-/** Proposed HTTP binding; reconcile with completed backend OpenAPI. */
+/** One operating day, newest first; the API's `before` is the next page's cursor. */
 export function createTripsGateway(http: ApiTransport): TripsGateway {
   return {
-    list: (params, signal) =>
-      http.request(operationPath("trips"), pageSchema(TripsTripSchema), {
-        query: pageQuery(params),
-        ...(signal
-          ? {
-              signal,
-            }
-          : {}),
-      }),
+    async list(day, params = {}, signal) {
+      const response = await http.request(operationPath("trips"), TripsOutSchema, {
+        query: {
+          day: z.iso.date().parse(day),
+          limit: params.limit ?? 50,
+          ...(params.cursor ? { before: z.string().uuid().parse(params.cursor) } : {}),
+          ...(params.vehicleId ? { vehicle_id: z.string().uuid().parse(params.vehicleId) } : {}),
+        },
+        ...(signal ? { signal } : {}),
+      });
+
+      return { items: response.items, next_cursor: response.before };
+    },
+    get: (tripId, signal) =>
+      http.request(operationPath("trip", { tripId }), TripOutSchema, signal ? { signal } : {}),
+    live: (signal) =>
+      http.request(operationPath("liveTrips"), LiveTripsOutSchema, signal ? { signal } : {}),
   };
 }

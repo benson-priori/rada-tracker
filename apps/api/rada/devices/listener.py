@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
 from rada.devices import codec
+from rada.devices.masking import mask_secrets
 from rada.devices.store import DeviceStore
 
 log = logging.getLogger("rada.listener")
@@ -46,14 +47,14 @@ class Session:
         self.inflight = command_id
         self.sent_at = time.monotonic()
         await self.send(codec.codec12_command(text))
-        log.info("%s command #%d sent: %s", self.imei, command_id, text)
+        log.info("%s command #%d sent: %s", self.imei, command_id, mask_secrets(text))
 
     async def answer(self, store: DeviceStore, text: str) -> None:
         if self.inflight is None:
-            log.info("%s unsolicited response: %s", self.imei, text)
+            log.info("%s unsolicited response: %s", self.imei, mask_secrets(text))
             return
         await store.mark_command_answered(self.inflight, text)
-        log.info("%s command #%d answered: %s", self.imei, self.inflight, text)
+        log.info("%s command #%d answered: %s", self.imei, self.inflight, mask_secrets(text))
         self.inflight = None
 
 

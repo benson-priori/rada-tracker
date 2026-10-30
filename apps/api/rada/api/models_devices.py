@@ -1,6 +1,6 @@
 """Request and response shapes of the staff tracker routes. Requests forbid unknown fields, so a caller cannot set a
-tracker's status, fleet or quarantine through them; a command's text and answer come back with the trackers' access
-secrets masked by the database."""
+tracker's status or quarantine through them, and its fleet only through the assign route's one field; a command's
+text and answer come back with the trackers' access secrets masked by the database."""
 
 from datetime import datetime
 from typing import Annotated, Literal
@@ -23,6 +23,10 @@ class StockIn(StrictModel):
     model: Annotated[str, Field(min_length=1, max_length=32)]
     sim_iccid: Iccid | None = None
     plate: Plate | None = None
+
+
+class TrackerAssignIn(StrictModel):
+    tenant_id: UUID = Field(description="The fleet whose inventory the tracker joins; its owner can then link it.")
 
 
 class QuarantineClearIn(StrictModel):

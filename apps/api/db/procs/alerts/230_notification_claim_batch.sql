@@ -9,7 +9,9 @@
 --  1. Claimable: queued, or parked with a not_before that has passed, and not expired. During quiet hours only
 --     critical rows are claimable. Rows are taken in not_before order with skip locked, so two workers never hold
 --     one row and neither waits on the other.
---  2. Under the row lock each candidate is judged in this order. A recipient who is no longer an active member
+--  2. Under the row lock each candidate is judged in this order. A row for an alert since closed in the app:
+--     resolved gives failed alert_resolved, and acknowledged gives failed alert_acknowledged unless the row is
+--     critical, which still goes out, so a stale message spends no SMS. A recipient who is no longer an active member
 --     or an active user: failed recipient_inactive. A row queued by notify_members whose recipient is no longer
 --     alerts.recipient_entitled to it (the role lost the permission, or the scope lost the plate): failed
 --     recipient_out_of_scope. No phone: parked no_contact for an hour, so adding a phone releases it. An sms row
@@ -37,6 +39,7 @@ declare
     v_active boolean;
     v_entitled boolean;
     v_ids bigint[];
+    v_closed text;
 begin
     if p_worker is null or p_worker !~ '^[A-Za-z0-9:_.-]{1,64}$' then
         raise exception 'worker is 1 to 64 characters of [A-Za-z0-9:_.-]' using errcode = 'RD400',
@@ -74,6 +77,16 @@ begin
     for v_n in
         select * from alerts.notifications n where n.id = any(v_ids) order by n.not_before, n.id
     loop
+        select case when a.status = 'resolved' then 'alert_resolved'
+                    when a.status = 'acknowledged' and v_n.severity <> 'critical' then 'alert_acknowledged' end
+        into v_closed
+        from alerts.alerts a where a.id = v_n.alert_id;
+        if v_closed is not null then
+            update alerts.notifications n
+            set status = 'failed', last_error = v_closed, updated_at = now()
+            where n.id = v_n.id;
+            continue;
+        end if;
         select u.phone, u.status = 'active' and m.status = 'active',
                v_n.permission is null
                or alerts.recipient_entitled(m.role, m.vehicle_scope, v_n.permission,

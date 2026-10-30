@@ -4,28 +4,45 @@ import type { TrackerOut } from "@rada/contracts";
 import { formatDate, formatTime } from "@rada/format";
 import { DetailList, Panel, Spinner, StatusPill } from "@rada/ui-web";
 import { DataTable, ErrorNotice, Modal, useResource } from "@rada/ui-web/client";
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 
 import type { OfficeServices } from "../services";
+import { TrackerActions } from "./tracker-actions";
 
 export function TrackerDetails({
-  tracker,
+  tracker: initial,
   services,
+  canEdit,
+  onChanged,
   onClose,
 }: {
   tracker: TrackerOut;
   services: OfficeServices;
+  canEdit: boolean;
+  onChanged: () => void;
   onClose: () => void;
 }) {
+  const [tracker, setTracker] = useState(initial);
+  const [refreshError, setRefreshError] = useState<unknown>(null);
   const commands = useResource(
     useCallback(
       (signal: AbortSignal) => services.devices.commands(tracker.imei, signal),
       [services, tracker.imei],
     ),
   );
+  const refresh = useCallback(async () => {
+    onChanged();
+    try {
+      setTracker(await services.devices.get(initial.imei));
+      setRefreshError(null);
+    } catch (error) {
+      setRefreshError(error);
+    }
+  }, [initial.imei, onChanged, services]);
 
   return (
     <Modal title={`Tracker ${tracker.imei}`} onClose={onClose}>
+      {refreshError ? <ErrorNotice error={refreshError} retry={() => void refresh()} /> : null}
       <DetailList
         items={[
           { label: "Model", value: tracker.model },
@@ -64,6 +81,14 @@ export function TrackerDetails({
           { label: "Added to inventory", value: formatDate(tracker.created_at) },
         ]}
       />
+      {canEdit ? (
+        <TrackerActions
+          key={`${tracker.quarantined}:${tracker.commissioned_at ?? ""}`}
+          tracker={tracker}
+          services={services}
+          onDone={() => void refresh()}
+        />
+      ) : null}
       <Panel>
         <div className="panel-heading">
           <div>

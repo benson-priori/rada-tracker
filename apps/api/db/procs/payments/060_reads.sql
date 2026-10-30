@@ -70,7 +70,8 @@ end $$;
 -- the vehicle's whether or not a trip was found for it, so a dead tracker cannot take a day's fares off the number,
 -- and a trip that crosses 03:00 keeps its fares on the day its trip and expectation are. variance is mpesa plus
 -- cash minus expected, so a negative number is money missing against expectation, which is the only question this
--- screen exists to answer.
+-- screen exists to answer. A vehicle is listed when it is active now or has a figure that day (a paid run, M-Pesa
+-- or a hand-in), so selling or retiring a vehicle never changes a past day's reckoning.
 create or replace function payments.hesabu(p_actor uuid, p_tenant uuid, p_day date)
 returns table(vehicle_id uuid, plate text, trips integer, expected_cents bigint, mpesa_cents bigint,
               cash_cents bigint, variance_cents bigint)
@@ -84,8 +85,8 @@ begin
     perform billing.require_feature(p_tenant, 'payments');
     return query
         with vehicles as (
-            select v.id, v.plate from fleet.vehicles v
-            where v.tenant_id = p_tenant and v.status = 'active'
+            select v.id, v.plate, v.status from fleet.vehicles v
+            where v.tenant_id = p_tenant
               and (v_m.vehicle_scope is null or v.plate = any(v_m.vehicle_scope))
         ), day_trips as (
             select t.vehicle_id, count(*)::integer as n, coalesce(sum(t.expected_cents), 0)::bigint as expected
@@ -102,5 +103,6 @@ begin
         from vehicles v
         left join day_trips dt on dt.vehicle_id = v.id
         left join day_takings dk on dk.vehicle_id = v.id
+        where v.status = 'active' or dt.vehicle_id is not null or dk.vehicle_id is not null
         order by v.plate;
 end $$;

@@ -2,6 +2,7 @@ import { ApiError, type ApiRequest, type ApiTransport, type Decoder } from "@rad
 import { matchOperation, type Me, MeSchema, validateMutationBody } from "@rada/contracts";
 
 import fixtures from "./fixtures.json";
+import { createDemoZones } from "./zones";
 
 export type DemoRole = "owner" | "office" | "technician";
 
@@ -17,6 +18,7 @@ export function createDemoTransport(role: DemoRole): ApiTransport {
   >;
   const cashVersions = new Map<string, number>();
   const cashRecords = new Map<string, unknown>();
+  const zones = createDemoZones(data.zones ?? []);
 
   return {
     async request<T>(path: string, decoder: Decoder<T>, request: ApiRequest = {}): Promise<T> {
@@ -45,15 +47,49 @@ export function createDemoTransport(role: DemoRole): ApiTransport {
           created_at: "2026-10-01T08:00:00Z",
         };
       } else if (operation.key === "cashGet") {
-        value = cashRecords.get(`${path}:${String(request.query?.operating_day)}`) ?? null;
+        value = cashRecords.get(`${path}:${String(request.query?.day)}`) ?? null;
+      } else if (operation.key === "trip") {
+        value = data.trips?.find((trip) => trip.id === path.split("/")[2]);
+        if (!value) {
+          throw new ApiError(404, "trip_not_found");
+        }
+      } else if (operation.key === "vehicle") {
+        value = data.vehicles?.find((vehicle) => vehicle.id === path.split("/")[3]);
+        if (!value) {
+          throw new ApiError(404, "vehicle_not_found");
+        }
+      } else if (operation.key === "user") {
+        value = [
+          ...(data.staff ?? []),
+          ...(data.technicianUsers ?? []),
+          ...(data.ownerUsers ?? []),
+        ].find((user) => user.id === path.split("/")[3]);
+        if (!value) {
+          throw new ApiError(404, "user_unknown");
+        }
+      } else if (operation.key === "customer") {
+        value = data.customers?.find((fleet) => fleet.id === path.split("/")[3]);
+        if (!value) {
+          throw new ApiError(404, "tenant_not_found");
+        }
       } else if (operation.key === "sessions") {
         value = {
           items: data.sessions ?? [],
         };
+      } else if (operation.key === "liveMap") {
+        value = fixtures.liveMap;
+      } else if (zones.handles(operation.key)) {
+        const method = request.method ?? "GET";
+        const body =
+          method === "GET" ? {} : (validateMutationBody(operation, request.body) as Record<string, unknown>);
+        value = zones.respond(operation.key, path, body);
       } else if ((request.method ?? "GET") === "GET") {
         let records = data[operation.key] ?? [];
         if (operation.key === "staff" && request.query?.kind === "technician") {
           records = data.technicianUsers ?? [];
+        }
+        if (operation.key === "staff" && request.query?.kind === "owner_user") {
+          records = data.ownerUsers ?? [];
         }
         if (operation.key === "deviceCommands") {
           records = data.deviceCommands ?? [];
@@ -107,6 +143,23 @@ export function createDemoTransport(role: DemoRole): ApiTransport {
               : null,
           };
         }
+        if (operation.key === "hesabu") {
+          value = {
+            day: String(request.query?.day ?? data.reports?.at(-1)?.day),
+            items: records,
+          };
+        }
+        if (operation.key === "trips") {
+          const start = request.query?.before
+            ? records.findIndex((row) => row.id === request.query?.before) + 1
+            : 0;
+          const page =
+            start > 0 || !request.query?.before ? records.slice(start, start + limit) : [];
+          value = {
+            items: page,
+            before: start + limit < records.length && page.length ? page.at(-1)?.id : null,
+          };
+        }
         if (operation.key === "jobStatus") {
           value = data.jobStatus?.[0];
         }
@@ -128,7 +181,8 @@ export function createDemoTransport(role: DemoRole): ApiTransport {
           alert.acknowledged_at = "2026-10-27T08:00:00Z";
           value = alert;
         } else if (operation.key === "cashHandin") {
-          const key = `${path}:${String(body.operating_day)}`;
+          const day = String(request.query?.day);
+          const key = `${path}:${day}`;
           const current = cashVersions.get(key) ?? 0;
           if (
             (current > 0 && body.version === null) ||
@@ -145,7 +199,7 @@ export function createDemoTransport(role: DemoRole): ApiTransport {
             ...fixtures.cashHandin,
             vehicle_id: id,
             plate: vehicle.plate,
-            operating_day: body.operating_day,
+            operating_day: day,
             amount_cents: body.amount_cents,
             note: body.note,
             version: current + 1,
@@ -215,6 +269,125 @@ export function createDemoTransport(role: DemoRole): ApiTransport {
             at: "2026-10-27T08:00:00Z",
           };
           data.jobPhotosList = [...(data.jobPhotosList ?? []), value as Record<string, unknown>];
+        } else if (operation.key === "assignPayment") {
+          const payment = data.unmatched?.find((item) => item.id === id);
+          if (!payment) {
+            throw new ApiError(404, "payment_not_found");
+          }
+          const trip = data.trips?.find((item) => item.id === body.trip_id);
+          if (!trip) {
+            throw new ApiError(404, "trip_not_found");
+          }
+          data.unmatched = data.unmatched?.filter((item) => item !== payment) ?? [];
+          value = {
+            ...payment,
+            state: "assigned",
+            trip_id: trip.id,
+            vehicle_id: trip.vehicle_id,
+            plate: trip.plate,
+          };
+        } else if (operation.key === "createUser") {
+          const phone = (typeof body.phone === "string" ? body.phone : "")
+            .replace(/[\s-]/g, "")
+            .replace(/^0(?=\d{9}$)/, "+254")
+            .replace(/^254/, "+254");
+          if (!/^\+254\d{9}$/.test(phone)) {
+            throw new ApiError(400, "invalid");
+          }
+          const users = [
+            ...(data.staff ?? []),
+            ...(data.technicianUsers ?? []),
+            ...(data.ownerUsers ?? []),
+          ];
+          if (users.some((user) => user.phone === phone)) {
+            throw new ApiError(409, "phone_in_use");
+          }
+          value = {
+            id: `00000000-0000-4000-8001-${String(users.length + 1).padStart(12, "0")}`,
+            kind: body.kind,
+            phone,
+            email: body.email ?? null,
+            name: body.name,
+            role: null,
+            status: "active",
+            cooling_until: null,
+            has_password: false,
+            has_totp: false,
+            created_at: "2026-10-27T08:00:00Z",
+          };
+          data.ownerUsers = [value as Record<string, unknown>, ...(data.ownerUsers ?? [])];
+        } else if (operation.key === "createCustomer") {
+          const owner = data.ownerUsers?.find(
+            (user) => user.id === body.owner_user_id && user.status === "active",
+          );
+          if (!owner) {
+            throw new ApiError(404, "user_unknown");
+          }
+          value = {
+            id: `00000000-0000-4000-8002-${String((data.customers?.length ?? 0) + 1).padStart(12, "0")}`,
+            kind: body.kind,
+            name: body.name,
+            status: "active",
+            owner_user_id: owner.id,
+            created_at: "2026-10-27T08:00:00Z",
+          };
+          data.customers = [value as Record<string, unknown>, ...(data.customers ?? [])];
+        } else if (operation.key === "customerStatus" || operation.key === "userStatus") {
+          const records =
+            operation.key === "customerStatus"
+              ? (data.customers ?? [])
+              : [
+                  ...(data.staff ?? []),
+                  ...(data.technicianUsers ?? []),
+                  ...(data.ownerUsers ?? []),
+                ];
+          const record = records.find((item) => item.id === id);
+          if (!record) {
+            throw new ApiError(
+              404,
+              operation.key === "customerStatus" ? "tenant_not_found" : "user_unknown",
+            );
+          }
+          record.status = body.status;
+          value = undefined;
+        } else if (operation.key === "vehicleCreate") {
+          const vehicle = {
+            ...data.vehicles?.[0],
+            id: crypto.randomUUID(),
+            plate: String(body.plate).trim().toUpperCase(),
+            model: body.model ?? null,
+            seats: null,
+            status: "active",
+            current_imei: null,
+            device_since: null,
+            payment_target_ref: null,
+            created_at: new Date().toISOString(),
+          };
+          data.vehicles = [...(data.vehicles ?? []), vehicle];
+          value = vehicle;
+        } else if (
+          operation.key === "vehicleTrackerLink" ||
+          operation.key === "vehicleTrackerUnlink"
+        ) {
+          const vehicle = data.vehicles?.find((item) => item.id === id);
+          if (!vehicle) {
+            throw new ApiError(404, "vehicle_not_found");
+          }
+          if (operation.key === "vehicleTrackerUnlink") {
+            if (!vehicle.current_imei) {
+              throw new ApiError(404, "not_found");
+            }
+            vehicle.current_imei = null;
+            vehicle.device_since = null;
+            value = undefined;
+          } else {
+            if (data.vehicles?.some((item) => item.id !== id && item.current_imei === body.imei)) {
+              throw new ApiError(409, "device_in_use");
+            }
+            vehicle.current_imei = body.imei;
+            vehicle.device_since = new Date().toISOString();
+            value = vehicle;
+          }
         } else if (operation.key === "revokeSession") {
           data.sessions = data.sessions?.filter((item) => item.session_id !== id) ?? [];
           value = undefined;

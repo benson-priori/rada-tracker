@@ -21,7 +21,7 @@ from rada.identity.tokens import token_hash
 from rada.identity.users import IdentityUsers, UserFilter
 from rada.tenancy.store import TenancyStore
 from tests.contract import assert_matches_type
-from tests.identity.conftest import settings_for_tests
+from tests.identity.conftest import StoredWordings, settings_for_tests
 
 BOOTSTRAP = UUID("00000000-0000-4000-8000-000000000001")
 APP = "https://app.rada.example"
@@ -42,7 +42,7 @@ class Fleet:
 
 def service(api_db, sms: FakeSms, clock: FakeClock) -> Invites:
     settings = settings_for_tests().model_copy(update={"web_app_url": APP})
-    return Invites(PgInviteStore(api_db), PgIdentityStore(api_db), sms, clock, settings)
+    return Invites(PgInviteStore(api_db), PgIdentityStore(api_db), sms, clock, settings, StoredWordings())
 
 
 @pytest.fixture

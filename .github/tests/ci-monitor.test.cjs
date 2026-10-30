@@ -89,7 +89,8 @@ function fixture(options = {}) {
 
 test('every CI job is required by the monitor', () => {
   const jobs = [...workflow.split('\njobs:\n')[1].matchAll(/^  ([a-z-]+):$/gm)].map(match => match[1]);
-  assert.deepEqual(required.toSorted(), jobs.filter(name => name !== 'frontend-monitor').toSorted());
+  const gates = ['frontend-monitor', 'web-release-guard'];
+  assert.deepEqual(required.toSorted(), jobs.filter(name => !gates.includes(name)).toSorted());
 });
 
 for (const name of required) {

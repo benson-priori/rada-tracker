@@ -12,6 +12,7 @@ from rada.adapters.clock import FakeClock
 from rada.adapters.geocoder import cell_for
 from rada.adapters.payments import select_one
 from rada.adapters.retry import NO_RETRY
+from rada.adapters.sms.fake import FakeSmsGateway
 from rada.alerts.models import Claimed
 from rada.alerts.sender import SendRun
 from rada.core.errors import DbUnavailable, NotFound
@@ -26,6 +27,7 @@ from rada.worker.compose import (
     default_name,
     engine_zones,
     inbox_sources,
+    one_send_each_batch,
     places_batch,
     send_counts,
 )
@@ -94,10 +96,16 @@ def engine_db(io: str | None = None) -> RecordingDb:
     )
 
 
-def test_the_defaults_compose_a_sender_loop_an_engine_loop_the_places_consumer_and_every_job():
+def test_the_defaults_compose_a_sender_loop_an_engine_loop_the_three_consumers_and_every_job():
     sup = built()
-    assert sup.names[:3] == ["sender", "engine", "outbox:worker.places"]
-    assert set(sup.names[3:]) == {
+    assert sup.names[:5] == [
+        "sender",
+        "engine",
+        "outbox:worker.places",
+        "outbox:worker.phone_notice",
+        "outbox:worker.security_notice",
+    ]
+    assert set(sup.names[5:]) == {
         "payments.job_process_inbox",
         "payments.inbox_sweep",
         "payments.job_invariants",
@@ -171,6 +179,38 @@ async def test_the_places_loop_registers_at_the_head_names_through_the_place_cac
     assert db.args_of("core.events_ack") == ("worker.places", 41)
 
 
+async def test_the_phone_notice_loop_tells_the_old_number_through_the_metered_gateway_and_acks_it():
+    user = uuid4()
+    event = {
+        "id": 43,
+        "aggregate": f"user:{user}",
+        "type": "identity.phone_changed",
+        "payload": json.dumps({"user_id": str(user), "old_last3": "678", "new_last3": "432"}),
+        "created_at": AT,
+    }
+    db = worker_db([])
+    db.script |= {
+        "core.events_claim": [event],
+        "core.events_claim_unparked": [],
+        "identity.phone_change_notice": {"old_phone": PHONE, "new_phone": "+254798765432", "completed_at": AT},
+    }
+    gateway = FakeSmsGateway()
+    sup = compose(Settings(), db, Metrics("worker"), clock=FakeClock(AT), sources={}, gateway=gateway)
+    lp = loop_named(sup, "outbox:worker.phone_notice")
+    assert await lp.run_once(asyncio.Event()) == Settings().worker_outbox_interval_seconds
+    assert db.args_of("core.events_register") == ("worker.phone_notice", "head")
+    assert db.args_of("identity.phone_change_notice") == (user,)
+    assert db.args_of("core.sms_wording_get") == ("identity.phone_changed",)
+    assert [(s.to, s.idempotency_key) for s in gateway.sent] == [(PHONE, "phone_changed:43")]
+    assert db.args_of("core.events_ack") == ("worker.phone_notice", 43)
+
+
+def test_the_phone_notice_claims_only_what_fits_half_a_step():
+    assert one_send_each_batch(Settings()) == 5
+    assert one_send_each_batch(Settings(worker_outbox_batch=3)) == 3
+    assert one_send_each_batch(Settings(worker_step_timeout_seconds=20)) == 1
+
+
 async def test_a_trip_the_database_does_not_know_is_parked_after_the_configured_attempts_and_the_stream_goes_on():
     def refuse(*_):
         raise NotFound("no trip", code="trip_not_found")
@@ -232,6 +272,7 @@ async def test_a_sender_pass_claims_as_this_worker_and_sends_through_the_durable
     assert fns == [
         "alerts.notification_claim_batch",
         "alerts.notification_begin_send",
+        "core.sms_wording_get",
         "alerts.sms_budget_reserve_notice",
         "alerts.sms_budget_settle",
         "alerts.notification_mark",

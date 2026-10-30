@@ -12,7 +12,10 @@ Print this page and put it in the kit. Keep it accurate: a kit that disagrees wi
 |---|---|---|
 | Tailscale access | the second person's own account, invited to tailnet `benson-priori@` | on person change |
 | Droplet SSH | `~/.ssh/priori-prod-deploy` private key, and the note that Tailscale SSH needs no key | on key rotation |
-| `/etc/rada/env` | encrypted copy (holds every database password, provider keys, the healthchecks key) | on every change |
+| `/etc/rada/env` | encrypted copy (holds every database password, provider keys, the healthchecks key, the GitHub artefact token) | on every change |
+| MochaHost cPanel | login and recovery codes for the account that runs both web apps | yearly |
+| The two cPanel app envs (owner web, staff web) | encrypted copies of each app's Setup Node.js App variables: its `RADA_SESSION_KEY` (losing one signs that app's users out, nothing worse) and its `RADA_CLIENT_IP_KEY_ID`, `RADA_CLIENT_IP_KEY` and `RADA_CLIENT_IP_SOURCE` (the key must equal its kid's secret in `RADA_API_CLIENT_IP_KEYS`, or every web request answers 401) | on every change |
+| `/etc/rada/web-owner.env`, `/etc/rada/web-office.env` | only once the web apps move to the droplet ("later" in `web-deploy-and-cutover.md`): encrypted copies, same contents as the cPanel envs | on every change |
 | `RADA_TOTP_KEY` | its own row because losing it is unrecoverable, not inconvenient: it encrypts every enrolled staff authenticator secret, so without it every authenticator is undecryptable and every staff member must re-enrol. Rotating it at all needs the re-encryption job in ADR-0017 | before it is first used, then on rotation |
 | `RADA_OTP_PEPPER` | its own row because without it the API refuses to start, so nobody can sign in at all, staff or owner. The value itself is not recoverable from anything else | on every change |
 | Backup private key | `age` identity matching `RADA_BACKUP_AGE_RECIPIENT` | yearly |
@@ -32,10 +35,22 @@ has the monthly check for this.
   mobile address rotates. ICMP is dropped there, so **ping failing proves nothing**.
 - The droplet is **shared**: an unrelated Business Central application serves 443. Do not stop it, do not
   reboot casually, do not install anything that takes 80 or 443.
-- Rada lives in `/opt/rada` (`current`, `previous`, `releases`); its units are `rada-listener`, and later
-  `rada-api` and `rada-worker`. The legacy listener unit is `fmb-listener` with data in `/var/lib/fmb-listener`.
-- Everything Rada reads at runtime is in `/etc/rada/env` (root, 0600).
-- Nothing in Rada is deployed by hand: `deploy/deploy.sh` does releases, `deploy.sh rollback` undoes them.
+- Rada lives in `/opt/rada` (`current`, `previous`, `releases`); its units are `rada-listener`, `rada-api` and
+  `rada-worker` (go-live: `web-deploy-and-cutover.md`). `rada-web-owner` and `rada-web-office` exist only once
+  the web apps move to the droplet. The legacy listener unit is `fmb-listener` with data in
+  `/var/lib/fmb-listener`.
+- The hosting is split. The droplet serves only `api.radatrack.veripay.ke`, through two files in the shared nginx,
+  `/etc/nginx/conf.d/rada-http.conf` and `rada-api.conf`. `rada-web.conf` is added only when the web apps move
+  here. All three are installed and removed only by `deploy/nginx-rada.sh`.
+- The two web apps (`radatrack.veripay.ke` and `office.`) run on **MochaHost cPanel**, under Setup Node.js App
+  (application roots `rada/owner` and `rada/office`, Node 20). Restart, stop and env changes are made there.
+  Fail-back is the previous release folder, `rada/owner.prev` and `rada/office.prev`, as in
+  `web-deploy-and-cutover.md`. It is a shared host: never run load or attack tooling against it.
+- Everything the API, listener and worker read at runtime is in `/etc/rada/env` (root, 0600). The web apps read
+  only their own cPanel variables. Each app's client-address key must match its kid in that file's
+  `RADA_API_CLIENT_IP_KEYS`.
+- Nothing on the droplet is deployed by hand: `deploy/deploy.sh` does releases, `deploy.sh rollback` undoes them.
+  The web release is uploaded to cPanel by hand, only from a commit whose `ci` run is green.
 
 ## The first ten commands
 

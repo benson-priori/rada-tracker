@@ -35,6 +35,47 @@ export const AlertsOutSchema = z.object({
 });
 export type AlertsOut = z.infer<typeof AlertsOutSchema>;
 
+export const AssignInSchema = z.strictObject({
+  reason: z.string().min(1).max(200),
+  trip_id: z.guid(),
+});
+export type AssignIn = z.infer<typeof AssignInSchema>;
+
+export const AuditEntryOutSchema = z.object({
+  actor: z.guid().nullable(),
+  at: z.iso.datetime({ offset: true }),
+  id: z.int(),
+  meta: z.object({}),
+  tenant: z.guid().nullable(),
+  what: z.string(),
+});
+export type AuditEntryOut = z.infer<typeof AuditEntryOutSchema>;
+
+export const AuditPageOutSchema = z.object({
+  before: z.int().nullable(),
+  items: z.array(AuditEntryOutSchema),
+});
+export type AuditPageOut = z.infer<typeof AuditPageOutSchema>;
+
+export const CashHandinInSchema = z.strictObject({
+  amount_cents: z.int().min(0).max(10000000),
+  note: z.string().max(200).nullable(),
+  version: z.int().min(1).nullable(),
+});
+export type CashHandinIn = z.infer<typeof CashHandinInSchema>;
+
+export const CashHandinOutSchema = z.object({
+  amount_cents: z.int(),
+  by_user: z.guid().nullable(),
+  note: z.string().nullable(),
+  operating_day: z.iso.date(),
+  plate: z.string(),
+  updated_at: z.iso.datetime({ offset: true }),
+  vehicle_id: z.guid(),
+  version: z.int(),
+});
+export type CashHandinOut = z.infer<typeof CashHandinOutSchema>;
+
 export const CommandOutSchema = z.object({
   answered_at: z.iso.datetime({ offset: true }).nullable(),
   command: z.string(),
@@ -130,6 +171,23 @@ export const FleetsOutSchema = z.object({
 });
 export type FleetsOut = z.infer<typeof FleetsOutSchema>;
 
+export const HesabuRowOutSchema = z.object({
+  cash_cents: z.int(),
+  expected_cents: z.int(),
+  mpesa_cents: z.int(),
+  plate: z.string(),
+  trips: z.int(),
+  variance_cents: z.int(),
+  vehicle_id: z.guid(),
+});
+export type HesabuRowOut = z.infer<typeof HesabuRowOutSchema>;
+
+export const HesabuOutSchema = z.object({
+  day: z.iso.date(),
+  items: z.array(HesabuRowOutSchema),
+});
+export type HesabuOut = z.infer<typeof HesabuOutSchema>;
+
 export const InviteAcceptInSchema = z.strictObject({
   token: z.string().min(1).max(64),
 });
@@ -163,6 +221,30 @@ export const InvitesOutSchema = z.object({
   items: z.array(InviteOutSchema),
 });
 export type InvitesOut = z.infer<typeof InvitesOutSchema>;
+
+export const LiveTripOutSchema = z.object({
+  distance_m: z.int().nullable(),
+  duration_s: z.int().nullable(),
+  id: z.guid(),
+  max_speed: z.int().nullable(),
+  plate: z.string(),
+  start_zone: z.string().nullable(),
+  started_at: z.iso.datetime({ offset: true }),
+  stops: z.int().nullable(),
+  vehicle_id: z.guid(),
+  via: z.array(z.string()),
+});
+export type LiveTripOut = z.infer<typeof LiveTripOutSchema>;
+
+export const LiveTripsOutSchema = z.object({
+  items: z.array(LiveTripOutSchema),
+});
+export type LiveTripsOut = z.infer<typeof LiveTripsOutSchema>;
+
+export const MapOutSchema = z.object({
+  style_url: z.string(),
+});
+export type MapOut = z.infer<typeof MapOutSchema>;
 
 export const MembershipOutSchema = z.object({
   role: z.string(),
@@ -220,6 +302,28 @@ export const OtpVerifyInSchema = z.strictObject({
 });
 export type OtpVerifyIn = z.infer<typeof OtpVerifyInSchema>;
 
+export const PaymentOutSchema = z.object({
+  account_ref: z.string().nullable(),
+  amount_cents: z.int(),
+  id: z.guid(),
+  operating_day: z.iso.date(),
+  payer_masked: z.string().nullable(),
+  plate: z.string().nullable(),
+  reason: z.string().nullable(),
+  shortcode: z.string().nullable(),
+  state: z.enum(["pending", "matched", "unmatched", "assigned", "rejected", "reversed", "collection"]),
+  trans_id: z.string(),
+  trans_time: z.iso.datetime({ offset: true }),
+  trip_id: z.guid().nullable(),
+  vehicle_id: z.guid().nullable(),
+});
+export type PaymentOut = z.infer<typeof PaymentOutSchema>;
+
+export const PaymentsOutSchema = z.object({
+  items: z.array(PaymentOutSchema),
+});
+export type PaymentsOut = z.infer<typeof PaymentsOutSchema>;
+
 export const PendingLoginOutSchema = z.object({
   expires_in: z.int(),
   login_token: z.string(),
@@ -247,6 +351,30 @@ export const PinLockoutInSchema = z.strictObject({
   device_secret: z.string().max(2000).regex(new RegExp("^rada_ds_[A-Za-z0-9_-]{43}$")),
 });
 export type PinLockoutIn = z.infer<typeof PinLockoutInSchema>;
+
+export const PositionOutSchema = z.object({
+  angle: z.int().nullable(),
+  ignition: z.boolean().nullable(),
+  imei: z.string().nullable(),
+  lat: z.number().nullable(),
+  lon: z.number().nullable(),
+  moving: z.boolean(),
+  online: z.boolean(),
+  plate: z.string(),
+  quarantined: z.boolean(),
+  received_at: z.iso.datetime({ offset: true }).nullable(),
+  speed: z.int().nullable(),
+  stale: z.boolean(),
+  time: z.iso.datetime({ offset: true }).nullable(),
+  vehicle_id: z.guid(),
+  zone_name: z.string().nullable(),
+});
+export type PositionOut = z.infer<typeof PositionOutSchema>;
+
+export const PositionsOutSchema = z.object({
+  items: z.array(PositionOutSchema),
+});
+export type PositionsOut = z.infer<typeof PositionsOutSchema>;
 
 export const ProfileOutSchema = z.object({
   cooling_until: z.iso.datetime({ offset: true }).nullable(),
@@ -284,6 +412,11 @@ export const RejectedListOutSchema = z.object({
   items: z.array(RejectedOutSchema),
 });
 export type RejectedListOut = z.infer<typeof RejectedListOutSchema>;
+
+export const RevertInSchema = z.strictObject({
+  version: z.int().min(1).max(2147483647),
+});
+export type RevertIn = z.infer<typeof RevertInSchema>;
 
 export const SessionOutSchema = z.object({
   created_at: z.iso.datetime({ offset: true }),
@@ -352,6 +485,11 @@ export const TokenPairOutSchema = z.object({
 });
 export type TokenPairOut = z.infer<typeof TokenPairOutSchema>;
 
+export const TrackerAssignInSchema = z.strictObject({
+  tenant_id: z.guid(),
+});
+export type TrackerAssignIn = z.infer<typeof TrackerAssignInSchema>;
+
 export const TrackerInSchema = z.strictObject({
   imei: z.string().max(2000).regex(new RegExp("^\\d{15}$")),
 });
@@ -383,6 +521,33 @@ export const TrackersOutSchema = z.object({
   items: z.array(TrackerOutSchema),
 });
 export type TrackersOut = z.infer<typeof TrackersOutSchema>;
+
+export const TripOutSchema = z.object({
+  close_reason: z.enum(["arrived", "short_turn", "turned_back", "long_stop", "gap", "stale"]).nullable(),
+  distance_m: z.int().nullable(),
+  duration_s: z.int().nullable(),
+  end_zone: z.string().nullable(),
+  ended_at: z.iso.datetime({ offset: true }).nullable(),
+  expected_cents: z.int().nullable(),
+  id: z.guid(),
+  max_speed: z.int().nullable(),
+  plate: z.string(),
+  stale_close: z.boolean(),
+  start_zone: z.string().nullable(),
+  started_at: z.iso.datetime({ offset: true }),
+  status: z.enum(["live", "done", "short"]),
+  stops: z.int().nullable(),
+  taken_cents: z.int().nullable(),
+  vehicle_id: z.guid(),
+  via: z.array(z.string()),
+});
+export type TripOut = z.infer<typeof TripOutSchema>;
+
+export const TripsOutSchema = z.object({
+  before: z.guid().nullable(),
+  items: z.array(TripOutSchema),
+});
+export type TripsOut = z.infer<typeof TripsOutSchema>;
 
 export const UserCreateInSchema = z.strictObject({
   email: z.string().max(254).nullable().optional(),
@@ -474,6 +639,95 @@ export const VehiclesOutSchema = z.object({
 });
 export type VehiclesOut = z.infer<typeof VehiclesOutSchema>;
 
+export const WordingVersionOutSchema = z.object({
+  text: z.string(),
+  updated_at: z.iso.datetime({ offset: true }),
+  updated_by: z.guid().nullable(),
+  version: z.int(),
+});
+export type WordingVersionOut = z.infer<typeof WordingVersionOutSchema>;
+
+export const WordingHistoryOutSchema = z.object({
+  items: z.array(WordingVersionOutSchema).max(100),
+  next_before: z.int().nullable(),
+});
+export type WordingHistoryOut = z.infer<typeof WordingHistoryOutSchema>;
+
+export const WordingInSchema = z.strictObject({
+  text: z.string().min(1).max(1000),
+  version: z.int().min(1).max(2147483647),
+});
+export type WordingIn = z.infer<typeof WordingInSchema>;
+
+export const WordingOutSchema = z.object({
+  guarded: z.boolean(),
+  key: z.string(),
+  placeholders: z.array(z.string()),
+  seed: z.string(),
+  text: z.string(),
+  updated_at: z.iso.datetime({ offset: true }),
+  updated_by: z.guid().nullable(),
+  version: z.int(),
+});
+export type WordingOut = z.infer<typeof WordingOutSchema>;
+
+export const WordingsOutSchema = z.object({
+  items: z.array(WordingOutSchema),
+});
+export type WordingsOut = z.infer<typeof WordingsOutSchema>;
+
+export const ZoneDraftSetOutSchema = z.object({
+  created_at: z.iso.datetime({ offset: true }),
+  id: z.guid(),
+  tag: z.string().regex(new RegExp("^[0-9a-f]{32}$")),
+  zones: z.int(),
+});
+export type ZoneDraftSetOut = z.infer<typeof ZoneDraftSetOutSchema>;
+
+export const ZoneOutSchema = z.object({
+  id: z.guid(),
+  lat: z.number(),
+  lon: z.number(),
+  main: z.boolean(),
+  name: z.string(),
+  radius_m: z.int(),
+});
+export type ZoneOut = z.infer<typeof ZoneOutSchema>;
+
+export const ZoneDraftOutSchema = z.object({
+  items: z.array(ZoneOutSchema).max(200),
+  zone_set: ZoneDraftSetOutSchema.nullable(),
+});
+export type ZoneDraftOut = z.infer<typeof ZoneDraftOutSchema>;
+
+export const ZoneInSchema = z.strictObject({
+  lat: z.number().min(-90).max(90),
+  lon: z.number().min(-180).max(180),
+  main: z.boolean(),
+  name: z.string().min(1).max(60),
+  radius_m: z.int().min(20).max(20000),
+});
+export type ZoneIn = z.infer<typeof ZoneInSchema>;
+
+export const ZonePublishInSchema = z.strictObject({
+  tag: z.string().max(2000).regex(new RegExp("^[0-9a-f]{32}$")),
+});
+export type ZonePublishIn = z.infer<typeof ZonePublishInSchema>;
+
+export const ZoneSetOutSchema = z.object({
+  id: z.guid(),
+  published_at: z.iso.datetime({ offset: true }),
+  version: z.int(),
+  zones: z.int(),
+});
+export type ZoneSetOut = z.infer<typeof ZoneSetOutSchema>;
+
+export const ZonesOutSchema = z.object({
+  items: z.array(ZoneOutSchema).max(200),
+  zone_set: ZoneSetOutSchema.nullable(),
+});
+export type ZonesOut = z.infer<typeof ZonesOutSchema>;
+
 /** Query parameters per operation, as the browser sends them: strings, coerced and bounded. */
 export const apiQueries = {
   alerts_list_alerts_get: z.strictObject({
@@ -490,6 +744,18 @@ export const apiQueries = {
     with_device: z.stringbool().optional(),
     limit: z.coerce.number().int().min(1).max(1000).optional(),
   }),
+  hesabu_payments_hesabu_get: z.strictObject({
+    day: z.iso.date().optional(),
+  }),
+  unmatched_payments_unmatched_get: z.strictObject({
+    limit: z.coerce.number().int().min(1).max(500).optional(),
+  }),
+  cash_handin_get_payments_vehicles__vehicle_id__cash_handin_get: z.strictObject({
+    day: z.iso.date(),
+  }),
+  cash_handin_set_payments_vehicles__vehicle_id__cash_handin_put: z.strictObject({
+    day: z.iso.date(),
+  }),
   fleet_days_reports_fleet_days_get: z.strictObject({
     to: z.iso.date().optional(),
     days: z.coerce.number().int().min(1).max(31).optional(),
@@ -503,6 +769,13 @@ export const apiQueries = {
     days: z.coerce.number().int().min(1).max(31).optional(),
     after_plate: z.string().min(1).max(16).optional(),
     limit: z.coerce.number().int().min(1).max(200).optional(),
+  }),
+  audit_list_staff_audit_get: z.strictObject({
+    tenant: z.guid().optional(),
+    actor: z.guid().optional(),
+    what: z.string().regex(new RegExp("^[a-z0-9_.]{1,64}$")).optional(),
+    before: z.coerce.number().int().min(1).optional(),
+    limit: z.coerce.number().int().min(1).max(500).optional(),
   }),
   devices_list_staff_devices_get: z.strictObject({
     status: z.enum(["stock", "assigned", "online", "offline", "tamper", "retired"]).optional(),
@@ -521,11 +794,21 @@ export const apiQueries = {
     q: z.string().min(1).max(120).optional(),
     limit: z.coerce.number().int().min(1).max(500).optional(),
   }),
+  wording_history_staff_sms_wordings__key__history_get: z.strictObject({
+    before: z.coerce.number().int().min(1).max(2147483647).optional(),
+    limit: z.coerce.number().int().min(1).max(100).optional(),
+  }),
   users_list_staff_users_get: z.strictObject({
     kind: z.enum(["owner_user", "technician", "staff"]).optional(),
     status: z.enum(["active", "disabled"]).optional(),
     q: z.string().min(1).max(120).optional(),
     limit: z.coerce.number().int().min(1).max(500).optional(),
+  }),
+  trips_list_trips_get: z.strictObject({
+    day: z.iso.date(),
+    vehicle_id: z.guid().optional(),
+    before: z.guid().optional(),
+    limit: z.coerce.number().int().min(1).max(200).optional(),
   }),
 } as const;
 
@@ -789,6 +1072,98 @@ export const apiRoutes = [
     }
   },
   {
+    "operationId": "zones_list_fleet_zones_get",
+    "method": "GET",
+    "path": "/fleet/zones",
+    "pathParams": [],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": "ZonesOut",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "draft_get_fleet_zones_draft_get",
+    "method": "GET",
+    "path": "/fleet/zones/draft",
+    "pathParams": [],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": "ZoneDraftOut",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "draft_open_fleet_zones_draft_post",
+    "method": "POST",
+    "path": "/fleet/zones/draft",
+    "pathParams": [],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": "ZoneDraftOut",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "draft_publish_fleet_zones_draft_publish_post",
+    "method": "POST",
+    "path": "/fleet/zones/draft/publish",
+    "pathParams": [],
+    "query": [],
+    "body": "ZonePublishIn",
+    "responses": {
+      "200": "ZoneSetOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "zone_add_fleet_zones_draft_zones_post",
+    "method": "POST",
+    "path": "/fleet/zones/draft/zones",
+    "pathParams": [],
+    "query": [],
+    "body": "ZoneIn",
+    "responses": {
+      "201": "ZoneOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "zone_replace_fleet_zones_draft_zones__zone_id__put",
+    "method": "PUT",
+    "path": "/fleet/zones/draft/zones/{zone_id}",
+    "pathParams": [
+      "zone_id"
+    ],
+    "query": [],
+    "body": "ZoneIn",
+    "responses": {
+      "200": "ZoneOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "zone_remove_fleet_zones_draft_zones__zone_id__delete",
+    "method": "DELETE",
+    "path": "/fleet/zones/draft/zones/{zone_id}",
+    "pathParams": [
+      "zone_id"
+    ],
+    "query": [],
+    "body": null,
+    "responses": {
+      "204": null,
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
     "operationId": "invite_accept_invites_accept_post",
     "method": "POST",
     "path": "/invites/accept",
@@ -798,6 +1173,42 @@ export const apiRoutes = [
     "responses": {
       "200": "MembershipOut",
       "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "map_style_live_map_get",
+    "method": "GET",
+    "path": "/live/map",
+    "pathParams": [],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": "MapOut",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "positions_live_positions_get",
+    "method": "GET",
+    "path": "/live/positions",
+    "pathParams": [],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": "PositionsOut",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "trips_live_trips_get",
+    "method": "GET",
+    "path": "/live/trips",
+    "pathParams": [],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": "LiveTripsOut",
       "default": "ErrorEnvelope"
     }
   },
@@ -848,6 +1259,85 @@ export const apiRoutes = [
     "body": null,
     "responses": {
       "200": "ProfileOut",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "hesabu_payments_hesabu_get",
+    "method": "GET",
+    "path": "/payments/hesabu",
+    "pathParams": [],
+    "query": [
+      "day"
+    ],
+    "body": null,
+    "responses": {
+      "200": "HesabuOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "unmatched_payments_unmatched_get",
+    "method": "GET",
+    "path": "/payments/unmatched",
+    "pathParams": [],
+    "query": [
+      "limit"
+    ],
+    "body": null,
+    "responses": {
+      "200": "PaymentsOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "cash_handin_get_payments_vehicles__vehicle_id__cash_handin_get",
+    "method": "GET",
+    "path": "/payments/vehicles/{vehicle_id}/cash-handin",
+    "pathParams": [
+      "vehicle_id"
+    ],
+    "query": [
+      "day"
+    ],
+    "body": null,
+    "responses": {
+      "200": null,
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "cash_handin_set_payments_vehicles__vehicle_id__cash_handin_put",
+    "method": "PUT",
+    "path": "/payments/vehicles/{vehicle_id}/cash-handin",
+    "pathParams": [
+      "vehicle_id"
+    ],
+    "query": [
+      "day"
+    ],
+    "body": "CashHandinIn",
+    "responses": {
+      "200": "CashHandinOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "assign_payments__payment_id__assign_post",
+    "method": "POST",
+    "path": "/payments/{payment_id}/assign",
+    "pathParams": [
+      "payment_id"
+    ],
+    "query": [],
+    "body": "AssignIn",
+    "responses": {
+      "200": "PaymentOut",
+      "400": "ErrorEnvelope",
       "default": "ErrorEnvelope"
     }
   },
@@ -943,6 +1433,25 @@ export const apiRoutes = [
     }
   },
   {
+    "operationId": "audit_list_staff_audit_get",
+    "method": "GET",
+    "path": "/staff/audit",
+    "pathParams": [],
+    "query": [
+      "tenant",
+      "actor",
+      "what",
+      "before",
+      "limit"
+    ],
+    "body": null,
+    "responses": {
+      "200": "AuditPageOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
     "operationId": "devices_list_staff_devices_get",
     "method": "GET",
     "path": "/staff/devices",
@@ -996,6 +1505,21 @@ export const apiRoutes = [
     ],
     "query": [],
     "body": null,
+    "responses": {
+      "200": "TrackerOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "assign_staff_devices__imei__assign_post",
+    "method": "POST",
+    "path": "/staff/devices/{imei}/assign",
+    "pathParams": [
+      "imei"
+    ],
+    "query": [],
+    "body": "TrackerAssignIn",
     "responses": {
       "200": "TrackerOut",
       "400": "ErrorEnvelope",
@@ -1106,6 +1630,66 @@ export const apiRoutes = [
     "body": "FleetStatusIn",
     "responses": {
       "204": null,
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "wordings_list_staff_sms_wordings_get",
+    "method": "GET",
+    "path": "/staff/sms-wordings",
+    "pathParams": [],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": "WordingsOut",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "wording_set_staff_sms_wordings__key__put",
+    "method": "PUT",
+    "path": "/staff/sms-wordings/{key}",
+    "pathParams": [
+      "key"
+    ],
+    "query": [],
+    "body": "WordingIn",
+    "responses": {
+      "200": "WordingOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "wording_history_staff_sms_wordings__key__history_get",
+    "method": "GET",
+    "path": "/staff/sms-wordings/{key}/history",
+    "pathParams": [
+      "key"
+    ],
+    "query": [
+      "before",
+      "limit"
+    ],
+    "body": null,
+    "responses": {
+      "200": "WordingHistoryOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "wording_revert_staff_sms_wordings__key__revert_post",
+    "method": "POST",
+    "path": "/staff/sms-wordings/{key}/revert",
+    "pathParams": [
+      "key"
+    ],
+    "query": [],
+    "body": "RevertIn",
+    "responses": {
+      "200": "WordingOut",
       "400": "ErrorEnvelope",
       "default": "ErrorEnvelope"
     }
@@ -1273,6 +1857,39 @@ export const apiRoutes = [
     "body": null,
     "responses": {
       "204": null,
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "trips_list_trips_get",
+    "method": "GET",
+    "path": "/trips",
+    "pathParams": [],
+    "query": [
+      "day",
+      "vehicle_id",
+      "before",
+      "limit"
+    ],
+    "body": null,
+    "responses": {
+      "200": "TripsOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "trip_get_trips__trip_id__get",
+    "method": "GET",
+    "path": "/trips/{trip_id}",
+    "pathParams": [
+      "trip_id"
+    ],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": "TripOut",
       "400": "ErrorEnvelope",
       "default": "ErrorEnvelope"
     }

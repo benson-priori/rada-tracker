@@ -1,6 +1,6 @@
 -- identity users: who may create which kind, the uniqueness rules, reading and listing, disabling (which signs the
 -- user out everywhere) and the two-step phone change.
-select plan(25);
+select plan(37);
 
 select tap.mk_user('staff', 'ops') as ops \gset
 select tap.mk_user('staff', 'finance') as finance \gset
@@ -59,5 +59,36 @@ select is(identity.phone_change_complete(:'owner', tap.hash('wrong')), 'wrong', 
 select is(identity.phone_change_complete(:'owner', tap.hash('pc-1')), 'ok', 'the right code changes it');
 select is((select phone from identity.users where id = :'owner'), '+254700999888', 'the new phone is stored');
 select ok((select cooling_until from identity.users where id = :'owner') > now(), 'the change starts the cooling period');
+
+select count(*) as pc_logged from identity.login_events where user_id = :'owner' and kind = 'phone_change' \gset
+select is(identity.phone_change_complete(:'owner', tap.hash('pc-1')), 'expired',
+          'once the change is done its code is spent, inside its lifetime too');
+select is((select count(*) from generate_series(1, 6) g
+           where identity.phone_change_complete(:'owner', tap.hash('any-' || g)) = 'expired'), 6::bigint,
+          'every other code is expired too, and six of them do not lock');
+select ok((select c.wrong = 0 and c.locked_until is null and c.code_hash is null and c.new_phone = '+254700999888'
+           from identity.phone_changes c where c.user_id = :'owner' and c.completed_at is not null),
+          'the completed change is left as it was');
+select is((select old_phone from identity.phone_change_notice(:'owner')), :'owner_phone',
+          'so the notice can still reach the number that was replaced');
+select is((select phone from identity.users where id = :'owner'), '+254700999888', 'and the phone stays the new one');
+select is((select count(*) from identity.login_events where user_id = :'owner' and kind = 'phone_change'),
+          :'pc_logged'::bigint, 'and none of those attempts is logged as one');
+select tap.throws_hint(format('select identity.phone_change_begin(%L, %L, %L, %L)', :'owner', '+254700999666',
+                                     tap.hash('pc-3'), '10 minutes'),
+                       'RD403', 'cooling_period', 'a second change waits until the cooling period is over');
+select is((select count(*) from identity.rate_limit_hits where key = 'phone_change:' || :'owner'), 1::bigint,
+          'and the refused begin is not counted');
+select is((select old_phone from identity.phone_change_notice(:'owner')), :'owner_phone',
+          'so the number put aside for the notice stays');
+
+select tap.mk_user('owner_user') as owner2 \gset
+select is((select array_agg(identity.phone_change_begin(:'owner2', '+254700999888', tap.hash('pc-2-' || g), interval '10 minutes'))
+           from generate_series(1, 3) g), array['phone_in_use', 'phone_in_use', 'phone_in_use'],
+          'a taken number is refused');
+select is(identity.phone_change_begin(:'owner2', '+254700999777', tap.hash('pc-2-4'), interval '10 minutes'), 'limited',
+          'and each refusal counts against the hourly limit, so a free number after three is limited');
+select is(identity.phone_change_begin(:'owner2', '+254700999888', tap.hash('pc-2-5'), interval '10 minutes'), 'limited',
+          'a taken number past the limit answers limited too');
 
 select * from finish();

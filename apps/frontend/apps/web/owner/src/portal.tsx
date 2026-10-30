@@ -55,11 +55,7 @@ const screens: Record<
   },
   zones: {
     permission: "fleet_view",
-    view: lazy(() =>
-      import("./screens/resources").then((module) => ({
-        default: module.ZonesScreen,
-      })),
-    ),
+    view: lazy(() => import("./screens/zones")),
   },
   team: {
     permission: "team_manage",

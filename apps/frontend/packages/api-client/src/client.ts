@@ -317,6 +317,84 @@ function errorMessage(status: number, code: string, outcome: FailureOutcome): st
   if (code === "invalid_image") {
     return "Use a JPEG or PNG photograph under 5 MB.";
   }
+  if (code === "payment_time_outside_trip") {
+    return "The vehicle was not on that trip when this payment was made. Choose another trip.";
+  }
+  if (code === "payment_state") {
+    return "This payment is no longer unmatched. Reload the list to see where it went.";
+  }
+  if (code === "payment_not_found") {
+    return "This payment could not be found. Reload the list.";
+  }
+  if (code === "trip_not_found") {
+    return "That trip could not be found. Choose another trip.";
+  }
+  if (code === "phone_in_use") {
+    return "That phone number is already registered to a Rada account.";
+  }
+  if (code === "email_in_use") {
+    return "That email address is already registered to a Rada account.";
+  }
+  if (code === "user_unknown") {
+    return "That account could not be found, or it is no longer active.";
+  }
+  if (code === "invalid_code") {
+    return "That code is not right. Check it and try again.";
+  }
+  if (code === "imei_invalid" || code === "imei_check_digit") {
+    return "That IMEI is not valid. Check the 15 digits on the tracker's label.";
+  }
+  if (code === "iccid_invalid") {
+    return "That SIM number is not valid. Enter the 18 to 22 digits printed on the SIM.";
+  }
+  if (code === "iccid_in_use") {
+    return "That SIM is already recorded on another tracker.";
+  }
+  if (code === "model_unknown") {
+    return "Rada has no device profile for that model. Check the model name.";
+  }
+  if (code === "plate_invalid") {
+    return "That plate is not valid. Enter it like KDM 295M.";
+  }
+  if (code === "device_not_in_stock") {
+    return "This tracker is no longer in stock: it is in a fleet or fitted, so it can't be changed here. Reload it.";
+  }
+  if (code === "tenant_not_found") {
+    return "That fleet was not found. Search for it again.";
+  }
+  if (code === "tenant_inactive") {
+    return "That fleet is suspended or closed.";
+  }
+  if (code === "device_unknown") {
+    return "That tracker is not in the inventory. Reload the list.";
+  }
+  if (code === "plate_in_use") {
+    return "That plate is already registered in Rada. Check it, or ask Rada support.";
+  }
+  if (code === "device_not_found") {
+    return "That tracker is not in your fleet's inventory. Check the 15-digit IMEI on its label.";
+  }
+  if (code === "device_in_use") {
+    return "That tracker is on another vehicle. Unlink it there first.";
+  }
+  if (code === "main_zone_required") {
+    return "Mark at least one zone as a terminus.";
+  }
+  if (code === "zone_set_empty") {
+    return "Add at least one zone before publishing.";
+  }
+  if (code === "zone_set_too_large") {
+    return "A fleet can have up to 200 zones. Delete one before adding another.";
+  }
+  if (code === "zone_set_published") {
+    return "That version is already published. Reload to edit the current draft.";
+  }
+  if (code === "draft_changed") {
+    return "The draft changed since it was shown. The latest is on screen now; review it and publish again.";
+  }
+  if (code === "zone_invalid") {
+    return "That zone is not valid. Check its name, position and radius.";
+  }
   if (status === 401) {
     return "Your session has expired. Sign in again.";
   }

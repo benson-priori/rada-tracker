@@ -126,6 +126,8 @@ for (const entry of [
   "packages/native-runtime/src/restore.ts",
   "packages/observability/src/index.ts",
   "packages/ui-web/src/chart-data.ts",
+  "packages/ui-web/src/map-data.ts",
+  "packages/ui-web/src/polling.ts",
   ...fs.readdirSync(path.join(root, "features")).map((name) => `features/${name}/src/index.ts`),
 ]) {
   compile(path.join(root, entry));

@@ -2,6 +2,9 @@
 
 import logging
 
+import pytest
+
+from rada.core.errors import Forbidden
 from tests.security.conftest import MANAGER_PHONE, OWNER_PHONE, bearer, otp_login, staff_login
 
 NEW_PHONE = "+254711222333"
@@ -83,6 +86,15 @@ async def test_cooling_after_a_change_blocks_the_next_one(client, world):
     await client.post("/auth/step-up", json={"method": "sms_code", "code": last_code(world)}, headers=bearer(tokens))
     r = await client.post("/me/phone", json={"phone": "+254711999888"}, headers=bearer(tokens))
     assert r.status_code == 403 and r.json()["error"]["code"] == "cooling_period"
+
+
+async def test_the_store_refuses_a_begin_during_cooling_behind_the_route_guard(client, world):
+    tokens = await stepped_up(client, world)
+    await client.post("/me/phone", json={"phone": NEW_PHONE}, headers=bearer(tokens))
+    await client.post("/me/phone/verify", json={"code": last_code(world)}, headers=bearer(tokens))
+    with pytest.raises(Forbidden) as e:
+        await world.store.phone_change_begin(world.owner, "+254711999888", "x", 600)
+    assert e.value.code == "cooling_period"
 
 
 async def test_five_wrong_codes_lock_the_change(client, world):

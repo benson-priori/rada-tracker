@@ -1,9 +1,9 @@
-import type { FleetVehiclePosition, ReportsFleetDay } from "@rada/contracts";
+import type { PositionOut, ReportsFleetDay } from "@rada/contracts";
 import { formatMoney } from "@rada/format";
 
 import { takingsGeometry } from "./chart-data";
 
-export function PositionMap({ positions }: { positions: readonly FleetVehiclePosition[] }) {
+export function PositionMap({ positions }: { positions: readonly PositionOut[] }) {
   const valid = positions.filter(
     (item) =>
       item.lat !== null &&

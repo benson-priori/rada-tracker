@@ -36,12 +36,29 @@ jobs:
       - run: npm ci
       - run: npm run verify
       - run: npm run build:web
+      - name: Pack the web release (both standalone apps and this Node runtime)
+        run: bash ../../deploy/pack-web.sh "$GITHUB_SHA" "$RUNNER_TEMP/rada-web"
       - run: npm run build:mobile
         env:
           EXPO_OFFLINE: "1"
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
       - run: npm run audit:release
+      - name: Start both packed web servers on the Node that built them
+        run: bash ../../deploy/smoke-web.sh "$RUNNER_TEMP/rada-web"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 20.9.0
+      - name: Start both packed web servers on MochaHost's Node line (20.9.0, Next 16's floor, until the host's minor is confirmed)
+        run: bash ../../deploy/smoke-web.sh "$RUNNER_TEMP/rada-web"
+      - name: Upload the web release for deploy.sh (main and release tags only, to keep artifact storage free)
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/release-'))
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: rada-web-${{ github.sha }}
+          path: ${{ runner.temp }}/rada-web/
+          if-no-files-found: error
+          retention-days: 14
 
   test:
     runs-on: ubuntu-24.04
@@ -109,7 +126,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-      - run: shellcheck -S warning deploy/deploy.sh deploy/bootstrap-droplet.sh deploy/local-postgres.sh deploy/rada-egress deploy/tests/deploy_harness.sh
+      - run: shellcheck -S warning deploy/deploy.sh deploy/bootstrap-droplet.sh deploy/local-postgres.sh deploy/rada-egress deploy/pack-web.sh deploy/nginx-rada.sh deploy/smoke-web.sh deploy/tests/deploy_harness.sh
       - name: deploy.sh control flow against stubbed systemctl, pip and radactl
         run: bash deploy/tests/deploy_harness.sh
 
@@ -156,6 +173,38 @@ jobs:
           with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
               summary.write(message + '\n')
           PY
+
+  web-release-guard:
+    name: Keep the web release only when every job passed
+    needs: [automation, frontend, test, secrets, deploy-scripts, supply-chain]
+    if: always() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/release-'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      # The web apps on MochaHost are uploaded by hand, without deploy.sh's green-CI check, so a run with any job
+      # short of success keeps no rada-web artefact. This job runs no repository code with its write token.
+      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
+        env:
+          CI_RESULTS: ${{ toJSON(needs) }}
+        with:
+          script: |
+            const results = JSON.parse(process.env.CI_RESULTS);
+            const short = Object.entries(results).filter(([, job]) => job.result !== 'success').map(([name]) => name);
+            const name = `rada-web-${context.sha}`;
+            if (!short.length) {
+              core.notice(`Every job passed; ${name} is the release for this commit.`);
+              return;
+            }
+            const { owner, repo } = context.repo;
+            const artifacts = await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
+              owner, repo, run_id: context.runId, name, per_page: 100,
+            });
+            for (const artifact of artifacts) {
+              await github.rest.actions.deleteArtifact({ owner, repo, artifact_id: artifact.id });
+            }
+            core.setFailed(`Not a release: ${short.join(', ')} did not pass, so ${artifacts.length} ${name} artefact(s) were deleted.`);
 
   frontend-monitor:
     name: Monitor frontend CI and open develop PR

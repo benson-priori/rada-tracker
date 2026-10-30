@@ -1,6 +1,6 @@
 "use client";
 
-import type { FleetOut, ListParams, TrackerOut, UserOut } from "@rada/contracts";
+import type { FleetOut, ListParams, Me, TrackerOut, UserOut } from "@rada/contracts";
 import { formatDate, formatMoney, formatTime } from "@rada/format";
 import {
   Button,
@@ -16,6 +16,9 @@ import { DataTable, ErrorNotice, Modal, Records, useResource } from "@rada/ui-we
 import { useCallback, useState } from "react";
 
 import type { OfficeServices } from "../services";
+import { CustomerDetails } from "./customer-details";
+import { fleetKindLabel, OnboardCustomer } from "./onboarding";
+import { StockAdd } from "./stock-add";
 import { TrackerDetails } from "./tracker-details";
 
 export function Overview({ services }: { services: OfficeServices }) {
@@ -104,22 +107,37 @@ export function Overview({ services }: { services: OfficeServices }) {
   );
 }
 
-export function Customers({ services }: { services: OfficeServices }) {
+export function Customers({ services, actor }: { services: OfficeServices; actor: Me }) {
   const [selected, setSelected] = useState<FleetOut | null>(null);
+  const [onboarding, setOnboarding] = useState(false);
   const [status, setStatus] = useState("");
+  const [revision, setRevision] = useState(0);
+  const canEdit = actor.permissions.includes("customers_edit");
   const load = useCallback(
-    (params: ListParams, signal: AbortSignal) =>
-      services.customers.list({ ...params, ...(status ? { status } : {}) }, signal),
-    [services, status],
+    (params: ListParams, signal: AbortSignal) => {
+      void revision;
+
+      return services.customers.list({ ...params, ...(status ? { status } : {}) }, signal);
+    },
+    [services, status, revision],
   );
+  const closed = (changed: boolean) => {
+    setSelected(null);
+    setOnboarding(false);
+    if (changed) {
+      setRevision((value) => value + 1);
+    }
+  };
 
   return (
     <>
       <PageTitle
         eyebrow="CUSTOMERS"
         title="A clear view of every account."
-        description="Search customer fleets and review their ownership and account status."
-      />
+        description="Search customer fleets, onboard new ones and review their ownership and account status."
+      >
+        {canEdit ? <Button onClick={() => setOnboarding(true)}>Onboard customer</Button> : null}
+      </PageTitle>
       <Records
         title="Customer accounts"
         load={load}
@@ -146,27 +164,20 @@ export function Customers({ services }: { services: OfficeServices }) {
               </button>
             ),
           },
-          { key: "kind", label: "Business type", cell: (row) => row.kind },
+          { key: "kind", label: "Business type", cell: (row) => fleetKindLabel(row.kind) },
           { key: "status", label: "Status", cell: (row) => <StatusPill status={row.status} /> },
           { key: "created", label: "Joined", cell: (row) => formatDate(row.created_at) },
         ]}
       />
       {selected ? (
-        <Modal title={selected.name} onClose={() => setSelected(null)}>
-          <DetailList
-            items={[
-              { label: "Business type", value: selected.kind },
-              { label: "Status", value: <StatusPill status={selected.status} /> },
-              { label: "Account reference", value: selected.id },
-              { label: "Owner reference", value: selected.owner_user_id },
-              { label: "Joined", value: formatDate(selected.created_at) },
-            ]}
-          />
-          <p className="muted">
-            Contact and billing details are not available in this account view.
-          </p>
-        </Modal>
+        <CustomerDetails
+          customer={selected}
+          services={services}
+          canEdit={canEdit}
+          onClose={closed}
+        />
       ) : null}
+      {onboarding ? <OnboardCustomer services={services} onClose={closed} /> : null}
     </>
   );
 }
@@ -221,8 +232,12 @@ export function Packages({ services }: { services: OfficeServices }) {
   );
 }
 
-export function Devices({ services }: { services: OfficeServices }) {
+export function Devices({ services, actor }: { services: OfficeServices; actor: Me }) {
+  const canEdit = actor.permissions.includes("inventory_edit");
   const [selected, setSelected] = useState<TrackerOut | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const changed = useCallback(() => setRevision((value) => value + 1), []);
   const [status, setStatus] = useState("");
   const [rejected, setRejected] = useState(false);
   const load = useCallback(
@@ -241,6 +256,7 @@ export function Devices({ services }: { services: OfficeServices }) {
         title="Every device, in view."
         description="Connection health, SIM attestation, commissioning and the command trail."
       >
+        {canEdit ? <Button onClick={() => setAdding(true)}>Add tracker</Button> : null}
         <Button className="ghost" onClick={() => setRejected((value) => !value)}>
           {rejected ? "Show inventory" : "Rejected connections"}
         </Button>
@@ -275,6 +291,7 @@ export function Devices({ services }: { services: OfficeServices }) {
           title="Tracker inventory"
           searchMaxLength={15}
           load={load}
+          revision={revision}
           rowKey={(row) => row.imei}
           toolbar={
             <label>
@@ -329,8 +346,27 @@ export function Devices({ services }: { services: OfficeServices }) {
           ]}
         />
       )}
+      {adding ? (
+        <StockAdd
+          services={services}
+          onClose={() => setAdding(false)}
+          onAdded={(tracker) => {
+            setAdding(false);
+            changed();
+            setRejected(false);
+            setSelected(tracker);
+          }}
+        />
+      ) : null}
       {selected ? (
-        <TrackerDetails tracker={selected} services={services} onClose={() => setSelected(null)} />
+        <TrackerDetails
+          key={selected.imei}
+          tracker={selected}
+          services={services}
+          canEdit={canEdit}
+          onChanged={changed}
+          onClose={() => setSelected(null)}
+        />
       ) : null}
     </>
   );

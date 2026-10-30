@@ -1,9 +1,10 @@
 "use client";
 
 import { ApiError } from "@rada/api-client";
-import type { ListParams, Me, PaymentsHesabu } from "@rada/contracts";
-import { formatMoney, parseMoney } from "@rada/format";
-import type { RecordCash } from "@rada/payments";
+import type { HesabuRowOut, ListParams, Me, PaymentOut } from "@rada/contracts";
+import { formatMoney, formatTime, parseMoney } from "@rada/format";
+import type { AssignPayment, RecordCash } from "@rada/payments";
+import { tripCovering, tripEnd } from "@rada/trips";
 import { Button, Notice, PageTitle, Panel, Spinner } from "@rada/ui-web";
 import { ErrorNotice, Modal, Records, useMutation, useResource } from "@rada/ui-web/client";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
@@ -16,7 +17,7 @@ function CashEntry({
   services,
   onClose,
 }: {
-  row: PaymentsHesabu;
+  row: HesabuRowOut;
   day: string;
   services: OwnerServices;
   onClose: () => void;
@@ -146,27 +147,176 @@ function CashEntry({
   );
 }
 
-export default function Money({ services, actor }: { services: OwnerServices; actor: Me }) {
-  const [selected, setSelected] = useState<PaymentsHesabu | null>(null);
-  const [revision, setRevision] = useState(0);
-  const day = useResource(
-    useCallback(
-      (signal: AbortSignal) =>
-        services.reports.list(
-          {
-            days: 1,
-          },
-          signal,
-        ),
-      [services],
-    ),
+/** A refusal after which this payment can't be assigned from the open modal: the list must be read again. */
+function needsFreshList(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    (error.outcome === "unknown" ||
+      error.code === "payment_state" ||
+      error.code === "payment_not_found")
   );
-  const operatingDay = day.data?.items.at(-1)?.day;
-  const load = useCallback(
-    (params: ListParams, signal: AbortSignal) => {
-      void revision;
+}
 
-      return services.payments.list(params, signal);
+function AssignToTrip({
+  payment,
+  services,
+  onClose,
+}: {
+  payment: PaymentOut;
+  services: OwnerServices;
+  onClose: (changed: boolean) => void;
+}) {
+  const [tripId, setTripId] = useState<string | null>(null);
+  const [reason, setReason] = useState("");
+  const [invalid, setInvalid] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const loadTrips = useCallback(
+    async (params: ListParams, signal: AbortSignal) => {
+      const page = await services.trips.list(
+        payment.operating_day,
+        payment.vehicle_id ? { ...params, vehicleId: payment.vehicle_id } : params,
+        signal,
+      );
+      const covering = tripCovering(page.items, payment.trans_time);
+      setTripId((current) => current ?? covering?.id ?? null);
+
+      return page;
+    },
+    [services, payment.operating_day, payment.vehicle_id, payment.trans_time],
+  );
+  const mutation = useMutation(
+    useCallback((input: AssignPayment) => services.paymentCommands.assign(input), [services]),
+  );
+  const stale = needsFreshList(mutation.error);
+  const close = () => {
+    if (mutation.pending) {
+      return;
+    }
+    if (stale) {
+      onClose(true);
+    } else if (reason.trim()) {
+      setConfirmDiscard(true);
+    } else {
+      onClose(false);
+    }
+  };
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const stated = reason.trim();
+    if (!tripId || !stated) {
+      setInvalid(true);
+
+      return;
+    }
+    const result = await mutation.run({ paymentId: payment.id, tripId, reason: stated });
+    if (result.ok) {
+      onClose(true);
+    }
+  };
+
+  return (
+    <Modal title={`Assign ${payment.trans_id} to a trip`} onClose={close}>
+      {confirmDiscard ? (
+        <Notice>
+          <p>Discard this assignment? The payment stays unmatched.</p>
+          <div className="form-actions">
+            <Button onClick={() => setConfirmDiscard(false)}>Keep editing</Button>
+            <Button className="danger" onClick={() => onClose(false)}>
+              Discard
+            </Button>
+          </div>
+        </Notice>
+      ) : null}
+      <p>
+        {formatMoney(payment.amount_cents)} paid at{" "}
+        <strong>{formatTime(payment.trans_time)}</strong> on operating day{" "}
+        <strong>{payment.operating_day}</strong>
+        {payment.plate ? ` to ${payment.plate}` : ""}. Choose the trip the payer was on.
+      </p>
+      <Records
+        title={payment.plate ? `Trips of ${payment.plate}` : "Trips that day"}
+        search={false}
+        load={loadTrips}
+        rowKey={(row) => row.id}
+        columns={[
+          {
+            key: "choose",
+            label: "Choose",
+            cell: (row) => (
+              <input
+                type="radio"
+                name="assign-trip"
+                checked={tripId === row.id}
+                disabled={mutation.pending || stale}
+                aria-label={`${row.plate}, departed ${formatTime(row.started_at)}`}
+                onChange={() => {
+                  setTripId(row.id);
+                  setInvalid(false);
+                  mutation.reset();
+                }}
+              />
+            ),
+          },
+          { key: "plate", label: "Vehicle", cell: (row) => row.plate },
+          { key: "departed", label: "Departed", cell: (row) => formatTime(row.started_at) },
+          {
+            key: "arrived",
+            label: "Arrived",
+            cell: (row) => (row.ended_at ? formatTime(row.ended_at) : "Still on the road"),
+          },
+          {
+            key: "journey",
+            label: "Journey",
+            cell: (row) => `${row.start_zone ?? "Unknown start"} → ${tripEnd(row)}`,
+          },
+        ]}
+      />
+      <form noValidate onSubmit={(event) => void submit(event)}>
+        <label>
+          Reason
+          <textarea
+            required
+            maxLength={200}
+            value={reason}
+            disabled={stale}
+            placeholder="For example: the conductor confirmed the payer was on this trip"
+            onChange={(event) => {
+              setReason(event.target.value);
+              setInvalid(false);
+            }}
+          />
+        </label>
+        <Notice>
+          The payment is recorded as assigned by you, with this reason, and is kept apart from
+          payments Rada matched itself. It can't be moved again from here.
+        </Notice>
+        {invalid ? <Notice tone="error">Choose a trip and give a reason.</Notice> : null}
+        {mutation.error ? <ErrorNotice error={mutation.error} /> : null}
+        <div className="form-actions">
+          <Button className="ghost" onClick={close}>
+            {stale ? "Reload payments" : "Cancel"}
+          </Button>
+          <Button type="submit" disabled={mutation.pending || stale}>
+            {mutation.pending ? "Assigning…" : "Assign to trip"}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+export default function Money({ services, actor }: { services: OwnerServices; actor: Me }) {
+  const [selected, setSelected] = useState<HesabuRowOut | null>(null);
+  const [assigning, setAssigning] = useState<PaymentOut | null>(null);
+  const [revision, setRevision] = useState(0);
+  const [operatingDay, setOperatingDay] = useState<string | null>(null);
+  const load = useCallback(
+    async (params: ListParams, signal: AbortSignal) => {
+      void revision;
+      const page = await services.payments.list(params, signal);
+      setOperatingDay(page.day);
+
+      return page;
     },
     [services, revision],
   );
@@ -178,17 +328,25 @@ export default function Money({ services, actor }: { services: OwnerServices; ac
     setSelected(null);
     setRevision((value) => value + 1);
   };
+  const closeAssign = (changed: boolean) => {
+    setAssigning(null);
+    if (changed) {
+      setRevision((value) => value + 1);
+    }
+  };
 
   return (
     <>
       <PageTitle
         eyebrow="HESABU"
         title="Every shilling in view."
-        description="Compare expected takings, matched M-Pesa and recorded cash for the current operating day."
+        description={`Compare expected takings, matched M-Pesa and recorded cash for ${
+          operatingDay ? `operating day ${operatingDay}` : "the current operating day"
+        }.`}
       />
-      {day.error ? <ErrorNotice error={day.error} retry={day.reload} /> : null}
       <Records
         title="Vehicle takings"
+        search={false}
         load={load}
         rowKey={(row) => row.vehicle_id}
         columns={[
@@ -227,7 +385,7 @@ export default function Money({ services, actor }: { services: OwnerServices; ac
                 {
                   key: "action",
                   label: "Cash entry",
-                  cell: (row: PaymentsHesabu) => (
+                  cell: (row: HesabuRowOut) => (
                     <Button
                       className="ghost compact"
                       disabled={!operatingDay}
@@ -247,36 +405,61 @@ export default function Money({ services, actor }: { services: OwnerServices; ac
           on a shortfall.
         </Notice>
       </Panel>
-      <Records
-        title="Unmatched M-Pesa payments"
-        search={false}
-        load={unmatched}
-        rowKey={(row) => row.id}
-        columns={[
-          {
-            key: "ref",
-            label: "Reference",
-            cell: (row) => <strong>{row.trans_id}</strong>,
-          },
-          {
-            key: "amount",
-            label: "Amount",
-            cell: (row) => formatMoney(row.amount_cents),
-          },
-          {
-            key: "payer",
-            label: "Payer",
-            cell: (row) => row.payer_masked ?? "Not available",
-          },
-          {
-            key: "reason",
-            label: "Reason",
-            cell: (row) => row.reason?.replaceAll("_", " ") ?? "Awaiting matching",
-          },
-        ]}
-      />
+      {actor.permissions.includes("payments_assign") ? (
+        <Records
+          title="Unmatched M-Pesa payments"
+          search={false}
+          load={unmatched}
+          revision={revision}
+          rowKey={(row) => row.id}
+          columns={[
+            {
+              key: "ref",
+              label: "Reference",
+              cell: (row) => <strong>{row.trans_id}</strong>,
+            },
+            {
+              key: "time",
+              label: "Paid",
+              cell: (row) => `${row.operating_day} · ${formatTime(row.trans_time)}`,
+            },
+            {
+              key: "vehicle",
+              label: "Vehicle",
+              cell: (row) => row.plate ?? "Not identified",
+            },
+            {
+              key: "amount",
+              label: "Amount",
+              cell: (row) => formatMoney(row.amount_cents),
+            },
+            {
+              key: "payer",
+              label: "Payer",
+              cell: (row) => row.payer_masked ?? "Not available",
+            },
+            {
+              key: "reason",
+              label: "Reason",
+              cell: (row) => row.reason?.replaceAll("_", " ") ?? "Awaiting matching",
+            },
+            {
+              key: "action",
+              label: "Trip",
+              cell: (row) => (
+                <Button className="ghost compact" onClick={() => setAssigning(row)}>
+                  Assign to trip
+                </Button>
+              ),
+            },
+          ]}
+        />
+      ) : null}
       {selected && operatingDay ? (
         <CashEntry row={selected} day={operatingDay} services={services} onClose={close} />
+      ) : null}
+      {assigning ? (
+        <AssignToTrip payment={assigning} services={services} onClose={closeAssign} />
       ) : null}
     </>
   );

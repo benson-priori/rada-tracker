@@ -3,9 +3,9 @@ import { ApiError } from "@rada/api-client";
 import type {
   AlertOut,
   FleetDayOut,
-  FleetVehiclePosition,
+  HesabuRowOut,
   ListParams,
-  PaymentsHesabu,
+  PositionOut,
   VehicleOut,
 } from "@rada/contracts";
 import { isOperationAvailable } from "@rada/contracts";
@@ -44,7 +44,7 @@ const VehicleCard = memo(function VehicleCard({
   position,
 }: {
   vehicle: VehicleOut;
-  position?: FleetVehiclePosition | undefined;
+  position?: PositionOut | undefined;
 }) {
   return (
     <NativeCard>
@@ -100,7 +100,7 @@ export function FleetScreen(): ReactElement {
       (signal: AbortSignal) =>
         session.demo || isOperationAvailable("positions")
           ? services.positions.latest(signal)
-          : Promise.resolve({ items: [], next_cursor: null }),
+          : Promise.resolve({ items: [] }),
       [services, session.demo],
     ),
   );
@@ -299,9 +299,9 @@ const MoneyCard = memo(function MoneyCard({
   canRecord,
   onRecord,
 }: {
-  row: PaymentsHesabu;
+  row: HesabuRowOut;
   canRecord: boolean;
-  onRecord: (row: PaymentsHesabu) => void;
+  onRecord: (row: HesabuRowOut) => void;
 }) {
   return (
     <NativeCard>
@@ -332,21 +332,8 @@ const MoneyCard = memo(function MoneyCard({
 export function MoneyScreen() {
   const { http, actor } = useOwnerSession();
   const gateway = useMemo(() => createPaymentsGateway(http), [http]);
-  const reports = useMemo(() => createReportsGateway(http), [http]);
-  const day = useNativeQuery(
-    useCallback(
-      (signal: AbortSignal) =>
-        reports.list(
-          {
-            days: 1,
-          },
-          signal,
-        ),
-      [reports],
-    ),
-  );
-  const operatingDay = day.data?.items.at(-1)?.day;
-  const [selected, setSelected] = useState<PaymentsHesabu | null>(null);
+  const [operatingDay, setOperatingDay] = useState<string | null>(null);
+  const [selected, setSelected] = useState<HesabuRowOut | null>(null);
   const [revision, setRevision] = useState(0);
   const canRecord = Boolean(operatingDay && actor?.permissions.includes("cash_record"));
   const close = useCallback(() => {
@@ -354,10 +341,15 @@ export function MoneyScreen() {
     setRevision((value) => value + 1);
   }, []);
   const load = useCallback(
-    (params: ListParams, signal: AbortSignal) => gateway.list(params, signal),
+    async (params: ListParams, signal: AbortSignal) => {
+      const page = await gateway.list(params, signal);
+      setOperatingDay(page.day);
+
+      return page;
+    },
     [gateway],
   );
-  const render: ListRenderItem<PaymentsHesabu> = useCallback(
+  const render: ListRenderItem<HesabuRowOut> = useCallback(
     ({ item }) => <MoneyCard row={item} canRecord={canRecord} onRecord={setSelected} />,
     [canRecord],
   );
@@ -370,13 +362,10 @@ export function MoneyScreen() {
         rowKey={hesabuKey}
         renderItem={render}
         header={
-          <>
-            <ScreenHeading
-              title="Every shilling in view."
-              description="Review cash before following up on an estimated shortfall."
-            />
-            <NativeError error={day.error} />
-          </>
+          <ScreenHeading
+            title="Every shilling in view."
+            description="Review cash before following up on an estimated shortfall."
+          />
         }
       />
       {selected && operatingDay ? (
@@ -385,7 +374,7 @@ export function MoneyScreen() {
     </>
   );
 }
-const hesabuKey = (row: PaymentsHesabu) => row.vehicle_id;
+const hesabuKey = (row: HesabuRowOut) => row.vehicle_id;
 
 const styles = StyleSheet.create({
   heading: {

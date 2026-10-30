@@ -1,7 +1,7 @@
 -- The money path end to end: nothing judged at the door, deduplication on TransID, resolution against the
 -- payment target in force at the payment's own time, a trip decided only once the trips around the payment are
 -- final, the manual corrections, and the day's invariants.
-select plan(82);
+select plan(87);
 
 select tap.mk_tenant('A') as a \gset
 select tap.mk_user('owner_user') as owner_a \gset
@@ -299,5 +299,36 @@ select is((select matched from payments.job_process_inbox(100, interval '1 hour'
 select is((payments.assign_unmatched(:'owner_a', :'a', (select id from payments.payments where trans_id = 'QGD1'), :'trip7',
                                      'filled up at the stage')).trip_id, :'trip7'::uuid,
           'a person may attach a fare paid that long before the trip it belongs to');
+
+insert into payments.payments(tenant_id, trans_id, source, amount_cents, trans_time, operating_day, vehicle_id, state, reason)
+values (:'a', 'QGX1', 'daraja_c2b', 1500, :'t_start'::timestamptz, core.operating_day(:'t_start'::timestamptz),
+        :'v4', 'unmatched', 'no trip found')
+returning id as x1 \gset
+select payments.assign_unmatched(:'owner_a', :'a', :'x1', :'trip3', 'paid to the wrong till');
+select is((select (meta ->> 'vehicle_was') || '/' || (meta ->> 'vehicle_id') from audit.log
+           where what = 'payments.assigned' order by id desc limit 1),
+          :'v4' || '/' || :'v2', 'a fare moved onto another plate''s trip keeps, in the audit row, the plate it reached');
+
+select (fleet.vehicle_create(:'owner_a', :'a', 'KDA 006A', null)).id as v6 \gset
+select start_at + interval '2 hours' as d6_at, core.operating_day(start_at) as d6
+from core.operating_day_bounds(core.operating_day(now()) - 3) \gset
+insert into trips.trips(tenant_id, vehicle_id, status, started_at, ended_at, route_key, close_reason, operating_day,
+                        expected_cents)
+values (:'a', :'v6', 'done', :'d6_at'::timestamptz, :'d6_at'::timestamptz + interval '40 minutes', 'githurai-kencom',
+        'arrived', :'d6', 12000);
+select payments.cash_handin_set(:'owner_a', :'a', :'v6', :'d6'::date - 1, 9000, null, null);
+create function pg_temp.reckoning(p_actor uuid, p_tenant uuid, p_day date) returns text
+language sql as $$
+    select concat_ws('/', h.trips, h.expected_cents, h.mpesa_cents, h.cash_cents, h.variance_cents)
+    from payments.hesabu(p_actor, p_tenant, p_day) h where h.plate = 'KDA 006A'
+$$;
+select is(pg_temp.reckoning(:'owner_a', :'a', :'d6'), '1/12000/0/0/-12000', 'a working vehicle''s day has its reckoning');
+select fleet.vehicle_set_status(:'owner_a', :'a', :'v6', 'retired');
+select is(pg_temp.reckoning(:'owner_a', :'a', :'d6'), '1/12000/0/0/-12000',
+          'and keeps it, figure for figure, once the vehicle is retired, on a day with only a paid run');
+select is(pg_temp.reckoning(:'owner_a', :'a', :'d6'::date - 1), '0/0/0/9000/9000',
+          'as on a day with only a hand-in');
+select is((select count(*) from payments.hesabu(:'owner_a', :'a', :'d6'::date - 2) h where h.plate = 'KDA 006A'),
+          0::bigint, 'while a day it had nothing no longer lists it');
 
 select * from finish();

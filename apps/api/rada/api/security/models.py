@@ -1,6 +1,6 @@
 import re
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
@@ -8,7 +8,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from rada.identity.actor import normalise_plate
 from rada.identity.phones import normalise_phone
 
-_PLATE = re.compile(r"^K[A-Z]{2} \d{3}[A-Z]$")
+_PLATE = re.compile(r"(K[A-Z]{2}) ?(\d{3}[A-Z])")
 _EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,189}\.[^@\s]{2,24}$")
 
 
@@ -28,10 +28,10 @@ def _phone(value: str) -> str:
 
 
 def _plate(value: str) -> str:
-    plate = normalise_plate(value)
-    if not _PLATE.match(plate):
+    m = _PLATE.fullmatch(normalise_plate(value))
+    if not m:
         raise ValueError("plate_invalid")
-    return plate
+    return f"{m[1]} {m[2]}"
 
 
 def _email(value: str) -> str:
@@ -171,6 +171,21 @@ class DeviceOut(ResponseModel):
 class SupportGrantOut(ResponseModel):
     grant_id: UUID
     until: datetime
+
+
+class AuditEntryOut(ResponseModel):
+    id: int
+    at: datetime
+    actor: UUID | None
+    tenant: UUID | None
+    what: str
+    meta: dict[str, Any]
+
+
+class AuditPageOut(ResponseModel):
+    items: list[AuditEntryOut]
+    before: int | None
+    """The id to pass as `before` for the next page; null when this page was not full."""
 
 
 class MembershipOut(ResponseModel):

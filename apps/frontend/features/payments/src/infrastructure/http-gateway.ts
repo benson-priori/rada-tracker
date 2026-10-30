@@ -1,19 +1,19 @@
 import type { ApiTransport } from "@rada/api-client";
-import { operationPath, pageQuery, pageSchema, PaymentsHesabuSchema } from "@rada/contracts";
+import { HesabuOutSchema, operationPath } from "@rada/contracts";
 
 import type { PaymentsGateway } from "../application/ports/gateway";
 
-/** Proposed HTTP binding; reconcile with completed backend OpenAPI. */
+/** The whole current operating day for the member's permitted vehicles; the API does not page it. */
 export function createPaymentsGateway(http: ApiTransport): PaymentsGateway {
   return {
-    list: (params, signal) =>
-      http.request(operationPath("hesabu"), pageSchema(PaymentsHesabuSchema), {
-        query: pageQuery(params),
-        ...(signal
-          ? {
-              signal,
-            }
-          : {}),
-      }),
+    async list(_params, signal) {
+      const response = await http.request(
+        operationPath("hesabu"),
+        HesabuOutSchema,
+        signal ? { signal } : {},
+      );
+
+      return { items: response.items, next_cursor: null, day: response.day };
+    },
   };
 }

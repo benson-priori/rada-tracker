@@ -1,4 +1,5 @@
-"""Sends queued notices, one pass per call: claim, `begin_send`, render, hand to the gateway, `mark`.
+"""Sends queued notices, one pass per call: claim, `begin_send`, read the wording, render, hand to the gateway,
+`mark`.
 
 The worker loops and schedules it. A row that fails is counted and logged here and never raised; only a pass that
 cannot start (the claim itself fails) raises. Nothing logged carries a destination, a claim token or a body.
@@ -16,9 +17,9 @@ from rada.adapters.clock.port import Clock
 from rada.adapters.errors import AdapterError, Permanent, Temporary
 from rada.adapters.sms.meter import BudgetExceeded, MeterUnavailable
 from rada.adapters.sms.port import PROVIDER_NAME_RULE, SmsGateway, provider_id_ok, provider_name_ok
+from rada.adapters.sms.wording import RenderRefused, Wordings
 from rada.alerts.models import Claimed, Outcome
 from rada.alerts.notices import LOST_CLAIM, Notices
-from rada.alerts.templates import RenderRefused, render
 from rada.core.errors import Conflict, RadaError, error_code
 
 log = logging.getLogger("rada.alerts.sender")
@@ -66,7 +67,8 @@ class NoticeSender:
     the retries and the cost settle all happen inside `send`. `send_deadline` bounds one whole send, retries
     included (the composed gateway is bounded at about 55 s, plus the meter's two calls); past it the row is
     `unknown`, never resent. Keep the claim's lease above it, so a slow send is not swept from under the worker.
-    The gateway's `name` is marked with every `sent` row, so it must fit the database's grammar."""
+    The gateway's `name` is marked with every `sent` row, so it must fit the database's grammar. `wordings` gives
+    each row's template, `SmsWordings(db)` in the worker, so the text staff last saved goes out."""
 
     def __init__(
         self,
@@ -74,6 +76,7 @@ class NoticeSender:
         gateway: SmsGateway,
         clock: Clock,
         *,
+        wordings: Wordings,
         concurrency: int = 4,
         send_deadline: float = 70.0,
         mark_attempts: int = 3,
@@ -86,6 +89,7 @@ class NoticeSender:
         self.notices = notices
         self.gateway = gateway
         self.clock = clock
+        self.wordings = wordings
         self.concurrency = concurrency
         self.send_deadline = send_deadline
         self.mark_attempts = mark_attempts
@@ -136,7 +140,13 @@ class NoticeSender:
 
     async def _attempt(self, row: Claimed) -> Attempt:
         try:
-            body = render(row.template, row.params)
+            template = await self.wordings.template(row.template)
+        except RenderRefused as e:
+            return Attempt("failed", e.code)
+        except Exception as e:
+            return Attempt("retry", error_code(e))
+        try:
+            body = template.render(row.params)
         except RenderRefused as e:
             return Attempt("failed", e.code)
         try:

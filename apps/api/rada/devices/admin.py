@@ -99,6 +99,9 @@ class DeviceAdmin:
     async def add_to_stock(self, imei: str, model: str, sim: str | None = None, plate: str | None = None) -> Device:
         return from_row(Device, await self.db.call_one("devices.add_to_stock", self.actor, imei, model, sim, plate))
 
+    async def assign_to_fleet(self, imei: str, tenant: UUID) -> Device:
+        return from_row(Device, await self.db.call_one("devices.assign_to_fleet", self.actor, imei, tenant))
+
     async def mark_commissioned(self, imei: str) -> None:
         await self.db.call_value("devices.mark_commissioned", self.actor, imei)
 

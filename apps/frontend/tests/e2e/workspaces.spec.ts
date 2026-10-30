@@ -90,9 +90,21 @@ test("customer views show the actual fleet fields and status filter", async ({ p
   if (!customer) {
     throw new Error("Missing suspended customer fixture");
   }
+  const reads = Promise.all([
+    page.waitForRequest((request) => request.url().endsWith(`/staff/fleets/${customer.id}`)),
+    page.waitForRequest((request) =>
+      request.url().endsWith(`/staff/users/${customer.owner_user_id}`),
+    ),
+  ]);
   await app.openDetails(customer.name);
+  await reads;
+  const owner = fixtures.data.ownerUsers.find((row) => row.id === customer.owner_user_id);
+  if (!owner) {
+    throw new Error("Missing owner user fixture");
+  }
+  await expect(page.getByRole("dialog").getByText(owner.phone, { exact: true })).toBeVisible();
   await expect(
-    page.getByRole("dialog").getByText("Owner reference", { exact: true }),
+    page.getByRole("dialog").getByRole("button", { name: "Reactivate fleet", exact: true }),
   ).toBeVisible();
   await expect(page.getByRole("columnheader", { name: "Vehicle count", exact: true })).toHaveCount(
     0,
@@ -100,18 +112,81 @@ test("customer views show the actual fleet fields and status filter", async ({ p
   expect(app.errors).toEqual([]);
 });
 
+test("office onboards an owner, then their fleet, and the fleet joins the list", async ({
+  page,
+}) => {
+  const app = new Workspace(page, "office");
+  await app.open("/customers");
+  await page.getByRole("button", { name: "Onboard customer", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Create owner and continue", exact: true }).click();
+  await expect(dialog.getByText("Enter the owner's name and mobile number.")).toBeVisible();
+  await dialog.getByLabel("Owner's full name").fill("  Wanjiru Kamau ");
+  await dialog.getByLabel("Mobile number").fill("0712 000 111");
+  const audit = await new AxeBuilder({ page })
+    .include("dialog[open]")
+    .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+    .analyze();
+  expect(audit.violations).toEqual([]);
+  const ownerWrite = page.waitForRequest(
+    (request) => request.method() === "POST" && request.url().endsWith("/api/rada/staff/users"),
+  );
+  await dialog.getByRole("button", { name: "Create owner and continue", exact: true }).click();
+  expect((await ownerWrite).postDataJSON()).toEqual({
+    kind: "owner_user",
+    name: "Wanjiru Kamau",
+    phone: "0712 000 111",
+    email: null,
+  });
+  await expect(dialog.getByText("Step 2 of 2: the fleet.")).toBeVisible();
+  await dialog.getByLabel("Business type").selectOption("sacco");
+  await dialog.getByLabel("Fleet name").fill("Githurai Line");
+  const fleetWrite = page.waitForRequest(
+    (request) => request.method() === "POST" && request.url().endsWith("/api/rada/staff/fleets"),
+  );
+  await dialog.getByRole("button", { name: "Create fleet", exact: true }).click();
+  expect((await fleetWrite).postDataJSON()).toEqual({
+    kind: "sacco",
+    name: "Githurai Line",
+    owner_user_id: "00000000-0000-4000-8000-000000000611",
+  });
+  await expect(dialog.getByText("Onboarding complete.")).toBeVisible();
+  await expect(dialog.getByText("+254712000111", { exact: true })).toBeVisible();
+  await dialog.getByRole("button", { name: "Done", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Githurai Line", exact: true })).toBeVisible();
+  expect(app.errors).toEqual([]);
+});
+
 test("live navigation does not offer workflows without served endpoints", async ({ page }) => {
-  const app = new Workspace(page);
-  await app.open("/fleet");
+  const app = new Workspace(page, "office");
+  await app.open("/customers");
   await expect(
     page
       .getByRole("navigation", { name: "Main", exact: true })
-      .getByRole("link", { name: "Payments", exact: true }),
+      .getByRole("link", { name: "Packages", exact: true }),
   ).toHaveCount(0);
-  await page.goto("/money");
+  await page.goto("http://127.0.0.1:3001/packages");
   await expect(
     page.getByRole("heading", { name: "This workflow is not available yet", exact: true }),
   ).toBeVisible();
+});
+
+test("the zones screen shows the published set the trips are recognised under", async ({
+  page,
+}) => {
+  const app = new Workspace(page);
+  await app.open("/zones");
+  await expect(
+    page
+      .getByRole("navigation", { name: "Main", exact: true })
+      .getByRole("link", { name: "Zones", exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText(/Version 3, published/)).toBeVisible();
+  await expect(page.getByRole("cell", { name: first(fixtures.data.zones).name })).toBeVisible();
+  await expect(page.getByRole("cell", { name: "Terminus", exact: true })).toHaveCount(
+    fixtures.data.zones.filter((zone) => zone.main).length,
+  );
+  expect(app.errors).toEqual([]);
 });
 
 test("a narrow viewport remains usable and key content has no accessibility violations", async ({
@@ -141,7 +216,7 @@ test("the real BFF rejects cross-origin mutations and unauthenticated reads", as
   expect(forbidden.status()).toBe(403);
   const unauthenticated = await request.get("http://127.0.0.1:3000/api/rada/fleet/vehicles");
   expect(unauthenticated.status()).toBe(401);
-  const unknown = await request.get("http://127.0.0.1:3000/api/rada/payments/hesabu");
+  const unknown = await request.get("http://127.0.0.1:3000/api/rada/telemetry/latest");
   expect(unknown.status()).toBe(404);
 });
 
@@ -258,5 +333,142 @@ test("an uncertain alert acknowledgement requires a fresh read before another wr
       .getByRole("button", { name: "Acknowledge", exact: true }),
   ).toBeEnabled();
   expect(writes).toBe(1);
+  expect(app.errors).toEqual([]);
+});
+
+test("trips ask for one operating day and open a trip's details", async ({ page }) => {
+  const app = new Workspace(page);
+  const query = page.waitForRequest((request) => request.url().includes("/api/rada/trips?"));
+  await app.open("/trips");
+  const url = new URL((await query).url());
+  expect(url.searchParams.get("day")).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  expect(url.searchParams.has("q")).toBe(false);
+  const trip = first(fixtures.data.trips);
+  const fresh = page.waitForRequest((request) => request.url().endsWith(`/trips/${trip.id}`));
+  await page.getByRole("button", { name: trip.plate, exact: true }).first().click();
+  await fresh;
+  await expect(
+    page.getByRole("dialog").getByText("Expected takings", { exact: true }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  const picked = page.waitForRequest((request) => request.url().includes("day=2026-10-27"));
+  await page.getByLabel("Operating day", { exact: true }).fill("2026-10-27");
+  await picked;
+  const audit = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+    .analyze();
+  expect(audit.violations).toEqual([]);
+  expect(app.errors).toEqual([]);
+});
+
+test("hesabu records cash for the day the server reported", async ({ page }) => {
+  const app = new Workspace(page);
+  await app.open("/money");
+  const row = first(fixtures.data.hesabu);
+  await expect(page.getByText("operating day 2026-10-27", { exact: false })).toBeVisible();
+  await expect(
+    page.getByText(first(fixtures.data.unmatched).trans_id, { exact: true }),
+  ).toBeVisible();
+  const audit = await new AxeBuilder({ page })
+    .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+    .analyze();
+  expect(audit.violations).toEqual([]);
+  await page
+    .getByRole("row")
+    .filter({ has: page.getByText(row.plate, { exact: true }) })
+    .getByRole("button", { name: "Record cash", exact: true })
+    .click();
+  const write = page.waitForRequest(
+    (request) =>
+      request.method() === "PUT" && request.url().includes("/cash-handin?day=2026-10-27"),
+  );
+  await page.getByLabel("Total cash, KSh", { exact: true }).fill("1500");
+  await page.getByRole("button", { name: "Save cash total", exact: true }).click();
+  expect((await write).postDataJSON()).toEqual({ amount_cents: 150000, note: null, version: null });
+  await expect(page.getByRole("dialog")).not.toBeVisible();
+  expect(app.errors).toEqual([]);
+});
+
+test("an unmatched payment is assigned to a chosen trip with a reason", async ({ page }) => {
+  const app = new Workspace(page);
+  await app.open("/money");
+  const payment = first(fixtures.data.unmatched);
+  const trip = first(fixtures.data.trips);
+  const trips = page.waitForRequest(
+    (request) =>
+      new URL(request.url()).pathname.endsWith("/trips") &&
+      request.url().includes(`day=${payment.operating_day}`),
+  );
+  await page
+    .getByRole("row")
+    .filter({ has: page.getByText(payment.trans_id, { exact: true }) })
+    .getByRole("button", { name: "Assign to trip", exact: true })
+    .click();
+  await trips;
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("radio", { checked: true })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Assign to trip", exact: true }).click();
+  await expect(dialog.getByText("Choose a trip and give a reason.", { exact: true })).toBeVisible();
+  await dialog
+    .getByRole("row")
+    .filter({ has: page.getByText(trip.plate, { exact: true }) })
+    .first()
+    .getByRole("radio")
+    .check();
+  await dialog.getByLabel("Reason", { exact: true }).fill("  The conductor confirmed the payer  ");
+  const audit = await new AxeBuilder({ page })
+    .include("dialog[open]")
+    .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+    .analyze();
+  expect(audit.violations).toEqual([]);
+  const write = page.waitForRequest(
+    (request) =>
+      request.method() === "POST" && request.url().endsWith(`/payments/${payment.id}/assign`),
+  );
+  await dialog.getByRole("button", { name: "Assign to trip", exact: true }).click();
+  expect((await write).postDataJSON()).toEqual({
+    trip_id: trip.id,
+    reason: "The conductor confirmed the payer",
+  });
+  await expect(dialog).not.toBeVisible();
+  await expect(page.getByText(payment.trans_id, { exact: true })).not.toBeVisible();
+  expect(app.errors).toEqual([]);
+});
+
+test("the overview draws the live map with trips on the road beside it", async ({ page }) => {
+  const app = new Workspace(page);
+  const styles: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().startsWith(new URL(fixtures.liveMap.style_url).origin)) {
+      styles.push(request.url());
+    }
+  });
+  await app.open("/dashboard");
+  const map = page.getByRole("region", { name: "Live map of your vehicles and zones" });
+  await expect(map).toBeVisible();
+  await expect(map.locator("canvas")).toBeVisible();
+  await expect(page.getByRole("list", { name: "Map key" })).toContainText("Unverified position");
+  expect(styles).toContain(fixtures.liveMap.style_url);
+  const trips = page.locator(".live-trip-row");
+  await expect(page.getByRole("heading", { name: "On the road now", exact: true })).toBeVisible();
+  await expect(trips.filter({ hasText: "KDC 903L" })).toContainText("CBD → Westlands");
+  await expect(trips.filter({ hasText: first(fixtures.data.liveTrips).plate })).toContainText(
+    "Kawangware",
+  );
+  expect(app.errors).toEqual([]);
+});
+
+test("the overview falls back to the schematic when the map style cannot load", async ({
+  page,
+}) => {
+  const app = new Workspace(page);
+  app.mapStyleStatus = 503;
+  await app.open("/dashboard");
+  await expect(
+    page.getByRole("img", { name: "Schematic of the reported vehicle positions" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("region", { name: "Live map of your vehicles and zones" }),
+  ).toHaveCount(0);
   expect(app.errors).toEqual([]);
 });
