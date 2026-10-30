@@ -116,6 +116,7 @@ mkdir -p "$LOCKED"; echo "// locked" > "$LOCKED/only-owner.js"
 "$REAL_CHMOD" 0600 "$LOCKED/only-owner.js"; "$REAL_CHMOD" 0700 "$LOCKED"
 (cd "$FRONT" && bash "$HERE/../pack-web.sh" "$WEB_SHA" "$WORK/artefact" && bash "$HERE/../pack-web.sh" "$OTHER_SHA" "$WORK/other") > /dev/null
 ART="$WORK/artefact/rada-web-$WEB_SHA.tar.gz"
+ART_ROOT_MODE="$(tar -tvzf "$ART" | awk 'NR == 1 {mode = $1} END {print mode}')"
 
 reset_state() {
   rm -rf "$RADA_DEPLOY_BASE" "$HARNESS_STATE" "$RADA_SYSTEMD_DIR" "$HARNESS_LOG"
@@ -341,6 +342,7 @@ mv "$FRONT/apps/web/owner/public/maplibre-gl-worker.mjs" "$WORK/worker.bak"
 if (cd "$FRONT" && bash "$HERE/../pack-web.sh" "$WEB_SHA" "$WORK/no-worker") > "$WORK/out19" 2>&1; then rc=0; else rc=$?; fi
 mv "$WORK/worker.bak" "$FRONT/apps/web/owner/public/maplibre-gl-worker.mjs"
 check "refused, nothing packed" "[ $rc = 1 ] && grep -q 'no public/maplibre-gl-worker.mjs' $WORK/out19 && [ ! -e $WORK/no-worker ]"
+check "the archive's root entry is 0755, not mktemp's 0700" "[ '$ART_ROOT_MODE' = drwxr-xr-x ]"
 
 echo "scenario 21: a release whose db/migrations holds no .sql is refused before any radactl call"
 mv "$SRC/apps/api/db/migrations/0001_init.sql" "$WORK/0001_init.sql.bak"

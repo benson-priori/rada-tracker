@@ -15,6 +15,7 @@ OUT="${2:?usage: pack-web.sh <commit-sha> <out-dir>}"
 [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "pack-web.sh: $SHA is not a full commit SHA" >&2; exit 1; }
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
+chmod 0755 "$STAGE"
 
 for app in owner office; do
   build="apps/web/$app/.next"
