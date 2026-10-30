@@ -36,7 +36,17 @@ pg_createcluster() { echo "pg_createcluster $*"; }
 dpkg-query() { [ "$INSTALLED" != yes ] || echo 'install ok installed'; }
 apt-get() { echo "apt-get $*"; }
 eval "$(sed -n '/^PG_CLUSTER=/,/^PG_PORT=/p' "$1")"
-eval "$(sed -n '/^installed() {/,/^pg_lsclusters /p' "$1")"
+eval "$(sed -n '/^installed() {/p' "$1")"
+eval "$(sed -n '/^installed postgresql-16 &&/,/^pg_lsclusters /p' "$1")"
+"""
+PGDG = """set -euo pipefail
+dpkg-query() { [ "$INSTALLED" != yes ] || echo 'install ok installed'; }
+apt-cache() {
+  printf 'postgresql-16:\\n  Installed: (none)\\n  Candidate: %s\\n  Version table:\\n' "$CANDIDATE"
+  for _ in $(seq 6000); do echo '     500 http://archive.ubuntu.com/ubuntu noble-updates/main amd64 Packages'; done
+}
+eval "$(sed -n '/^installed() {/,/^needs_pgdg() {/p' "$1")"
+needs_pgdg && echo pgdg || echo archive
 """
 MAIN = "16  main    5432 online postgres /var/lib/postgresql/16/main /var/log/postgresql/postgresql-16-main.log"
 RADA = "16  rada    5433 online postgres /var/lib/postgresql/16/rada /var/log/postgresql/postgresql-16-rada.log"
@@ -126,6 +136,32 @@ def cluster_steps(bash: str, clusters: list[str], *, installed: bool) -> list[st
 )
 def test_the_rada_cluster_is_created_once_and_an_installed_postgres_is_never_upgraded(bash, clusters, installed, steps):
     assert cluster_steps(bash, clusters, installed=installed) == steps
+
+
+def pgdg_source(bash: str, *, installed: bool, candidate: str) -> str:
+    """Whether local-postgres.sh adds the PGDG repository; apt-cache's policy runs long, as it does on a real host."""
+    r = subprocess.run(
+        [bash, "-c", PGDG, "pgdg", LOCAL_POSTGRES.as_posix()],
+        env={**os.environ, "INSTALLED": "yes" if installed else "no", "CANDIDATE": candidate},
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert r.returncode == 0, r.stderr
+    return r.stdout.strip()
+
+
+@pytest.mark.parametrize(
+    ("installed", "candidate", "source"),
+    [
+        (True, "16.15-0ubuntu0.24.04.1", "archive"),
+        (False, "16.15-0ubuntu0.24.04.1", "archive"),
+        (False, "(none)", "pgdg"),
+    ],
+    ids=["shared-host", "archive-has-it", "archive-lacks-it"],
+)
+def test_pgdg_is_added_only_when_postgres_is_neither_installed_nor_in_the_archive(bash, installed, candidate, source):
+    assert pgdg_source(bash, installed=installed, candidate=candidate) == source
 
 
 def test_only_the_dedicated_rada_cluster_on_5433_is_touched_never_the_shared_main_cluster():

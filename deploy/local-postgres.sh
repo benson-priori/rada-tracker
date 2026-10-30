@@ -24,8 +24,14 @@ die() { log "ERROR: $*"; exit 1; }
 [ -f "$ENV_FILE" ] || die "missing $ENV_FILE"
 export DEBIAN_FRONTEND=noninteractive
 
-if ! apt-cache policy postgresql-16 2>/dev/null | grep -q "Candidate: [0-9]"; then
-  log "postgresql-16 not in the distribution archive; adding the PGDG repository (key pinned)"
+installed() { dpkg-query -W -f='${Status}' "$1" 2>/dev/null | awk '/install ok installed/ {found = 1} END {exit !found}'; }
+# awk reads to the end: under pipefail `grep -q` quits at the first match, apt-cache dies of SIGPIPE (141), and the
+# pipeline reads as "no candidate", which once added PGDG to a shared host and moved its PostgreSQL candidates.
+has_candidate() { apt-cache policy "$1" 2>/dev/null | awk '/Candidate: [0-9]/ {found = 1} END {exit !found}'; }
+needs_pgdg() { ! installed postgresql-16 && ! has_candidate postgresql-16; }
+
+if needs_pgdg; then
+  log "postgresql-16 not installed and not in the distribution archive; adding the PGDG repository (key pinned)"
   # shellcheck disable=SC1091
   . /etc/os-release
   install -d -m 0755 /etc/apt/keyrings
@@ -37,7 +43,6 @@ if ! apt-cache policy postgresql-16 2>/dev/null | grep -q "Candidate: [0-9]"; th
   printf 'deb [signed-by=/etc/apt/keyrings/pgdg.gpg] https://apt.postgresql.org/pub/repos/apt %s-pgdg main\n' "${UBUNTU_CODENAME:-noble}" > /etc/apt/sources.list.d/pgdg.list
   apt-get update -q
 fi
-installed() { dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'install ok installed'; }
 installed postgresql-16 && installed postgresql-client-16 || apt-get install -y -q --no-install-recommends postgresql-16 postgresql-client-16
 pg_lsclusters -h | awk -v c="$PG_CLUSTER" '$1 == "16" && $2 == c {found = 1} END {exit !found}' || pg_createcluster 16 "$PG_CLUSTER" --port "$PG_PORT"
 
