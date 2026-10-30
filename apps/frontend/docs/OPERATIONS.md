@@ -4,6 +4,12 @@
 
 Use Node 24 and install the committed dependency graph with `npm ci`. Run `npm run verify:release` for source checks, typechecks, unit/browser tests, web production builds, mobile exports and the high-severity dependency gate. The upstream low-severity deepmerge advisory remains documented. Native device and live-provider acceptance remain separate release gates.
 
+Both native hosts and shared controls resolve one SDK-compatible safe-area module.
+The tooling tests check actual resolution through the hosts, UI and navigation.
+Run `npx expo-doctor@1.21.5` in each native host for config and dependency health;
+on managed cloud Node 24, set `NODE_USE_ENV_PROXY=1` to use the configured proxy.
+Do not disable TLS verification or remove the proxy to run this check.
+
 Deploy owner and office as separate Next.js services, preferably on separate origins. Their default ports are 3000 and 3001. Build and run each workspace with its server environment supplied. A Node runtime is required; the BFF cannot be deployed as a static export. Source packages are transpiled by the app build. Do not deploy the original HTML prototypes as authenticated applications.
 
 ## Configuration

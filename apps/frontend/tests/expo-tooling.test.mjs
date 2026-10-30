@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import test from "node:test";
 
@@ -12,6 +13,26 @@ const { PluginSchema, DevToolsPluginOutputSchema } = cliRequire(
 const { createMCPDevToolsExtensionSchema } = cliRequire(
   "./build/src/start/server/createMCPDevToolsExtensionSchema.js",
 );
+
+test("native hosts, navigation and shared controls resolve one SDK-compatible safe-area module", () => {
+  const paths = [
+    "../apps/mobile/owner/package.json",
+    "../apps/mobile/technicians/package.json",
+    "../packages/ui-native/package.json",
+  ];
+  const roots = paths.map((path) => createRequire(new URL(path, import.meta.url)));
+  roots.push(createRequire(require.resolve("@react-navigation/elements/package.json")));
+  const resolved = roots.map((root) =>
+    realpathSync(root.resolve("react-native-safe-area-context/package.json")),
+  );
+  assert.equal(new Set(resolved).size, 1, "Duplicate native module copies must not enter the apps");
+  const actual = JSON.parse(readFileSync(resolved[0], "utf8")).version;
+  const expected = expoRequire("./bundledNativeModules.json")["react-native-safe-area-context"];
+  assert.ok(
+    cliRequire("semver").satisfies(actual, expected),
+    `${actual} must satisfy the SDK's ${expected}`,
+  );
+});
 
 const plugin = {
   packageName: "rada-test-plugin",

@@ -85,3 +85,5 @@ Offline SDK checks compare against the installed SDK's bundled expectations; the
 Features cannot import other features or app hosts. Shared packages cannot import features or app hosts. Domain code cannot import outer layers. SOLID, DRY and KISS also require review; no linter can certify these principles merely by enabling every available rule.
 
 See [API integration](docs/API-INTEGRATION.md), [redesign](docs/REDESIGN.md), [operations](docs/OPERATIONS.md), and [verification](docs/VERIFICATION.md). Prior dated handoffs describe historical states and are not current verification evidence.
+
+Sprint 6 adds profile and session control to owner/office web and both mobile apps. Account access is independent of business permissions. Revocations require confirmation and a fresh read after failure. See [the Sprint 6 verification](docs/SPRINT-06-VERIFICATION.md) and [remaining sprint scope](docs/REMAINING-SPRINTS.md).
