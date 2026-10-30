@@ -27,6 +27,7 @@ test("an owner drafts a terminus on the zones screen and publishes it after a te
     return { ...zone, id: zone.id.replace(/030(\d)$/, "031$1") };
   });
   let revision = 1;
+  let opened = false;
   let published: { version: number; items: Zone[] } | null = null;
   let steppedUp = false;
   let racedOnce = false;
@@ -41,7 +42,9 @@ test("an owner drafts a terminus on the zones screen and publishes it after a te
     const path = new URL(request.url()).pathname.replace(/^\/api\/rada/, "");
     if (request.method() === "GET") {
       if (path === "/fleet/zones/draft") {
-        await route.fulfill({ json: published ? { zone_set: null, items: [] } : draft() });
+        await route.fulfill({
+          json: opened && !published ? draft() : { zone_set: null, items: [] },
+        });
       } else if (path === "/fleet/zones" && published) {
         await route.fulfill({
           json: {
@@ -63,6 +66,7 @@ test("an owner drafts a terminus on the zones screen and publishes it after a te
     const body: unknown = request.postDataJSON();
     writes.push({ path, body });
     if (path === "/fleet/zones/draft") {
+      opened = true;
       await route.fulfill({ json: draft() });
     } else if (path === "/fleet/zones/draft/zones") {
       const zone = { id: "00000000-0000-4000-8000-000000000320", ...(body as Omit<Zone, "id">) };
