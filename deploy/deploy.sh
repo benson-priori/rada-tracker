@@ -91,7 +91,7 @@ ops_port() {
   systemctl show -p Environment --value "$1" 2>/dev/null | tr ' ' '\n' | sed -n 's/^RADA_OPS_PORT=//p' | head -1
 }
 
-port_5027_listening() { ss -tlnH 'sport = :5027' | grep -q LISTEN; }
+port_5027_listening() { ss -tlnH 'sport = :5027' | awk '/LISTEN/ {found = 1} END {exit !found}'; }
 
 ready_once() {
   local unit="$1" port

@@ -1,4 +1,5 @@
 import os
+import re
 import subprocess
 import sys
 
@@ -197,3 +198,11 @@ def test_every_deploy_checks_the_env_file_before_it_migrates():
     text = DEPLOY_SH.read_text(encoding="utf-8")
     body = text[text.index("do_deploy() {") :]
     assert body.index('check_env "$target"') < body.index('migrate "$target"')
+
+
+def test_deploy_sh_never_pipes_into_grep_q():
+    """Under pipefail, `cmd | grep -q` fails whenever grep quits at the first match before cmd has written all its
+    output: cmd dies of SIGPIPE (141) and the pipeline reads as no match. awk reads to the end."""
+    text = DEPLOY_SH.read_text(encoding="utf-8")
+    assert "set -euo pipefail" in text
+    assert re.findall(r"\|\s*grep\s+-\w*q", text) == []
