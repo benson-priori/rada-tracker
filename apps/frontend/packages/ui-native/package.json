@@ -15,6 +15,7 @@
     "@rada/design-tokens": "*",
     "@rada/api-client": "*",
     "@rada/contracts": "*",
-    "@rada/native-runtime": "*"
+    "@rada/native-runtime": "*",
+    "@rada/format": "*"
   }
 }

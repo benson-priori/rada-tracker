@@ -1,7 +1,7 @@
 "use client";
 
 import { OFFICE_NAV } from "@rada/access";
-import { isOperationAvailable } from "@rada/contracts";
+import { isOperationAvailable, type Me } from "@rada/contracts";
 import { createDemoTransport, demoActor } from "@rada/demo-data";
 import { Button, EmptyState, Spinner } from "@rada/ui-web";
 import { ErrorNotice, LoginCard, PortalShell, useWebSession } from "@rada/ui-web/client";
@@ -19,12 +19,14 @@ const resource = <T extends keyof typeof ResourceScreens>(name: T) =>
 const screens: Record<
   string,
   {
-    permission: string;
+    permission: string | null;
     view: ComponentType<{
       services: OfficeServices;
+      actor: Me;
     }>;
   }
 > = {
+  account: { permission: null, view: lazy(() => import("./screens/account")) },
   dashboard: {
     permission: "overview",
     view: resource("Overview"),
@@ -94,6 +96,7 @@ export default function Portal({ section }: { section: string }) {
     );
   }
   const sectionOperations: Record<string, string> = {
+    account: "profile",
     dashboard: "customers",
     customers: "customers",
     packages: "packages",
@@ -121,7 +124,7 @@ export default function Portal({ section }: { section: string }) {
       {screen &&
       Screen &&
       available(section) &&
-      session.actor.permissions.includes(screen.permission) ? (
+      (!screen.permission || session.actor.permissions.includes(screen.permission)) ? (
         <Suspense
           fallback={
             <div className="loading-area">
@@ -129,7 +132,11 @@ export default function Portal({ section }: { section: string }) {
             </div>
           }
         >
-          <Screen services={services} />
+          <Screen
+            key={`${session.actor.user_id}:${session.actor.tenant_id}:${section}`}
+            services={services}
+            actor={session.actor}
+          />
         </Suspense>
       ) : (
         <EmptyState

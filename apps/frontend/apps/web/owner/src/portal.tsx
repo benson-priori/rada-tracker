@@ -17,7 +17,7 @@ interface ScreenProps {
 const screens: Record<
   string,
   {
-    permission: string;
+    permission: string | null;
     view: ComponentType<ScreenProps>;
   }
 > = {
@@ -70,7 +70,7 @@ const screens: Record<
     ),
   },
   account: {
-    permission: "fleet_view",
+    permission: null,
     view: lazy(() => import("./screens/account")),
   },
 };
@@ -138,7 +138,7 @@ export default function Portal({ section }: { section: string }) {
       {screen &&
       Screen &&
       available(section) &&
-      session.actor.permissions.includes(screen.permission) ? (
+      (!screen.permission || session.actor.permissions.includes(screen.permission)) ? (
         <Suspense
           fallback={
             <div className="loading-area">

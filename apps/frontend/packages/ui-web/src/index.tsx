@@ -56,7 +56,7 @@ export function EmptyState({
 
 export function Spinner({ label = "Loading" }: { label?: string }) {
   return (
-    <div className="rada-spinner" role="status">
+    <div className="rada-spinner" role="status" aria-label={label}>
       <span className="sr-only">{label}</span>
     </div>
   );

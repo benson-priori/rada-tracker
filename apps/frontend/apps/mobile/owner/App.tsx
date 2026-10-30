@@ -7,14 +7,9 @@ import { NavigationContainer } from "@react-navigation/native";
 import { StyleSheet, Text, View } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 
+import { AccountScreen } from "./src/account";
 import { OwnerContext } from "./src/context";
-import {
-  AccountScreen,
-  AlertsScreen,
-  FleetScreen,
-  MoneyScreen,
-  ReportsScreen,
-} from "./src/screens";
+import { AlertsScreen, FleetScreen, MoneyScreen, ReportsScreen } from "./src/screens";
 type Tabs = {
   Fleet: undefined;
   Alerts: undefined;

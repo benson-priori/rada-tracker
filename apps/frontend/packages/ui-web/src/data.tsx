@@ -215,10 +215,12 @@ export function Modal({
   title,
   children,
   onClose,
+  closeDisabled = false,
 }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
+  closeDisabled?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -236,12 +238,19 @@ export function Modal({
       aria-labelledby={titleId}
       onCancel={(event) => {
         event.preventDefault();
-        onClose();
+        if (!closeDisabled) {
+          onClose();
+        }
       }}
     >
       <header>
         <h2 id={titleId}>{title}</h2>
-        <Button className="ghost" onClick={onClose} aria-label="Close dialog">
+        <Button
+          className="ghost"
+          onClick={onClose}
+          aria-label="Close dialog"
+          disabled={closeDisabled}
+        >
           ×
         </Button>
       </header>

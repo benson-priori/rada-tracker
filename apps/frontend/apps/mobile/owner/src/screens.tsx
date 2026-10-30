@@ -12,7 +12,6 @@ import { isOperationAvailable } from "@rada/contracts";
 import { colors } from "@rada/design-tokens";
 import { createFleetGateway, createFleetPositionsGateway } from "@rada/fleet";
 import { formatDate, formatDistance, formatMoney, formatTime } from "@rada/format";
-import { createIdentityGateway } from "@rada/identity";
 import { useNativeMutation, useNativeQuery } from "@rada/native-runtime";
 import { createPaymentsGateway } from "@rada/payments";
 import { createReportsGateway } from "@rada/reports";
@@ -24,7 +23,7 @@ import {
   NativePagedList,
 } from "@rada/ui-native";
 import { memo, type ReactElement, useCallback, useMemo, useState } from "react";
-import { Alert, type ListRenderItem, ScrollView, StyleSheet, Text, View } from "react-native";
+import { type ListRenderItem, StyleSheet, Text, View } from "react-native";
 
 import { CashEntry } from "./cash-entry";
 import { useOwnerSession } from "./context";
@@ -388,74 +387,6 @@ export function MoneyScreen() {
 }
 const hesabuKey = (row: PaymentsHesabu) => row.vehicle_id;
 
-export function AccountScreen() {
-  const session = useOwnerSession();
-  const identity = useMemo(() => createIdentityGateway(session.http), [session.http]);
-  const profile = useNativeQuery(
-    useCallback((signal: AbortSignal) => identity.profile(signal), [identity]),
-  );
-  const signOut = () =>
-    Alert.alert(
-      "Sign out of this phone?",
-      "This phone will lose access to your fleet until you sign in again.",
-      [
-        {
-          text: "Cancel",
-          style: "cancel",
-        },
-        {
-          text: "Sign out",
-          style: "destructive",
-          onPress: () => void session.logout(),
-        },
-      ],
-    );
-
-  return (
-    <ScrollView contentContainerStyle={styles.account}>
-      <ScreenHeading title="Your account." description="Account access and sign-in security." />
-      <NativeError error={profile.error} />
-      <NativeCard>
-        <NativeLabel>Profile</NativeLabel>
-        <Text style={styles.cardTitle}>{profile.data?.name ?? "Your account"}</Text>
-        <Text style={styles.description}>{profile.data?.phone ?? "Phone not available"}</Text>
-        <Text style={styles.description}>{profile.data?.email ?? "Email not available"}</Text>
-        <Text style={styles.description}>Member since {formatDate(profile.data?.created_at)}</Text>
-      </NativeCard>
-      <NativeCard>
-        <NativeLabel>Role</NativeLabel>
-        <Text style={styles.cardTitle}>{session.actor?.role ?? "Account member"}</Text>
-        <Text style={styles.description}>
-          {session.actor?.memberships.length ?? 0} business memberships
-        </Text>
-      </NativeCard>
-      {(session.actor?.memberships.length ?? 0) > 1 ? (
-        <NativeCard>
-          <NativeLabel>Business</NativeLabel>
-          {session.actor?.memberships.map((membership, index) => (
-            <NativeButton
-              key={membership.tenant_id}
-              label={`Business ${index + 1}${membership.tenant_id === session.actor?.tenant_id ? " · selected" : ""}`}
-              disabled={membership.tenant_id === session.actor?.tenant_id}
-              onPress={() => void session.selectTenant(membership.tenant_id)}
-            />
-          ))}
-        </NativeCard>
-      ) : null}
-      <NativeCard>
-        <Text style={styles.cardTitle}>Sign-in security</Text>
-        <Text style={styles.description}>
-          Your device credentials are stored securely on this phone. Rada may ask for another
-          verification before sensitive changes.
-        </Text>
-      </NativeCard>
-      <NativeButton
-        label={session.demo ? "Reload sample workspace" : "Sign out"}
-        onPress={signOut}
-      />
-    </ScrollView>
-  );
-}
 const styles = StyleSheet.create({
   heading: {
     gap: 9,

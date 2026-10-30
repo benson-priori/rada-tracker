@@ -8,7 +8,7 @@ import { scopedPath } from "./navigation";
 interface NavItem {
   label: string;
   href: string;
-  permission: string;
+  permission: string | null;
 }
 
 export function PortalShell({
@@ -30,7 +30,9 @@ export function PortalShell({
   onTenant: (id: string) => void;
   children: ReactNode;
 }) {
-  const visible = nav.filter((item) => actor.permissions.includes(item.permission));
+  const visible = nav.filter(
+    (item) => !item.permission || actor.permissions.includes(item.permission),
+  );
   const scoped = (href: string) => scopedPath(href, actor.tenant_id);
 
   return (

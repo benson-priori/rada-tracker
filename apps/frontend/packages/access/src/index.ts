@@ -2,7 +2,7 @@
 export const OWNER_NAV: ReadonlyArray<{
   label: string;
   href: string;
-  permission: string;
+  permission: string | null;
 }> = [
   {
     label: "Overview",
@@ -47,14 +47,14 @@ export const OWNER_NAV: ReadonlyArray<{
   {
     label: "Account",
     href: "/account",
-    permission: "fleet_view",
+    permission: null,
   },
 ];
 
 export const OFFICE_NAV: ReadonlyArray<{
   label: string;
   href: string;
-  permission: string;
+  permission: string | null;
 }> = [
   {
     label: "Overview",
@@ -96,6 +96,7 @@ export const OFFICE_NAV: ReadonlyArray<{
     href: "/audit",
     permission: "audit_view_all",
   },
+  { label: "Account", href: "/account", permission: null },
 ];
 
 export function hasPermission(permissions: readonly string[], permission: string): boolean {

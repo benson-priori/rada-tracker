@@ -13,6 +13,29 @@ const { createDemoTransport, demoActor } = await load("packages/demo-data/src/in
 const { createOwnerServices } = await load("apps/web/owner/src/services.ts");
 const { createOfficeServices } = await load("apps/web/office/src/services.ts");
 
+test("identity reads decode generated sessions and revocation rejects invalid identifiers before transport", async () => {
+  const calls = [];
+  const office = createOfficeServices({
+    async request(path, decoder, request) {
+      calls.push({ path, request });
+
+      return decoder.parse(path === "/sessions" ? { items: [] } : undefined);
+    },
+  });
+  const signal = new AbortController().signal;
+  assert.deepEqual(await office.identity.sessions(signal), { items: [] });
+  assert.equal(calls[0].request.signal, signal);
+  for (const id of ["../other", "not-a-uuid", "00000000-0000-4000-8000-000000000801/extra"]) {
+    assert.throws(() => office.identity.revoke(id));
+  }
+  assert.equal(calls.length, 1);
+  await office.identity.revoke("00000000-0000-4000-8000-000000000801");
+  assert.deepEqual(calls[1], {
+    path: "/sessions/00000000-0000-4000-8000-000000000801",
+    request: { method: "DELETE" },
+  });
+});
+
 test("trip exports use generated bounds and a deterministic safe filename", async () => {
   const calls = [];
   const csv = "\ufeffDay,Plate\r\n2026-10-29,KDA 001A\r\n";

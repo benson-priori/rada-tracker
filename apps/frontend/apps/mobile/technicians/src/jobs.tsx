@@ -2,7 +2,7 @@ import type { InstallJob, ListParams } from "@rada/contracts";
 import { colors } from "@rada/design-tokens";
 import { formatDate, formatTime } from "@rada/format";
 import { createInstallGateway } from "@rada/install";
-import { NativeCard, NativePagedList } from "@rada/ui-native";
+import { NativeButton, NativeCard, NativePagedList } from "@rada/ui-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { memo, useCallback, useMemo } from "react";
 import { type ListRenderItem, Pressable, StyleSheet, Text, View } from "react-native";
@@ -40,6 +40,7 @@ const JobCard = memo(function JobCard({
 const jobKey = (job: InstallJob) => job.id;
 
 export function JobsScreen({ navigation }: NativeStackScreenProps<JobRoutes, "Jobs">) {
+  const account = useCallback(() => navigation.navigate("Account"), [navigation]);
   const session = useTechnicianSession();
   const gateway = useMemo(() => createInstallGateway(session.http), [session.http]);
   const load = useCallback(
@@ -65,6 +66,7 @@ export function JobsScreen({ navigation }: NativeStackScreenProps<JobRoutes, "Jo
       renderItem={render}
       header={
         <View style={styles.heading}>
+          <NativeButton label="Account & sessions" onPress={account} />
           {session.demo ? (
             <Text style={styles.sample}>SAMPLE DATA · no live device is activated</Text>
           ) : null}

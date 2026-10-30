@@ -14,6 +14,7 @@ export function useTechnicianSession(): NativeSession {
 }
 
 export type JobRoutes = {
+  Account: undefined;
   Jobs: undefined;
   Job: {
     job: InstallJob;

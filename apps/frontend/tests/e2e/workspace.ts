@@ -35,13 +35,13 @@ export class Workspace {
         body = { items: fixtures.data.vehicleDays, after_plate: null };
       } else if (resource === "/me/profile") {
         body = {
-          user_id: fixtures.actors.owner.user_id,
-          kind: "owner_user",
+          user_id: fixtures.actors[this.kind].user_id,
+          kind: this.kind === "office" ? "staff" : "owner_user",
           name: "James Kamau",
           phone: "+254712345678",
-          email: null,
-          has_password: false,
-          has_totp: false,
+          email: this.kind === "office" ? "office@example.invalid" : null,
+          has_password: this.kind === "office",
+          has_totp: this.kind === "office",
           cooling_until: null,
           created_at: "2026-10-01T08:00:00Z",
         };

@@ -5,12 +5,14 @@ import {
   type ListParams,
   MeSchema,
   ProfileOutSchema,
-  SessionsSchema,
+  SessionsOutSchema,
   UsersOutSchema,
 } from "@rada/contracts";
 import { z } from "zod";
 
-export function createIdentityGateway(http: ApiTransport) {
+import type { IdentityGateway } from "../application/ports/gateway";
+
+export function createIdentityGateway(http: ApiTransport): IdentityGateway {
   return {
     me: (signal?: AbortSignal) =>
       http.request(
@@ -25,7 +27,7 @@ export function createIdentityGateway(http: ApiTransport) {
     sessions: (signal?: AbortSignal) =>
       http.request(
         operationPath("sessions"),
-        SessionsSchema,
+        SessionsOutSchema,
         signal
           ? {
               signal,

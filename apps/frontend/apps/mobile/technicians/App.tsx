@@ -6,6 +6,7 @@ import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { Alert, StyleSheet, Text } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 
+import { AccountScreen } from "./src/account";
 import { type JobRoutes, TechnicianContext } from "./src/context";
 import { JobScreen } from "./src/job";
 import { JobsScreen } from "./src/jobs";
@@ -63,6 +64,7 @@ export default function App() {
             >
               <Stack.Screen name="Jobs" component={JobsScreen} />
               <Stack.Screen name="Job" component={JobScreen} />
+              <Stack.Screen name="Account" component={AccountScreen} />
             </Stack.Navigator>
           </NavigationContainer>
           {session.loading ? <NativeLoading overlay /> : null}

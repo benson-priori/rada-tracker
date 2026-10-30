@@ -51,6 +51,25 @@ const server = createServer((request, response) => {
 
     return;
   }
+  if (url.pathname === "/sessions" && request.method === "GET") {
+    json(response, 200, { items: fixtures.data.sessions });
+
+    return;
+  }
+  if (url.pathname.startsWith("/sessions/") && request.method === "DELETE") {
+    if (
+      fixtures.data.sessions.some(
+        (row) => !row.current && url.pathname === `/sessions/${row.session_id}`,
+      )
+    ) {
+      response.writeHead(204);
+      response.end();
+    } else {
+      refused(response, 404, "not_found");
+    }
+
+    return;
+  }
   if (url.pathname !== "/reports/trips.csv" || request.method !== "GET") {
     refused(response, 404, "not_found");
 
