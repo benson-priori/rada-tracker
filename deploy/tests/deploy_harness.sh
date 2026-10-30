@@ -28,7 +28,8 @@ stub id 'echo 0'
 stub stat 'f="${@: -1}"; if [ -f "$f.harness-mode" ]; then cat "$f.harness-mode"; else echo root:600; fi'
 stub useradd 'exit 0'
 stub chown 'exit 0'
-stub chmod 'exit 0'
+REAL_CHMOD="$(command -v chmod)"
+stub chmod 'echo "chmod $*" >> "$HARNESS_LOG"; exec '"$REAL_CHMOD"' "$@"'
 stub journalctl 'echo "(journal)"'
 stub node 'echo v22.11.0'
 stub nginx 'echo "nginx $*" >> "$HARNESS_LOG"; [ ! -f "$HARNESS_STATE/nginx-bad" ]'
@@ -110,6 +111,9 @@ for app in owner office; do
   echo "// chunk" > "$FRONT/apps/web/$app/.next/static/chunks/main.js"
 done
 mkdir -p "$FRONT/apps/web/owner/public"; echo "// worker" > "$FRONT/apps/web/owner/public/maplibre-gl-worker.mjs"
+LOCKED="$FRONT/apps/web/owner/.next/standalone/apps/web/owner/locked"
+mkdir -p "$LOCKED"; echo "// locked" > "$LOCKED/only-owner.js"
+"$REAL_CHMOD" 0600 "$LOCKED/only-owner.js"; "$REAL_CHMOD" 0700 "$LOCKED"
 (cd "$FRONT" && bash "$HERE/../pack-web.sh" "$WEB_SHA" "$WORK/artefact" && bash "$HERE/../pack-web.sh" "$OTHER_SHA" "$WORK/other") > /dev/null
 ART="$WORK/artefact/rada-web-$WEB_SHA.tar.gz"
 
@@ -248,6 +252,7 @@ check "the API's one map style written for the web before its restart" "grep -qx
 check "no .env file shipped" "[ -z \"\$(find $REL/web -name '.env*')\" ]"
 check "readiness on 3000 and 3001" "log_has 'curl http://127.0.0.1:3000/api/health/ready' && log_has 'curl http://127.0.0.1:3001/api/health/ready'"
 check "web units active, download dir gone" "[ -f $HARNESS_STATE/active-rada-web-owner ] && [ -f $HARNESS_STATE/active-rada-web-office ] && [ ! -e $REL/.web-download ]"
+check "web/ is 750, and a dir and a file packed 0700 and 0600 come out 750 and 640" "[ -n \"\$(find $REL/web -maxdepth 0 -perm 750)\" ] && [ -n \"\$(find $REL/web/owner/apps/web/owner/locked -maxdepth 0 -perm 750)\" ] && [ -n \"\$(find $REL/web/owner/apps/web/owner/locked/only-owner.js -perm 640)\" ]"
 
 echo "scenario 12: a web unit that never becomes ready hands port 5027 back to the legacy unit"
 reset_state; web_env local "$ART"; rm -f "$HARNESS_STATE/ready-3001"
@@ -285,6 +290,7 @@ check "exit 0 and says so" "[ $rc = 0 ] && grep -q 'dry run passed for v1' $WORK
 check "release and web tree installed" "[ -f $RADA_DEPLOY_BASE/releases/v1/apps/api/RELEASE ] && [ -f $RADA_DEPLOY_BASE/releases/v1/web/owner/apps/web/owner/server.js ]"
 check "env, db lint and nginx checked" "log_has 'radactl ops env-check' && log_has 'radactl db lint' && log_has 'nginx -t -q'"
 check "the dry run lints the release's db tree" "log_has 'radactl db lint db_dir=$RADA_DEPLOY_BASE/releases/v1/apps/api/db'"
+check "the dry run leaves web/ at 750 for the units' group" "[ -n \"\$(find $RADA_DEPLOY_BASE/releases/v1/web -maxdepth 0 -perm 750)\" ]"
 check "no migration, symlink, unit file, shared web env or unit change" "! log_has 'radactl db init' && ! log_has 'radactl db migrate' && [ ! -e $RADA_DEPLOY_BASE/current ] && [ -z \"\$(ls -A $RADA_SYSTEMD_DIR)\" ] && [ ! -e $WORK/web-shared.env ] && ! log_has 'systemctl daemon-reload' && ! log_has 'systemctl restart' && ! log_has 'systemctl disable' && [ -f $HARNESS_STATE/active-fmb-listener ]"
 run_deploy "$WORK/out15b" v1
 check "the deploy that follows reuses the checked release" "[ $rc = 0 ] && ! grep -q 'copying' $WORK/out15b && [ \"\$(current)\" = \"$RADA_DEPLOY_BASE/releases/v1\" ]"

@@ -221,6 +221,7 @@ fetch_web() {
   rm -rf "$target/web"
   install -d -m 0755 "$target/web"
   tar -C "$target/web" --no-same-owner -xzf "$tarball"
+  chmod -R u=rwX,g=rX "$target/web"
   if [ -z "$SOURCE_DIR" ] && ! grep -qx "release=$release" "$target/web/MANIFEST"; then
     die "the web artefact was built from another commit than $release"
   fi
