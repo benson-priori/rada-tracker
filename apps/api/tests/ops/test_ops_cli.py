@@ -94,3 +94,19 @@ def test_sms_budget_that_cannot_read_exits_1(monkeypatch, capsys):
     monkeypatch.setattr(sms_budget, "check", broken)
     assert ops_cli.cmd_ops_sms_budget(argparse.Namespace()) == 1
     assert "unreadable" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("action", ["lint", "migrate"])
+def test_a_db_command_refuses_a_tree_without_migrations(action, tmp_path, monkeypatch, capsys):
+    """A release's venv has no db/ of its own: without RADA_DB_DIR, lint and migrate would pass having read nothing."""
+    (tmp_path / "migrations").mkdir()
+    monkeypatch.setenv("RADA_DB_DIR", str(tmp_path))
+    from rada.core import settings as settings_mod
+
+    settings_mod.settings.cache_clear()
+    try:
+        rc = cli.main(["db", action])
+    finally:
+        settings_mod.settings.cache_clear()
+    assert rc == 1
+    assert "migrations holds no .sql file" in capsys.readouterr().err
