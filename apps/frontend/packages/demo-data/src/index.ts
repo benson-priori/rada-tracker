@@ -81,7 +81,9 @@ export function createDemoTransport(role: DemoRole): ApiTransport {
       } else if (zones.handles(operation.key)) {
         const method = request.method ?? "GET";
         const body =
-          method === "GET" ? {} : (validateMutationBody(operation, request.body) as Record<string, unknown>);
+          method === "GET"
+            ? {}
+            : (validateMutationBody(operation, request.body) as Record<string, unknown>);
         value = zones.respond(operation.key, path, body);
       } else if ((request.method ?? "GET") === "GET") {
         let records = data[operation.key] ?? [];

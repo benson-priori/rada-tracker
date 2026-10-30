@@ -225,7 +225,11 @@ function ZoneForm({
           Cancel
         </Button>
         {id ? (
-          <Button className="ghost" disabled={pending} onClick={() => void remove.run(id).then(done)}>
+          <Button
+            className="ghost"
+            disabled={pending}
+            onClick={() => void remove.run(id).then(done)}
+          >
             {remove.pending ? "Deleting…" : "Delete from draft"}
           </Button>
         ) : null}
@@ -410,9 +414,7 @@ export function ZonesScreen({
             {open.pending ? "Opening…" : "Edit zones"}
           </Button>
         ) : null}
-        {draftSet ? (
-          <Button onClick={() => setPublishing(true)}>Publish draft</Button>
-        ) : null}
+        {draftSet ? <Button onClick={() => setPublishing(true)}>Publish draft</Button> : null}
       </PageTitle>
       {live ? (
         <Notice>
@@ -490,7 +492,9 @@ export function ZonesScreen({
         <div className="panel-heading">
           <div>
             <h3>Published zones</h3>
-            <span>{publishedSet ? `Version ${publishedSet.version}` : "Nothing published yet"}</span>
+            <span>
+              {publishedSet ? `Version ${publishedSet.version}` : "Nothing published yet"}
+            </span>
           </div>
         </div>
         {published.error ? (

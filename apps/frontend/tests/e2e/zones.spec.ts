@@ -3,7 +3,8 @@ import { expect, test } from "@playwright/test";
 import fixtures from "../../packages/demo-data/src/fixtures.json";
 import { Workspace } from "./workspace";
 
-const ZONE_ROUTES = /\/api\/rada\/(?:fleet\/zones(?:\/draft(?:\/zones(?:\/[0-9a-f-]+)?|\/publish)?)?|auth\/step-up(?:\/send)?)$/;
+const ZONE_ROUTES =
+  /\/api\/rada\/(?:fleet\/zones(?:\/draft(?:\/zones(?:\/[0-9a-f-]+)?|\/publish)?)?|auth\/step-up(?:\/send)?)$/;
 const DRAFT_ID = "00000000-0000-4000-8000-000000000360";
 
 interface Zone {
@@ -91,7 +92,12 @@ test("an owner drafts a terminus on the zones screen and publishes it after a te
     } else if (path === "/fleet/zones/draft/publish") {
       published = { version: 4, items: [...zones] };
       await route.fulfill({
-        json: { id: DRAFT_ID, version: 4, published_at: "2026-10-30T09:10:00Z", zones: zones.length },
+        json: {
+          id: DRAFT_ID,
+          version: 4,
+          published_at: "2026-10-30T09:10:00Z",
+          zones: zones.length,
+        },
       });
     } else if (path === "/auth/step-up/send") {
       await route.fulfill({ status: 202, json: { status: "sent_if_registered" } });

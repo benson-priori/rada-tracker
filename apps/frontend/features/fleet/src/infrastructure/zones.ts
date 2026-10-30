@@ -16,7 +16,10 @@ export function createZoneEditor(http: ApiTransport) {
     draft: (signal?: AbortSignal) =>
       http.request(operationPath("zoneDraft"), ZoneDraftOutSchema, signal ? { signal } : {}),
     open: () =>
-      http.request(operationPath("zoneDraftOpen"), ZoneDraftOutSchema, { method: "POST", body: {} }),
+      http.request(operationPath("zoneDraftOpen"), ZoneDraftOutSchema, {
+        method: "POST",
+        body: {},
+      }),
     add: (input: ZoneIn) =>
       http.request(operationPath("zoneAdd"), ZoneOutSchema, {
         method: "POST",

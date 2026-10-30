@@ -83,7 +83,9 @@ test("an owner adds a vehicle by its plate as typed, links its tracker after a t
   const tracker = details.getByRole("region", { name: "Tracker" });
   await tracker.getByLabel("Tracker IMEI").fill(IMEI);
   await tracker.getByRole("button", { name: "Link tracker", exact: true }).click();
-  await expect(tracker.getByText(`From now tracker ${IMEI} tracks KDM 295M.`, { exact: false })).toBeVisible();
+  await expect(
+    tracker.getByText(`From now tracker ${IMEI} tracks KDM 295M.`, { exact: false }),
+  ).toBeVisible();
   await tracker.getByRole("button", { name: "Confirm link", exact: true }).click();
   await tracker.getByLabel("Code from the SMS").fill("123456");
   await tracker.getByRole("button", { name: "Verify and continue", exact: true }).click();
