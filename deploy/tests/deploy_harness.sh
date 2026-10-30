@@ -17,7 +17,8 @@ export RADA_DEPLOY_BASE="$WORK/opt" RADA_DEPLOY_ENV_FILE="$WORK/env" RADA_SYSTEM
 SRC="$WORK/src"
 FAILED=0
 
-mkdir -p "$STUBS" "$HARNESS_STATE" "$RADA_SYSTEMD_DIR" "$SRC/apps/api" "$SRC/deploy/systemd"
+mkdir -p "$STUBS" "$HARNESS_STATE" "$RADA_SYSTEMD_DIR" "$SRC/apps/api/db/migrations" "$SRC/deploy/systemd"
+echo "select 1;" > "$SRC/apps/api/db/migrations/0001_init.sql"
 cp "$HERE/../systemd/"*.service "$HERE/../systemd/"*.timer "$SRC/deploy/systemd/"
 printf '[project]\nname = "rada"\n' > "$SRC/apps/api/pyproject.toml"
 printf 'x==1 \\\n    --hash=sha256:00\n' > "$SRC/apps/api/requirements.lock"
@@ -85,7 +86,7 @@ esac
 EOF
 cat > "$STUBS/radactl-stub" <<'EOF'
 #!/usr/bin/env bash
-echo "radactl $*" >> "$HARNESS_LOG"
+echo "radactl $* db_dir=${RADA_DB_DIR:-unset}" >> "$HARNESS_LOG"
 case "$1 $2" in
   "db init"|"db lint"|"db migrate") exit 0 ;;
   "canary --help") exit 1 ;;
@@ -173,6 +174,7 @@ check "hashed install only" "log_has '--require-hashes' && log_has '--no-index' 
 check "egress opened and closed" "log_order 'rada-egress open' 'rada-egress close'"
 check "unit files installed" "[ -f $RADA_SYSTEMD_DIR/rada-listener.service ] && [ -f $RADA_SYSTEMD_DIR/rada-backup.timer ]"
 check "RELEASE marker written" "[ -f $RADA_DEPLOY_BASE/releases/v1/apps/api/RELEASE ]"
+check "db init, lint and migrate read the release's db tree" "log_has 'radactl db init db_dir=$RADA_DEPLOY_BASE/releases/v1/apps/api/db' && log_has 'radactl db lint db_dir=$RADA_DEPLOY_BASE/releases/v1/apps/api/db' && log_has 'radactl db migrate db_dir=$RADA_DEPLOY_BASE/releases/v1/apps/api/db'"
 
 echo "scenario 2: second deploy fails readiness and falls back to v1"
 rm -f "$SRC/READY_OK"
@@ -282,6 +284,7 @@ run_deploy "$WORK/out15a" check v1
 check "exit 0 and says so" "[ $rc = 0 ] && grep -q 'dry run passed for v1' $WORK/out15a"
 check "release and web tree installed" "[ -f $RADA_DEPLOY_BASE/releases/v1/apps/api/RELEASE ] && [ -f $RADA_DEPLOY_BASE/releases/v1/web/owner/apps/web/owner/server.js ]"
 check "env, db lint and nginx checked" "log_has 'radactl ops env-check' && log_has 'radactl db lint' && log_has 'nginx -t -q'"
+check "the dry run lints the release's db tree" "log_has 'radactl db lint db_dir=$RADA_DEPLOY_BASE/releases/v1/apps/api/db'"
 check "no migration, symlink, unit file, shared web env or unit change" "! log_has 'radactl db init' && ! log_has 'radactl db migrate' && [ ! -e $RADA_DEPLOY_BASE/current ] && [ -z \"\$(ls -A $RADA_SYSTEMD_DIR)\" ] && [ ! -e $WORK/web-shared.env ] && ! log_has 'systemctl daemon-reload' && ! log_has 'systemctl restart' && ! log_has 'systemctl disable' && [ -f $HARNESS_STATE/active-fmb-listener ]"
 run_deploy "$WORK/out15b" v1
 check "the deploy that follows reuses the checked release" "[ $rc = 0 ] && ! grep -q 'copying' $WORK/out15b && [ \"\$(current)\" = \"$RADA_DEPLOY_BASE/releases/v1\" ]"
@@ -332,5 +335,14 @@ mv "$FRONT/apps/web/owner/public/maplibre-gl-worker.mjs" "$WORK/worker.bak"
 if (cd "$FRONT" && bash "$HERE/../pack-web.sh" "$WEB_SHA" "$WORK/no-worker") > "$WORK/out19" 2>&1; then rc=0; else rc=$?; fi
 mv "$WORK/worker.bak" "$FRONT/apps/web/owner/public/maplibre-gl-worker.mjs"
 check "refused, nothing packed" "[ $rc = 1 ] && grep -q 'no public/maplibre-gl-worker.mjs' $WORK/out19 && [ ! -e $WORK/no-worker ]"
+
+echo "scenario 21: a release whose db/migrations holds no .sql is refused before any radactl call"
+mv "$SRC/apps/api/db/migrations/0001_init.sql" "$WORK/0001_init.sql.bak"
+for mode in deploy check; do
+  reset_state
+  if [ "$mode" = check ]; then run_deploy "$WORK/out21-$mode" check v1; else run_deploy "$WORK/out21-$mode" v1; fi
+  check "$mode: refused, no radactl call, no current, legacy still active" "[ $rc = 1 ] && grep -q 'holds no .sql file' $WORK/out21-$mode && ! grep -q '^radactl ' $HARNESS_LOG && [ ! -e $RADA_DEPLOY_BASE/current ] && [ -f $HARNESS_STATE/active-fmb-listener ]"
+done
+mv "$WORK/0001_init.sql.bak" "$SRC/apps/api/db/migrations/0001_init.sql"
 
 if [ "$FAILED" = 0 ]; then echo "deploy harness: all scenarios passed"; else echo "deploy harness: FAILED"; for f in "$WORK"/out*; do echo "--- $f"; cat "$f"; done; echo "--- calls"; cat "$HARNESS_LOG"; exit 1; fi

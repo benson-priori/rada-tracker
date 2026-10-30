@@ -309,10 +309,23 @@ migrate() {
   : "${RADA_DB_ADMIN_DSN:?RADA_DB_ADMIN_DSN must be set in $ENV_FILE}"
   : "${RADA_DB_OWNER_DSN:?RADA_DB_OWNER_DSN must be set in $ENV_FILE}"
   log "ensuring roles, role limits and the database (radactl db init)"
-  "$target/.venv/bin/radactl" db init
+  db_radactl "$target" db init
   log "migrating database (schema, then procedures, then post-migrate)"
-  "$target/.venv/bin/radactl" db lint
-  RADA_DB_ADMIN_DSN="$RADA_DB_OWNER_DSN" "$target/.venv/bin/radactl" db migrate
+  db_radactl "$target" db lint
+  RADA_DB_ADMIN_DSN="$RADA_DB_OWNER_DSN" db_radactl "$target" db migrate
+}
+
+require_db_tree() {
+  compgen -G "$1/$APP_DIR/db/migrations/*.sql" > /dev/null \
+    || die "$1/$APP_DIR/db/migrations holds no .sql file: radactl would lint and migrate nothing"
+}
+
+# The venv installs rada without its db/ tree, so radactl is told where the release's SQL is.
+db_radactl() {
+  local target="$1"
+  shift
+  require_db_tree "$target"
+  RADA_DB_DIR="$target/$APP_DIR/db" "$target/.venv/bin/radactl" "$@"
 }
 
 run_canary() {
@@ -346,6 +359,7 @@ do_deploy() {
     rm -rf "$target"
     fetch_release "$release" "$target"
   fi
+  require_db_tree "$target"
   check_env "$target"
   migrate "$target"
   if [ -L "$CURRENT" ] && [ "$(readlink "$CURRENT")" != "$target" ]; then
@@ -369,9 +383,10 @@ do_check() {
     rm -rf "$target"
     fetch_release "$release" "$target"
   fi
+  require_db_tree "$target"
   check_env "$target"
   log "linting the database tree (radactl db lint); nothing is migrated"
-  "$target/.venv/bin/radactl" db lint
+  db_radactl "$target" db lint
   if command -v nginx >/dev/null 2>&1; then nginx -t -q || die "nginx -t fails"; fi
   log "dry run passed for $release, installed beside current; deploy.sh $release would migrate, stop" \
     "${LEGACY_UNIT:-no legacy unit}, then restart: $UNITS"
