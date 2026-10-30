@@ -39,9 +39,10 @@ has the monthly check for this.
   `rada-worker` (go-live: `web-deploy-and-cutover.md`). `rada-web-owner` and `rada-web-office` exist only once
   the web apps move to the droplet. The legacy listener unit is `fmb-listener` with data in
   `/var/lib/fmb-listener`.
-- The hosting is split. The droplet serves only `api.radatrack.veripay.ke`, through two files in the shared nginx,
-  `/etc/nginx/conf.d/rada-http.conf` and `rada-api.conf`. `rada-web.conf` is added only when the web apps move
-  here. All three are installed and removed only by `deploy/nginx-rada.sh`.
+- The hosting is split. The droplet serves only `api.radatrack.veripay.ke`, through three files in the shared nginx,
+  `/etc/nginx/conf.d/rada-00-log.conf` (the log format, named to load first), `rada-http.conf` and `rada-api.conf`.
+  `rada-web.conf` is added only when the web apps move here. All four are installed and removed only by
+  `deploy/nginx-rada.sh`.
 - The two web apps (`radatrack.veripay.ke` and `office.`) run on **MochaHost cPanel**, under Setup Node.js App
   (application roots `rada/owner` and `rada/office`, Node 20). Restart, stop and env changes are made there.
   Fail-back is the previous release folder, `rada/owner.prev` and `rada/office.prev`, as in
