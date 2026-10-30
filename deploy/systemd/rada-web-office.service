@@ -18,6 +18,7 @@ Restart=always
 RestartSec=3
 TimeoutStopSec=15
 KillSignal=SIGTERM
+SuccessExitStatus=143
 User=rada
 Group=rada
 UMask=0077
