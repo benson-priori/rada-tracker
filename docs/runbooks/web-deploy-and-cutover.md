@@ -39,8 +39,11 @@ The droplet:
   the API and the worker 512M each. Each unit's `OOMScoreAdjust` makes the kernel kill a Rada process before
   Business Central, the listener last. A swap file absorbs peaks. If memory proves too tight after go-live, the
   resize goes back to the user as a cost decision.
-- **The database is the droplet's own PostgreSQL 16** (the bootstrap's `minimal` profile and
-  `deploy/local-postgres.sh`). A managed cluster is billed, so it stays out until the user chooses it.
+- **The database is a dedicated PostgreSQL 16 cluster on the droplet**, `16/rada` on 127.0.0.1:5433 (the
+  bootstrap's `minimal` profile and `deploy/local-postgres.sh`; the user's choice, 2026-10-30). The `main`
+  cluster on 5432 serves other production apps: Rada never writes its config, restarts it or adds roles to it,
+  and restarts only `postgresql@16-rada`, never the umbrella `postgresql` unit. Memory checks count both
+  clusters. A managed cluster is billed, so it stays out until the user chooses it.
 - The legacy stack is never modified: `/var/lib/fmb-listener/records.jsonl` and the `fmb-listener` unit stay on
   disk, and the fail-back simply starts that unit again.
 
@@ -192,7 +195,7 @@ If the file is new, bootstrap once. It installs Python 3.13, the `rada` user, `/
 127.0.0.1 with its DSNs:
 ```
 bash /root/rada-src/deploy/bootstrap-droplet.sh
-pg_isready -h 127.0.0.1             # accepting connections
+pg_isready -h 127.0.0.1 -p 5433     # accepting connections (Rada's 16/rada cluster)
 ```
 Put an encrypted copy of `/etc/rada/env` in the break-glass kit today.
 

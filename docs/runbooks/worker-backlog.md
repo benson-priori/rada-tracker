@@ -83,7 +83,7 @@ The process roles cannot cause this for long: their statement and idle-in-transa
 `pg_stat_activity` shows another role's `backend_xid`, `xact_start` and query only to a superuser or a member
 of `pg_read_all_stats`. Run the query as the cluster's admin role (`RADA_DB_ADMIN_DSN`), which holds it after
 `db-managed-cluster.md` D (a local cluster's `rada_admin` is not a superuser either: run it there with
-`sudo -u postgres psql -d rada`). Never grant it to `rada_owner` or a process role. Without it the view filters
+`sudo -u postgres psql -p 5433 -d rada`). Never grant it to `rada_owner` or a process role. Without it the view filters
 every other session out and reports nothing holding the horizon while something is. Check once on a new
 cluster: as the role you will use,
 `select count(*) from pg_stat_activity where usename <> current_user and query <> '<insufficient privilege>'`

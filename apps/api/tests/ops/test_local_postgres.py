@@ -30,6 +30,18 @@ eval "$(sed -n '/^password_from_dsn() {/p' "$1")"
 eval "$(sed -n '/^declare -A PW$/,/^done$/p' "$1")"
 echo "accepted ${PW[rada_api]}"
 """
+CLUSTER = """set -euo pipefail
+pg_lsclusters() { printf '%s\\n' "$CLUSTERS"; }
+pg_createcluster() { echo "pg_createcluster $*"; }
+dpkg-query() { [ "$INSTALLED" != yes ] || echo 'install ok installed'; }
+apt-get() { echo "apt-get $*"; }
+eval "$(sed -n '/^PG_CLUSTER=/,/^PG_PORT=/p' "$1")"
+eval "$(sed -n '/^installed() {/,/^pg_lsclusters /p' "$1")"
+"""
+MAIN = "16  main    5432 online postgres /var/lib/postgresql/16/main /var/log/postgresql/postgresql-16-main.log"
+RADA = "16  rada    5433 online postgres /var/lib/postgresql/16/rada /var/log/postgresql/postgresql-16-rada.log"
+INSTALL = "apt-get install -y -q --no-install-recommends postgresql-16 postgresql-client-16"
+CREATE = "pg_createcluster 16 rada --port 5433"
 
 
 def admin_sql(bash: str, existing=(), *, logs_in: bool = False) -> list[str]:
@@ -92,6 +104,45 @@ def test_a_good_password_is_kept_and_a_missing_one_is_generated(bash):
         "accepted Kept1Password2Here3"
     )
     assert passwords(bash, "") == "accepted Gen3ratedPassw0rdGen3ratedPassw0"
+
+
+def cluster_steps(bash: str, clusters: list[str], *, installed: bool) -> list[str]:
+    """What the install and create-cluster lines run on a host with `clusters` (pg_lsclusters -h lines)."""
+    r = subprocess.run(
+        [bash, "-c", CLUSTER, "cluster", LOCAL_POSTGRES.as_posix()],
+        env={**os.environ, "CLUSTERS": "\n".join(clusters), "INSTALLED": "yes" if installed else "no"},
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert r.returncode == 0, r.stderr
+    return r.stdout.splitlines()
+
+
+@pytest.mark.parametrize(
+    ("clusters", "installed", "steps"),
+    [([MAIN], True, [CREATE]), ([MAIN, RADA], True, []), ([], False, [INSTALL, CREATE])],
+    ids=["shared-host", "re-run", "fresh-host"],
+)
+def test_the_rada_cluster_is_created_once_and_an_installed_postgres_is_never_upgraded(bash, clusters, installed, steps):
+    assert cluster_steps(bash, clusters, installed=installed) == steps
+
+
+def test_only_the_dedicated_rada_cluster_on_5433_is_touched_never_the_shared_main_cluster():
+    code = [
+        line for line in LOCAL_POSTGRES.read_text(encoding="utf-8").splitlines() if not line.lstrip().startswith("#")
+    ]
+    text = "\n".join(code)
+    assert "PG_CLUSTER=rada" in code and "PG_PORT=5433" in code
+    assert "/16/main" not in text and "5432" not in text
+    assert "PGCONF_DIR=/etc/postgresql/16/$PG_CLUSTER" in code
+    assert "port = $PG_PORT" in code
+    systemctl = [line for line in code if "systemctl" in line]
+    assert systemctl and all('"postgresql@16-$PG_CLUSTER"' in line for line in systemctl)
+    clients = [line for line in code if re.search(r"\b(pg_isready|psql)\s", line)]
+    assert len(clients) == 4 and all('-p "$PG_PORT"' in line for line in clients)
+    dsn_ports = re.findall(r"@127\.0\.0\.1:([^/]+)/", text)
+    assert dsn_ports == ["${PG_PORT}"] * 5
 
 
 ROLE_NAME = re.compile(r"\brada_(admin|owner|listener|api|worker)\b")

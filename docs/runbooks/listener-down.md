@@ -56,7 +56,7 @@ systemctl show rada-listener -p NRestarts -p ExecMainStatus
 ```
 set -a; . /etc/rada/env; set +a
 psql "$RADA_DB_LISTENER_DSN" -c 'select 1'
-pg_isready -h 127.0.0.1                       # local Postgres phase
+pg_isready -h 127.0.0.1 -p 5433               # local Postgres phase: Rada's own 16/rada cluster
 curl -s 127.0.0.1:9101/metrics | grep rada_db_pool
 ```
 Then `docs/runbooks/database-full.md` for disk, and the DigitalOcean database page for cluster state. Do not

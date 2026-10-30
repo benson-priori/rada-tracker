@@ -118,8 +118,8 @@ reset_state() {
   : > "$HARNESS_LOG"
   touch "$HARNESS_STATE/legacy-unit-fmb-listener" "$HARNESS_STATE/active-fmb-listener" "$HARNESS_STATE/enabled-fmb-listener" "$HARNESS_STATE/ready-9101"
   cat > "$RADA_DEPLOY_ENV_FILE" <<ENV
-RADA_DB_ADMIN_DSN=postgresql://rada_admin:pw@127.0.0.1:5432/postgres
-RADA_DB_OWNER_DSN=postgresql://rada_admin:pw@127.0.0.1:5432/rada
+RADA_DB_ADMIN_DSN=postgresql://rada_admin:pw@127.0.0.1:5433/postgres
+RADA_DB_OWNER_DSN=postgresql://rada_admin:pw@127.0.0.1:5433/rada
 RADA_UNITS=rada-listener
 RADA_LEGACY_UNIT=fmb-listener
 RADA_SOURCE_DIR=$SRC
