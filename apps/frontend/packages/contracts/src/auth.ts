@@ -15,7 +15,9 @@ export const MinorUnits = z
 
 export const PhoneE164 = z.string().regex(/^\+[1-9]\d{7,14}$/);
 
-const PHONE_SEPARATORS = /[\s\-().]/g;
+// Spelled out, not `\s`: Python's and JavaScript's `\s` differ, and phones.py uses this same list.
+const PHONE_SEPARATORS =
+  /[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff\-().]/g;
 const KENYAN_MOBILE = /^\+254[17]\d{8}$/;
 
 // Mirrors the API's `rada/identity/phones.py`; both pass `vectors/phones.json`.
