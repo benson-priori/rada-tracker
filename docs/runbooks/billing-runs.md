@@ -4,7 +4,7 @@ This runbook covers alerts 46 to 50, and alert 38 or 39 when a billing job is ov
 advance, into Rada's own paybill, one period at a time. Each tenant's period starts at a Nairobi midnight on its own
 day and lasts as many days as its package says.
 
-This file follows billing draft 6 (`docs/handoffs/specs/billing.md`) and migrations 0034 and 0036. Its check names
+This file follows billing draft 6 (`docs/specs/billing.md`) and migrations 0034 and 0036. Its check names
 are the 36 of `billing.job_invariants`, as the worker exports them (`BILLING_CHECKS` in `rada/worker/jobs.py`). When db renames
 one, this file follows.
 

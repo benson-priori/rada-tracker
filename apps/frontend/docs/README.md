@@ -21,11 +21,9 @@ types when its routes land, and drop the matching proposed binding in `packages/
 
 The tree was placed on 2026-10-28 from a helper's delivery, `rada-frontend-2026-10-27.zip` (sha256
 `bf7a7228dae098cf186dcc784c0db9b87c859cf807daa322e1b905958c783f30`). All 273 files matched its `SHA256SUMS` before
-placement. Its checkpoint note is [CHECKPOINT-2026-10-27.md](CHECKPOINT-2026-10-27.md).
+placement.
 
 - [Project setup and coverage](../README.md)
 - [Architecture and invariants](IMPLEMENTATION.md)
 - [Backend integration](API-INTEGRATION.md)
 - [Deployment and operation](OPERATIONS.md)
-- [Applied checks and remaining verification](VERIFICATION.md)
-- [Security review of the delivery](reviews/2026-10-27-security.md)

@@ -279,11 +279,11 @@ jobs:
                 body: [
                   'Connect the owner, office and mobile interfaces to reviewed HTTP contracts, expose scoped alert reads and acknowledgements, and show the additional account, fleet, device and team details supported by the API.',
                   '',
-                  'Add ESLint, Prettier, import and architecture rules, contract checks, browser accessibility checks, mobile export checks, and dependency and secret scanning. Include the API review in docs/reviews.',
+                  'Add ESLint, Prettier, import and architecture rules, contract checks, browser accessibility checks, mobile export checks, and dependency and secret scanning.',
                   '',
                   `All required CI jobs passed for ${context.sha}: ${runUrl}`,
                   '',
-                  'This PR does not merge automatically. Physical-device validation and the remaining API exposure work are documented in the review.',
+                  'This PR does not merge automatically. Physical-device validation and the remaining API exposure work are still open.',
                 ].join('\n'),
               });
               pull = data;

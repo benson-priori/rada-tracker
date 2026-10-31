@@ -218,7 +218,7 @@ def test_billing_notices_take_the_params_the_billing_spec_names():
         "billing.invoice_due": BILLING_PARAMS,
         "billing.invoice_overdue": BILLING_PARAMS | {"pause_on"},
         "billing.features_paused": BILLING_PARAMS - {"due_on"},
-    }, "docs/handoffs/specs/billing.md, section 9"
+    }, "docs/specs/billing.md, section 9"
 
 
 ONE_SEGMENT = [

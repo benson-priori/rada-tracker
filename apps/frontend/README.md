@@ -14,7 +14,7 @@ Owner web, office web, owner mobile and technician apps share HTTP contracts and
 
 The repository includes the alert API exposure from the earlier sprint. Sprint 5 uses the existing trip export endpoint and makes no API, database, deployment or backend dependency changes.
 
-This is a tested development delivery, **not a production release approval**. See [verification](docs/VERIFICATION.md) and [design decisions](docs/REDESIGN.md).
+This is a tested development delivery, **not a production release approval**. See [design decisions](docs/REDESIGN.md).
 
 ## Run locally
 
@@ -58,7 +58,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-`npm run verify:all` runs the source, web/mobile build and browser sequence. `npm run verify:release` also enforces the dependency audit at high severity. Expo CLI uses the application's patched Zod through a scoped override, with regression tests for its plugin/MCP schemas and bounded collection validation. The upstream `deepmerge` advisory remains visible at low severity; see the [CI repair review](../../docs/reviews/2026-10-29-ci-repair.md). In the cloud workspace, `RADA_CHROMIUM_PATH=/usr/bin/chromium npm run test:e2e` uses the installed Chromium. The browser runner starts both web hosts itself and refuses to reuse unrelated servers. Test credentials are generated in memory; UI tests use synthetic HTTP fixtures. The BFF rejection tests use actual local route handlers.
+`npm run verify:all` runs the source, web/mobile build and browser sequence. `npm run verify:release` also enforces the dependency audit at high severity. Expo CLI uses the application's patched Zod through a scoped override, with regression tests for its plugin/MCP schemas and bounded collection validation. The upstream `deepmerge` advisory remains visible at low severity. In the cloud workspace, `RADA_CHROMIUM_PATH=/usr/bin/chromium npm run test:e2e` uses the installed Chromium. The browser runner starts both web hosts itself and refuses to reuse unrelated servers. Test credentials are generated in memory; UI tests use synthetic HTTP fixtures. The BFF rejection tests use actual local route handlers.
 
 Mobile bundles can be checked independently from each app directory:
 
@@ -84,6 +84,6 @@ Offline SDK checks compare against the installed SDK's bundled expectations; the
 
 Features cannot import other features or app hosts. Shared packages cannot import features or app hosts. Domain code cannot import outer layers. SOLID, DRY and KISS also require review; no linter can certify these principles merely by enabling every available rule.
 
-See [API integration](docs/API-INTEGRATION.md), [redesign](docs/REDESIGN.md), [operations](docs/OPERATIONS.md), and [verification](docs/VERIFICATION.md). Prior dated handoffs describe historical states and are not current verification evidence.
+See [API integration](docs/API-INTEGRATION.md), [redesign](docs/REDESIGN.md), and [operations](docs/OPERATIONS.md).
 
-Sprint 6 adds profile and session control to owner/office web and both mobile apps. Account access is independent of business permissions. Revocations require confirmation and a fresh read after failure. See [the Sprint 6 verification](docs/SPRINT-06-VERIFICATION.md) and [remaining sprint scope](docs/REMAINING-SPRINTS.md).
+Sprint 6 adds profile and session control to owner/office web and both mobile apps. Account access is independent of business permissions. Revocations require confirmation and a fresh read after failure.

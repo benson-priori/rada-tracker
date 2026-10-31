@@ -1894,7 +1894,7 @@ parked `tenant_cap` wake. `RD404 tenant_not_found`. Audited with the old and new
 ## Billing (migration 0034, 2026-10-27)
 
 Rada bills each tenant per tracked vehicle per period, on packages staff define, and takes the money in through
-its own M-Pesa shortcodes, cash and bank. The design and its reasons are `docs/handoffs/specs/billing.md` (draft
+its own M-Pesa shortcodes, cash and bank. The design and its reasons are `docs/specs/billing.md` (draft
 6) and ADR-0035; this section is the interface. Signatures are copied from the built database, and each entry's
 text from its file's header.
 
@@ -2194,7 +2194,7 @@ for every page of one export. Errors in order: `actor_unknown`, `actor_disabled`
 
 Rada keeps its own copy of its paybills' statements, read on its own authenticated call to Safaricom (Pull
 Transactions), as the evidence that verifies an M-Pesa receipt. The design and its reasons are
-`docs/handoffs/specs/billing.md` sections 5.2 and 5.7; this section is the interface. Signatures are copied from the
+`docs/specs/billing.md` sections 5.2 and 5.7; this section is the interface. Signatures are copied from the
 built database, and each entry's text from its file's header.
 
 Tables. Platform data with no tenant, reached only through the procedures: `billing.statement_lines`, one line per

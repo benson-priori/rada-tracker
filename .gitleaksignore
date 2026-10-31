@@ -1,16 +1,16 @@
 # Findings in old commits that a pull request's range scan still reports. Each line excuses one finding in one
 # commit, so the same text in any other commit still fails. Never excuse a real credential here: rotate it.
-# 24d728c: local-postgres.sh's ${PW[...]} placeholders, allowlisted from 5ad14cc on.
-24d728ce14e6900958a8240a7d3c8bc1a1b6707f:deploy/local-postgres.sh:rada-postgres-dsn-with-password:117
-24d728ce14e6900958a8240a7d3c8bc1a1b6707f:deploy/local-postgres.sh:rada-postgres-dsn-with-password:118
-24d728ce14e6900958a8240a7d3c8bc1a1b6707f:deploy/local-postgres.sh:rada-postgres-dsn-with-password:119
-24d728ce14e6900958a8240a7d3c8bc1a1b6707f:deploy/local-postgres.sh:rada-postgres-dsn-with-password:120
-24d728ce14e6900958a8240a7d3c8bc1a1b6707f:deploy/local-postgres.sh:rada-postgres-dsn-with-password:121
-# 5ad14cc: the env-check test's "not-a-real-key", rewritten as a dict in d9aabeb.
-5ad14ccbffcbe8b0c3b2ff6b216488b3330e9b60:apps/api/tests/ops/test_env_check.py:rada-env-secret:100
-# 58cfaa8: smoke-web.sh's keys generated at run time, the harness's deliberately short session key, and the SMS
+# 8ed391e: local-postgres.sh's ${PW[...]} placeholders, allowlisted from 11a3867 on.
+8ed391e8b03355ab847404d0d62e546a7f82e8c0:deploy/local-postgres.sh:rada-postgres-dsn-with-password:117
+8ed391e8b03355ab847404d0d62e546a7f82e8c0:deploy/local-postgres.sh:rada-postgres-dsn-with-password:118
+8ed391e8b03355ab847404d0d62e546a7f82e8c0:deploy/local-postgres.sh:rada-postgres-dsn-with-password:119
+8ed391e8b03355ab847404d0d62e546a7f82e8c0:deploy/local-postgres.sh:rada-postgres-dsn-with-password:120
+8ed391e8b03355ab847404d0d62e546a7f82e8c0:deploy/local-postgres.sh:rada-postgres-dsn-with-password:121
+# 11a3867: the env-check test's "not-a-real-key", rewritten as a dict in ba1da07.
+11a3867257a51a9aa537817b52efd9e6c4a7b189:apps/api/tests/ops/test_env_check.py:rada-env-secret:100
+# ffc0e96: smoke-web.sh's keys generated at run time, the harness's deliberately short session key, and the SMS
 # wording test's sample invite token.
-58cfaa88a4ffa2e3dc4fddf9d99c7dac31b579a6:deploy/smoke-web.sh:rada-env-secret:26
-58cfaa88a4ffa2e3dc4fddf9d99c7dac31b579a6:deploy/smoke-web.sh:rada-env-secret:27
-58cfaa88a4ffa2e3dc4fddf9d99c7dac31b579a6:deploy/tests/deploy_harness.sh:rada-env-secret:265
-58cfaa88a4ffa2e3dc4fddf9d99c7dac31b579a6:apps/api/tests/adapters/sms/test_wording.py:generic-api-key:40
+ffc0e964febd6aadc1e7b7c6aba70b60c89e93f0:deploy/smoke-web.sh:rada-env-secret:26
+ffc0e964febd6aadc1e7b7c6aba70b60c89e93f0:deploy/smoke-web.sh:rada-env-secret:27
+ffc0e964febd6aadc1e7b7c6aba70b60c89e93f0:deploy/tests/deploy_harness.sh:rada-env-secret:265
+ffc0e964febd6aadc1e7b7c6aba70b60c89e93f0:apps/api/tests/adapters/sms/test_wording.py:generic-api-key:40

@@ -3,8 +3,8 @@
 ## Status
 
 Accepted, 2026-10-26, for migration 0034. Amended 2026-10-27 for the spec's drafts 4 and 5
-(`docs/handoffs/specs/billing.md`). Worker, adapters, app and ops-and-security reviewed each draft before any SQL
-was written. Security reviewed it three times (`docs/reviews/2026-10-26-security-billing-spec.md`), and also
+(`docs/specs/billing.md`). Worker, adapters, app and ops-and-security reviewed each draft before any SQL
+was written. Security reviewed it three times, and also
 reviewed adapters' money-in tables.
 
 Every question is answered by the user:
