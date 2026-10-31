@@ -170,6 +170,9 @@ class PgIdentityStore:
     async def staff_login_pending_consume(self, token_hash: str) -> UUID | None:
         return await self.db.call_value("identity.staff_login_pending_consume", token_hash)
 
+    async def staff_password_only(self, user_id: UUID) -> bool:
+        return bool(await self.db.call_value("identity.staff_password_only", user_id))
+
     async def staff_totp_get(self, user_id: UUID) -> TotpRecord | None:
         row = await self.db.call_one("identity.staff_totp_get", user_id)
         if row is None or row["secret_enc"] is None:

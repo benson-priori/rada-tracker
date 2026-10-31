@@ -75,6 +75,7 @@ grant execute on function identity.staff_password_verify_end(uuid, boolean, text
 grant execute on function identity.staff_login_pending_create(uuid, text, timestamptz) to rada_api;
 grant execute on function identity.staff_login_pending_get(text) to rada_api;
 grant execute on function identity.staff_login_pending_consume(text) to rada_api;
+grant execute on function identity.staff_password_only(uuid) to rada_api;
 grant execute on function identity.staff_totp_get(uuid) to rada_api;
 grant execute on function identity.staff_totp_accept(uuid, bigint) to rada_api;
 grant execute on function identity.staff_password_set(uuid, uuid, text, uuid) to rada_api;

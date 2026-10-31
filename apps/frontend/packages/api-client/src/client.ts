@@ -34,7 +34,8 @@ export class ApiClient implements ApiTransport {
   private readonly timeoutMs: number;
   constructor(private readonly options: ApiClientOptions) {
     validateBaseUrl(options.baseUrl, options.allowInsecureLocalhost ?? false);
-    this.fetchImpl = options.fetchImpl ?? fetch;
+    // A browser's fetch throws "Illegal invocation" when called as a method of another object.
+    this.fetchImpl = options.fetchImpl ?? ((input, init) => globalThis.fetch(input, init));
     this.timeoutMs = options.timeoutMs ?? 15_000;
     if (this.timeoutMs < 1 || this.timeoutMs > 120_000) {
       throw new Error("Invalid HTTP deadline");

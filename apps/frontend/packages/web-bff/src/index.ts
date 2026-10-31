@@ -115,6 +115,23 @@ function apiFor(request: Request, trace: RequestTrace, token?: string) {
   });
 }
 
+async function signIn(
+  session: Awaited<ReturnType<typeof sessionFor>>,
+  pair: SessionTokens["pair"],
+  kind: SessionTokens["pair"]["kind"],
+) {
+  if (pair.kind !== kind) {
+    throw new ApiError(502, "invalid_response");
+  }
+  session.tokens = {
+    version: 1,
+    pair,
+    accessExpiresAt: Date.now() + pair.expires_in * 1000,
+  };
+  delete session.pending;
+  await session.save();
+}
+
 function validSession(value: unknown): SessionTokens {
   const parsed = SessionTokensSchema.safeParse(value);
   if (!parsed.success) {
@@ -239,17 +256,7 @@ export function handleAuth(request: Request, kind: PortalKind): Promise<Response
     }
     if (path === "otp/verify" && kind === "owner") {
       const input = WebOtpInputSchema.parse(body);
-      const pair = await auth.verifyOtp(input.phone, input.code, "web");
-      if (pair.kind !== "web") {
-        throw new ApiError(502, "invalid_response");
-      }
-      session.tokens = {
-        version: 1,
-        pair,
-        accessExpiresAt: Date.now() + pair.expires_in * 1000,
-      };
-      delete session.pending;
-      await session.save();
+      await signIn(session, await auth.verifyOtp(input.phone, input.code, "web"), "web");
 
       return Response.json({
         authenticated: true,
@@ -258,6 +265,14 @@ export function handleAuth(request: Request, kind: PortalKind): Promise<Response
     if (path === "staff/login" && kind === "office") {
       const input = StaffLoginInputSchema.parse(body);
       const pending = await auth.startStaffLogin(input.email, input.password);
+      if (!pending.totp_required) {
+        await signIn(session, TokenPairSchema.parse(pending), "staff");
+
+        return Response.json({
+          totp_required: false,
+          authenticated: true,
+        });
+      }
       session.pending = {
         token: pending.login_token,
         until: Date.now() + pending.expires_in * 1000,
@@ -273,17 +288,11 @@ export function handleAuth(request: Request, kind: PortalKind): Promise<Response
       if (!session.pending || session.pending.until <= Date.now()) {
         throw new ApiError(401, "invalid_credentials");
       }
-      const pair = await auth.completeStaffLogin(session.pending.token, input.code);
-      if (pair.kind !== "staff") {
-        throw new ApiError(502, "invalid_response");
-      }
-      session.tokens = {
-        version: 1,
-        pair,
-        accessExpiresAt: Date.now() + pair.expires_in * 1000,
-      };
-      delete session.pending;
-      await session.save();
+      await signIn(
+        session,
+        await auth.completeStaffLogin(session.pending.token, input.code),
+        "staff",
+      );
 
       return Response.json({
         authenticated: true,

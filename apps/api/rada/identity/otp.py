@@ -32,6 +32,7 @@ async def send_code_sms(sms: SmsSender, wordings: Wordings, wording: str, phone:
 class OtpSendResult:
     outcome: OtpIssueOutcome
     send: Callable[[], Awaitable[Outcome]] | None
+    code: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,12 +42,21 @@ class OtpVerifyResult:
 
 
 class Otp:
-    def __init__(self, store: IdentityStore, sms: SmsSender, clock: Clock, pepper: bytes, wordings: Wordings):
+    def __init__(
+        self,
+        store: IdentityStore,
+        sms: SmsSender,
+        clock: Clock,
+        pepper: bytes,
+        wordings: Wordings,
+        on_screen_phones: frozenset[str] = frozenset(),
+    ):
         self.store = store
         self.sms = sms
         self.clock = clock
         self.pepper = pepper
         self.wordings = wordings
+        self.on_screen_phones = on_screen_phones
 
     async def send(self, phone: str, ip: str) -> OtpSendResult:
         code = new_code(CODE_DIGITS)
@@ -69,7 +79,10 @@ class Otp:
                 subject=subject,
             )
 
-        return OtpSendResult("sent", send_now)
+        if phone not in self.on_screen_phones:
+            return OtpSendResult("sent", send_now)
+        log.warning("otp_send on_screen phone_last3=%s", phone_last3(phone))
+        return OtpSendResult("sent", send_now, code)
 
     async def verify(self, phone: str, code: str, ip: str, user_agent: str) -> OtpVerifyResult:
         verified = await self.store.otp_verify(phone, code_hash(code, phone, self.pepper), ip, user_agent)

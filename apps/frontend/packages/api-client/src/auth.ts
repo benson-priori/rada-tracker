@@ -2,12 +2,12 @@ import { z } from "zod";
 
 import type { ApiTransport } from "./contracts";
 import {
-  AcceptedSchema,
   MeSchema,
   OtpSendInputSchema,
+  OtpSentSchema,
   OtpVerifyInputSchema,
-  PendingStaffLoginSchema,
   StaffLoginInputSchema,
+  StaffLoginStartSchema,
   StaffTotpInputSchema,
   TokenPairSchema,
 } from "./schemas";
@@ -15,7 +15,7 @@ import {
 export class AuthApi {
   constructor(private readonly http: ApiTransport) {}
   sendOtp(phone: string) {
-    return this.http.request("/auth/otp/send", AcceptedSchema, {
+    return this.http.request("/auth/otp/send", OtpSentSchema, {
       method: "POST",
       body: OtpSendInputSchema.parse({
         phone,
@@ -48,7 +48,7 @@ export class AuthApi {
       password,
     });
 
-    return this.http.request("/auth/staff/login", PendingStaffLoginSchema, {
+    return this.http.request("/auth/staff/login", StaffLoginStartSchema, {
       method: "POST",
       body,
     });

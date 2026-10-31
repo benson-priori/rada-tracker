@@ -73,8 +73,12 @@ export class GoalWorld {
   readonly writes: string[] = [];
   owner: Owner | null = null;
   fleet: Fleet | null = null;
+  /** The office user signs in by password alone, as the API answers for a password-only staff user. */
+  passwordOnly = false;
+  /** The signed-in office user's access token has run out, so the API refuses until the session is refreshed. */
+  accessExpired = false;
   private seq = 900;
-  private readonly signedIn = { owner: false, office: false };
+  readonly signedIn = { owner: false, office: false };
   private steppedUp = false;
   private readonly devices = new Map<string, Device>();
   private readonly vehicles: Vehicle[] = [];
@@ -227,10 +231,36 @@ export class GoalWorld {
   private answer(call: string, body: Record_, query: URLSearchParams, kind: Kind): Reply | null {
     const [method, path = ""] = call.split(" ");
     const part = path.split("/");
+    if (call === "GET /auth/status") {
+      return {
+        json: {
+          authenticated: this.signedIn[kind],
+          expires_at: this.accessExpired ? Date.parse(NOW) : Date.now() + 600_000,
+          locked: false,
+        },
+      };
+    }
+    if (call === "POST /auth/refresh") {
+      if (!this.signedIn[kind]) {
+        return refused(401, "unauthenticated");
+      }
+      this.accessExpired = false;
+
+      return { json: { authenticated: true } };
+    }
+    if (this.accessExpired && method === "GET") {
+      return refused(401, "unauthenticated");
+    }
     if (call === "GET /auth/me") {
       return this.signedIn[kind] ? { json: this.actor(kind) } : refused(401, "unauthenticated");
     }
     if (call === "POST /auth/staff/login") {
+      if (this.passwordOnly) {
+        this.signedIn.office = true;
+
+        return { json: { totp_required: false, authenticated: true } };
+      }
+
       return { json: { totp_required: true } };
     }
     if (call === "POST /auth/staff/totp") {

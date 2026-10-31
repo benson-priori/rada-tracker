@@ -292,6 +292,12 @@ export const OtpSendInSchema = z.strictObject({
 });
 export type OtpSendIn = z.infer<typeof OtpSendInSchema>;
 
+export const OtpSentOutSchema = z.object({
+  code: z.string().regex(new RegExp("^\\d{6}$")).nullable().optional(),
+  status: z.literal("sent_if_registered").optional(),
+});
+export type OtpSentOut = z.infer<typeof OtpSentOutSchema>;
+
 export const OtpVerifyInSchema = z.strictObject({
   client: z.enum(["web", "mobile"]).optional(),
   code: z.string().max(2000).regex(new RegExp("^\\d{6}$")),
@@ -441,6 +447,18 @@ export const StaffLoginInSchema = z.strictObject({
   password: z.string().min(1).max(128),
 });
 export type StaffLoginIn = z.infer<typeof StaffLoginInSchema>;
+
+export const StaffSignedInOutSchema = z.object({
+  access_token: z.string(),
+  expires_in: z.int(),
+  kind: z.enum(["web", "mobile", "staff"]),
+  new_device: z.boolean(),
+  refresh_token: z.string(),
+  session_id: z.guid(),
+  token_type: z.literal("Bearer").optional(),
+  totp_required: z.literal(false).optional(),
+});
+export type StaffSignedInOut = z.infer<typeof StaffSignedInOutSchema>;
 
 export const StaffTotpInSchema = z.strictObject({
   code: z.string().max(2000).regex(new RegExp("^\\d{6}$")),
@@ -857,7 +875,7 @@ export const apiRoutes = [
     "query": [],
     "body": "OtpSendIn",
     "responses": {
-      "202": "AcceptedOut",
+      "202": "OtpSentOut",
       "400": "ErrorEnvelope",
       "default": "ErrorEnvelope"
     }
@@ -909,7 +927,7 @@ export const apiRoutes = [
     "query": [],
     "body": "StaffLoginIn",
     "responses": {
-      "200": "PendingLoginOut",
+      "200": null,
       "400": "ErrorEnvelope",
       "default": "ErrorEnvelope"
     }

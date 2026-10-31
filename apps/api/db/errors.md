@@ -103,6 +103,7 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 | `email_in_use` | RD409 | `identity.user_create` | the address belongs to another user |
 | `super_admin_cap` | RD409 | `identity.user_create`, `identity.staff_role_set` | a third active super admin would exist |
 | `self_disable` | RD409 | `identity.user_set_status` | a staff actor tried to disable itself |
+| `password_missing` | RD409 | `identity.staff_password_only_set` | password-only sign-in turned on for a staff user with no password |
 | `device_exists` | RD409 | `identity.pin_device_register` | the device id is already registered |
 | `already_member` | RD409 | `tenancy.invite_create` | the invited phone is already an active member |
 | `owner_immutable` | RD409 | `tenancy.member_set_role`, `tenancy.member_remove` | the owner changes only through an ownership transfer |

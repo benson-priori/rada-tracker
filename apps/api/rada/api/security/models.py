@@ -110,6 +110,10 @@ class AcceptedOut(ResponseModel):
     status: Literal["sent_if_registered"] = "sent_if_registered"
 
 
+class OtpSentOut(AcceptedOut):
+    code: OtpCode | None = None
+
+
 class PhoneChangeOut(ResponseModel):
     status: Literal["sent_if_available"] = "sent_if_available"
 
@@ -140,6 +144,12 @@ class PendingLoginOut(ResponseModel):
     login_token: str
     expires_in: int
     totp_required: Literal[True] = True
+
+
+class StaffSignedInOut(TokenPairOut):
+    """A password-only staff user's sign-in: the session itself, with no TOTP step."""
+
+    totp_required: Literal[False] = False
 
 
 class StepUpOut(ResponseModel):

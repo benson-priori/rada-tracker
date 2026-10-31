@@ -1,8 +1,10 @@
 """HTTP auth routes. Enforces REVIEW R2.1, R2.2, R2.3, R2.5, R4.2 and threat-model deltas 1, 8, 13, 15."""
 
+import logging
 from uuid import uuid4
 
 from rada.adapters.totp import port as totp
+from rada.identity.service import on_screen_phones
 from tests.security.conftest import (
     MEMBER_PHONE,
     OTHER_OWNER_PHONE,
@@ -10,6 +12,7 @@ from tests.security.conftest import (
     STAFF_EMAIL,
     STAFF_PASSWORD,
     bearer,
+    make_settings,
     otp_login,
     staff_login,
 )
@@ -21,6 +24,21 @@ async def test_otp_send_is_generic_and_sends_nothing_for_unknown(client, world):
     assert known.status_code == unknown.status_code == 202
     assert known.json() == unknown.json() == {"status": "sent_if_registered"}
     assert len(world.sms.sent) == 1 and world.sms.sent[0]["to"] == OWNER_PHONE
+
+
+async def test_an_on_screen_phone_gets_its_code_in_the_reply_and_the_code_signs_in(client, world, caplog):
+    world.identity.otp.on_screen_phones = on_screen_phones(
+        make_settings(otp_on_screen_phones="0712 345 678, +254700000999")
+    )
+    with caplog.at_level(logging.DEBUG):
+        listed = await client.post("/auth/otp/send", json={"phone": OWNER_PHONE})
+        other = await client.post("/auth/otp/send", json={"phone": OTHER_OWNER_PHONE})
+    code = listed.json()["code"]
+    assert listed.status_code == 202 and code == world.sms.sent[0]["body"].split("Rada code: ")[1][:6]
+    assert other.json() == {"status": "sent_if_registered"} and len(world.sms.sent) == 2
+    assert code not in caplog.text and "otp_send on_screen phone_last3=678" in caplog.text
+    r = await client.post("/auth/otp/verify", json={"phone": OWNER_PHONE, "code": code})
+    assert r.status_code == 200 and r.json()["kind"] == "web"
 
 
 async def test_otp_login_then_me(client, world):
@@ -110,6 +128,18 @@ async def test_staff_login_uniform_401_and_totp_required(client, world):
     assert r.status_code == 200 and r.json()["kind"] == "staff"
     me = await client.get("/me", headers=bearer(r.json()))
     assert me.json()["kind"] == "staff" and me.json()["role"] == "ops"
+
+
+async def test_password_only_staff_login_answers_with_the_session(client, world):
+    world.store.users[world.staff].password_only = True
+    r = await client.post("/auth/staff/login", json={"email": STAFF_EMAIL, "password": "definitely wrong one"})
+    assert r.status_code == 401 and r.json()["error"]["code"] == "invalid_credentials"
+    r = await client.post("/auth/staff/login", json={"email": STAFF_EMAIL, "password": STAFF_PASSWORD})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["totp_required"] is False and body["kind"] == "staff" and "login_token" not in body
+    me = await client.get("/me", headers=bearer(body))
+    assert me.status_code == 200 and me.json()["kind"] == "staff"
 
 
 async def test_step_up_flow_and_gate(client, world):

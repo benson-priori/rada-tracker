@@ -58,6 +58,7 @@ class _User:
     cooling_until: datetime | None = None
     staff_failures: deque[datetime] = field(default_factory=deque)
     staff_locked_until: datetime | None = None
+    password_only: bool = False
     name: str | None = None
     created_at: datetime | None = None
 
@@ -478,6 +479,10 @@ class MemoryIdentityStore:
         if item is None or self.now() > item[1]:
             return None
         return item[0]
+
+    async def staff_password_only(self, user_id: UUID) -> bool:
+        u = self.users.get(user_id)
+        return bool(u and u.kind == "staff" and u.status == "active" and u.password_hash and u.password_only)
 
     async def staff_totp_get(self, user_id: UUID) -> TotpRecord | None:
         u = self.users.get(user_id)

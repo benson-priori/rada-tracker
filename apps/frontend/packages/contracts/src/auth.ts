@@ -91,6 +91,13 @@ export const AcceptedSchema = z.object({
   status: z.literal("sent_if_registered"),
 });
 
+export const OtpSentSchema = AcceptedSchema.extend({
+  code: z
+    .string()
+    .regex(/^d{6}$/)
+    .optional(),
+});
+
 export const TokenPairSchema = z.object({
   access_token: z.string().regex(/^rada_at_[A-Za-z0-9_-]{43}$/),
   refresh_token: z.string().regex(/^rada_rt_[A-Za-z0-9_-]{43}$/),
@@ -106,6 +113,16 @@ export const PendingStaffLoginSchema = z.object({
   expires_in: z.number().int().positive().max(600),
   totp_required: z.literal(true),
 });
+
+/** A password-only staff user's sign-in: the session itself, with no TOTP step. */
+export const StaffSignedInSchema = TokenPairSchema.extend({
+  totp_required: z.literal(false),
+});
+
+export const StaffLoginStartSchema = z.discriminatedUnion("totp_required", [
+  PendingStaffLoginSchema,
+  StaffSignedInSchema,
+]);
 
 export const MeSchema = z.object({
   user_id: Uuid,
@@ -162,6 +179,8 @@ export type Me = z.infer<typeof MeSchema>;
 export type TokenPair = z.infer<typeof TokenPairSchema>;
 
 export type PendingStaffLogin = z.infer<typeof PendingStaffLoginSchema>;
+
+export type StaffLoginStart = z.infer<typeof StaffLoginStartSchema>;
 
 export type SessionTokens = z.infer<typeof SessionTokensSchema>;
 

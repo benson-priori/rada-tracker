@@ -1,7 +1,7 @@
 "use client";
 
 import { ApiError } from "@rada/api-client";
-import { normaliseKenyanPhone } from "@rada/contracts";
+import { normaliseKenyanPhone, OtpSentSchema } from "@rada/contracts";
 import { type FormEvent, useCallback, useState } from "react";
 import { z } from "zod";
 
@@ -15,6 +15,7 @@ function useLoginFlow(mode: "owner" | "office", complete: () => Promise<void>) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
+  const [shownCode, setShownCode] = useState<string | null>(null);
   const submit = useCallback(async () => {
     const client = browserClient("/api");
     if (stage === "identity") {
@@ -23,24 +24,20 @@ function useLoginFlow(mode: "owner" | "office", complete: () => Promise<void>) {
         if (!e164) {
           throw new ApiError(400, "phone_invalid");
         }
-        await client.request(
-          "/auth/otp/send",
-          z.object({
-            status: z.literal("sent_if_registered"),
-          }),
-          {
-            method: "POST",
-            body: {
-              phone: e164,
-            },
+        const sent = await client.request("/auth/otp/send", OtpSentSchema, {
+          method: "POST",
+          body: {
+            phone: e164,
           },
-        );
+        });
         setPhone(e164);
+        setShownCode(sent.code ?? null);
+        setCode(sent.code ?? "");
       } else {
-        await client.request(
+        const started = await client.request(
           "/auth/staff/login",
           z.object({
-            totp_required: z.literal(true),
+            totp_required: z.boolean(),
           }),
           {
             method: "POST",
@@ -51,6 +48,11 @@ function useLoginFlow(mode: "owner" | "office", complete: () => Promise<void>) {
           },
         );
         setPassword("");
+        if (!started.totp_required) {
+          await complete();
+
+          return;
+        }
       }
       setStage("code");
 
@@ -85,6 +87,7 @@ function useLoginFlow(mode: "owner" | "office", complete: () => Promise<void>) {
     setStage("identity");
     setPassword("");
     setCode("");
+    setShownCode(null);
     mutation.reset();
   };
 
@@ -98,6 +101,7 @@ function useLoginFlow(mode: "owner" | "office", complete: () => Promise<void>) {
     setPassword,
     code,
     setCode,
+    shownCode,
     mutation,
     restart,
   };
@@ -206,18 +210,21 @@ export function LoginCard({
                   </>
                 )
               ) : (
-                <label>
-                  Six digit code
-                  <input
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    pattern="[0-9]{6}"
-                    maxLength={6}
-                    required
-                    value={flow.code}
-                    onChange={(event) => flow.setCode(event.target.value.replace(/\D/g, ""))}
-                  />
-                </label>
+                <>
+                  {flow.shownCode ? <Notice>Your code: {flow.shownCode}</Notice> : null}
+                  <label>
+                    Six digit code
+                    <input
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      pattern="[0-9]{6}"
+                      maxLength={6}
+                      required
+                      value={flow.code}
+                      onChange={(event) => flow.setCode(event.target.value.replace(/\D/g, ""))}
+                    />
+                  </label>
+                </>
               )}
               {flow.mutation.error ? (
                 <Notice tone="error">{readableError(flow.mutation.error).message}</Notice>

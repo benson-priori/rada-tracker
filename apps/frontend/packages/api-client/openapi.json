@@ -1490,6 +1490,31 @@
         "title": "OtpSendIn",
         "type": "object"
       },
+      "OtpSentOut": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "pattern": "^\\d{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "status": {
+            "const": "sent_if_registered",
+            "default": "sent_if_registered",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "title": "OtpSentOut",
+        "type": "object"
+      },
       "OtpVerifyIn": {
         "additionalProperties": false,
         "properties": {
@@ -2293,6 +2318,64 @@
           "password"
         ],
         "title": "StaffLoginIn",
+        "type": "object"
+      },
+      "StaffSignedInOut": {
+        "additionalProperties": false,
+        "description": "A password-only staff user's sign-in: the session itself, with no TOTP step.",
+        "properties": {
+          "access_token": {
+            "title": "Access Token",
+            "type": "string"
+          },
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "web",
+              "mobile",
+              "staff"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "new_device": {
+            "title": "New Device",
+            "type": "boolean"
+          },
+          "refresh_token": {
+            "title": "Refresh Token",
+            "type": "string"
+          },
+          "session_id": {
+            "format": "uuid",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "token_type": {
+            "const": "Bearer",
+            "default": "Bearer",
+            "title": "Token Type",
+            "type": "string"
+          },
+          "totp_required": {
+            "const": false,
+            "default": false,
+            "title": "Totp Required",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "access_token",
+          "refresh_token",
+          "expires_in",
+          "session_id",
+          "kind",
+          "new_device"
+        ],
+        "title": "StaffSignedInOut",
         "type": "object"
       },
       "StaffTotpIn": {
@@ -4145,7 +4228,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AcceptedOut"
+                  "$ref": "#/components/schemas/OtpSentOut"
                 }
               }
             },
@@ -4342,7 +4425,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PendingLoginOut"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/PendingLoginOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/StaffSignedInOut"
+                    }
+                  ],
+                  "title": "Response Staff Login Auth Staff Login Post"
                 }
               }
             },

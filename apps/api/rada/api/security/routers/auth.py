@@ -6,11 +6,13 @@ from rada.api.security.models import (
     DeviceOut,
     DeviceRegisterIn,
     OtpSendIn,
+    OtpSentOut,
     OtpVerifyIn,
     PendingLoginOut,
     PinLockoutIn,
     RefreshIn,
     StaffLoginIn,
+    StaffSignedInOut,
     StaffTotpIn,
     StepUpIn,
     StepUpOut,
@@ -39,15 +41,19 @@ def _ua(request: Request) -> str:
 
 
 @router.post(
-    "/auth/otp/send", status_code=202, response_model=AcceptedOut, dependencies=[Depends(rate_limited("otp_send"))]
+    "/auth/otp/send",
+    status_code=202,
+    response_model=OtpSentOut,
+    response_model_exclude_none=True,
+    dependencies=[Depends(rate_limited("otp_send"))],
 )
-async def otp_send(body: OtpSendIn, request: Request, background: BackgroundTasks) -> AcceptedOut:
+async def otp_send(body: OtpSendIn, request: Request, background: BackgroundTasks) -> OtpSentOut:
     rt = runtime(request)
     await rt.limiter.enforce("otp_send", {"phone": body.phone}, dimensions=frozenset({"phone"}))
     result = await rt.identity.otp_send(body.phone, client_ip(request, rt.settings))
     if result.send is not None:
         background.add_task(result.send)
-    return AcceptedOut()
+    return OtpSentOut(code=result.code)
 
 
 @router.post("/auth/otp/verify", response_model=TokenPairOut, dependencies=[Depends(rate_limited("otp_verify"))])
@@ -67,13 +73,19 @@ async def otp_verify(body: OtpVerifyIn, request: Request) -> TokenPairOut:
     return _pair_out(pair)
 
 
-@router.post("/auth/staff/login", response_model=PendingLoginOut, dependencies=[Depends(rate_limited("login"))])
-async def staff_login(body: StaffLoginIn, request: Request) -> PendingLoginOut:
+@router.post(
+    "/auth/staff/login",
+    response_model=PendingLoginOut | StaffSignedInOut,
+    dependencies=[Depends(rate_limited("login"))],
+)
+async def staff_login(body: StaffLoginIn, request: Request) -> PendingLoginOut | StaffSignedInOut:
     rt = runtime(request)
     await rt.limiter.enforce("login", {"email": body.email}, dimensions=frozenset({"email"}))
     pending = await rt.identity.staff_login(
         body.email, body.password, ip=client_ip(request, rt.settings), user_agent=_ua(request)
     )
+    if isinstance(pending, TokenPair):
+        return StaffSignedInOut(**_pair_out(pending).model_dump())
     return PendingLoginOut(login_token=pending.login_token, expires_in=pending.expires_in)
 
 

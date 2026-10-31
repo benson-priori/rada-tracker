@@ -20,6 +20,36 @@ function nav(page: Page, name: string) {
     .getByRole("link", { name, exact: true });
 }
 
+test("a password-only office user signs in without the code step", async ({ page }) => {
+  const world = new GoalWorld();
+  world.passwordOnly = true;
+
+  await world.attach(page, "office", "/customers");
+  await page.getByLabel("Staff email").fill("office@example.invalid");
+  await page.getByLabel("Password").fill(randomUUID());
+  await page.getByRole("button", { name: "Continue →", exact: true }).click();
+
+  await expect(page.getByRole("button", { name: "Onboard customer", exact: true })).toBeVisible();
+  await expect(page.getByLabel("Six digit code")).toHaveCount(0);
+  expect(world.writes).toEqual(["office POST /auth/staff/login"]);
+  expect(world.unknown).toEqual([]);
+  expect(world.errors).toEqual([]);
+});
+
+test("an office user whose access token ran out stays signed in", async ({ page }) => {
+  const world = new GoalWorld();
+  world.signedIn.office = true;
+  world.accessExpired = true;
+
+  await world.attach(page, "office", "/customers");
+
+  await expect(page.getByRole("button", { name: "Onboard customer", exact: true })).toBeVisible();
+  await expect(page.getByLabel("Staff email")).toHaveCount(0);
+  expect(world.writes).toEqual(["office POST /auth/refresh"]);
+  expect(world.unknown).toEqual([]);
+  expect(world.errors).toEqual([]);
+});
+
 test("office onboards a fleet and assigns it a tracker; its owner links it, publishes two termini and sees the trips each way", async ({
   page,
 }, info) => {

@@ -88,6 +88,25 @@ function waitingFetch(_url, init) {
     }
   });
 }
+test("without a fetchImpl the client calls the global fetch unbound, as a browser requires", async (t) => {
+  const real = globalThis.fetch;
+  t.after(() => {
+    globalThis.fetch = real;
+  });
+  globalThis.fetch = function (input) {
+    if (this !== undefined && this !== globalThis) {
+      throw new TypeError("Failed to execute 'fetch' on 'Window': Illegal invocation");
+    }
+
+    return Promise.resolve(json({ url: String(input) }));
+  };
+  const http = new ApiClient({
+    baseUrl,
+  });
+  assert.deepEqual(await http.request("/auth/status", identity), {
+    url: `${baseUrl}/auth/status`,
+  });
+});
 test("API errors preserve the nested code, support reference and retry hint", async () => {
   const http = new ApiClient({
     baseUrl,

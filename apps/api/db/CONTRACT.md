@@ -464,6 +464,15 @@ minutes lock the account for 15 minutes. Returns the active `locked_until` or nu
 A pending login waiting for TOTP. `get` peeks, `consume` deletes; both return null when unknown or
 expired. Expired rows are deleted on the next `create` for the same user.
 
+#### `identity.staff_password_only(p_user uuid) returns boolean`
+True when an active staff user with a password signs in by password alone, so the app creates the
+session without the TOTP step. False for anything else.
+
+#### `identity.staff_password_only_set(p_actor uuid, p_user uuid, p_on boolean) returns void`
+Granted to no process role: only the host's admin connection (psql as postgres, by server root) calls it. `p_actor` needs
+`staff_manage`. Audited `identity.staff_password_only_set`; a change raises `staff_trust_reset` with
+`what = password_only`. `RD404 user_unknown`, `RD409 password_missing`. Office step-up still needs TOTP.
+
 #### `identity.staff_totp_get(p_user uuid) returns table(secret_enc bytea, last_counter bigint)`
 Zero rows when the user has no TOTP secret.
 

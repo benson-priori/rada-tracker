@@ -63,6 +63,7 @@ insert into expected(role, fn) values
     ('rada_api', 'identity.staff_login_pending_create(uuid,text,timestamp with time zone)'),
     ('rada_api', 'identity.staff_login_pending_get(text)'),
     ('rada_api', 'identity.staff_login_pending_consume(text)'),
+    ('rada_api', 'identity.staff_password_only(uuid)'),
     ('rada_api', 'identity.staff_totp_get(uuid)'),
     ('rada_api', 'identity.staff_totp_accept(uuid,bigint)'),
     ('rada_api', 'identity.staff_password_set(uuid,uuid,text,uuid)'),

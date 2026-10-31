@@ -63,7 +63,7 @@ class Settings(BaseSettings):
     totp_verifier: str = "rfc6238"
     breached_password_checker: str = "fake"
 
-    @field_validator("payment_sources", mode="before")
+    @field_validator("payment_sources", "otp_on_screen_phones", mode="before")
     @classmethod
     def _split_csv(cls, value: object) -> object:
         if isinstance(value, str):
@@ -102,6 +102,10 @@ class Settings(BaseSettings):
     canary_budget_seconds: float = 120.0
 
     otp_pepper: SecretStr | None = None
+    otp_on_screen_phones: Annotated[tuple[str, ...], NoDecode] = ()
+    """Owner phones whose sign-in code also comes back in the send reply, for numbers the SMS gateway refuses.
+    Anyone who types one of these numbers gets that owner's code, so list only the numbers that need it and
+    empty it once they have signed in."""
     totp_key: SecretStr | None = None
     sms_webhook_secret: SecretStr | None = None
     api_trusted_proxies: list[str] = Field(default_factory=lambda: ["127.0.0.1", "::1"])

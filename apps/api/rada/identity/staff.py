@@ -47,7 +47,7 @@ class Staff:
         self.breach = breach_checker
         self.sessions = sessions
 
-    async def login(self, email: str, password: str, *, ip: str, user_agent: str) -> PendingLogin:
+    async def login(self, email: str, password: str, *, ip: str, user_agent: str) -> PendingLogin | TokenPair:
         creds = await self.store.staff_password_verify_begin(email.strip().lower(), ip)
         ok, rehash = await passwords.verify_password_async(creds.password_hash if creds else None, password)
         if creds is None:
@@ -67,6 +67,10 @@ class Staff:
         # parameters are upgraded on the next explicit change instead (requests-to-db.md asks whether a
         # revocation-free rehash entry point is worth having).
         _ = rehash
+        if await self.store.staff_password_only(creds.user_id):
+            return await self.sessions.create(
+                creds.user_id, "staff", device_id=None, trusted=False, ip=ip, user_agent=user_agent
+            )
         token = new_token("lt")
         await self.store.staff_login_pending_create(
             creds.user_id, token_hash(token), now + timedelta(seconds=PENDING_LOGIN_SECONDS)
