@@ -258,6 +258,8 @@ fetch_release() {
   chown -R root:rada "$target"
   chmod -R o-rwx "$target"
   printf '%s\n' "$sha" > "$app/RELEASE"
+  # The venv install cannot see the marker above; the radactl units read this file instead.
+  printf 'RADA_RELEASE=%s\n' "$sha" > "$target/release.env"
   log "installed $sha into $target"
 }
 

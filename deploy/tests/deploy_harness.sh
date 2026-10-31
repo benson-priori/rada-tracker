@@ -172,6 +172,7 @@ check "hashed install only" "log_has '--require-hashes' && log_has '--no-index' 
 check "egress opened and closed" "log_order 'rada-egress open' 'rada-egress close'"
 check "unit files installed" "[ -f $RADA_SYSTEMD_DIR/rada-listener.service ] && [ -f $RADA_SYSTEMD_DIR/rada-backup.timer ]"
 check "RELEASE marker written" "[ -f $RADA_DEPLOY_BASE/releases/v1/apps/api/RELEASE ]"
+check "release.env names the same release" "grep -qx \"RADA_RELEASE=\$(cat $RADA_DEPLOY_BASE/releases/v1/apps/api/RELEASE)\" $RADA_DEPLOY_BASE/releases/v1/release.env"
 check "db init, lint and migrate read the release's db tree" "log_has 'radactl db init db_dir=$RADA_DEPLOY_BASE/releases/v1/apps/api/db' && log_has 'radactl db lint db_dir=$RADA_DEPLOY_BASE/releases/v1/apps/api/db' && log_has 'radactl db migrate db_dir=$RADA_DEPLOY_BASE/releases/v1/apps/api/db'"
 
 echo "scenario 2: second deploy fails readiness and falls back to v1"
