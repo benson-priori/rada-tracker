@@ -45,6 +45,15 @@ def test_workflow_has_no_carriage_returns():
     )
 
 
+def test_ci_shellchecks_every_deploy_script():
+    workflow = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    runs = re.findall(r"^\s*- run: shellcheck (.+)$", workflow, re.MULTILINE)
+    assert len(runs) == 1, "expected one shellcheck step in ci.yml"
+    checked = set(runs[0].split())
+    expected = {p.relative_to(REPO).as_posix() for p in [*SCRIPTS, FAKE_FRONTEND]}
+    assert not expected - checked, f"ci.yml's shellcheck step misses {sorted(expected - checked)}"
+
+
 def test_the_bash_we_found_is_not_the_wsl_stub(bash):
     r = subprocess.run(
         [bash, "-c", "echo ok; command -v tar sed awk >/dev/null && echo tools"], capture_output=True, text=True
