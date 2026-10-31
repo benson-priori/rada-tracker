@@ -96,7 +96,7 @@ function OwnerStep({
 
   return (
     <>
-      <fieldset>
+      <fieldset className="choice-group">
         <legend>Owner</legend>
         <label>
           <input
@@ -386,7 +386,9 @@ function Onboarded({
   return (
     <>
       <Notice>
-        <strong>{fleet.name}</strong> is set up with {owner.name ?? "its owner"} as owner.
+        <p>
+          <strong>{fleet.name}</strong> is set up with {owner.name ?? "its owner"} as owner.
+        </p>
       </Notice>
       <DetailList
         items={[
@@ -397,7 +399,7 @@ function Onboarded({
           { label: "Account reference", value: fleet.id },
         ]}
       />
-      <p>
+      <p className="muted">
         The owner signs in to Rada with a one-time code sent to {owner.phone ?? "their number"}.
         Next, stock and commission their tracker under Trackers.
       </p>

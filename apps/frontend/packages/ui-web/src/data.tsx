@@ -20,15 +20,26 @@ export interface Column<T> {
   cell: (row: T) => ReactNode;
 }
 
+const NO_ROWS = {
+  title: "Nothing here yet",
+  detail: "Records matching your selection will appear here.",
+};
+
 export function DataTable<T>({
   rows,
   columns,
   rowKey,
+  empty = NO_ROWS,
 }: {
   rows: readonly T[];
   columns: readonly Column<T>[];
   rowKey: (row: T) => string;
+  empty?: { title: string; detail: string };
 }) {
+  if (!rows.length) {
+    return <EmptyState title={empty.title} detail={empty.detail} />;
+  }
+
   return (
     <div className="table-scroll">
       <table className="rada-table">
@@ -146,25 +157,27 @@ export function Records<T>({
               : "Showing one page at a time"}
           </span>
         </div>
-        {toolbar}
-        {search ? (
-          <form className="search-form" onSubmit={submit}>
-            <input
-              aria-label={`Search ${title}`}
-              placeholder={title === "Tracker inventory" ? "IMEI prefix…" : "Search…"}
-              maxLength={searchMaxLength}
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-            />
-            <Button className="ghost" type="submit">
-              Search
+        <div className="panel-tools">
+          {toolbar}
+          {search ? (
+            <form className="search-form" onSubmit={submit}>
+              <input
+                aria-label={`Search ${title}`}
+                placeholder={title === "Tracker inventory" ? "IMEI prefix…" : "Search…"}
+                maxLength={searchMaxLength}
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+              />
+              <Button className="ghost" type="submit">
+                Search
+              </Button>
+            </form>
+          ) : (
+            <Button className="ghost" onClick={resource.reload}>
+              Refresh
             </Button>
-          </form>
-        ) : (
-          <Button className="ghost" onClick={resource.reload}>
-            Refresh
-          </Button>
-        )}
+          )}
+        </div>
       </div>
       {resource.loading ? (
         <div className="loading-area">
@@ -172,18 +185,13 @@ export function Records<T>({
         </div>
       ) : resource.error ? (
         <ErrorNotice error={resource.error} retry={resource.reload} />
-      ) : resource.data?.items.length ? (
-        <DataTable rows={resource.data.items} columns={columns} rowKey={rowKey} />
       ) : (
-        <EmptyState
-          title="Nothing here yet"
-          detail="Records matching your selection will appear here."
-        />
+        <DataTable rows={resource.data?.items ?? []} columns={columns} rowKey={rowKey} />
       )}
       <footer className="table-footer">
         <span>
           {resource.data?.bounded
-            ? `${resource.data.items.length} results shown`
+            ? `${resource.data.items.length} ${resource.data.items.length === 1 ? "result" : "results"} shown`
             : `Page ${cursors.length + 1}`}
         </span>
         <div>
@@ -216,11 +224,13 @@ export function Modal({
   children,
   onClose,
   closeDisabled = false,
+  wide = false,
 }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
   closeDisabled?: boolean;
+  wide?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -234,7 +244,7 @@ export function Modal({
   return (
     <dialog
       ref={ref}
-      className="rada-dialog"
+      className={wide ? "rada-dialog wide" : "rada-dialog"}
       aria-labelledby={titleId}
       onCancel={(event) => {
         event.preventDefault();
@@ -246,7 +256,7 @@ export function Modal({
       <header>
         <h2 id={titleId}>{title}</h2>
         <Button
-          className="ghost"
+          className="ghost rada-dialog-close"
           onClick={onClose}
           aria-label="Close dialog"
           disabled={closeDisabled}
@@ -254,7 +264,7 @@ export function Modal({
           ×
         </Button>
       </header>
-      {children}
+      <div className="rada-dialog-body">{children}</div>
     </dialog>
   );
 }

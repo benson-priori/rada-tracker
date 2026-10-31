@@ -3,7 +3,7 @@
 import { ApiError } from "@rada/api-client";
 import type { FleetOut } from "@rada/contracts";
 import { formatDate } from "@rada/format";
-import { Button, DetailList, Notice, Spinner, StatusPill } from "@rada/ui-web";
+import { Button, DetailList, Notice, Panel, Spinner, StatusPill } from "@rada/ui-web";
 import { ErrorNotice, Modal, StepUpForm, useMutation, useResource } from "@rada/ui-web/client";
 import { useCallback, useState } from "react";
 
@@ -100,49 +100,61 @@ function FleetStatus({
   const action = target === "suspended" ? "Suspend fleet" : "Reactivate fleet";
 
   return (
-    <section aria-label="Account status">
-      <h3>Account status</h3>
-      {!confirming ? (
-        <Button
-          className={target === "suspended" ? "danger" : "ghost"}
-          onClick={() => setConfirming(true)}
-        >
-          {action}
-        </Button>
-      ) : stepUpRequired ? (
-        <StepUpForm
-          verify={(code) => services.identity.stepUp("totp", code)}
-          onVerified={() => void apply()}
-          onCancel={cancel}
-        />
-      ) : (
-        <>
-          <Notice tone="warning">
-            {target === "suspended"
-              ? `Every member of ${fleet.name} is locked out and the fleet's work stops until it is reactivated. Members and vehicles are kept.`
-              : `Members of ${fleet.name} can sign in again and the fleet's work resumes.`}{" "}
-            This needs a fresh authenticator check and is written to the audit log.
-          </Notice>
-          {mutation.error ? (
-            <ErrorNotice
-              error={mutation.error}
-              retry={uncertain(mutation.error) ? onDone : undefined}
-            />
-          ) : null}
-          <div className="form-actions">
-            <Button className="ghost" disabled={mutation.pending} onClick={cancel}>
-              Cancel
-            </Button>
-            <Button
-              className={target === "suspended" ? "danger" : ""}
-              disabled={mutation.pending}
-              onClick={() => void apply()}
-            >
-              {mutation.pending ? "Saving…" : `Confirm: ${action.toLowerCase()}`}
-            </Button>
+    <Panel aria-label="Account status">
+      <div className="panel-section">
+        <div className="section-heading">
+          <div>
+            <h3>Account status</h3>
+            <p>
+              {target === "suspended"
+                ? "Members can sign in and the fleet's work runs."
+                : "Members are locked out until the fleet is reactivated."}
+            </p>
           </div>
-        </>
-      )}
-    </section>
+          {confirming ? null : (
+            <Button
+              className={target === "suspended" ? "danger compact" : "ghost compact"}
+              onClick={() => setConfirming(true)}
+            >
+              {action}
+            </Button>
+          )}
+        </div>
+        {!confirming ? null : stepUpRequired ? (
+          <StepUpForm
+            verify={(code) => services.identity.stepUp("totp", code)}
+            onVerified={() => void apply()}
+            onCancel={cancel}
+          />
+        ) : (
+          <>
+            <Notice tone="warning">
+              {target === "suspended"
+                ? `Every member of ${fleet.name} is locked out and the fleet's work stops until it is reactivated. Members and vehicles are kept.`
+                : `Members of ${fleet.name} can sign in again and the fleet's work resumes.`}{" "}
+              This needs a fresh authenticator check and is written to the audit log.
+            </Notice>
+            {mutation.error ? (
+              <ErrorNotice
+                error={mutation.error}
+                retry={uncertain(mutation.error) ? onDone : undefined}
+              />
+            ) : null}
+            <div className="form-actions">
+              <Button className="ghost" disabled={mutation.pending} onClick={cancel}>
+                Cancel
+              </Button>
+              <Button
+                className={target === "suspended" ? "danger" : ""}
+                disabled={mutation.pending}
+                onClick={() => void apply()}
+              >
+                {mutation.pending ? "Saving…" : `Confirm: ${action.toLowerCase()}`}
+              </Button>
+            </div>
+          </>
+        )}
+      </div>
+    </Panel>
   );
 }

@@ -106,7 +106,9 @@ export function FleetScreen({
               <dd>
                 {selected.device_since
                   ? `${formatDate(selected.device_since)} · ${formatTime(selected.device_since)}`
-                  : "No tracker linked"}
+                  : selected.current_imei
+                    ? "Not available"
+                    : "No tracker linked"}
               </dd>
             </div>
             <div>
@@ -400,7 +402,7 @@ export function TeamScreen({ services }: { services: OwnerServices }) {
             rowKey={(row) => row.id}
             columns={[
               { key: "phone", label: "Invited contact", cell: (row) => row.phone },
-              { key: "role", label: "Role", cell: (row) => row.role },
+              { key: "role", label: "Role", cell: (row) => <StatusPill status={row.role} /> },
               {
                 key: "scope",
                 label: "Vehicle access",

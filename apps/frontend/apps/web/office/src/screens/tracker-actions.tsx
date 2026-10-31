@@ -34,8 +34,18 @@ function Commission({ tracker, services, onDone }: ActionProps) {
   };
 
   return (
-    <section aria-label="Commissioning">
-      <h3>Commissioning</h3>
+    <section className="panel-section" aria-label="Commissioning">
+      <div className="section-heading">
+        <div>
+          <h4>Commissioning</h4>
+          <p>Record that the tracker passed its commissioning checks.</p>
+        </div>
+        {confirming ? null : (
+          <Button className="ghost compact" onClick={() => setConfirming(true)}>
+            Mark commissioned
+          </Button>
+        )}
+      </div>
       {confirming ? (
         <>
           <Notice>
@@ -66,11 +76,7 @@ function Commission({ tracker, services, onDone }: ActionProps) {
             </Button>
           </div>
         </>
-      ) : (
-        <Button className="ghost" onClick={() => setConfirming(true)}>
-          Mark commissioned
-        </Button>
-      )}
+      ) : null}
     </section>
   );
 }
@@ -108,16 +114,23 @@ function AssignToFleet({ tracker, services, onDone }: ActionProps) {
   };
 
   return (
-    <section aria-label="Fleet">
-      <h3>Fleet</h3>
-      {!open ? (
-        <Button className="ghost" onClick={() => setOpen(true)}>
-          Assign to a fleet
-        </Button>
-      ) : (
+    <section className="panel-section" aria-label="Fleet">
+      <div className="section-heading">
+        <div>
+          <h4>Fleet</h4>
+          <p>Move the tracker from stock into a customer&apos;s fleet.</p>
+        </div>
+        {open ? null : (
+          <Button className="ghost compact" onClick={() => setOpen(true)}>
+            Assign to a fleet
+          </Button>
+        )}
+      </div>
+      {open ? (
         <>
           <form
             role="search"
+            className="field-row"
             onSubmit={(event) => {
               event.preventDefault();
               setTenantId("");
@@ -180,7 +193,7 @@ function AssignToFleet({ tracker, services, onDone }: ActionProps) {
             </Button>
           </div>
         </>
-      )}
+      ) : null}
     </section>
   );
 }
@@ -210,13 +223,19 @@ function QuarantineClear({ tracker, services, onDone }: ActionProps) {
   };
 
   return (
-    <section aria-label="Quarantine">
-      <h3>Quarantine</h3>
-      {!confirming ? (
-        <Button className="ghost" onClick={() => setConfirming(true)}>
-          Clear quarantine
-        </Button>
-      ) : stepUpRequired ? (
+    <section className="panel-section" aria-label="Quarantine">
+      <div className="section-heading">
+        <div>
+          <h4>Quarantine</h4>
+          <p>Positions from this tracker are not trusted until the quarantine is cleared.</p>
+        </div>
+        {confirming ? null : (
+          <Button className="ghost compact" onClick={() => setConfirming(true)}>
+            Clear quarantine
+          </Button>
+        )}
+      </div>
+      {!confirming ? null : stepUpRequired ? (
         <StepUpForm
           verify={(code) => services.identity.stepUp("totp", code)}
           onVerified={() => void clear()}
@@ -224,15 +243,21 @@ function QuarantineClear({ tracker, services, onDone }: ActionProps) {
         />
       ) : (
         <>
-          <fieldset disabled={mutation.pending}>
+          <fieldset className="choice-group" disabled={mutation.pending}>
             <legend>Inventory SIM after clearing</legend>
             <label>
-              <input type="radio" checked={!accept} onChange={() => setAccept(false)} />
+              <input
+                type="radio"
+                name="quarantine-sim"
+                checked={!accept}
+                onChange={() => setAccept(false)}
+              />
               Keep the inventory SIM ({tracker.sim_iccid ?? "none recorded"})
             </label>
             <label>
               <input
                 type="radio"
+                name="quarantine-sim"
                 checked={accept && canAccept}
                 disabled={!canAccept}
                 onChange={() => setAccept(true)}

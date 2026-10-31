@@ -160,7 +160,12 @@ function ZoneForm({
   const invalid = (key: string) => tried && problems.includes(key);
 
   return (
-    <form noValidate onSubmit={(event) => void submit(event)} aria-label="Zone">
+    <form
+      className="panel-body stack"
+      noValidate
+      onSubmit={(event) => void submit(event)}
+      aria-label="Zone"
+    >
       <h3>{id ? "Edit zone" : "New zone"}</h3>
       <label>
         Name
@@ -204,7 +209,7 @@ function ZoneForm({
           onChange={(event) => field("radius")(event.target.value)}
         />
       </label>
-      <label className="check-row">
+      <label>
         <input
           type="checkbox"
           checked={value.main}
@@ -212,7 +217,7 @@ function ZoneForm({
         />
         Terminus
       </label>
-      <small>A trip is complete when the vehicle arrives at any terminus.</small>
+      <small className="muted">A trip is complete when the vehicle arrives at any terminus.</small>
       {tried && problems.length ? (
         <Notice tone="error">
           {problems.map((key) => FIELD_HELP[key] ?? `Check ${key}.`).join(" ")}
@@ -464,7 +469,7 @@ export function ZonesScreen({
                 onClose={() => setForm(null)}
               />
             ) : (
-              <div className="stack">
+              <div className="panel-body stack">
                 <p>
                   The draft has {draftSet.zones} zones. Changes stay in the draft until you publish
                   them.

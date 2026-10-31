@@ -6,7 +6,7 @@ import {
   VehicleCreateInSchema,
   type VehicleOut,
 } from "@rada/contracts";
-import { Button, Notice } from "@rada/ui-web";
+import { Button, Notice, Panel } from "@rada/ui-web";
 import { ErrorNotice, Modal, useMutation } from "@rada/ui-web/client";
 import { type FormEvent, useCallback, useMemo, useState } from "react";
 
@@ -132,61 +132,74 @@ export function TrackerLink({
   };
 
   return (
-    <section aria-label="Tracker">
-      <h3>Tracker</h3>
-      {stepUpRequired(mutation.error) ? (
-        <SmsStepUp services={services} onVerified={() => void run()} onCancel={cancel} />
-      ) : confirming ? (
-        <>
-          <Notice tone="warning">
-            {confirming === "unlink"
-              ? `From now ${vehicle.plate} is not tracked: it leaves the live map and records no trips until a tracker is linked.`
-              : current
-                ? `From now tracker ${typed} replaces ${current} on ${vehicle.plate}.`
-                : `From now tracker ${typed} tracks ${vehicle.plate}.`}{" "}
-            You may be asked for a code we text to your phone.
-          </Notice>
-          {mutation.error ? <ErrorNotice error={mutation.error} /> : null}
-          <div className="form-actions">
-            <Button className="ghost" disabled={mutation.pending} onClick={cancel}>
-              Cancel
-            </Button>
-            <Button disabled={mutation.pending} onClick={() => void run()}>
-              {mutation.pending
-                ? "Saving…"
-                : confirming === "unlink"
-                  ? "Confirm unlink"
-                  : current
-                    ? "Confirm replace"
-                    : "Confirm link"}
-            </Button>
+    <Panel aria-label="Tracker">
+      <div className="panel-section">
+        <div className="section-heading">
+          <div>
+            <h3>Tracker</h3>
+            <p>
+              {current
+                ? "Replace or unlink the tracker on this vehicle."
+                : "Link the tracker fitted to this vehicle."}
+            </p>
           </div>
-        </>
-      ) : (
-        <form noValidate onSubmit={review}>
-          <label>
-            {current ? "IMEI of the replacement tracker" : "Tracker IMEI"}
-            <small>The 15 digits on the tracker&apos;s label.</small>
-            <input
-              inputMode="numeric"
-              autoComplete="off"
-              maxLength={19}
-              value={imei}
-              aria-invalid={tried && !valid}
-              onChange={(event) => setImei(event.target.value)}
-            />
-          </label>
-          {tried && !valid ? <Notice tone="error">Enter the 15 digits of the IMEI.</Notice> : null}
-          <div className="form-actions">
-            {current ? (
-              <Button className="ghost" onClick={() => setConfirming("unlink")}>
-                Unlink tracker
+        </div>
+        {stepUpRequired(mutation.error) ? (
+          <SmsStepUp services={services} onVerified={() => void run()} onCancel={cancel} />
+        ) : confirming ? (
+          <>
+            <Notice tone="warning">
+              {confirming === "unlink"
+                ? `From now ${vehicle.plate} is not tracked: it leaves the live map and records no trips until a tracker is linked.`
+                : current
+                  ? `From now tracker ${typed} replaces ${current} on ${vehicle.plate}.`
+                  : `From now tracker ${typed} tracks ${vehicle.plate}.`}{" "}
+              You may be asked for a code we text to your phone.
+            </Notice>
+            {mutation.error ? <ErrorNotice error={mutation.error} /> : null}
+            <div className="form-actions">
+              <Button className="ghost" disabled={mutation.pending} onClick={cancel}>
+                Cancel
               </Button>
+              <Button disabled={mutation.pending} onClick={() => void run()}>
+                {mutation.pending
+                  ? "Saving…"
+                  : confirming === "unlink"
+                    ? "Confirm unlink"
+                    : current
+                      ? "Confirm replace"
+                      : "Confirm link"}
+              </Button>
+            </div>
+          </>
+        ) : (
+          <form className="stack" noValidate onSubmit={review}>
+            <label>
+              {current ? "IMEI of the replacement tracker" : "Tracker IMEI"}
+              <small>The 15 digits on the tracker&apos;s label.</small>
+              <input
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={19}
+                value={imei}
+                aria-invalid={tried && !valid}
+                onChange={(event) => setImei(event.target.value)}
+              />
+            </label>
+            {tried && !valid ? (
+              <Notice tone="error">Enter the 15 digits of the IMEI.</Notice>
             ) : null}
-            <Button type="submit">{current ? "Replace tracker" : "Link tracker"}</Button>
-          </div>
-        </form>
-      )}
-    </section>
+            <div className="form-actions">
+              {current ? (
+                <Button className="ghost" onClick={() => setConfirming("unlink")}>
+                  Unlink tracker
+                </Button>
+              ) : null}
+              <Button type="submit">{current ? "Replace tracker" : "Link tracker"}</Button>
+            </div>
+          </form>
+        )}
+      </div>
+    </Panel>
   );
 }

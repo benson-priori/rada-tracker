@@ -5,7 +5,7 @@ import type { HesabuRowOut, ListParams, Me, PaymentOut } from "@rada/contracts";
 import { formatMoney, formatTime, parseMoney } from "@rada/format";
 import type { AssignPayment, RecordCash } from "@rada/payments";
 import { tripCovering, tripEnd } from "@rada/trips";
-import { Button, Notice, PageTitle, Panel, Spinner } from "@rada/ui-web";
+import { Button, Notice, PageTitle, Spinner } from "@rada/ui-web";
 import { ErrorNotice, Modal, Records, useMutation, useResource } from "@rada/ui-web/client";
 import { type FormEvent, useCallback, useEffect, useState } from "react";
 
@@ -92,7 +92,9 @@ function CashEntry({
         </Notice>
       ) : null}
       {current.loading ? (
-        <Spinner />
+        <div className="loading-area">
+          <Spinner />
+        </div>
       ) : current.error ? (
         <ErrorNotice error={current.error} retry={current.reload} />
       ) : (
@@ -215,7 +217,7 @@ function AssignToTrip({
   };
 
   return (
-    <Modal title={`Assign ${payment.trans_id} to a trip`} onClose={close}>
+    <Modal title={`Assign ${payment.trans_id} to a trip`} onClose={close} wide>
       {confirmDiscard ? (
         <Notice>
           <p>Discard this assignment? The payment stays unmatched.</p>
@@ -399,12 +401,10 @@ export default function Money({ services, actor }: { services: OwnerServices; ac
             : []),
         ]}
       />
-      <Panel>
-        <Notice>
-          Expected takings are an estimate. Review cash and unmatched payments before following up
-          on a shortfall.
-        </Notice>
-      </Panel>
+      <Notice>
+        Expected takings are an estimate. Review cash and unmatched payments before following up on
+        a shortfall.
+      </Notice>
       {actor.permissions.includes("payments_assign") ? (
         <Records
           title="Unmatched M-Pesa payments"

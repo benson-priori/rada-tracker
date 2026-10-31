@@ -114,7 +114,7 @@ export function NativePagedList<T>({
           />
           <Text style={styles.page}>
             {query.data?.bounded
-              ? `${query.data.items.length} results shown`
+              ? `${query.data.items.length} ${query.data.items.length === 1 ? "result" : "results"} shown`
               : `Page ${history.length + 1}`}
           </Text>
           <NativeButton

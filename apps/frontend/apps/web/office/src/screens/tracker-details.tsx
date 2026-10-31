@@ -41,7 +41,7 @@ export function TrackerDetails({
   }, [initial.imei, onChanged, services]);
 
   return (
-    <Modal title={`Tracker ${tracker.imei}`} onClose={onClose}>
+    <Modal title={`Tracker ${tracker.imei}`} onClose={onClose} wide>
       {refreshError ? <ErrorNotice error={refreshError} retry={() => void refresh()} /> : null}
       <DetailList
         items={[
@@ -97,11 +97,17 @@ export function TrackerDetails({
           </div>
         </div>
         {commands.loading ? (
-          <Spinner label="Loading command history" />
+          <div className="loading-area">
+            <Spinner label="Loading command history" />
+          </div>
         ) : commands.error ? (
           <ErrorNotice error={commands.error} retry={commands.reload} />
         ) : (
           <DataTable
+            empty={{
+              title: "No commands yet",
+              detail: "Commands sent to this tracker will appear here.",
+            }}
             rows={commands.data?.items ?? []}
             rowKey={(row) => String(row.id)}
             columns={[

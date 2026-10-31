@@ -49,7 +49,7 @@ export default function Reports({
               aria-pressed={days === value}
               onClick={() => setDays(value)}
             >
-              {value} days
+              {value === 1 ? "1 day" : `${value} days`}
             </button>
           ))}
         </div>
@@ -70,7 +70,9 @@ export default function Reports({
         <div className="panel-heading">
           <div>
             <h2>M-Pesa collected each day</h2>
-            <span>Selected period · up to {days} operating days</span>
+            <span>
+              Selected period · up to {days === 1 ? "1 operating day" : `${days} operating days`}
+            </span>
           </div>
         </div>
         {resource.error ? (

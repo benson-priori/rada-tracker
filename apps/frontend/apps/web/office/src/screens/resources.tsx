@@ -59,15 +59,22 @@ export function Overview({ services }: { services: OfficeServices }) {
             <a href="/customers">All customers →</a>
           </div>
           {customers.loading ? (
-            <Spinner />
+            <div className="loading-area">
+              <Spinner />
+            </div>
           ) : customers.error ? (
             <ErrorNotice error={customers.error} retry={customers.reload} />
+          ) : !customers.data?.items.length ? (
+            <EmptyState
+              title="No customers yet"
+              detail="Customers appear here once they are onboarded."
+            />
           ) : (
-            customers.data?.items.map((customer) => (
+            customers.data.items.map((customer) => (
               <article className="alert-row" key={customer.id}>
                 <div>
                   <h3>{customer.name}</h3>
-                  <p>{customer.kind}</p>
+                  <p>{fleetKindLabel(customer.kind)}</p>
                   <StatusPill status={customer.status} />
                 </div>
               </article>
@@ -80,7 +87,9 @@ export function Overview({ services }: { services: OfficeServices }) {
             <a href="/devices">Open inventory →</a>
           </div>
           {trackers.loading ? (
-            <Spinner />
+            <div className="loading-area">
+              <Spinner />
+            </div>
           ) : trackers.error ? (
             <ErrorNotice error={trackers.error} retry={trackers.reload} />
           ) : trackers.data?.items.length ? (
@@ -270,7 +279,9 @@ export function Devices({ services, actor }: { services: OfficeServices; actor: 
             </Button>
           </div>
           {refused.loading ? (
-            <Spinner />
+            <div className="loading-area">
+              <Spinner />
+            </div>
           ) : refused.error ? (
             <ErrorNotice error={refused.error} retry={refused.reload} />
           ) : (
@@ -486,7 +497,11 @@ function UserDirectory({
               </button>
             ),
           },
-          { key: "role", label: "Role", cell: (row) => row.role ?? row.kind },
+          {
+            key: "role",
+            label: "Role",
+            cell: (row) => <StatusPill status={row.role ?? row.kind} />,
+          },
           {
             key: "contact",
             label: "Contact",
@@ -505,7 +520,10 @@ function UserDirectory({
           <DetailList
             items={[
               { label: "Account type", value: selected.kind.replaceAll("_", " ") },
-              { label: "Role", value: selected.role },
+              {
+                label: "Role",
+                value: selected.role ? <StatusPill status={selected.role} /> : null,
+              },
               { label: "Phone", value: selected.phone },
               { label: "Email", value: selected.email },
               { label: "Password", value: selected.has_password ? "Configured" : "Not configured" },

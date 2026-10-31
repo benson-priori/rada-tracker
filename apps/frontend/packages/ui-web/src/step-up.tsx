@@ -39,7 +39,7 @@ export function StepUpForm({
   };
 
   return (
-    <form noValidate onSubmit={(event) => void submit(event)}>
+    <form className="stack" noValidate onSubmit={(event) => void submit(event)}>
       <Notice tone="warning">
         {channel === "sms"
           ? "This action needs a fresh check. Enter the 6-digit code we texted to your phone."
