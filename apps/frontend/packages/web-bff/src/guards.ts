@@ -62,16 +62,48 @@ export function clientHeaders(
   };
 }
 
-export function requireSameOrigin(request: Request, expectedOrigin: string): void {
-  if (
-    request.headers.get("origin") !== expectedOrigin ||
-    request.headers.get("x-rada-client") !== "web"
+const FETCH_SITES = new Set(["cross-site", "same-origin", "same-site", "none"]);
+
+export type OriginCheck = "origin" | "client_header" | "fetch_site";
+
+export class OriginRejected extends ApiError {
+  readonly logDetail: Record<string, string>;
+
+  constructor(
+    check: OriginCheck,
+    origin: string | null,
+    expectedOrigin: string,
+    fetchSite: string | null,
   ) {
-    throw new ApiError(403, "origin_rejected");
+    super(403, "origin_rejected");
+    this.logDetail = {
+      check,
+      origin_seen:
+        origin === expectedOrigin
+          ? "expected"
+          : origin === null
+            ? "absent"
+            : origin === "null"
+              ? "null"
+              : "other",
+      fetch_site: fetchSite === null ? "absent" : FETCH_SITES.has(fetchSite) ? fetchSite : "other",
+    };
   }
+}
+
+export function requireSameOrigin(request: Request, expectedOrigin: string): void {
+  const origin = request.headers.get("origin");
   const site = request.headers.get("sec-fetch-site");
-  if (site && site !== "same-origin") {
-    throw new ApiError(403, "origin_rejected");
+  const check: OriginCheck | null =
+    origin !== expectedOrigin
+      ? "origin"
+      : request.headers.get("x-rada-client") !== "web"
+        ? "client_header"
+        : site && site !== "same-origin"
+          ? "fetch_site"
+          : null;
+  if (check) {
+    throw new OriginRejected(check, origin, expectedOrigin, site);
   }
 }
 

@@ -7,8 +7,14 @@ const { ApiClient, ApiError } = await load("client");
 const { SessionManager } = await load("session");
 const { formatMoney, operatingDay, parseMoney } = await load("format");
 const { imageMime, MAX_IMAGE_BYTES } = await load("images");
-const { clientHeaders, clientIpSignature, isLoopbackApi, requireSameOrigin, readJsonBody } =
-  await load("guards");
+const {
+  clientHeaders,
+  clientIpSignature,
+  isLoopbackApi,
+  OriginRejected,
+  requireSameOrigin,
+  readJsonBody,
+} = await load("guards");
 const { tripCovering } = await load("tripCover");
 const { tripEnd } = await load("tripJourney");
 const { contentSecurityPolicy, mapStyleOrigin, DEFAULT_MAP_STYLE_URL } = await load("csp");
@@ -666,23 +672,41 @@ test("BFF mutations require an exact origin and the browser client header", () =
       origin,
     ),
   );
-  for (const headers of [
-    {
-      origin: "https://evil.example",
-      "x-rada-client": "web",
-    },
-    {
-      origin,
-    },
-    {
-      origin,
-      "x-rada-client": "web",
-      "sec-fetch-site": "cross-site",
-    },
+  for (const [headers, detail] of [
+    [
+      { origin: "https://evil.example", "x-rada-client": "web" },
+      { check: "origin", origin_seen: "other", fetch_site: "absent" },
+    ],
+    [{ "x-rada-client": "web" }, { check: "origin", origin_seen: "absent", fetch_site: "absent" }],
+    [
+      { origin: "null", "x-rada-client": "web", "sec-fetch-site": "cross-site" },
+      { check: "origin", origin_seen: "null", fetch_site: "cross-site" },
+    ],
+    [{ origin }, { check: "client_header", origin_seen: "expected", fetch_site: "absent" }],
+    [
+      { origin, "x-rada-client": "web", "sec-fetch-site": "cross-site" },
+      { check: "fetch_site", origin_seen: "expected", fetch_site: "cross-site" },
+    ],
+    [
+      { origin, "x-rada-client": "web", "sec-fetch-site": "same-site" },
+      { check: "fetch_site", origin_seen: "expected", fetch_site: "same-site" },
+    ],
+    [
+      { origin, "x-rada-client": "web", "sec-fetch-site": "evil.example/<script>" },
+      { check: "fetch_site", origin_seen: "expected", fetch_site: "other" },
+    ],
   ]) {
     assert.throws(
       () => requireSameOrigin(request(headers), origin),
-      (error) => error.status === 403,
+      (error) => {
+        assert.ok(error instanceof OriginRejected);
+        assert.ok(error instanceof ApiError);
+        assert.equal(error.status, 403);
+        assert.equal(error.code, "origin_rejected");
+        assert.deepEqual(error.logDetail, detail);
+
+        return true;
+      },
     );
   }
 });

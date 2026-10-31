@@ -20,7 +20,7 @@ import { cookies } from "next/headers";
 import { z } from "zod";
 
 import { serverConfig } from "./config";
-import { clientHeaders, readJsonBody, requireSameOrigin } from "./guards";
+import { clientHeaders, OriginRejected, readJsonBody, requireSameOrigin } from "./guards";
 type PortalKind = "owner" | "office";
 interface WebSession {
   tokens?: SessionTokens;
@@ -165,6 +165,7 @@ async function respond(
         group,
         status: apiError.status,
         code: apiError.code,
+        ...(apiError instanceof OriginRejected ? apiError.logDetail : {}),
         duration_ms: Date.now() - started,
       }),
     );
