@@ -9,7 +9,7 @@ export {
   zoneFeatures,
   zoneRing,
 } from "./map-data";
-export { scopedPath } from "./navigation";
+export { isWorkspaceSection, scopedPath } from "./navigation";
 
 export function Button({
   className = "",
