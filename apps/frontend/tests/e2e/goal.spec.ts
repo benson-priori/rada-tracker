@@ -156,6 +156,7 @@ test("office onboards a fleet and assigns it a tracker; its owner links it, publ
     `office POST /staff/devices/${IMEI}/commissioned`,
     `office POST /staff/devices/${IMEI}/assign`,
     "owner POST /auth/otp/send",
+    "owner POST /auth/otp/send",
     "owner POST /auth/otp/verify",
     "owner POST /fleet/vehicles",
     tracked,
