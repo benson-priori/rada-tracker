@@ -104,16 +104,9 @@ OTHER_SHA=2222222222222222222222222222222222222222
 TOKEN="harness-$(hex32)"
 STYLE=https://tiles.example/styles/harness
 FRONT="$WORK/frontend"
-for app in owner office; do
-  mkdir -p "$FRONT/apps/web/$app/.next/standalone/apps/web/$app" "$FRONT/apps/web/$app/.next/static/chunks"
-  echo "// $app" > "$FRONT/apps/web/$app/.next/standalone/apps/web/$app/server.js"
-  echo "NEXT_PUBLIC_HARNESS=1" > "$FRONT/apps/web/$app/.next/standalone/apps/web/$app/.env.production"
-  echo "// chunk" > "$FRONT/apps/web/$app/.next/static/chunks/main.js"
-done
-mkdir -p "$FRONT/apps/web/owner/public"; echo "// worker" > "$FRONT/apps/web/owner/public/maplibre-gl-worker.mjs"
-LOCKED="$FRONT/apps/web/owner/.next/standalone/apps/web/owner/locked"
-mkdir -p "$LOCKED"; echo "// locked" > "$LOCKED/only-owner.js"
-"$REAL_CHMOD" 0600 "$LOCKED/only-owner.js"; "$REAL_CHMOD" 0700 "$LOCKED"
+# shellcheck source=deploy/tests/fake_frontend.sh
+. "$HERE/fake_frontend.sh"
+fake_frontend "$FRONT"
 (cd "$FRONT" && bash "$HERE/../pack-web.sh" "$WEB_SHA" "$WORK/artefact" && bash "$HERE/../pack-web.sh" "$OTHER_SHA" "$WORK/other") > /dev/null
 ART="$WORK/artefact/rada-web-$WEB_SHA.tar.gz"
 ART_ROOT_MODE="$(tar -tvzf "$ART" | awk 'NR == 1 {mode = $1} END {print mode}')"

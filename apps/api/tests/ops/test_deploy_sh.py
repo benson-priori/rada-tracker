@@ -8,6 +8,8 @@ import pytest
 from tests.ops.conftest import REPO
 
 HARNESS = REPO / "deploy" / "tests" / "deploy_harness.sh"
+WEB_MODES_ROOT = REPO / "deploy" / "tests" / "web_modes_root.sh"
+FAKE_FRONTEND = REPO / "deploy" / "tests" / "fake_frontend.sh"
 DEPLOY_SCRIPTS = (
     "deploy.sh",
     "bootstrap-droplet.sh",
@@ -18,10 +20,10 @@ DEPLOY_SCRIPTS = (
     "nginx-rada.sh",
     "smoke-web.sh",
 )
-SCRIPTS = [*(REPO / "deploy" / n for n in DEPLOY_SCRIPTS), HARNESS]
+SCRIPTS = [*(REPO / "deploy" / n for n in DEPLOY_SCRIPTS), HARNESS, WEB_MODES_ROOT]
 
 
-@pytest.mark.parametrize("script", SCRIPTS, ids=lambda p: p.name)
+@pytest.mark.parametrize("script", [*SCRIPTS, FAKE_FRONTEND], ids=lambda p: p.name)
 def test_deploy_scripts_parse(bash, script):
     r = subprocess.run([bash, "-n", str(script)], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
