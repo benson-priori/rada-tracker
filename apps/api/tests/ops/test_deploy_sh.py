@@ -200,9 +200,38 @@ def test_every_deploy_checks_the_env_file_before_it_migrates():
     assert body.index('check_env "$target"') < body.index('migrate "$target"')
 
 
-def test_deploy_sh_never_pipes_into_grep_q():
+@pytest.mark.parametrize("script", SCRIPTS, ids=lambda p: p.name)
+def test_deploy_scripts_never_pipe_into_grep_q(script):
     """Under pipefail, `cmd | grep -q` fails whenever grep quits at the first match before cmd has written all its
     output: cmd dies of SIGPIPE (141) and the pipeline reads as no match. awk reads to the end."""
-    text = DEPLOY_SH.read_text(encoding="utf-8")
+    text = script.read_text(encoding="utf-8")
     assert "set -euo pipefail" in text
-    assert re.findall(r"\|\s*grep\s+-\w*q", text) == []
+    assert re.findall(r"\|\s*grep(?:\s+-\w+)*\s+(?:-\w*q\w*|--quiet|--silent)\b", text) == []
+
+
+HAS_WORD = """set -euo pipefail
+eval "$(sed -n '/^has_word() {/p' "$1")"
+printf '%s\\n' "$3" | has_word "$2" && echo found || echo absent
+"""
+
+
+@pytest.mark.parametrize(
+    ("word", "output", "expected"),
+    [
+        ("nftset", "Compile time options: IPv6 GNU-getopt ipset nftset auth DNSSEC", "found"),
+        ("nftset", "Compile time options: IPv6 GNU-getopt no-ipset no-nftset auth DNSSEC", "absent"),
+        ("nftset", "", "absent"),
+    ],
+)
+def test_bootstrap_matches_dnsmasq_options_as_whole_words(bash, word, output, expected):
+    """dnsmasq lists a missing compile option as `no-<name>`, so a substring match passes a build without nftset."""
+    script = REPO / "deploy" / "bootstrap-droplet.sh"
+    r = subprocess.run(
+        [bash, "-c", HAS_WORD, "has_word", str(script), word, output], capture_output=True, text=True, timeout=30
+    )
+    assert r.stdout.strip() == expected, r.stdout + r.stderr
+
+
+def test_bootstrap_checks_dnsmasq_with_has_word():
+    text = (REPO / "deploy" / "bootstrap-droplet.sh").read_text(encoding="utf-8")
+    assert "dnsmasq --version | has_word nftset || die" in text
