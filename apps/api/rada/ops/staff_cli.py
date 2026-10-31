@@ -64,9 +64,9 @@ REFUSALS = {
 }
 
 
-def refusal(e: RadaError) -> str:
+def refusal(e: RadaError, refusals: dict[str, str] = REFUSALS) -> str:
     code = error_code(e)
-    return f"{REFUSALS.get(code, 'refused')} ({code})"
+    return f"{refusals.get(code, 'refused')} ({code})"
 
 
 def actor_id(value: str) -> UUID:
@@ -150,10 +150,21 @@ async def disable(args: argparse.Namespace, db: Db, s: Settings) -> int:
     return 0
 
 
-def run(fn: Callable[[argparse.Namespace, Db, Settings], Awaitable[int]]) -> Callable[[argparse.Namespace], int]:
+def run(
+    fn: Callable[[argparse.Namespace, Db, Settings], Awaitable[int]],
+    refusals: dict[str, str] = REFUSALS,
+    worker: bool = False,
+) -> Callable[[argparse.Namespace], int]:
+    """Runs `fn` on one connection as rada_api, or as rada_worker for the system's own jobs."""
+
     async def connected(args: argparse.Namespace) -> int:
         s = settings()
-        db = await Db.connect(s.db_api_dsn, min_size=1, max_size=1, statement_timeout_ms=s.db_api_statement_timeout_ms)
+        dsn, timeout = (
+            (s.db_worker_dsn, s.db_worker_statement_timeout_ms)
+            if worker
+            else (s.db_api_dsn, s.db_api_statement_timeout_ms)
+        )
+        db = await Db.connect(dsn, min_size=1, max_size=1, statement_timeout_ms=timeout)
         try:
             return await fn(args, db, s)
         finally:
@@ -163,7 +174,7 @@ def run(fn: Callable[[argparse.Namespace, Db, Settings], Awaitable[int]]) -> Cal
         try:
             return asyncio.run(connected(args))
         except RadaError as e:
-            print(f"error: {refusal(e)}", file=sys.stderr)
+            print(f"error: {refusal(e, refusals)}", file=sys.stderr)
             return 1
         except AdapterConfigError as e:
             print(f"error: {e}", file=sys.stderr)

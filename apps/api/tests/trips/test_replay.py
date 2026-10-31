@@ -8,7 +8,7 @@ import itertools
 import json
 import os
 import re
-from collections import Counter, defaultdict
+from collections import defaultdict
 from datetime import datetime
 from functools import cache
 from pathlib import Path
@@ -16,11 +16,11 @@ from typing import NamedTuple
 
 import pytest
 
-from rada.core.geo import distance_m
+from rada.trips.dwell import dwell_zones
 from rada.trips.engine import run
 from rada.trips.events import CloseReason
 from rada.trips.positions import Position
-from rada.trips.zones import Zone, ZoneSet
+from rada.trips.zones import ZoneSet
 
 RECORDS = os.environ.get("RADA_REPLAY_RECORDS")
 pytestmark = pytest.mark.skipif(not RECORDS or not Path(RECORDS).is_file(), reason="RADA_REPLAY_RECORDS not set")
@@ -72,24 +72,6 @@ def vehicles() -> dict[str, list[tuple[datetime, Position]]]:
 
 def by_time(recs: list[tuple[datetime, Position]]) -> list[Position]:
     return sorted((p for _, p in recs), key=lambda p: (p.time, p.seq))
-
-
-def dwell_zones(ps: list[Position], k: int = 6) -> ZoneSet:
-    dwell, pts = Counter(), defaultdict(list)
-    for a, b in itertools.pairwise(ps):
-        if a.speed == 0 and a.sats >= 4 and a.has_fix:
-            cell = (round(a.lat * 1e6) // 2000, round(a.lon * 1e6) // 2000)
-            dwell[cell] += min((b.time - a.time).total_seconds(), 300)
-            pts[cell].append((a.lat, a.lon))
-    chosen: list[tuple[float, float]] = []
-    for cell, _ in dwell.most_common():
-        lat = sum(x for x, _ in pts[cell]) / len(pts[cell])
-        lon = sum(y for _, y in pts[cell]) / len(pts[cell])
-        if all(distance_m(lat, lon, a, b) > 1500 for a, b in chosen):
-            chosen.append((lat, lon))
-        if len(chosen) == k:
-            break
-    return ZoneSet(1, tuple(Zone(f"Z{i + 1}", lat, lon, 150, i == 0) for i, (lat, lon) in enumerate(chosen)))
 
 
 def in_batches(ps: list[Position], zones: ZoneSet, size: int) -> tuple[list[dict], dict[str, dict]]:

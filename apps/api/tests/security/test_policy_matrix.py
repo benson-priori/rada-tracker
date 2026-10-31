@@ -48,6 +48,8 @@ S = {
     "staff_manage": "super",
     "audit_view_all": "super",
     "platform_settings": "super ops",
+    "legacy_import": "super",
+    "stage_catalogue": "super ops",
 }
 
 TECH = {"jobs_mine": "in_house contractor", "jobs_execute": "in_house contractor"}
@@ -300,6 +302,6 @@ async def test_the_database_seed_matches_policy_exactly(api_db):
         raise
     seeded = {(r["kind"], r["role"], r["permission"]) for r in rows}
     mine = set(policy.seed_rows())
-    assert len(seeded) == 89, f"expected 89 seeded cells, got {len(seeded)}"
+    assert len(seeded) == 92, f"expected 92 seeded cells, got {len(seeded)}"
     assert sorted(mine - seeded) == [], "cells the application grants but the database does not seed"
     assert sorted(seeded - mine) == [], "cells the database seeds but the application does not grant"

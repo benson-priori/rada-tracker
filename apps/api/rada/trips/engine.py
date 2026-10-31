@@ -111,6 +111,11 @@ class VehicleEngine:
     def closes(self) -> int:
         return len(self._closed)
 
+    def cut(self) -> None:
+        """Closes the open trip at the last fix, as a gap does: the positions end there."""
+        if self.last is not None:
+            self._interrupt(CloseReason.GAP, self.last.time, (self.last.lat, self.last.lon))
+
     def take(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
         trips = [c.trip for c in self._closed]
         events = [c.event for c in self._closed]
@@ -279,6 +284,14 @@ def run(
     trips, events = engine.take()
     cursor_time, cursor_seq = engine.cursor if engine.cursor else (None, None)
     return Batch(engine.to_state(), cursor_time, cursor_seq, trips, events, engine.reset)
+
+
+def cut(state: dict[str, Any] | None, config: EngineConfig | None = None) -> list[dict[str, Any]]:
+    """The trip still open in `state`, closed at its last fix with reason `gap`; none when no trip is confirmed. A span
+    that ends, such as a replayed history, leaves no trip open."""
+    engine = VehicleEngine.from_state(state, config or EngineConfig())
+    engine.cut()
+    return [t for t in engine.take()[0] if t["status"] != "live"]
 
 
 def _fix_state(f: Fix) -> dict[str, Any]:

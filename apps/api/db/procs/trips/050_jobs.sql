@@ -9,7 +9,7 @@
 -- twice inside one transaction. A cell below the minimum sample is deleted rather than published, because a median of two is a rumour
 -- and the screen that quotes it would be lying with a number. Only paid runs with a matched amount count
 -- (trips.is_paid_run: arrived or short_turn): a trip closed by a long stop, a gap in the data or the stale job is
--- not a route anyone rode, whatever its status.
+-- not a route anyone rode, whatever its status. A history trip (trips.is_history) neither counts nor is stamped.
 -- Returns the number of cells published, and how many trips of the window were stamped with their cell's median:
 -- at most p_limit, so the stamping is a short write and the caller repeats while stamped equals p_limit. Each call
 -- recomputes the cells (a read of the window, a write of at most one row per tenant, route and band), and a stamped
@@ -41,6 +41,7 @@ begin
         from trips.trips t
         where trips.is_paid_run(t.close_reason) and t.route_key is not null and t.taken_cents is not null
           and t.started_at >= now() - make_interval(days => p_days)
+          and not trips.is_history(t.vehicle_id, t.started_at)
         group by t.tenant_id, t.route_key, trips.hour_band(t.started_at)
         having count(*) >= p_min_n
     ), gone as (
@@ -64,6 +65,7 @@ begin
           on e.tenant_id = t.tenant_id and e.route_key = t.route_key and e.hour_band = trips.hour_band(t.started_at)
         where t.started_at >= now() - make_interval(days => p_days)
           and t.expected_cents is distinct from e.median_cents
+          and not trips.is_history(t.vehicle_id, t.started_at)
         limit p_limit
     ), done as (
         update trips.trips t set expected_cents = s.median_cents from stale s where t.id = s.id

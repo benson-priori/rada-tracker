@@ -84,12 +84,14 @@ async def test_pending_login_expires_after_two_minutes(identity, clock, staff, s
         await identity.staff_totp("rada_lt_" + "q" * 43, "123456", ip=IP, user_agent=UA)
 
 
-async def test_staff_idle_timeout_is_15_minutes(identity, clock, staff, staff_secret):
+async def test_staff_has_no_idle_logout_within_12_hours(identity, clock, staff, staff_secret):
     pair = await login(identity, clock, staff_secret)
-    clock.advance(minutes=14)
+    clock.advance(hours=6)
+    pair = await identity.refresh(pair.refresh_token, ip=IP, user_agent=UA)
     assert await identity.actor_for(pair.access_token, None) is not None
-    clock.advance(minutes=16)
-    assert await identity.actor_for(pair.access_token, None) is None
+    clock.advance(hours=6, minutes=1)
+    with pytest.raises(Unauthenticated):
+        await identity.refresh(pair.refresh_token, ip=IP, user_agent=UA)
 
 
 async def test_set_password_policy_breach_and_rehash(identity, store, breach, clock, staff, staff_secret):

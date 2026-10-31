@@ -41,6 +41,21 @@ grant execute on function telemetry.latest_for_tenant(uuid, uuid) to rada_api;
 grant execute on function telemetry.latest_for_device(uuid, text) to rada_api;
 grant execute on function telemetry.positions_for_device(uuid, text, timestamptz, integer) to rada_api;
 
+-- rada_api, the legacy history import (radactl, a super with legacy_import).
+grant execute on function telemetry.legacy_seam(uuid, text) to rada_api;
+grant execute on function telemetry.legacy_import_batch(uuid, text, jsonb) to rada_api;
+grant execute on function telemetry.legacy_day_counts(uuid, text) to rada_api;
+grant execute on function fleet.legacy_backdate_link(uuid, uuid, text, timestamptz, timestamptz, timestamptz) to rada_api;
+grant execute on function trips.history_plan(uuid, uuid) to rada_api;
+grant execute on function trips.history_positions(uuid, uuid, timestamptz, integer) to rada_api;
+grant execute on function trips.history_apply(uuid, uuid, integer, jsonb) to rada_api;
+
+-- rada_api, the stage catalogue the automatic zones start from and their SMS hold (radactl, staff with
+-- stage_catalogue or platform_settings).
+grant execute on function fleet.stage_catalogue_load(uuid, text, jsonb, jsonb, jsonb) to rada_api;
+grant execute on function fleet.stage_catalogues_list() to rada_api;
+grant execute on function alerts.auto_zones_hold_set(uuid, integer) to rada_api;
+
 -- rada_api, identity: permissions, OTP, sessions, step-up, staff credentials, mobile devices, users, abuse controls.
 grant execute on function identity.list_role_permissions() to rada_api;
 grant execute on function identity.otp_issue(text, text, text, interval) to rada_api;
@@ -217,6 +232,12 @@ grant execute on function identity.security_alert_recipients(uuid[]) to rada_wor
 grant execute on function fleet.vehicle_for_imei(text, timestamptz) to rada_worker;
 grant execute on function fleet.vehicle_by_payment_target(text, text, timestamptz) to rada_worker;
 grant execute on function fleet.zone_set_for_engine(uuid) to rada_worker;
+grant execute on function fleet.auto_zone_sources(uuid) to rada_worker;
+grant execute on function fleet.auto_zones_list(uuid) to rada_worker;
+grant execute on function fleet.zone_set_auto_publish(uuid, jsonb, text[], jsonb) to rada_worker;
+grant execute on function fleet.stage_catalogues_list() to rada_worker;
+grant execute on function fleet.stage_stops_list(text) to rada_worker;
+grant execute on function fleet.stage_routes_list(text) to rada_worker;
 grant execute on function fleet.place_cache_get(text, integer, integer, integer) to rada_worker;
 grant execute on function fleet.place_cache_put(text, integer, integer, integer, double precision, double precision, text, text, text, integer) to rada_worker;
 grant execute on function fleet.job_prune_place_cache(integer) to rada_worker;

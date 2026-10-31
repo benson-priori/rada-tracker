@@ -45,6 +45,11 @@ class AlertsStore:
         """0 silences SMS for the tenant; None removes the override."""
         await self.db.call_value("alerts.tenant_cap_set", actor, tenant, sms_daily_cap)
 
+    async def auto_zones_hold_set(self, actor: UUID, days: int) -> None:
+        """Staff with `platform_settings`. Days (0..30) a tenant's payment alerts notify nobody after its first
+        automatic zones; 0 switches the hold off."""
+        await self.db.call_value("alerts.auto_zones_hold_set", actor, days)
+
     async def sms_budget_set(
         self,
         actor: UUID,

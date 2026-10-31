@@ -850,7 +850,9 @@ Member with `vehicles_edit`. `true` when an open link was closed, `false` when t
 
 ### `fleet.zone_set_create(p_actor uuid, p_tenant uuid) returns fleet.zone_set_t`
 Member with `zones_edit`. Opens a `draft` zone set, copying the zones of the published set when there is one, so
-editing starts from what is live. One draft per tenant: a second call returns the existing draft.
+editing starts from what is live. One draft per tenant: a second call returns the existing draft. Automatic zones
+are copied with their keys, and the draft remembers the set it was copied from, so the publish can tell which of
+them the owner removed or changed (section "Automatic zones").
 
 ### `fleet.zone_upsert(p_actor uuid, p_tenant uuid, p_zone uuid, p_name text, p_lat double precision, p_lon double precision, p_radius_m integer, p_main boolean default false) returns fleet.zone_t`
 Member with `zones_edit`. Writes into the tenant's draft set, creating it when absent. `p_zone` null inserts,
@@ -869,6 +871,10 @@ Member with `zones_edit`. Publishes the tenant's draft: it must hold 1 to 200 zo
 The set takes the next version for the tenant, the previously published set stays as history, and trips record
 the version they were computed under. Audit `fleet.zone_set_published`, event `fleet.zone_set_published` so the
 worker can recompute. Returns the published set.
+Since 0046, under the tenant's zone set lock: an automatic zone of the copied set that the draft no longer holds is
+recorded as removed, and one the draft changed as edited, so the system never brings it back or undoes the change;
+then the draft's automatic zones are rebuilt from the layer and the checks run on the filled set. A tenant with no
+automatic layer publishes exactly its draft.
 Errors in order: `actor_unknown`, `actor_disabled`, `not_a_member`, `tenant_inactive`, `permission_denied`,
 `zone_set_empty`, `zone_set_too_large`, `main_zone_required`.
 
@@ -1339,6 +1345,132 @@ Member with `payments_view`, on a package with payments (else `RD403 feature_off
 trip on that route at that time of day usually takes, with the number of trips behind the number so a screen can
 say "based on 12 trips" or stay quiet. Zero rows when the cell has not reached the minimum.
 
+## Role `rada_api`: legacy history import (0045)
+
+radactl's import of the old listener's records, so the history since a tracker was installed sits in Rada and
+proves nothing was lost. Every call is a staff action of a super with `legacy_import` (`identity.assert_staff`,
+`RD403` before anything else). Telemetry rows carry `source` `native` (Rada's listener) or `legacy` (this import).
+
+The seam is a device's first native position. No legacy row is written at or after it, so the two sources never
+overlap and what Rada received live stays as received. An import writes no `device_events`, `latest`,
+`last_seen` or outbox event, so no alert, ignition edge or live card moves. The trips it leads to come from a
+bounded replay of the history span, apart from the live engine; `trips.is_history` keeps them out of expected
+takings and payment alerts, because nobody paid through Rada for them. The run order is: import, report, back-date
+the link, replay.
+
+### `telemetry.legacy_seam(p_actor uuid, p_imei text) returns timestamptz`
+The time of the device's first native position, null while it has none. `RD400 imei_invalid`. No audit row.
+
+### `telemetry.legacy_import_batch(p_actor uuid, p_imei text, p_records jsonb) returns table(inserted integer, duplicates integer, rejected integer)`
+At most 1000 records (`RD400 batch_too_large`), in the records shape of `telemetry.ingest_batch` plus an optional
+`received` (the old listener's receive time). `RD400 imei_invalid`, `RD400 records_invalid`, `RD404
+device_unknown`. The rows parse as `ingest_batch` parses them, so its 60-day window holds; a row outside it, or at
+or after the seam, counts as `rejected`. One position per `(imei, time, lat, lon, io_hash)`, so a rerun inserts
+nothing and counts `duplicates`: retry-safe. `received_at` is `received`, else the record's time, never later than
+now. Never quarantined. One audit row per call (`telemetry.legacy_imported`).
+
+### `telemetry.legacy_day_counts(p_actor uuid, p_imei text) returns table(day date, legacy integer, native integer)`
+The device's legacy and native positions per UTC day, oldest first, for the import's report. `RD400
+imei_invalid`. No audit row.
+
+### `fleet.legacy_backdate_link(p_actor uuid, p_vehicle uuid, p_imei text, p_from timestamptz, p_to timestamptz, p_commissioned_at timestamptz) returns uuid`
+Gives a vehicle's tracker link the start its legacy history proves, and records the history span
+(`trips.history_spans`, `[p_from, until)`) for the replay. `p_to` null moves the vehicle's open link of this
+device back to `p_from` (until = the link's old start); a time creates a closed link `[p_from, p_to)` for a
+tracker that has since gone (until = `p_to`). `p_commissioned_at` null leaves the device's date; a time only moves
+it earlier. Returns the link's id; audited (`fleet.link_backdated`, with `was_from`).
+- `RD400`: `imei_invalid`; `from_invalid` (null); `from_before_first_legacy` (before the device's first legacy
+  position, or it has none); `from_after_seam` (at or after the seam or now, or after the open link's start);
+  `to_invalid` (not after `p_from`, or after the seam or now); `commissioned_invalid` (in the future).
+- `RD404`: `vehicle_not_found`, `device_unknown`.
+- `RD409`: `tenant_mismatch` (the device is not in the vehicle's fleet); `device_retired`; `open_link_mismatch`
+  (the vehicle's open link is not this device); `already_backdated` (the link already starts there: a retry);
+  `link_overlap` (another link of the vehicle or the device covers part of the time); `trips_exist` (a trip
+  already starts inside the span); `history_exists` (the vehicle's span belongs to another tracker);
+  `engine_behind` (an earlier link of the vehicle still holds a position the live engine has not read).
+- The live engine never reads the span: its cursor is raised to just before the old start (a move) or to `p_to`
+  (a closed link) and its state cleared, so history is never replayed live, with events. A second window of the
+  same tracker widens the span. The vehicle row and its engine state are locked, so two back-dates of one vehicle
+  and a live engine batch serialize.
+
+### `trips.history_plan(p_actor uuid, p_vehicle uuid) returns table(tenant_id uuid, imei text, from_at timestamptz, until timestamptz, zone_set_version integer, zones jsonb)`
+What the replay of one vehicle needs: its span, the span's device and the zones the live engine reads (the
+tenant's newest published set, as `fleet.zone_set_for_engine`). `RD404 vehicle_not_found`, `RD404 history_none`,
+`RD409 zones_unpublished`. No audit row.
+
+### `trips.history_positions(p_actor uuid, p_vehicle uuid, p_after timestamptz, p_limit integer default 5000) returns setof telemetry.position_t`
+The span's positions after `p_after` (exclusive; null = from the span's start), as `telemetry.positions_since`:
+never a quarantined row, ordered by `(time, seq)`, a time group never split by the limit (clamped to 1..5000),
+bounded to the span's device and `from_at <= time < until`. Legacy and native rows alike. `RD404 history_none`.
+No audit row.
+
+### `trips.history_apply(p_actor uuid, p_vehicle uuid, p_engine_version integer, p_trips jsonb) returns integer`
+Writes the closed trips the replay found, at most 500, in the trip shape of `trips.engine_apply`, each `done` or
+`short` with a reason the engine knows (`RD400 trips_invalid`, `RD400 trip_times_invalid`). Each starts at or
+after `from_at` and ends no later than `until` (`RD409 outside_history`), so the replay cuts a drive at the span's
+end. Upserted on `(vehicle_id, started_at)` keeping what payments set, so a rerun with the same engine version and
+zones rewrites the same rows: retry-safe. A live trip at that start is never overwritten (`RD409
+live_trip_conflict`). The trip's device is the link's at its start. All or nothing. Never touches
+`trips.engine_states`, writes no live trip, outbox event or odometer km. `RD404 vehicle_not_found`, `RD404
+history_none`. Returns the number written; one audit row per call (`trips.history_applied`).
+
+## Automatic zones (migration 0046, 2026-10-31)
+
+The worker learns a tenant's stages and termini from where its vehicles stop, seeded by a public stage catalogue,
+and publishes them with no step by the owner. The owner's zones and decisions always win: a zone the owner drew is
+never changed, and an automatic zone the owner removed or edited is never brought back or undone. A learned
+terminus where a vehicle parks for the night goes in as an ordinary zone, because a trip must never close as done
+at the night spot. The layer fills what is left of the 200-zone cap and is never refused room. Every publish, the
+owner's or the system's, takes the tenant's zone set lock, so the two never interleave.
+
+### `fleet.stage_catalogue_load(p_actor uuid, p_key text, p_meta jsonb, p_stages jsonb, p_routes jsonb) returns table(stages integer, routes integer, retired integer)`
+rada_api, staff with `stage_catalogue` (super, ops). Loads or reloads one catalogue: `p_key` 1 to 40 of
+`[a-z0-9-]`; `p_meta` `{title, licence, attribution, source_url, data_date, active}`; 1 to 6000 stages `{id, name,
+lat, lon, radius_m 15..150}`; at most 1000 routes `{id, name, short_name, direction_id, headsign, stages}`, each
+naming 2 to 300 of this load's stages, at most 100000 references in all. The whole load is checked first, so a bad
+file changes nothing (`RD400 catalogue_invalid`, `stages_invalid`, `routes_invalid`). A stage or route missing
+from a reload goes inactive and is never deleted. Returns the active stages and routes and the rows this load made
+inactive. Audited with the counts (`fleet.stage_catalogue_loaded`, no tenant).
+
+### `fleet.stage_catalogues_list() returns table(key text, title text, licence text, attribution text, source_url text, data_date date, active boolean, updated_at timestamptz)`
+rada_api and rada_worker. Every catalogue, active first, newest load first. Public data: no actor.
+
+### `fleet.stage_stops_list(p_catalogue text) returns table(stop_id text, name text, lat double precision, lon double precision, radius_m integer)`
+### `fleet.stage_routes_list(p_catalogue text) returns table(route_id text, name text, short_name text, direction_id smallint, headsign text, stops text[])`
+rada_worker. The active stages, and the active routes with their stage ids in order, of one catalogue, by id. An
+unknown key reads no rows. A route may still name a stage a later reload made inactive; the reader drops it.
+
+### `fleet.auto_zone_sources(p_tenant uuid) returns table(vehicle_id uuid, imei text, from_at timestamptz, until timestamptz)`
+rada_worker. Every device link of the tenant's active vehicles, back-dated links included, by vehicle then start;
+`until` is null while the link is open. An inactive or unknown tenant reads no rows.
+
+### `fleet.auto_zones_list(p_tenant uuid) returns table(auto_key text, override text, last_seen timestamptz)`
+rada_worker. The tenant's automatic layer without retired keys, by key, with what the owner did there: `removed`
+or `edited` for the key itself, else that of the nearest removed or edited footprint holding its centre, else null.
+
+### `fleet.zone_set_auto_publish(p_tenant uuid, p_zones jsonb, p_retire text[], p_night jsonb) returns table(zone_set_id uuid, version integer, published boolean, zones integer, main integer, demoted integer)`
+rada_worker. Records what the worker learned and publishes the result:
+- `p_zones`: at most 200 `{key, name 1..60, lat, lon, radius_m 20..20000, main}` with unique keys. A key is
+  `stop:<catalogue>:<stop id>`, naming an active stage of an active catalogue, or `cell:<n>:<lat>:<lon>`
+  (`RD400 zones_invalid`).
+- `p_retire`: at most 1000 keys no longer seen, none of them in `p_zones` (`RD400 zones_invalid`).
+- `p_night`: at most 500 `{vehicle_id, spots}` with at most 5 `{lat, lon, radius_m 20..2000}` each, one entry per
+  vehicle (`RD400 night_invalid`), each a vehicle of the tenant (`RD404 vehicle_not_found`); an empty list clears
+  that vehicle's spots.
+
+The new set is the newest published set's manual zones, filled from the layer, at the next version, with origin
+`auto` and no creator. A set equal to the newest published one is not kept: the call returns that set with
+`published` false, so a quiet day publishes nothing and the engine recomputes nothing. `RD404 tenant_not_found`;
+`RD409 zone_set_empty` (nothing learned and nothing drawn) and `main_zone_required` (no terminus once the night
+spots are taken out), and then nothing of the call is kept. A kept set is audited and announced as
+`fleet.zone_set_published` with `origin` `auto`. `demoted` counts the learned termini published as ordinary zones
+because a vehicle sleeps there.
+
+### `alerts.auto_zones_hold_set(p_actor uuid, p_days integer) returns void`
+rada_api, staff with `platform_settings`. How many days, 0 to 30 (default 3), a tenant's `no_payment` and
+`low_payment` alerts notify nobody after its first automatic zone set (`RD400 hold_invalid`; null is refused, 0
+switches the hold off). Audited with the old and new value.
+
 ## Role `rada_api`: payments inbox
 
 Money arrives as an HTTP request from Safaricom, and the first rule is that **nothing is lost and nothing is
@@ -1736,7 +1868,11 @@ Each considered trip is judged in this order:
    `low_payment:<trip>`).
 
 Only the first alert of a kind for a vehicle in an operating day notifies anyone. The rest are stored with
-`p_notify = false` and listed in the app. Trips of a tenant that is not `active` are not considered. The four
+`p_notify = false` and listed in the app. While a tenant's first automatic zone set is younger than
+`alerts.settings.auto_zones_hold_days` (default 3, `alerts.auto_zones_hold_set`), its `no_payment` and
+`low_payment` alerts are raised and listed but notify nobody: the termini they are judged against were learned,
+not drawn. An alert raised during the hold stays silent and never counts as the day's first, so the first one
+after the hold still notifies. Trips of a tenant that is not `active` are not considered. The four
 returned numbers count trips: raised `no_payment`, raised `low_payment`, skipped for a missing target, and left
 waiting. Runs serialise on a transaction advisory lock; a run that finds the lock
 held returns zeros. Ranges:
@@ -2673,3 +2809,18 @@ transaction left behind (`db/REVIEW.md`, enforced by `db/tests/core/conventions.
   fleet, so the owner's tracker link works before install jobs ship (Sprint Z gap, approved by the coordinator).
 - 2026-10-30: migration 0044 seeds the guarded `identity.step_up_code` wording (security's ask; the sign-in text
   word for word), after adapters' catalogue key. No procedure, grant or signature change.
+- 2026-10-31: the legacy history import (section "legacy history import", migration 0045): `positions.source`, the
+  staff permission `legacy_import` (super), `trips.history_spans` and seven rada_api procedures:
+  `telemetry.legacy_seam`, `legacy_import_batch`, `legacy_day_counts`, `fleet.legacy_backdate_link`,
+  `trips.history_plan`, `history_positions` and `history_apply`. `trips.job_refresh_expected_takings` and
+  `alerts.job_trip_payment_alerts` skip history trips (internal `trips.is_history`); their signatures are
+  unchanged. Fourteen new hints.
+- 2026-10-31: automatic zones (section "Automatic zones", migration 0046): the staff permission `stage_catalogue`
+  (super, ops; 92 cells), the stage catalogue tables, the tenant's automatic layer, owner overrides and night spots,
+  `zone_sets.origin` and `based_on`, `zones.auto_key`, and `alerts.settings.auto_zones_hold_days`. New rada_api
+  procedures `fleet.stage_catalogue_load`, `stage_catalogues_list` and `alerts.auto_zones_hold_set`; new
+  rada_worker procedures `fleet.auto_zone_sources`, `auto_zones_list`, `zone_set_auto_publish`,
+  `stage_catalogues_list`, `stage_stops_list` and `stage_routes_list`. `fleet.zone_set_create`, `zone_set_publish`
+  and `alerts.job_trip_payment_alerts` change behaviour (owner overrides, the fill, the SMS hold); their signatures
+  and grants are unchanged. Six new hints; `zone_set_auto_publish` also raises `tenant_not_found`,
+  `vehicle_not_found`, `zone_set_empty` and `main_zone_required`.

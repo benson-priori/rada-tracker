@@ -10,6 +10,7 @@ import pytest
 
 from rada.trips.engine import ENGINE_VERSION, run
 from rada.trips.engine_store import EngineStore
+from rada.trips.history import PgHistory
 from rada.trips.models import Applied, EngineState, EngineWork, Expected, Refreshed, Trip
 from rada.trips.store import TripsStore
 from tests.contract import RecordingDb, assert_matches_returns, assert_matches_type, grants
@@ -34,6 +35,10 @@ async def test_every_api_call_is_on_the_contract_and_every_api_procedure_is_wrap
     await s.live_for_tenant(ACTOR, TENANT)
     await s.expected_for_route(ACTOR, TENANT, "githurai-kencom")
     await s.expected_for_route(ACTOR, TENANT, "githurai-kencom", AT)
+    h = PgHistory(db, ACTOR)
+    await h.plan(VEHICLE)
+    await h.positions(VEHICLE, AT, 5000)
+    await h.apply(VEHICLE, [])
     assert {fn for fn, _ in db.calls} == granted("rada_api")
 
 

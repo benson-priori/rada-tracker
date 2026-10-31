@@ -50,3 +50,25 @@ create policy tenant_rows on fleet.learned_place_visits as permissive for all to
            or tenant_id = (select nullif(current_setting('app.tenant_id', true), '')::uuid))
     with check ((select current_setting('app.bypass_rls', true)) = 'on'
            or tenant_id = (select nullif(current_setting('app.tenant_id', true), '')::uuid));
+
+
+drop policy if exists tenant_rows on fleet.auto_zones;
+create policy tenant_rows on fleet.auto_zones as permissive for all to public
+    using ((select current_setting('app.bypass_rls', true)) = 'on'
+           or tenant_id = (select nullif(current_setting('app.tenant_id', true), '')::uuid))
+    with check ((select current_setting('app.bypass_rls', true)) = 'on'
+           or tenant_id = (select nullif(current_setting('app.tenant_id', true), '')::uuid));
+
+drop policy if exists tenant_rows on fleet.zone_overrides;
+create policy tenant_rows on fleet.zone_overrides as permissive for all to public
+    using ((select current_setting('app.bypass_rls', true)) = 'on'
+           or tenant_id = (select nullif(current_setting('app.tenant_id', true), '')::uuid))
+    with check ((select current_setting('app.bypass_rls', true)) = 'on'
+           or tenant_id = (select nullif(current_setting('app.tenant_id', true), '')::uuid));
+
+drop policy if exists tenant_rows on fleet.auto_night_spots;
+create policy tenant_rows on fleet.auto_night_spots as permissive for all to public
+    using ((select current_setting('app.bypass_rls', true)) = 'on'
+           or tenant_id = (select nullif(current_setting('app.tenant_id', true), '')::uuid))
+    with check ((select current_setting('app.bypass_rls', true)) = 'on'
+           or tenant_id = (select nullif(current_setting('app.tenant_id', true), '')::uuid));

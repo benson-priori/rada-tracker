@@ -51,6 +51,7 @@ async def test_every_api_call_is_on_the_contract_and_every_api_procedure_but_the
     await s.quiet_hours_set(ACTOR, time(21, 0), time(6, 30))
     await s.tenant_cap_set(ACTOR, TENANT, 20)
     await s.tenant_cap_set(ACTOR, TENANT, None)
+    await s.auto_zones_hold_set(ACTOR, 3)
     await s.sms_budget_set(
         ACTOR, budget_cents=50000, message_cap=500, tenant_daily_cap=50, notice_share_pct=70, otp_share_pct=80
     )

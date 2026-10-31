@@ -94,7 +94,7 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 | `invite_phone_mismatch` | RD403 | `tenancy.invite_accept` | the invite was sent to another number than the actor's |
 | `user_unknown` | RD404 | `identity.*` user and credential procedures, `tenancy.tenant_create` | no such user, not active, or not of the kind the procedure needs |
 | `session_unknown` | RD404 | `identity.stepup_grant`, `identity.stepup_code_issue` | the session does not exist, is revoked or is past its absolute lifetime. `identity.stepup_code_verify` does **not** raise it: a session that died between issuing a code and verifying it answers the outcome `expired` |
-| `tenant_not_found` | RD404 | `tenancy.tenant_get`, `tenancy.tenant_set_status`, `alerts.raise_alert`, `alerts.notify_members`, `alerts.notification_enqueue`, `alerts.tenant_cap_set`, `devices.assign_to_fleet` | no such tenant (staff and machine paths) |
+| `tenant_not_found` | RD404 | `tenancy.tenant_get`, `tenancy.tenant_set_status`, `alerts.raise_alert`, `alerts.notify_members`, `alerts.notification_enqueue`, `alerts.tenant_cap_set`, `devices.assign_to_fleet`, `fleet.zone_set_auto_publish` | no such tenant (staff and machine paths) |
 | `member_not_found` | RD404 | `tenancy.member_set_role` | no active membership for that user in the tenant |
 | `invite_not_found` | RD404 | `tenancy.invite_accept`, `tenancy.invite_revoke` | unknown, expired, revoked or already used token |
 | `grant_not_found` | RD404 | `tenancy.support_view_record` | no active support grant with that id |
@@ -120,7 +120,7 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 | `model_invalid` | RD400 | `fleet.vehicle_create`, `fleet.vehicle_update` | model empty after trimming or over 60 characters |
 | `seats_invalid` | RD400 | `fleet.vehicle_update` | seats outside 1 to 80 |
 | `clear_invalid` | RD400 | `fleet.vehicle_update` | `p_clear` is null, holds a null or a name other than `model` and `seats`, or names a field the same call sets |
-| `vehicle_not_found` | RD404 | every vehicle-scoped procedure, `trips.engine_attempt_failed`, `install.job_activate`, `alerts.raise_alert`, `alerts.notify_members` | unknown vehicle, one of another tenant, one outside the member's vehicle scope, or (in `job_activate`) a plate that is not a vehicle yet |
+| `vehicle_not_found` | RD404 | every vehicle-scoped procedure, `trips.engine_attempt_failed`, `install.job_activate`, `alerts.raise_alert`, `alerts.notify_members`, `fleet.zone_set_auto_publish` | unknown vehicle, one of another tenant, one outside the member's vehicle scope, (in `job_activate`) a plate that is not a vehicle yet, or (in `zone_set_auto_publish`) a night spot's vehicle that is not the tenant's |
 | `target_invalid` | RD400 | `fleet.vehicle_set_payment_target` | a till that is not 5 to 9 digits, a paybill without an account reference, or both kinds at once |
 | `target_in_use` | RD409 | `fleet.vehicle_set_payment_target` | that till, or that paybill plus account reference, is in force for another vehicle |
 | `effective_from_invalid` | RD400 | `fleet.vehicle_set_payment_target`, `fleet.link_device` | an effective date in the past; history is never rewritten |
@@ -129,9 +129,14 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 | `zone_invalid` | RD400 | `fleet.zone_upsert` | name, latitude, longitude or a radius outside 20 to 20000 m |
 | `zone_not_found` | RD404 | `fleet.zone_upsert` | no such zone in the tenant's draft |
 | `zone_set_published` | RD409 | `fleet.zone_upsert`, `fleet.zone_delete` | that zone belongs to a published set, which is immutable |
-| `zone_set_empty` | RD409 | `fleet.zone_set_publish` | there is no draft, or the draft holds no zones |
+| `zone_set_empty` | RD409 | `fleet.zone_set_publish`, `fleet.zone_set_auto_publish` | there is no draft, or the draft holds no zones; for the automatic publish, nothing was learned and nothing was drawn |
 | `zone_set_too_large` | RD409 | `fleet.zone_set_publish`, `fleet.zone_upsert` | more than 200 zones in one set |
-| `main_zone_required` | RD409 | `fleet.zone_set_publish` | a set must have at least one main zone (a terminus), where an arriving trip closes as done |
+| `main_zone_required` | RD409 | `fleet.zone_set_publish`, `fleet.zone_set_auto_publish` | a set must have at least one main zone (a terminus), where an arriving trip closes as done; a learned terminus where a vehicle parks for the night does not count |
+| `catalogue_invalid` | RD400 | `fleet.stage_catalogue_load` | a key not 1 to 40 of `[a-z0-9-]`, or meta without title 1..120, licence 1..40 and attribution 1..500, a source_url over 300, a data_date not `YYYY-MM-DD`, or an active that is not a boolean |
+| `stages_invalid` | RD400 | `fleet.stage_catalogue_load` | not 1 to 6000 stages, an id not 1 to 40 printable ASCII without a space, a repeated id, a name not 1..200, a point off the earth or at 0,0, or a radius not a whole 15..150 m |
+| `routes_invalid` | RD400 | `fleet.stage_catalogue_load` | over 1000 routes, a repeated or malformed id, a bad name, short name, direction or headsign, a route with not 2 to 300 stages, a stage that is not in the same load, or over 100000 stage references in all |
+| `zones_invalid` | RD400 | `fleet.zone_set_auto_publish` | over 200 zones, a key outside `stop:<catalogue>:<stop id>` or `cell:<n>:<lat>:<lon>`, a repeated key, a name not 1..60, a point off the earth, a radius not 20..20000 m, a main that is not a boolean, over 1000 retired keys or one also in the zones, or a stop key naming no active stage of an active catalogue |
+| `night_invalid` | RD400 | `fleet.zone_set_auto_publish` | over 500 vehicles, a vehicle listed twice, over 5 spots for one, or a spot not {lat, lon, radius_m 20..2000} |
 | `place_invalid` | RD400 | `fleet.place_cache_put` | a provider or source outside `^[a-z][a-z0-9_]{0,31}$`, a cell size outside 1..1000000, a point off the earth (NaN included), a name over 80 characters or with a control, line-break or bidi character (null is refused; no name is `''`), an unknown kind, or a ttl outside 1..31536000 seconds |
 | `purge_invalid` | RD400 | `fleet.place_cache_purge` | no provider; neither or both of a whole cell and a name piece; a name piece under 3 or over 80 characters; a block outside 0..365 days; `p_apply` null |
 | `cell_invalid` | RD400 | `fleet.learned_place_observe` | a cell size outside 1..1000000, or cell indices of no point on earth at that size |
@@ -248,6 +253,7 @@ another notification already holds is not an error: the row is `sent` with no re
 | `ratio_invalid` | RD400 | `alerts.job_trip_payment_alerts` | low ratio outside 0.1 to 0.9 |
 | `quiet_hours_invalid` | RD400 | `alerts.quiet_hours_set` | a null start or end (equal times switch quiet hours off) |
 | `cap_invalid` | RD400 | `alerts.tenant_cap_set` | a cap outside 0 to 100000 (null removes the override) |
+| `hold_invalid` | RD400 | `alerts.auto_zones_hold_set` | a hold outside 0 to 30 days (0 lets the first automatic zones notify at once) |
 
 ## Hints: outbox
 
@@ -335,6 +341,28 @@ another notification already holds is not an error: the row is `sent` with no re
 
 `core.sms_wording_set` also raises `text_invalid` (RD400: null, empty or over 1000 characters) and `staff_untrusted`
 (RD403: a guarded key, by an account in its first 72 hours or the setup account), as in their rows above.
+
+## Hints: legacy history import
+
+`imei_invalid`, `records_invalid`, `batch_too_large`, `device_unknown`, `vehicle_not_found`, `device_retired`,
+`from_invalid`, `trips_invalid`, `trip_times_invalid` and `live_trip_conflict` mean here what they mean above.
+
+| Hint | SQLSTATE | Raised by | When |
+|---|---|---|---|
+| `from_before_first_legacy` | RD400 | `fleet.legacy_backdate_link` | the link would start before the device's first legacy position, or the device has none |
+| `from_after_seam` | RD400 | `fleet.legacy_backdate_link` | the start is at or after the device's first native position or now, or after the open link's own start |
+| `to_invalid` | RD400 | `fleet.legacy_backdate_link` | a closed link's end is not after its start, or is after the first native position or now |
+| `commissioned_invalid` | RD400 | `fleet.legacy_backdate_link` | the commissioning date is in the future |
+| `tenant_mismatch` | RD409 | `fleet.legacy_backdate_link` | the device is not in the vehicle's fleet |
+| `open_link_mismatch` | RD409 | `fleet.legacy_backdate_link` | moving an open link, and the vehicle's open link is not this device |
+| `already_backdated` | RD409 | `fleet.legacy_backdate_link` | the link already starts there (a retry) |
+| `link_overlap` | RD409 | `fleet.legacy_backdate_link` | another link of the vehicle or the device covers part of the time |
+| `trips_exist` | RD409 | `fleet.legacy_backdate_link` | a trip of the vehicle already starts inside the history span |
+| `history_exists` | RD409 | `fleet.legacy_backdate_link` | the vehicle's history span belongs to another tracker |
+| `engine_behind` | RD409 | `fleet.legacy_backdate_link` | an earlier link of the vehicle still holds a position the live trip engine has not read |
+| `history_none` | RD404 | `trips.history_plan`, `trips.history_positions`, `trips.history_apply` | the vehicle has no history span |
+| `zones_unpublished` | RD409 | `trips.history_plan` | the vehicle's tenant has no published zone set |
+| `outside_history` | RD409 | `trips.history_apply` | a trip starts before the span or ends after it |
 
 ## Adding a code
 

@@ -24,7 +24,12 @@ from rada.fleet.models import (
     ZoneSet,
 )
 from rada.fleet.store import FleetStore
+from rada.ops.legacy_pg import PgLegacy
+from rada.trips.autozones import PgAutoZones, plan
+from rada.trips.stages import Catalogue, PgCatalogues, StoredCatalogue
 from tests.contract import RecordingDb, assert_matches_returns, assert_matches_type, grants
+from tests.trips.test_autozones import NOW, day, evidence
+from tests.trips.test_stages import doc
 
 ACTOR, TENANT, VEHICLE, ZONE, PLACE, TRIP = uuid4(), uuid4(), uuid4(), uuid4(), uuid4(), uuid4()
 AT = datetime(2026, 10, 24, 6, tzinfo=UTC)
@@ -108,12 +113,20 @@ def granted(role: str, schema: str) -> set[str]:
 async def test_every_api_call_is_on_the_contract_and_every_api_procedure_is_wrapped():
     db = RecordingDb("rada_api")
     await exercise_store(db)
+    await PgLegacy(db, ACTOR).backdate_link(VEHICLE, IMEI, AT, AT + timedelta(days=4), None)
+    await PgCatalogues(db, ACTOR).load(Catalogue.parse(doc(), "test"))
+    await PgCatalogues(db, ACTOR).catalogues()
     assert {fn for fn, _ in db.calls} == granted("rada_api", "fleet")
 
 
 async def test_every_worker_call_is_on_the_contract_and_every_worker_procedure_is_wrapped():
-    db = RecordingDb("rada_worker")
+    db = RecordingDb("rada_worker", {"fleet.stage_catalogues_list": [{"key": "test", "active": True}]})
     await exercise_lookups(db)
+    side = PgAutoZones(db)
+    await side.sources(TENANT)
+    await side.catalogue()
+    await side.known(TENANT)
+    await side.publish(TENANT, plan([evidence(day(0))], None, [], NOW))
     assert {fn for fn, _ in db.calls} == granted("rada_worker", "fleet")
 
 
@@ -129,6 +142,7 @@ def test_models_match_the_composite_types():
     assert_matches_returns(EngineZones, "fleet.zone_set_for_engine")
     assert_matches_type(LearnedPlace, "fleet.learned_place_t")
     assert_matches_returns(Observed, "fleet.learned_place_observe")
+    assert_matches_returns(StoredCatalogue, "fleet.stage_catalogues_list")
 
 
 async def test_the_filter_sends_only_what_was_set():
