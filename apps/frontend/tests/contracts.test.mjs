@@ -36,6 +36,22 @@ test("identity reads decode generated sessions and revocation rejects invalid id
   });
 });
 
+test("a phone number normalises exactly as the API does, over the shared vectors", () => {
+  const vectors = JSON.parse(
+    fs.readFileSync(
+      path.join(process.env.RADA_SOURCE_ROOT, "packages/contracts/vectors/phones.json"),
+      "utf8",
+    ),
+  );
+  for (const [raw, expected] of Object.entries(vectors.valid)) {
+    assert.equal(contracts.normaliseKenyanPhone(raw), expected, raw);
+    assert.ok(contracts.PhoneE164.safeParse(expected).success, expected);
+  }
+  for (const raw of vectors.invalid) {
+    assert.equal(contracts.normaliseKenyanPhone(raw), null, raw);
+  }
+});
+
 test("trip exports use generated bounds and a deterministic safe filename", async () => {
   const calls = [];
   const csv = "\ufeffDay,Plate\r\n2026-10-29,KDA 001A\r\n";

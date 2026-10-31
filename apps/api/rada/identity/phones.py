@@ -1,7 +1,7 @@
 import re
 
 _STRIP = re.compile(r"[\s\-().]")
-_KENYAN = re.compile(r"^\+254[17]\d{8}$")
+_KENYAN = re.compile(r"^\+254[17]\d{8}$", re.ASCII)
 
 
 def normalise_phone(value: str) -> str:
@@ -14,7 +14,7 @@ def normalise_phone(value: str) -> str:
         digits = "254" + raw[1:]
     else:
         digits = raw
-    if not digits.isdigit():
+    if not (digits.isascii() and digits.isdigit()):
         raise ValueError("phone_invalid")
     phone = "+" + digits
     if not _KENYAN.match(phone):

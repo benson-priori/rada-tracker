@@ -15,6 +15,24 @@ export const MinorUnits = z
 
 export const PhoneE164 = z.string().regex(/^\+[1-9]\d{7,14}$/);
 
+const PHONE_SEPARATORS = /[\s\-().]/g;
+const KENYAN_MOBILE = /^\+254[17]\d{8}$/;
+
+// Mirrors the API's `rada/identity/phones.py`; both pass `vectors/phones.json`.
+export function normaliseKenyanPhone(value: string): string | null {
+  const raw = value.replace(PHONE_SEPARATORS, "");
+  const digits = raw.startsWith("+")
+    ? raw.slice(1)
+    : raw.startsWith("00")
+      ? raw.slice(2)
+      : raw.startsWith("0") && raw.length === 10
+        ? `254${raw.slice(1)}`
+        : raw;
+  const phone = `+${digits}`;
+
+  return KENYAN_MOBILE.test(phone) ? phone : null;
+}
+
 export const VerificationCode = z.string().regex(/^\d{6}$/);
 
 export const OtpSendInputSchema = z

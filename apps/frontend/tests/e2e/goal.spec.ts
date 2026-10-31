@@ -70,7 +70,14 @@ test("office onboards a fleet and assigns it a tracker; its owner links it, publ
 
   const owner = await page.context().newPage();
   await world.attach(owner, "owner", "/fleet");
-  await owner.getByLabel("Phone number").fill("+254712000111");
+  await owner.getByLabel("Phone number").fill("0712 000 11");
+  await owner.getByRole("button", { name: "Send code →", exact: true }).click();
+  await expect(owner.getByText("Enter a Kenyan mobile number, like 0712 345 678.")).toBeVisible();
+  await owner.getByLabel("Phone number").fill("0712 000 112");
+  await owner.getByRole("button", { name: "Send code →", exact: true }).click();
+  await expect(owner.getByText("If +254712000112 is registered", { exact: false })).toBeVisible();
+  await owner.getByRole("button", { name: "Change number", exact: true }).click();
+  await owner.getByLabel("Phone number").fill("0712 000 111");
   await owner.getByRole("button", { name: "Send code →", exact: true }).click();
   await owner.getByLabel("Six digit code").fill("123456");
   await owner.getByRole("button", { name: "Sign in →", exact: true }).click();

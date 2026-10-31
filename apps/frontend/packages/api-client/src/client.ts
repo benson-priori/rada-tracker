@@ -329,6 +329,9 @@ function errorMessage(status: number, code: string, outcome: FailureOutcome): st
   if (code === "trip_not_found") {
     return "That trip could not be found. Choose another trip.";
   }
+  if (code === "phone_invalid") {
+    return "Enter a Kenyan mobile number, like 0712 345 678.";
+  }
   if (code === "phone_in_use") {
     return "That phone number is already registered to a Rada account.";
   }

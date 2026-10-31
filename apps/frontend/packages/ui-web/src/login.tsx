@@ -1,5 +1,7 @@
 "use client";
 
+import { ApiError } from "@rada/api-client";
+import { normaliseKenyanPhone } from "@rada/contracts";
 import { type FormEvent, useCallback, useState } from "react";
 import { z } from "zod";
 
@@ -9,7 +11,7 @@ import { browserClient } from "./session";
 
 function useLoginFlow(mode: "owner" | "office", complete: () => Promise<void>) {
   const [stage, setStage] = useState<"identity" | "code">("identity");
-  const [phone, setPhone] = useState("+254");
+  const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
@@ -17,6 +19,10 @@ function useLoginFlow(mode: "owner" | "office", complete: () => Promise<void>) {
     const client = browserClient("/api");
     if (stage === "identity") {
       if (mode === "owner") {
+        const e164 = normaliseKenyanPhone(phone);
+        if (!e164) {
+          throw new ApiError(400, "phone_invalid");
+        }
         await client.request(
           "/auth/otp/send",
           z.object({
@@ -25,10 +31,11 @@ function useLoginFlow(mode: "owner" | "office", complete: () => Promise<void>) {
           {
             method: "POST",
             body: {
-              phone,
+              phone: e164,
             },
           },
         );
+        setPhone(e164);
       } else {
         await client.request(
           "/auth/staff/login",
@@ -142,7 +149,7 @@ export function LoginCard({
           <p>
             {flow.stage === "code"
               ? mode === "owner"
-                ? "If this number is registered, enter the six digit SMS code."
+                ? `If ${flow.phone} is registered, we sent it a six digit code by SMS.`
                 : "Enter the code from your authenticator app."
               : mode === "owner"
                 ? "Sign in with the phone number registered to your account."
@@ -163,13 +170,13 @@ export function LoginCard({
                     Phone number
                     <input
                       type="tel"
+                      inputMode="tel"
                       autoComplete="tel"
                       required
-                      pattern="\+[1-9][0-9]{7,14}"
-                      maxLength={16}
+                      maxLength={20}
                       value={flow.phone}
                       onChange={(event) => flow.setPhone(event.target.value)}
-                      placeholder="+254712345678"
+                      placeholder="0712 345 678"
                     />
                   </label>
                 ) : (
@@ -230,7 +237,7 @@ export function LoginCard({
                   disabled={flow.mutation.pending}
                   onClick={flow.restart}
                 >
-                  Start again
+                  {mode === "owner" ? "Change number" : "Start again"}
                 </Button>
               ) : null}
             </>
