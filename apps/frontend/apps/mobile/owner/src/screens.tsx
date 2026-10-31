@@ -11,7 +11,13 @@ import type {
 import { isOperationAvailable } from "@rada/contracts";
 import { colors } from "@rada/design-tokens";
 import { createFleetGateway, createFleetPositionsGateway } from "@rada/fleet";
-import { formatDate, formatDistance, formatMoney, formatTime } from "@rada/format";
+import {
+  formatDate,
+  formatDistance,
+  formatMoney,
+  formatTime,
+  paymentTargetLabel,
+} from "@rada/format";
 import { useNativeMutation, useNativeQuery } from "@rada/native-runtime";
 import { createPaymentsGateway } from "@rada/payments";
 import { createReportsGateway } from "@rada/reports";
@@ -67,7 +73,7 @@ const VehicleCard = memo(function VehicleCard({
       </Text>
       <NativeLabel>Payment target</NativeLabel>
       <Text style={styles.description}>
-        {vehicle.payment_target_kind ?? "Not set"} {vehicle.payment_target_ref ?? ""}
+        {paymentTargetLabel(vehicle.payment_target_kind, vehicle.payment_target_ref)}
       </Text>
       <Text style={styles.description}>Tracker linked {formatDate(vehicle.device_since)}</Text>
       <View style={styles.divider} />

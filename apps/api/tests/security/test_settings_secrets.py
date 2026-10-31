@@ -132,6 +132,14 @@ def test_gitleaks_allowlist_does_not_cover_source_dirs():
         assert not path.startswith(("apps/api/rada", "rada", "apps/api/tests", "tests")), path
 
 
+def test_gitleaksignore_excuses_only_single_findings():
+    lines = (ROOT / ".gitleaksignore").read_text(encoding="utf-8").splitlines()
+    entries = [line for line in lines if line.strip() and not line.startswith("#")]
+    assert entries
+    for entry in entries:
+        assert re.fullmatch(r"[0-9a-f]{40}:[\w./-]+:[a-z0-9-]+:\d+", entry), entry
+
+
 def test_no_secret_literals_in_owned_code():
     rules = gitleaks_rules()
     api = ROOT / "apps" / "api"

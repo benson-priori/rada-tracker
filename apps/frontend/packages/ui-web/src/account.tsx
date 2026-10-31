@@ -1,7 +1,7 @@
 "use client";
 
 import type { Me, ProfileOut, SessionOut, SessionsOut } from "@rada/contracts";
-import { formatDate } from "@rada/format";
+import { accountKindLabel, formatDate } from "@rada/format";
 
 import { useSessionControl } from "./account-control";
 import { DataTable, ErrorNotice, Modal } from "./data";
@@ -73,7 +73,7 @@ export function AccountView({ actor, loadProfile, loadSessions, revokeSession }:
                 { label: "Name", value: profile.data.name },
                 { label: "Phone", value: profile.data.phone },
                 { label: "Email", value: profile.data.email },
-                { label: "Account type", value: profile.data.kind.replaceAll("_", " ") },
+                { label: "Account type", value: accountKindLabel(profile.data.kind) },
                 { label: "Member since", value: formatDate(profile.data.created_at) },
                 {
                   label: "Password",

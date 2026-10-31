@@ -19,6 +19,7 @@ DEPLOY_SCRIPTS = (
     "pack-web.sh",
     "nginx-rada.sh",
     "smoke-web.sh",
+    "fetch-web-artefact.sh",
 )
 SCRIPTS = [*(REPO / "deploy" / n for n in DEPLOY_SCRIPTS), HARNESS, WEB_MODES_ROOT]
 

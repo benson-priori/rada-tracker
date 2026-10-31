@@ -390,6 +390,50 @@ Put encrypted copies of both apps' env (the table's values) in the break-glass k
    Repeat the checks in step 5, then record both durations under Log below. Positions sent during the rehearsal
    land in `records.jsonl`, not in Rada, so Rada's history has a gap of a few minutes.
 
+## A release after the swap (every unit on the droplet)
+
+rada-listener holds port 5027 since 2026-10-31 07:01 UTC, and `RADA_LEGACY_UNIT=fmb-listener` stays the last-resort
+fall-back (the user's decision). From release-2026-10-31-3 on, deploy.sh has the checks that /opt/rada/e15.sh and
+window.sh used to run. Both modes refuse a release user `rada` cannot run or read, and a config that leaves 5027
+unserved. The deploy fails back when another process holds the port, and the log always ends with
+`deploy.sh exit <rc>`. **window.sh and e15.sh are retired.** window.sh wants fmb-listener active, which stopped
+being true at the swap. Run deploy.sh directly.
+
+1. The tag's push run on origin and its run on benson-priori are all green, keep-guard included. Read benson-priori
+   runs with `GH_TOKEN="$(gh auth token --user benson-priori)" gh run view <id> -R benson-priori/rada-tracker --json
+   jobs --jq '.jobs[] | "\(.name) \(.conclusion)"'`. Never use `gh auth switch`.
+2. The artefact, from the laptop. The bytes go straight from GitHub to the droplet:
+   ```
+   GH_TOKEN="$(gh auth token --user benson-priori)" bash deploy/fetch-web-artefact.sh root@<droplet tailscale ip> \
+     benson-priori/rada-tracker <sha> <tag run id>
+   ```
+   It stops unless the digest, the tarball's `.sha256` and the MANIFEST's `release=<sha>` all match. It ends by
+   printing `RADA_WEB_ARTEFACT=/opt/rada/web-artefact/rada-web-<sha>.tar.gz`.
+3. On the droplet: note main's postmaster pid (`systemctl show -p MainPID --value postgresql@16-main`). Then run
+   `git -C /root/rada-src fetch -q origin && git -C /root/rada-src checkout -q <sha>`, and look at
+   `git -C /root/rada-src diff --stat <current> <sha> -- apps/api/db` to see which migrations will run.
+4. The dry run, which changes nothing:
+   ```
+   RADA_WEB_ARTEFACT=/opt/rada/web-artefact/rada-web-<sha>.tar.gz bash /root/rada-src/deploy/deploy.sh check <sha>
+   ```
+5. The deploy, detached, so a dropped SSH link cannot cut it off half-way:
+   ```
+   RADA_WEB_ARTEFACT=/opt/rada/web-artefact/rada-web-<sha>.tar.gz setsid nohup bash /root/rada-src/deploy/deploy.sh \
+     <sha> > /opt/rada/deploy-<sha>.log 2>&1 < /dev/null &
+   tail -f /opt/rada/deploy-<sha>.log    # until "deploy.sh exit 0"
+   ```
+   Don't edit `SHA=` lines in any wrapper: the sha is deploy.sh's argument.
+6. Afterwards:
+   - `deploy.sh health` lists every unit ready and `port 5027: held by rada-listener; expected rada-listener`;
+   - the three public health URLs answer 200;
+   - `current` is the new release and `previous` the old one;
+   - the tracker reconnects (`ss -tn 'sport = :5027'`) and new `telemetry.positions` rows land;
+   - the units log `"release":"<sha>"`;
+   - main's postmaster pid is unchanged.
+
+   On any failure, deploy.sh has already gone back to the previous release. If a check fails after `exit 0`, run
+   `deploy.sh rollback`.
+
 ## Fail-back at any time
 
 The droplet:
@@ -467,3 +511,4 @@ Check memory first: the two web units add up to 512M of caps on the 2 GB host.
 | 2026-10-31 | release-2026-10-30-4 (079fed1), apps only | 21 s (23:35:26 to 23:35:47 UTC) | | | ops-and-security-5, at b1's go (23:35 UTC): API, worker and both web apps only. The 5027 swap waits, because devices.session_started rejects any IMEI not in devices.devices, and 16/rada had 0 devices. /etc/rada/env was backed up to env.before-apps-only, then RADA_UNITS lost rada-listener and RADA_LEGACY_UNIT was emptied; no other key changed. RADA_TIMERS and RADA_CANARY_IMEI are empty. A first start at 23:32 UTC ran nothing: a trailing `&` backgrounded the whole `cat > window.sh && … &&` chain, so cat read /dev/null and the script was empty. Copy first, then start detached, in two commands. `RADA_WEB_ARTEFACT=… deploy.sh 079fed1…` with rada-src at a2f6885: env-check ok, lint 440, migrate a no-op; api, worker, web-owner and web-office ready; exit 0. fmb-listener stayed active and enabled on 5027 (python3 pid 3582268) before and after. Verified: `deploy.sh health` all four ready, current 079fed1, previous none. From outside over HTTPS, both web /api/health/ready and api /healthz answer 200; api /readyz is 404 by design (rada-api.conf:33). The 5 sites unchanged, main pid 3582367 unchanged, 690 MB available, no OOM; api 59M, worker 41M, web-owner 49M, web-office 45M. No `staff create`: the user runs create, password and totp in the morning. /root/live-imeis.txt (root 0600) holds the 1 IMEI seen in the last 24 h, for onboarding. The listener swap comes later, once the live IMEIs are enrolled: restore both keys from the backup and run the same deploy. No rollback rehearsal tonight; `deploy.sh rollback` has no previous and no legacy configured. |
 | 2026-10-31 | release-2026-10-31 (e82373b), apps only | 22 s (06:45:44 to 06:46:06 UTC) | | | ops-and-security-7, approved by the user in that session. The owner sign-in fix. Benson-Kim branch run 41176305336 and benson-priori tag run 41177032018 were all green. Artefact 13032874246 (89064655 bytes, digest sha256:27afff5b…9b42) was fetched by the droplet and verified (digest, `sha256sum -c`, MANIFEST release=e82373b, node=v24.22.1). rada-src was at e82373b. E15 EXIT=0: web/ 750 root:rada, the read and run checks as rada ok, 671 MB available. No `db/` change since 079fed1, so the migrate was a no-op. window.sh EXIT=0, and the four units were ready in 15 s. fmb-listener was unchanged on 5027 (pid 3582268), and main's pid stayed 3582367. After: the 3 public health URLs answered 200, current e82373b, previous 079fed1, 716 MB available. |
 | 2026-10-31 | release-2026-10-31 (e82373b), LISTENER SWAP | 25 s (07:01:18 to 07:01:43 UTC) | | | ops-and-security-7, approved by the user in that session ("Yes, run the swap now"). The first run, at 06:59:54, REFUSED safely before any change. Its guard spliced `KEYS`, which starts with `^`, into `"^[<>] $KEYS"`, so the key-line pattern never matched and every rewrite looked like it touched other keys. swap.sh lines 47 and 48 now use `${KEYS#^}`. The old copy is kept as swap.sh.before-keys-fix; the new sha256 starts f0bb7bb7. A scratch rewrite proved the fix first: exactly the 4 RADA_UNITS and RADA_LEGACY_UNIT lines differ, and 0 others. Second run: `--check` ok, 1 of 1 live IMEI enrolled; env diff of only the two keys; env-check ok; migrate a no-op; fmb-listener stopped; rada-listener ready at 07:01:27, then api, worker and both web apps; deploy.sh exit 0, SWAP DONE. After: rada-listener (radactl pid 1252958) owns 5027, and fmb-listener is inactive and disabled. The tracker reconnected at 07:01:58 (codec 8E; 11 + 1 records ACKed). By 07:02:43, 21 rows were in telemetry.positions, none quarantined and none without a tenant. The 3 health URLs answered 200, main's pid stayed 3582367, and 726 MB was available (swap 813/2047 MB). RADA_TIMERS is still empty, so backups wait for the user's four items. The old dashboard's records.jsonl no longer grows. Rollback to the old listener: `cp -p /etc/rada/env.before-swap /etc/rada/env`, then the same deploy (the swap's own failure path). |
+| 2026-10-31 | release-2026-10-31-2 (c06a4f6), page look, all units | 42 s (07:40:26 to 07:41:08 UTC) | | | ops-and-security-7, approved by the user in that session ("Yes, when the tag is green"). Committed and tagged by fmb-listener-b3. Origin push run 41180301021 and benson-priori tag run 41180818442 were all green, keep-guard included. Artefact 13034677837 (89083353 bytes, digest sha256:3145dd35…4b15) was verified on the droplet (digest, `sha256sum -c`, MANIFEST release=c06a4f6). rada-src at c06a4f6; `SHA=` updated in e15.sh, window.sh and swap.sh. E15 EXIT=0 (read and run checks ok, 721 MB available); release.env holds RADA_RELEASE=c06a4f6; no `db/` change. window.sh was NOT used: its guards want fmb-listener active and RADA_LEGACY_UNIT empty, the pre-swap state. Instead `RADA_WEB_ARTEFACT=… deploy.sh c06a4f6…` ran directly, log /opt/rada/deploy-c06a4f6.log. Each unit passed deploy.sh's readiness check (fail_back to previous was armed), exit 0. After: 3 health URLs 200; current c06a4f6, previous e82373b; rada-listener (pid 1274487) on 5027, fmb-listener inactive and disabled. The tracker reconnected at 07:40:41 (first ACK 07:40:42); 13 telemetry.positions rows by 07:41:29. Listener, API and worker log `"release":"c06a4f6…"` (42 lines; the 11 `dev` lines are from the old processes before they stopped). main pid 3582367; 787 MB available, swap 872/2047 MB. |

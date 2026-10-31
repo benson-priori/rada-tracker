@@ -29,12 +29,15 @@ fake_frontend "$WORK/frontend"
 (cd "$WORK/frontend" && bash "$HERE/../pack-web.sh" "$SHA" "$WORK/artefact") > /dev/null
 LOCKED_MODE="$(tar -tvzf "$WORK/artefact/rada-web-$SHA.tar.gz" | awk '$NF ~ /\/locked\/$/ {mode = $1} END {print mode}')"
 
-eval "$(sed -n -e '/^log() {/p' -e '/^die() {/p' -e '/^web_units() {/,/^}/p' -e '/^fetch_web() {/,/^}/p' "$HERE/../deploy.sh")"
+eval "$(sed -n -e '/^log() {/p' -e '/^die() {/p' -e '/^web_units() {/,/^}/p' -e '/^fetch_web() {/,/^}/p' \
+  -e '/^check_unit_access() {/,/^}/p' "$HERE/../deploy.sh")"
 # shellcheck disable=SC2034
 UNITS="rada-web-owner rada-web-office" WEB_ARTEFACT="$WORK/artefact/rada-web-$SHA.tar.gz" SOURCE_DIR=
 target="$WORK/release"
 mkdir -p "$target"
 fetch_web "$SHA" "$target" > /dev/null
+mkdir -p "$target/.venv/bin"
+install -m 0750 /bin/true "$target/.venv/bin/python"
 chown -R "root:$UNIT_GROUP" "$target"
 chmod -R o-rwx "$target"
 OWNER="$target/web/owner/apps/web/owner"
@@ -48,5 +51,18 @@ check "nothing under web/ is open to others" "[ -z \"\$(find $target/web -perm /
 check "the units' group runs web/node" "runuser -u $UNIT_USER -- test -x $target/web/node"
 check "the units' group reads server.js and the file packed 0600" \
   "runuser -u $UNIT_USER -- cat $OWNER/server.js $OWNER/locked/only-owner.js > /dev/null"
+
+echo "deploy.sh's access check as the units' user"
+mkdir -m 0700 "$WORK/private"
+access() { (cd "$WORK/private" && check_unit_access "$target") > "$WORK/access.out" 2>&1; }
+check "passes on the installed release, run from a dir the units' user cannot enter" "access"
+chmod 0700 "$OWNER/locked"
+check "refuses a dir the units' user cannot enter, naming it" \
+  "! access && grep -q 'cannot read under $target/web: .*$OWNER/locked' $WORK/access.out"
+chmod 0750 "$OWNER/locked"
+chmod 0640 "$target/.venv/bin/python"
+check "refuses a python the units' user cannot run" "! access && grep -q 'cannot run $target/.venv/bin/python' $WORK/access.out"
+chmod 0750 "$target/.venv/bin/python"
+check "passes again once the modes are back" "access"
 
 if [ "$FAILED" = 0 ]; then echo "web modes as root: all checks passed"; else echo "web modes as root: FAILED"; exit 1; fi

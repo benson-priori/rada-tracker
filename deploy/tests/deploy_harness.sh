@@ -3,8 +3,9 @@
 # python3.13, nginx, node) so the control flow is proven before the first run on a real host: hashed-only install,
 # legacy unit hand-over, readiness gate, automatic fall-back to the previous release or to the legacy unit, explicit
 # rollback, refusal without a lockfile, the web artefact packed by pack-web.sh (local or from the GitHub API, with
-# the token kept off argv), the web env files, and the dry run. Linux only (symlinks and GNU coreutils). Run by
-# tests/ops/test_deploy_sh.py.
+# the token kept off argv), the web env files, the dry run, which unit must hold port 5027 (rada-listener, or the
+# legacy unit on an apps-only deploy) and the units' user's access to the release. Linux only (symlinks and GNU
+# coreutils). Run by tests/ops/test_deploy_sh.py.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -39,7 +40,25 @@ stub git 'case "$1" in
   *) echo deadbeef ;;
 esac'
 stub rada-egress 'echo "rada-egress $*" >> "$HARNESS_LOG"'
-stub ss 'if [ -f "$HARNESS_STATE/active-rada-listener" ] || [ -f "$HARNESS_STATE/active-fmb-listener" ]; then echo "LISTEN 0 4096 0.0.0.0:5027 0.0.0.0:*"; fi'
+stub ss 'if [ -f "$HARNESS_STATE/stuck-5027" ]; then u="$(cat "$HARNESS_STATE/stuck-5027")"
+elif [ -f "$HARNESS_STATE/active-rada-listener" ]; then u=rada-listener
+elif [ -f "$HARNESS_STATE/active-fmb-listener" ]; then u=fmb-listener
+else exit 0; fi
+case "$u" in rada-listener) pid=4001 ;; fmb-listener) pid=4002 ;; *) pid=4003 ;; esac
+echo "LISTEN 0 4096 0.0.0.0:5027 0.0.0.0:* users:((\"x\",pid=$pid,fd=3))"'
+stub ps 'case "${@: -1}" in
+  4001) echo rada-listener.service ;;
+  4002) echo fmb-listener.service ;;
+  4003) echo "$(cat "$HARNESS_STATE/stuck-5027").service" ;;
+  *) exit 1 ;;
+esac'
+stub runuser 'echo "runuser $*" >> "$HARNESS_LOG"
+[ "$1 $2 $3" = "-u rada --" ] || exit 2
+shift 3
+case "$(cat "$HARNESS_STATE/rada-denied" 2>/dev/null)" in
+  "$1") if [ "$1" = find ]; then echo "$2/denied"; fi; exit 1 ;;
+esac
+exec "$@"'
 cat > "$STUBS/curl" <<'EOF'
 #!/usr/bin/env bash
 url="${@: -1}"
@@ -95,7 +114,7 @@ case "$1 $2" in
 esac
 EOF
 chmod +x "$STUBS/pip-stub" "$STUBS/radactl-stub"
-stub python3.13 'if [ "$1" = -m ] && [ "$2" = venv ]; then mkdir -p "$3/bin"; cp "'"$STUBS"'/pip-stub" "$3/bin/pip"; cp "'"$STUBS"'/radactl-stub" "$3/bin/radactl"; chmod +x "$3/bin/"*; else exec python3 "$@"; fi'
+stub python3.13 'if [ "$1" = -m ] && [ "$2" = venv ]; then mkdir -p "$3/bin"; cp "'"$STUBS"'/pip-stub" "$3/bin/pip"; cp "'"$STUBS"'/radactl-stub" "$3/bin/radactl"; : > "$3/bin/python"; chmod +x "$3/bin/"*; else exec python3 "$@"; fi'
 export PATH="$STUBS:$PATH"
 
 hex32() { od -An -tx1 -N32 /dev/urandom | tr -d ' \n'; }
@@ -133,6 +152,7 @@ run_deploy() {
   shift
   if bash "$DEPLOY" "$@" > "$output" 2>&1; then rc=0; else rc=$?; fi
 }
+run_mode() { if [ "$1" = check ]; then run_deploy "$2" check v1; else run_deploy "$2" v1; fi; }
 current() { readlink "$RADA_DEPLOY_BASE/current" 2>/dev/null || echo none; }
 log_has() { grep -qF -- "$1" "$HARNESS_LOG"; }
 log_order() { awk -v a="$1" -v b="$2" 'index($0,a){ia=NR} index($0,b){ib=NR} END{exit !(ia && ib && ia<ib)}' "$HARNESS_LOG"; }
@@ -164,6 +184,7 @@ run_deploy "$WORK/out1" v1
 check "exit 0" "[ $rc = 0 ]"
 check "current is v1" "[ \"\$(current)\" = \"$RADA_DEPLOY_BASE/releases/v1\" ]"
 check "env-check before db init" "log_order 'radactl ops env-check --file' 'radactl db init'"
+check "the units' user runs the release's python before the env-check" "log_order 'runuser -u rada -- test -x $RADA_DEPLOY_BASE/releases/v1/.venv/bin/python' 'radactl ops env-check'"
 check "db init, lint, migrate before the switch" "log_order 'radactl db init' 'radactl db lint' && log_order 'radactl db lint' 'radactl db migrate' && log_order 'radactl db migrate' 'systemctl restart rada-listener'"
 check "legacy unit disabled before the new unit starts" "log_order 'systemctl disable --now --quiet fmb-listener' 'systemctl restart rada-listener'"
 check "legacy inactive, rada-listener active" "[ ! -f $HARNESS_STATE/active-fmb-listener ] && [ -f $HARNESS_STATE/active-rada-listener ]"
@@ -191,6 +212,7 @@ check "current stays on the previous release" "[ \"\$(current)\" = \"$RADA_DEPLO
 echo "scenario 4: health reports the units"
 run_deploy "$WORK/out4" health
 check "exit 0 and lists the unit" "[ $rc = 0 ] && grep -q 'rada-listener ready' $WORK/out4"
+check "names the holder of port 5027" "grep -q 'port 5027: held by rada-listener; expected rada-listener' $WORK/out4"
 
 echo "scenario 5: rollback to the legacy unit when no previous release exists"
 reset_state; touch "$SRC/READY_OK"
@@ -245,6 +267,7 @@ check "static files beside each server" "[ -f $REL/web/owner/apps/web/owner/.nex
 check "the map worker ships in the owner's public dir" "[ -f $REL/web/owner/apps/web/owner/public/maplibre-gl-worker.mjs ]"
 check "the API's one map style written for the web before its restart" "grep -qx 'RADA_MAP_STYLE_URL=$STYLE' $WORK/web-shared.env && [ ! -e $WORK/web-shared.env.new ]"
 check "no .env file shipped" "[ -z \"\$(find $REL/web -name '.env*')\" ]"
+check "the units' user reads web/ before the env-check" "log_order 'runuser -u rada -- find $REL/web' 'radactl ops env-check'"
 check "readiness on 3000 and 3001" "log_has 'curl http://127.0.0.1:3000/api/health/ready' && log_has 'curl http://127.0.0.1:3001/api/health/ready'"
 check "web units active, download dir gone" "[ -f $HARNESS_STATE/active-rada-web-owner ] && [ -f $HARNESS_STATE/active-rada-web-office ] && [ ! -e $REL/.web-download ]"
 check "web/ is 750, and a dir and a file packed 0700 and 0600 come out 750 and 640" "[ -n \"\$(find $REL/web -maxdepth 0 -perm 750)\" ] && [ -n \"\$(find $REL/web/owner/apps/web/owner/locked -maxdepth 0 -perm 750)\" ] && [ -n \"\$(find $REL/web/owner/apps/web/owner/locked/only-owner.js -perm 640)\" ]"
@@ -342,9 +365,72 @@ echo "scenario 21: a release whose db/migrations holds no .sql is refused before
 mv "$SRC/apps/api/db/migrations/0001_init.sql" "$WORK/0001_init.sql.bak"
 for mode in deploy check; do
   reset_state
-  if [ "$mode" = check ]; then run_deploy "$WORK/out21-$mode" check v1; else run_deploy "$WORK/out21-$mode" v1; fi
+  run_mode "$mode" "$WORK/out21-$mode"
   check "$mode: refused, no radactl call, no current, legacy still active" "[ $rc = 1 ] && grep -q 'holds no .sql file' $WORK/out21-$mode && ! grep -q '^radactl ' $HARNESS_LOG && [ ! -e $RADA_DEPLOY_BASE/current ] && [ -f $HARNESS_STATE/active-fmb-listener ]"
 done
 mv "$WORK/0001_init.sql.bak" "$SRC/apps/api/db/migrations/0001_init.sql"
+
+legacy_untouched() { ! grep -qE 'systemctl (enable|start|restart|disable)( --[a-z]+)* fmb-listener$' "$HARNESS_LOG"; }
+apps_only() {
+  sed -i 's/^RADA_UNITS=.*/RADA_UNITS=rada-api/' "$RADA_DEPLOY_ENV_FILE"
+  touch "$SRC/READY_OK" "$HARNESS_STATE/ready-8000" "$HARNESS_STATE/ready-9102"
+}
+
+echo "scenario 22: after the swap, a deploy leaves the stopped legacy unit off, and every fall-back is the previous release"
+reset_state; touch "$SRC/READY_OK"
+bash "$DEPLOY" v1 > /dev/null 2>&1
+: > "$HARNESS_LOG"
+run_deploy "$WORK/out22a" v2
+check "(i) v2 replaces v1 with the legacy unit already off" "[ $rc = 0 ] && [ \"\$(current)\" = \"$RADA_DEPLOY_BASE/releases/v2\" ]"
+check "(i) the legacy unit is neither stopped again nor started" "legacy_untouched && [ ! -f $HARNESS_STATE/active-fmb-listener ] && [ ! -f $HARNESS_STATE/enabled-fmb-listener ]"
+run_deploy "$WORK/out22b" rollback
+check "(ii) rollback goes to v1, never the legacy unit" "[ $rc = 0 ] && [ \"\$(current)\" = \"$RADA_DEPLOY_BASE/releases/v1\" ] && [ -f $HARNESS_STATE/active-rada-listener ] && legacy_untouched"
+rm -f "$SRC/READY_OK"
+run_deploy "$WORK/out22c" v3
+touch "$SRC/READY_OK"
+check "(ii) a failed v3 falls back to v1, never the legacy unit" "[ $rc = 1 ] && grep -q 'rolled back to $RADA_DEPLOY_BASE/releases/v1' $WORK/out22c && [ ! -f $HARNESS_STATE/active-fmb-listener ] && legacy_untouched"
+check "each run's output ends with its exit code" "awk 'END {exit !/deploy.sh exit 0\$/}' $WORK/out22a && awk 'END {exit !/deploy.sh exit 1\$/}' $WORK/out22c"
+
+echo "scenario 23: an apps-only deploy leaves port 5027 with the legacy unit"
+reset_state; apps_only
+run_deploy "$WORK/out23a" check v1
+check "(iv) the dry run passes, says 5027 stays with the legacy unit, and changes nothing" "[ $rc = 0 ] && grep -q 'would migrate, leave port 5027 with fmb-listener, then restart: rada-api' $WORK/out23a && ! log_has 'radactl db init' && ! log_has 'systemctl' && [ ! -e $RADA_DEPLOY_BASE/current ]"
+run_deploy "$WORK/out23b" v1
+check "exit 0, rada-api serving v1" "[ $rc = 0 ] && [ \"\$(current)\" = \"$RADA_DEPLOY_BASE/releases/v1\" ] && [ -f $HARNESS_STATE/active-rada-api ]"
+check "the legacy unit keeps 5027, and rada-listener is never started" "grep -q 'leaving fmb-listener on port 5027' $WORK/out23b && [ -f $HARNESS_STATE/active-fmb-listener ] && [ -f $HARNESS_STATE/enabled-fmb-listener ] && legacy_untouched && [ ! -f $HARNESS_STATE/active-rada-listener ] && ! log_has 'systemctl restart rada-listener'"
+
+echo "scenario 24: an apps-only deploy or dry run is refused while the legacy unit does not hold port 5027"
+for mode in deploy check; do
+  reset_state; apps_only; rm -f "$HARNESS_STATE/active-fmb-listener"
+  run_mode "$mode" "$WORK/out24-$mode"
+  check "$mode: refused before the fetch, nothing run or started" "[ $rc = 1 ] && grep -q 'held by nothing; start fmb-listener first' $WORK/out24-$mode && [ ! -e $RADA_DEPLOY_BASE/releases/v1 ] && ! grep -q '^radactl ' $HARNESS_LOG && ! log_has 'systemctl restart'"
+done
+
+echo "scenario 25: a config that names no listener for port 5027 is refused"
+for mode in deploy check; do
+  reset_state; apps_only; sed -i 's/^RADA_LEGACY_UNIT=.*/RADA_LEGACY_UNIT=/' "$RADA_DEPLOY_ENV_FILE"
+  run_mode "$mode" "$WORK/out25-$mode"
+  check "$mode: refused naming both keys, legacy still serving" "[ $rc = 1 ] && grep -q 'nothing would serve port 5027' $WORK/out25-$mode && [ ! -e $RADA_DEPLOY_BASE/releases/v1 ] && [ -f $HARNESS_STATE/active-fmb-listener ]"
+done
+
+echo "scenario 26: (iii) rada-listener is not ready while another process holds port 5027"
+reset_state; touch "$SRC/READY_OK"; echo fmb-listener > "$HARNESS_STATE/stuck-5027"
+run_deploy "$WORK/out26a" v1
+check "a legacy process left on the port fails the deploy back to the legacy unit" "[ $rc = 1 ] && grep -q 'rada-listener is not ready' $WORK/out26a && grep -q 'rolled back to the legacy unit' $WORK/out26a && [ -f $HARNESS_STATE/active-fmb-listener ] && [ ! -f $HARNESS_STATE/active-rada-listener ]"
+reset_state; touch "$SRC/READY_OK"
+bash "$DEPLOY" v1 > /dev/null 2>&1
+echo stray > "$HARNESS_STATE/stuck-5027"
+run_deploy "$WORK/out26b" health
+check "health names the stray holder and fails" "[ $rc = 1 ] && grep -q 'rada-listener NOT READY' $WORK/out26b && grep -q 'port 5027: held by stray; expected rada-listener' $WORK/out26b"
+
+echo "scenario 27: a release the units' user cannot run or read is refused before the env-check, in both modes"
+for what in test find; do
+  case "$what" in test) want='cannot run .*/.venv/bin/python' ;; find) want='cannot read under .*/web: .*/web/denied' ;; esac
+  for mode in deploy check; do
+    reset_state; web_env local "$ART"; echo "$what" > "$HARNESS_STATE/rada-denied"
+    run_mode "$mode" "$WORK/out27-$what-$mode"
+    check "$what, $mode: refused naming the path, no env-check or db call, legacy serving" "[ $rc = 1 ] && grep -q '$want' $WORK/out27-$what-$mode && ! log_has 'radactl ops env-check' && ! grep -q '^radactl db' $HARNESS_LOG && [ -f $HARNESS_STATE/active-fmb-listener ] && [ ! -e $RADA_DEPLOY_BASE/current ]"
+  done
+done
 
 if [ "$FAILED" = 0 ]; then echo "deploy harness: all scenarios passed"; else echo "deploy harness: FAILED"; for f in "$WORK"/out*; do echo "--- $f"; cat "$f"; done; echo "--- calls"; cat "$HARNESS_LOG"; exit 1; fi

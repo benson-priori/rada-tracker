@@ -8,7 +8,14 @@ import {
   type TripOut,
   type VehicleOut,
 } from "@rada/contracts";
-import { formatDate, formatDistance, formatMoney, formatTime, operatingDay } from "@rada/format";
+import {
+  formatDate,
+  formatDistance,
+  formatMoney,
+  formatTime,
+  operatingDay,
+  paymentTargetLabel,
+} from "@rada/format";
 import { tripEnd } from "@rada/trips";
 import { Button, PageTitle, Panel, Spinner, StatusPill } from "@rada/ui-web";
 import { DataTable, ErrorNotice, Modal, Records, useResource } from "@rada/ui-web/client";
@@ -84,7 +91,7 @@ export function FleetScreen({
           {
             key: "target",
             label: "Payment target",
-            cell: (row) => row.payment_target_ref ?? "Not set",
+            cell: (row) => paymentTargetLabel(row.payment_target_kind, row.payment_target_ref),
           },
         ]}
       />
@@ -126,7 +133,7 @@ export function FleetScreen({
             <div>
               <dt>Payment target</dt>
               <dd>
-                {selected.payment_target_kind} {selected.payment_target_ref ?? "Not set"}
+                {paymentTargetLabel(selected.payment_target_kind, selected.payment_target_ref)}
               </dd>
             </div>
           </dl>

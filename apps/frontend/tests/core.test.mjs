@@ -5,7 +5,8 @@ import { pathToFileURL } from "node:url";
 const load = (name) => import(pathToFileURL(`${process.env.RADA_CORE_BUILD}/${name}.mjs`).href);
 const { ApiClient, ApiError } = await load("client");
 const { SessionManager } = await load("session");
-const { formatMoney, operatingDay, parseMoney } = await load("format");
+const { accountKindLabel, formatMoney, operatingDay, parseMoney, paymentTargetLabel } =
+  await load("format");
 const { imageMime, MAX_IMAGE_BYTES } = await load("images");
 const {
   clientHeaders,
@@ -648,6 +649,18 @@ test("the operating day turns over at 03:00 Nairobi, not at midnight", () => {
   assert.equal(operatingDay(new Date("2026-10-28T23:59:00Z")), "2026-10-28");
   assert.equal(operatingDay(new Date("2026-10-29T00:00:00Z")), "2026-10-29");
   assert.equal(operatingDay(new Date("2026-10-29T20:30:00Z")), "2026-10-29");
+});
+test("account kinds and payment targets read as words, never as raw enum values", () => {
+  assert.equal(accountKindLabel("staff"), "Staff account");
+  assert.equal(accountKindLabel("owner_user"), "Owner account");
+  assert.equal(accountKindLabel("technician"), "Technician account");
+  assert.equal(accountKindLabel("support_grant"), "Support access");
+  assert.equal(accountKindLabel("future_kind"), "Not available");
+  assert.equal(paymentTargetLabel("till", "524001"), "Till number 524001");
+  assert.equal(paymentTargetLabel("paybill", "400200"), "Paybill number 400200");
+  assert.equal(paymentTargetLabel(null, "524001"), "524001");
+  assert.equal(paymentTargetLabel("till", null), "Not set");
+  assert.equal(paymentTargetLabel(null, null), "Not set");
 });
 test("image evidence rejects disguised content and oversized files", () => {
   assert.equal(imageMime(new Uint8Array([255, 216, 255, 0])), "image/jpeg");

@@ -1,7 +1,7 @@
 "use client";
 
 import type { FleetOut, ListParams, Me, TrackerOut, UserOut } from "@rada/contracts";
-import { formatDate, formatMoney, formatTime } from "@rada/format";
+import { accountKindLabel, formatDate, formatMoney, formatTime } from "@rada/format";
 import {
   Button,
   DetailList,
@@ -519,7 +519,7 @@ function UserDirectory({
         <Modal title={selected.name ?? "Account details"} onClose={() => setSelected(null)}>
           <DetailList
             items={[
-              { label: "Account type", value: selected.kind.replaceAll("_", " ") },
+              { label: "Account type", value: accountKindLabel(selected.kind) },
               {
                 label: "Role",
                 value: selected.role ? <StatusPill status={selected.role} /> : null,

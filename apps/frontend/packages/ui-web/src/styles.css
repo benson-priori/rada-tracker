@@ -762,6 +762,10 @@ legend {
   color: var(--rada-muted);
   margin-top: 3px;
 }
+.rada-table td label {
+  font-size: inherit;
+  white-space: normal;
+}
 .panel-tools {
   display: flex;
   flex-wrap: wrap;

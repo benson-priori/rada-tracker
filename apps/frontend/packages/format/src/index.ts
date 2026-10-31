@@ -57,6 +57,31 @@ export function formatDate(instant: string | null | undefined): string {
   }).format(new Date(instant));
 }
 
+const ACCOUNT_KINDS: Readonly<Record<string, string>> = {
+  owner_user: "Owner account",
+  technician: "Technician account",
+  staff: "Staff account",
+  support_grant: "Support access",
+};
+
+export function accountKindLabel(kind: string): string {
+  return ACCOUNT_KINDS[kind] ?? "Not available";
+}
+
+const PAYMENT_TARGETS: Readonly<Record<string, string>> = {
+  till: "Till number",
+  paybill: "Paybill number",
+};
+
+export function paymentTargetLabel(kind: string | null, ref: string | null): string {
+  if (!ref) {
+    return "Not set";
+  }
+  const name = kind ? PAYMENT_TARGETS[kind] : undefined;
+
+  return name ? `${name} ${ref}` : ref;
+}
+
 const operatingDate = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Africa/Nairobi",
   year: "numeric",

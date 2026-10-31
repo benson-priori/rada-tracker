@@ -251,20 +251,24 @@ function ExistingOwner({
         searchMaxLength={100}
         columns={[
           {
-            key: "choose",
-            label: "Choose",
+            key: "owner",
+            label: "Owner",
             cell: (row) => (
-              <input
-                type="radio"
-                name="onboard-owner"
-                checked={chosen?.id === row.id}
-                aria-label={`${row.name ?? "Unnamed owner"}, ${row.phone ?? "no mobile number"}`}
-                onChange={() => setChosen(row)}
-              />
+              <label>
+                <input
+                  type="radio"
+                  name="onboard-owner"
+                  checked={chosen?.id === row.id}
+                  aria-label={`${row.name ?? "Unnamed owner"}, ${row.phone ?? "no mobile number"}`}
+                  onChange={() => setChosen(row)}
+                />
+                <span>
+                  {row.name ?? "Unnamed owner"}
+                  <small>{row.phone ?? "No mobile number"}</small>
+                </span>
+              </label>
             ),
           },
-          { key: "name", label: "Owner", cell: (row) => row.name ?? "Unnamed owner" },
-          { key: "phone", label: "Mobile", cell: (row) => row.phone ?? "—" },
           { key: "created", label: "Created", cell: (row) => formatDate(row.created_at) },
         ]}
       />

@@ -126,7 +126,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-      - run: shellcheck -S warning deploy/deploy.sh deploy/bootstrap-droplet.sh deploy/local-postgres.sh deploy/rada-egress deploy/rada-firewall deploy/pack-web.sh deploy/nginx-rada.sh deploy/smoke-web.sh deploy/tests/deploy_harness.sh deploy/tests/web_modes_root.sh deploy/tests/fake_frontend.sh
+      - run: shellcheck -S warning deploy/deploy.sh deploy/bootstrap-droplet.sh deploy/local-postgres.sh deploy/rada-egress deploy/rada-firewall deploy/pack-web.sh deploy/nginx-rada.sh deploy/smoke-web.sh deploy/fetch-web-artefact.sh deploy/tests/deploy_harness.sh deploy/tests/web_modes_root.sh deploy/tests/fake_frontend.sh
       - name: deploy.sh control flow against stubbed systemctl, pip and radactl
         run: bash deploy/tests/deploy_harness.sh
       - name: deploy.sh's web install as root, where tar keeps the archive's modes

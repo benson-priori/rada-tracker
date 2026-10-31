@@ -19,7 +19,9 @@
 # commit: from RADA_WEB_ARTEFACT (a local .tar.gz with its .sha256 beside it) or from GitHub, and needs
 # /etc/rada/web-<app>.env (root 0600: RADA_WEB_ORIGIN, RADA_SESSION_KEY). RADA_MAP_STYLE_URL is set once, in
 # /etc/rada/env; every switch copies it into /etc/rada/web-shared.env, so the style the API hands out and the host
-# the owner web's CSP allows cannot drift. The harness in
+# the owner web's CSP allows cannot drift. Port 5027 must end up held by rada-listener when it is in RADA_UNITS,
+# otherwise by RADA_LEGACY_UNIT, which such an apps-only deploy then never stops; both modes refuse a config that
+# leaves the port unserved, and a release user rada cannot run or read. The harness in
 # deploy/tests/deploy_harness.sh overrides the system paths through RADA_DEPLOY_BASE, RADA_DEPLOY_ENV_FILE,
 # RADA_SYSTEMD_DIR and RADA_EGRESS_HELPER.
 set -euo pipefail
@@ -32,6 +34,7 @@ ENV_FILE="${RADA_DEPLOY_ENV_FILE:-/etc/rada/env}"
 SYSTEMD_DIR="${RADA_SYSTEMD_DIR:-/etc/systemd/system}"
 EGRESS_HELPER="${RADA_EGRESS_HELPER:-/usr/local/sbin/rada-egress}"
 KEEP_RELEASES=3
+UNIT_USER=rada
 EGRESS_OPEN=0
 GREEN_RELEASE=
 
@@ -81,7 +84,9 @@ egress() {
 }
 
 cleanup() {
+  local rc=$?
   if [ "$EGRESS_OPEN" = 1 ]; then egress close || true; fi
+  log "deploy.sh exit $rc"
 }
 trap cleanup EXIT
 
@@ -91,7 +96,23 @@ ops_port() {
   systemctl show -p Environment --value "$1" 2>/dev/null | tr ' ' '\n' | sed -n 's/^RADA_OPS_PORT=//p' | head -1
 }
 
-port_5027_listening() { ss -tlnH 'sport = :5027' | awk '/LISTEN/ {found = 1} END {exit !found}'; }
+listener_unit() {
+  case " $UNITS " in
+    *" rada-listener "*) echo rada-listener ;;
+    *) printf '%s\n' "${LEGACY_UNIT%.service}" ;;
+  esac
+}
+
+port_5027_holder() {
+  local pid
+  pid="$(ss -tlnpH 'sport = :5027' | awk 'match($0, /pid=[0-9]+/) && !found {print substr($0, RSTART + 4, RLENGTH - 4); found = 1}')"
+  [ -n "$pid" ] || return 0
+  ps -o unit= -p "$pid" 2>/dev/null | awk 'NR == 1 {sub(/\.service$/, "", $1); print $1}' || true
+}
+
+holds_5027() {
+  [ "$(port_5027_holder)" = "${1%.service}" ]
+}
 
 ready_once() {
   local unit="$1" port
@@ -101,7 +122,7 @@ ready_once() {
     curl -fsS --max-time 3 "http://127.0.0.1:$port/readyz" >/dev/null || return 1
   fi
   case "$unit" in
-    rada-listener) port_5027_listening ;;
+    rada-listener) holds_5027 rada-listener ;;
     rada-api) curl -fsS --max-time 3 http://127.0.0.1:8000/readyz >/dev/null ;;
     rada-web-owner) curl -fsS --max-time 3 http://127.0.0.1:3000/api/health/ready >/dev/null ;;
     rada-web-office) curl -fsS --max-time 3 http://127.0.0.1:3001/api/health/ready >/dev/null ;;
@@ -120,6 +141,10 @@ wait_ready() {
 
 stop_legacy() {
   [ -n "$LEGACY_UNIT" ] && unit_exists "$LEGACY_UNIT" || return 0
+  if [ "$(listener_unit)" != rada-listener ]; then
+    log "leaving $LEGACY_UNIT on port 5027: rada-listener is not in RADA_UNITS"
+    return 0
+  fi
   if systemctl is-enabled --quiet "$LEGACY_UNIT" 2>/dev/null || systemctl is-active --quiet "$LEGACY_UNIT"; then
     log "stopping legacy unit $LEGACY_UNIT (port 5027 hand-over)"
     systemctl disable --now --quiet "$LEGACY_UNIT"
@@ -134,14 +159,14 @@ restore_legacy() {
   systemctl enable --now --quiet "$LEGACY_UNIT"
   local end=$((SECONDS + 20))
   while [ "$SECONDS" -lt "$end" ]; do
-    if systemctl is-active --quiet "$LEGACY_UNIT" && port_5027_listening; then return 0; fi
+    if systemctl is-active --quiet "$LEGACY_UNIT" && holds_5027 "$LEGACY_UNIT"; then return 0; fi
     sleep 1
   done
   return 1
 }
 
 switch_to() {
-  local target="$1" unit timer
+  local target="$1" unit timer listener holder
   ln -sfn "$target" "$CURRENT"
   install -m 0644 "$target"/deploy/systemd/*.service "$SYSTEMD_DIR/"
   if ls "$target"/deploy/systemd/*.timer >/dev/null 2>&1; then
@@ -161,6 +186,12 @@ switch_to() {
     fi
     log "$unit ready"
   done
+  listener="$(listener_unit)"
+  holder="$(port_5027_holder)"
+  if [ -n "$listener" ] && [ "$holder" != "$listener" ]; then
+    log "port 5027 is held by ${holder:-nothing}, not $listener"
+    return 1
+  fi
   for timer in $TIMERS; do
     systemctl enable --quiet --now "$timer" || log "WARNING: could not enable $timer"
   done
@@ -273,6 +304,27 @@ check_release() {
   fi
 }
 
+check_listener() {
+  local listener holder
+  listener="$(listener_unit)"
+  [ -n "$listener" ] \
+    || die "nothing would serve port 5027: put rada-listener in RADA_UNITS, or name the listener that keeps serving it in RADA_LEGACY_UNIT"
+  if [ "$listener" = rada-listener ]; then return 0; fi
+  holder="$(port_5027_holder)"
+  [ "$holder" = "$listener" ] \
+    || die "RADA_UNITS has no rada-listener, so $listener must keep port 5027, but it is held by ${holder:-nothing}; start $listener first"
+}
+
+check_unit_access() {
+  local target="$1" denied
+  runuser -u "$UNIT_USER" -- test -x "$target/.venv/bin/python" \
+    || die "user $UNIT_USER cannot run $target/.venv/bin/python, so no unit would start"
+  [ -d "$target/web" ] || return 0
+  denied="$(cd / && runuser -u "$UNIT_USER" -- find "$target/web" \( -type d ! -executable -o ! -readable \) -print 2>&1 \
+    | awk 'NR <= 5 {printf "%s%s", sep, $0; sep = "; "}' || true)"
+  [ -z "$denied" ] || die "user $UNIT_USER cannot read under $target/web: $denied"
+}
+
 check_env() {
   local target="$1"
   log "checking $ENV_FILE for this release (radactl ops env-check)"
@@ -357,12 +409,14 @@ do_deploy() {
   local release="$1" target="$RELEASES/$1"
   check_release "$release"
   preflight
+  check_listener
   if [ ! -f "$target/$APP_DIR/RELEASE" ]; then
     [ ! -e "$target" ] || log "release $release was not fully installed; fetching it again"
     rm -rf "$target"
     fetch_release "$release" "$target"
   fi
   require_db_tree "$target"
+  check_unit_access "$target"
   check_env "$target"
   migrate "$target"
   if [ -L "$CURRENT" ] && [ "$(readlink "$CURRENT")" != "$target" ]; then
@@ -379,20 +433,28 @@ do_deploy() {
 }
 
 do_check() {
-  local release="$1" target="$RELEASES/$1"
+  local release="$1" target="$RELEASES/$1" handover
   check_release "$release"
   preflight
+  check_listener
   if [ ! -f "$target/$APP_DIR/RELEASE" ]; then
     rm -rf "$target"
     fetch_release "$release" "$target"
   fi
   require_db_tree "$target"
+  check_unit_access "$target"
   check_env "$target"
   log "linting the database tree (radactl db lint); nothing is migrated"
   db_radactl "$target" db lint
   if command -v nginx >/dev/null 2>&1; then nginx -t -q || die "nginx -t fails"; fi
-  log "dry run passed for $release, installed beside current; deploy.sh $release would migrate, stop" \
-    "${LEGACY_UNIT:-no legacy unit}, then restart: $UNITS"
+  handover="$(listener_unit)"
+  if [ "$handover" = rada-listener ]; then
+    handover="stop ${LEGACY_UNIT:-no legacy unit} if it runs"
+  else
+    handover="leave port 5027 with $handover"
+  fi
+  log "dry run passed for $release, installed beside current; deploy.sh $release would migrate, $handover," \
+    "then restart: $UNITS"
 }
 
 do_rollback() {
@@ -412,10 +474,14 @@ do_rollback() {
 }
 
 do_health() {
-  local rc=0 unit
+  local rc=0 unit listener holder
   for unit in $UNITS; do
     if ready_once "$unit"; then log "$unit ready"; else log "$unit NOT READY"; rc=1; fi
   done
+  listener="$(listener_unit)"
+  holder="$(port_5027_holder)"
+  log "port 5027: held by ${holder:-nothing}; expected ${listener:-nothing}"
+  [ "$holder" = "$listener" ] || rc=1
   if [ -n "$LEGACY_UNIT" ] && unit_exists "$LEGACY_UNIT"; then
     log "$LEGACY_UNIT: $(systemctl is-active "$LEGACY_UNIT" || true), $(systemctl is-enabled "$LEGACY_UNIT" 2>/dev/null || echo disabled)"
   fi
