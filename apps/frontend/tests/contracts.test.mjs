@@ -152,6 +152,15 @@ test("auth response field sets match the actual API models", () => {
     );
   }
 });
+test("an on-screen sign-in code decodes, and a reply without one still does", () => {
+  const sent = { status: "sent_if_registered" };
+  assert.deepEqual(contracts.OtpSentSchema.parse({ ...sent, code: "048213" }), {
+    ...sent,
+    code: "048213",
+  });
+  assert.deepEqual(contracts.OtpSentSchema.parse(sent), sent);
+  assert.equal(contracts.OtpSentSchema.safeParse({ ...sent, code: "dddddd" }).success, false);
+});
 test("opaque Rada tokens reject JWT-shaped and incorrect token families", () => {
   assert.equal(contracts.TokenPairSchema.safeParse(tokenPair).success, true);
   for (const access_token of [

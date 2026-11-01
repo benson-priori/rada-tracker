@@ -92,10 +92,7 @@ export const AcceptedSchema = z.object({
 });
 
 export const OtpSentSchema = AcceptedSchema.extend({
-  code: z
-    .string()
-    .regex(/^d{6}$/)
-    .optional(),
+  code: VerificationCode.optional(),
 });
 
 export const TokenPairSchema = z.object({
