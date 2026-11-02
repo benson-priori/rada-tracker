@@ -7,7 +7,9 @@
 -- first (one batch), and nothing is pruned until a restore is fully rebased, so events written after a restore are
 -- never mistaken for acked ones. A parked event is kept, however old, until its park is done or its consumer retired.
 -- One call deletes at most p_limit events, so it is a short write: a long one would hold the cluster-wide outbox
--- horizon and stall every consumer behind it.
+-- horizon and stall every consumer behind it. The page's ids are chosen first and deleted through the primary key
+-- (`= any(array(...))`), so a call reads the page, not the table: `id in (select ... limit)` hash-joins over a scan
+-- of every event on every call.
 drop function if exists core.job_prune_events(interval);
 create or replace function core.job_prune_events(p_keep interval default interval '7 days',
                                                  p_limit integer default 10000)
@@ -34,11 +36,12 @@ begin
     end if;
     with d as (
         delete from core.events e
-        where e.id in (select x.id from core.events x
-                       where (x.xid, x.id) <= (v_xid, v_id)
-                         and x.created_at < now() - greatest(coalesce(p_keep, interval '7 days'), interval '1 hour')
-                         and not exists (select 1 from core.events_parked p where p.event_id = x.id)
-                       limit p_limit)
+        where e.id = any(array(select x.id from core.events x
+                               where (x.xid, x.id) <= (v_xid, v_id)
+                                 and x.created_at < now() - greatest(coalesce(p_keep, interval '7 days'),
+                                                                     interval '1 hour')
+                                 and not exists (select 1 from core.events_parked p where p.event_id = x.id)
+                               limit p_limit))
         returning 1
     )
     select count(*) into v_n from d;

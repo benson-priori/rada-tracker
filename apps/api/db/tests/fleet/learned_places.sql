@@ -1,6 +1,6 @@
 -- fleet learned places: observe (idempotency, the trip and kind rules, every refusal, naming), the owner's list
 -- (scope, filter, the page), rename, dismiss, promote through zone_upsert, and the bounded visit prune.
-select plan(61);
+select plan(63);
 
 select tap.mk_tenant('Places A') as a \gset
 select tap.mk_premium(:'a');
@@ -193,8 +193,12 @@ select tap.throws_hint('select fleet.job_prune_learned_visits(interval ''29 days
                        'visits are kept at least 30 days');
 select tap.throws_hint('select fleet.job_prune_learned_visits(interval ''30 days'', 0)', 'RD400', 'limit_invalid',
                        'a limit of 0');
-select is(fleet.job_prune_learned_visits(interval '30 days', 1), 1, 'the prune deletes the visit older than the window');
-select is(fleet.job_prune_learned_visits(interval '30 days', 1), 0, 'and the next call finds nothing');
+update fleet.learned_place_visits set at = now() - interval '50 days' where trip_id = :'t8';
+select is(fleet.job_prune_learned_visits(interval '30 days', 1), 1, 'one call deletes at most the limit of old visits');
+select is((select string_agg(trip_id::text, ',') from fleet.learned_place_visits where trip_id in (:'t8', :'t9')),
+          :'t9', 'the oldest goes first');
+select is(fleet.job_prune_learned_visits(interval '30 days', 1), 1, 'the next call deletes the other visit older than the window');
+select is(fleet.job_prune_learned_visits(interval '30 days', 1), 0, 'and the one after finds nothing');
 select is((select row(visits, (select count(*) from fleet.learned_place_visits v where v.place_id = :'pt'))::text
            from fleet.learned_places where id = :'pt'),
           '(4,3)', 'the place keeps its lifetime visits');
