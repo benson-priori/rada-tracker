@@ -6,6 +6,7 @@ from rada.adapters.errors import AdapterConfigError
 from rada.adapters.payments.daraja import DarajaPaymentSource
 from rada.adapters.payments.decorators import RetryingStatementSource, with_retry
 from rada.adapters.payments.fake import FakePaymentSource
+from rada.adapters.payments.none import NoPaymentSource
 from rada.adapters.payments.port import (
     PaymentError,
     PaymentIndeterminate,
@@ -30,6 +31,7 @@ if TYPE_CHECKING:
 __all__ = [
     "DarajaPaymentSource",
     "FakePaymentSource",
+    "NoPaymentSource",
     "PaymentError",
     "PaymentIndeterminate",
     "PaymentMessage",
@@ -62,6 +64,12 @@ def _secret(value: object) -> str | None:
 
 
 def _fake(settings: "Settings") -> FakePaymentSource:
+    if settings.environment == "production":
+        raise AdapterConfigError(
+            "fake_payment_source_in_production",
+            "the fake payment source accepts a payment callback from any process on this host; production must set "
+            "RADA_PAYMENT_SOURCES=daraja, or none while payments are off",
+        )
     return FakePaymentSource(max_amount_cents=settings.payments_max_amount_cents)
 
 
@@ -85,8 +93,8 @@ def _daraja(settings: "Settings") -> DarajaPaymentSource:
         ip_allowlist=allow,
         initiator_name=settings.daraja_initiator_name,
         security_credential=_secret(settings.daraja_security_credential),
-        status_result_url=settings.daraja_status_result_url,
-        status_timeout_url=settings.daraja_status_timeout_url,
+        webhook_key=_secret(settings.daraja_webhook_key),
+        callback_base_url=settings.daraja_callback_base_url,
         max_amount_cents=settings.payments_max_amount_cents,
     )
 
@@ -98,8 +106,10 @@ def _sms_forwarder(settings: "Settings") -> PaymentSource:
 registry.add("fake", _fake)
 registry.add("daraja", _daraja)
 registry.add("sms_forwarder", _sms_forwarder)
+registry.add("none", lambda settings: NoPaymentSource())
 statements.add("fake", _fake)
 statements.add("daraja", _daraja)
+statements.add("none", lambda settings: NoPaymentSource())
 
 
 def select_one(
@@ -116,6 +126,10 @@ def select(
         raise AdapterConfigError(
             "missing_setting", f"RADA_PAYMENT_SOURCES must name at least one of: {', '.join(registry.names())}"
         )
+    if "none" in names and len(names) > 1:
+        raise AdapterConfigError(
+            "payments_off_with_a_source", "RADA_PAYMENT_SOURCES=none switches payments off, so it names no other source"
+        )
     return {name: select_one(settings, name, clock=clock, retry=retry) for name in names}
 
 
@@ -123,11 +137,12 @@ def select_statement_source(
     settings: "Settings", *, clock: Clock | None = None, retry: RetryPolicy | None = None
 ) -> StatementSource:
     """The source a paybill's statement is pulled from: Daraja when `RADA_PAYMENT_SOURCES` names it, otherwise the
-    fake when it is named. No other source has a statement, so naming neither is refused at start-up."""
+    fake, otherwise `none`, whose statement is always empty. No other source has a statement, so naming none of them
+    is refused at start-up."""
     selected = set(settings.payment_sources)
-    name = next((n for n in ("daraja", "fake") if n in selected), None)
+    name = next((n for n in ("daraja", "fake", "none") if n in selected), None)
     if name is None:
         raise AdapterConfigError(
-            "missing_setting", "pulling a statement needs daraja (or fake) in RADA_PAYMENT_SOURCES"
+            "missing_setting", "pulling a statement needs daraja, fake or none in RADA_PAYMENT_SOURCES"
         )
     return RetryingStatementSource(statements.build(name, settings), retry or RetryPolicy(), clock or SystemClock())

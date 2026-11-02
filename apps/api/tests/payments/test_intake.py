@@ -4,18 +4,22 @@ stuck: origin first, then parse, then the verdict. A row another path judged fir
 import asyncio
 import json
 from datetime import UTC, datetime, timedelta
+from typing import get_args
 
 from rada.adapters.payments.daraja import DEFAULT_IP_ALLOWLIST
 from rada.adapters.payments.fake import FakePaymentSource
 from rada.core.errors import Conflict
 from rada.payments.inbox import PaymentsInbox
 from rada.payments.intake import InboxSweeper, PaymentIntake, Stored
+from rada.payments.models import InboxSource
+from rada.worker.compose import INBOX_SOURCES
 from tests.adapters.payments.test_daraja import confirmation, make_source
 from tests.adapters.replay import ReplayTransport
 from tests.contract import RecordingDb, assert_matches_returns
 from tests.fleet.test_fleet_pg import digits
 
 AT = datetime(2026, 10, 23, 6, tzinfo=UTC)
+PARSES = {"payments.inbox_mark_parsed": "parsed"}
 
 
 def body(trans_id: str = "TX12345678", when: str | None = None) -> bytes:
@@ -36,8 +40,12 @@ def test_a_stored_row_matches_the_stuck_list_shape():
     assert_matches_returns(Stored, "payments.inbox_stuck_list")
 
 
+def test_every_source_the_worker_judges_can_be_stored():
+    assert set(INBOX_SOURCES) <= set(get_args(InboxSource))
+
+
 async def test_each_body_gets_one_verdict_and_the_reason_is_a_code():
-    db = RecordingDb("rada_worker")
+    db = RecordingDb("rada_worker", PARSES)
     judge = intake(db).judge
     assert await judge(stored(1)) == "parsed"
     assert json.loads(db.args_of("payments.inbox_mark_parsed")[2])["amount_cents"] == 5000
@@ -51,8 +59,14 @@ async def test_each_body_gets_one_verdict_and_the_reason_is_a_code():
     assert [fn for fn, args in db.calls if args[0] == 5] == []
 
 
+async def test_the_databases_verdict_on_a_parsed_body_is_the_outcome_so_its_door_check_holds_for_every_judge():
+    db = RecordingDb("rada_worker", {"payments.inbox_mark_parsed": "mismatch"})
+    assert await intake(db).judge(stored(1)) == "mismatch"
+    assert [fn for fn, _ in db.calls] == ["payments.inbox_mark_parsed"]
+
+
 async def test_the_daraja_source_judges_the_address_the_guard_judged_never_the_proxy():
-    db = RecordingDb("rada_worker")
+    db = RecordingDb("rada_worker", PARSES)
     judge = PaymentIntake(PaymentsInbox(db), {"daraja_c2b": make_source(ReplayTransport())}).judge
     raw = json.dumps(confirmation()).encode()
     assert await judge(stored(1, raw, peer=DEFAULT_IP_ALLOWLIST[0])) == "parsed"
@@ -73,6 +87,7 @@ async def test_the_sweeper_counts_every_outcome_and_one_bad_row_never_stops_the_
     def mark(inbox_id, *_):
         if inbox_id == 2:
             raise RuntimeError("connection reset")
+        return "parsed"
 
     db = RecordingDb(
         "rada_worker",
@@ -92,6 +107,7 @@ async def test_a_stop_ends_the_sweep_between_rows_and_a_short_page_is_not_more()
     def mark(inbox_id, *_):
         calls.append(inbox_id)
         stop.set()
+        return "parsed"
 
     db = RecordingDb(
         "rada_worker",
@@ -119,6 +135,16 @@ async def test_a_body_the_webhook_stored_is_judged_once_on_the_real_procedures(a
     judge = PaymentIntake(PaymentsInbox(worker_db), {"daraja_c2b": FakePaymentSource()}).judge
     assert await judge(row) == "parsed"
     assert await judge(row) == "already_judged"
+
+
+async def test_a_body_stored_with_another_door_is_a_mismatch_when_the_sweeper_judges_it(api_db, worker_db, admin):
+    trans_id = f"TX{digits(8)}"
+    inbox_id = await PaymentsInbox(api_db).append("daraja_c2b", body(trans_id), {}, "127.0.0.1", "5123457")
+    row = Stored(inbox_id, "daraja_c2b", body(trans_id), {}, "127.0.0.1", AT)
+    sweeper_judge = PaymentIntake(PaymentsInbox(worker_db), {"daraja_c2b": FakePaymentSource()}).judge
+    assert await sweeper_judge(row) == "mismatch"
+    found = await admin.fetchrow("select status, error, door_shortcode from payments.inbox where id = $1", inbox_id)
+    assert tuple(found) == ("mismatch", "shortcode_mismatch", "5123457")
 
 
 async def test_a_full_page_nobody_can_judge_is_not_more_so_the_loop_cannot_spin(caplog):

@@ -1,9 +1,12 @@
+import hashlib
+import hmac
 import re
 import time
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -32,6 +35,7 @@ from rada.adapters.payments.port import (
     normalise_shortcode,
     normalise_trans_id,
     parse_allowlist,
+    public_allowlist,
     validate_callback_url,
 )
 from rada.core.opday import NAIROBI
@@ -75,6 +79,18 @@ DEFAULT_IP_ALLOWLIST: tuple[str, ...] = (
     "196.201.212.69",
 )
 FORBIDDEN_URL_WORDS: tuple[str, ...] = ("mpesa", "m-pesa", "safaricom", "exe", "cmd", "sql", "query")
+
+CallbackDoor = Literal["c2b", "c2b_validate", "billing", "billing_validate", "status_result", "status_timeout", "pull"]
+CALLBACK_PATHS: dict[CallbackDoor, str] = {
+    "c2b": "/payments/c2b/{shortcode}/{secret}",
+    "c2b_validate": "/payments/c2b/{shortcode}/{secret}/validate",
+    "billing": "/payments/billing/{shortcode}/{secret}",
+    "billing_validate": "/payments/billing/{shortcode}/{secret}/validate",
+    "status_result": "/payments/status/result/{secret}",
+    "status_timeout": "/payments/status/timeout/{secret}",
+    "pull": "/payments/pull/{secret}",
+}
+"""The callback routes the API mounts and the URLs Safaricom is given, from one table."""
 
 TRANSACTION_TYPES: dict[str, str] = {
     "pay bill": "paybill",
@@ -129,8 +145,8 @@ class DarajaPaymentSource:
         ip_allowlist: Iterable[str] | None = None,
         initiator_name: str | None = None,
         security_credential: str | None = None,
-        status_result_url: str | None = None,
-        status_timeout_url: str | None = None,
+        webhook_key: str | None = None,
+        callback_base_url: str | None = None,
         max_amount_cents: int | None = 50_000_000,
         clock: Clock | None = None,
         transport: httpx.AsyncBaseTransport | None = None,
@@ -143,11 +159,12 @@ class DarajaPaymentSource:
             )
         self.environment = environment
         self._auth = (consumer_key, consumer_secret)
-        self.allowlist = parse_allowlist(None, ip_allowlist if ip_allowlist is not None else DEFAULT_IP_ALLOWLIST)
+        self.allowlist = public_allowlist(
+            parse_allowlist(None, ip_allowlist if ip_allowlist is not None else DEFAULT_IP_ALLOWLIST)
+        )
         self.initiator_name = initiator_name
         self.security_credential = security_credential
-        self.status_result_url = status_result_url
-        self.status_timeout_url = status_timeout_url
+        self._status_urls = _status_urls(callback_base(callback_base_url), webhook_key)
         self.max_amount_cents = max_amount_cents
         self.clock = clock or SystemClock()
         self.client = http.client(
@@ -275,14 +292,13 @@ class DarajaPaymentSource:
     async def status(self, trans_id: str, shortcode: str) -> PaymentStatus:
         trans_id = normalise_trans_id(trans_id)
         shortcode = normalise_shortcode(shortcode)
-        if not (
-            self.initiator_name and self.security_credential and self.status_result_url and self.status_timeout_url
-        ):
+        if not (self.initiator_name and self.security_credential and self._status_urls):
             raise PaymentPermanent(
                 "status_not_configured",
-                "RADA_DARAJA_INITIATOR_NAME, RADA_DARAJA_SECURITY_CREDENTIAL, RADA_DARAJA_STATUS_RESULT_URL "
-                "and RADA_DARAJA_STATUS_TIMEOUT_URL are required for status queries",
+                "RADA_DARAJA_INITIATOR_NAME, RADA_DARAJA_SECURITY_CREDENTIAL, RADA_DARAJA_WEBHOOK_KEY "
+                "and RADA_DARAJA_CALLBACK_BASE_URL are required for status queries",
             )
+        result_url, timeout_url = self._status_urls
         payload = await self._authed(
             "POST",
             STATUS_PATH,
@@ -293,8 +309,8 @@ class DarajaPaymentSource:
                 "TransactionID": trans_id,
                 "PartyA": shortcode,
                 "IdentifierType": "4",
-                "ResultURL": self.status_result_url,
-                "QueueTimeOutURL": self.status_timeout_url,
+                "ResultURL": result_url,
+                "QueueTimeOutURL": timeout_url,
                 "Remarks": "Rada reversal watch",
                 "Occasion": "",
             },
@@ -479,3 +495,84 @@ def _result_parameters(result: Mapping[str, Any]) -> dict[str, Any]:
         if isinstance(item, Mapping) and "Key" in item:
             params[str(item["Key"])] = item.get("Value")
     return params
+
+
+def c2b_path_secret(key: str | None, shortcode: str) -> str:
+    """The C2B callbacks' path secret for one shortcode (as `normalise_shortcode` gives it), so a new till needs no
+    env edit. Empty when no key is set, which the webhook guard refuses."""
+    return _path_secret(key, f"c2b:{shortcode}")
+
+
+def billing_path_secret(key: str | None, shortcode: str) -> str:
+    """Rada's own paybill's confirmation path secret: its own purpose, so a tenant shortcode's C2B secret never
+    opens the billing door."""
+    return _path_secret(key, f"billing:{shortcode}")
+
+
+def pull_path_secret(key: str | None) -> str:
+    return _path_secret(key, "pull")
+
+
+def status_path_secret(key: str | None, door: Literal["result", "timeout"]) -> str:
+    """Each status query hands Safaricom both URLs, so their secrets are derived too and no setting holds one."""
+    return _path_secret(key, f"status:{door}")
+
+
+def callback_base(url: str | None) -> str | None:
+    """`RADA_DARAJA_CALLBACK_BASE_URL` as the callback URLs start: https, a host, no credentials, query or fragment,
+    and none of the words Safaricom refuses. A bad one stops start-up rather than the first status query."""
+    if not url:
+        return None
+    parts = urlsplit(url)
+    try:
+        validate_callback_url(url, FORBIDDEN_URL_WORDS)
+        if parts.query or parts.fragment:
+            raise PaymentPermanent("invalid_callback_url", "callback base URLs take no query or fragment")
+    except PaymentPermanent as e:
+        raise AdapterConfigError("bad_callback_base_url", f"RADA_DARAJA_CALLBACK_BASE_URL: {e}") from None
+    return url.rstrip("/")
+
+
+def callback_url(base: str, door: CallbackDoor, secret: str, shortcode: str = "") -> str:
+    if not secret:
+        raise PaymentPermanent("callback_not_configured", "RADA_DARAJA_WEBHOOK_KEY is not set")
+    path = CALLBACK_PATHS[door].format(shortcode=shortcode, secret=secret)
+    return validate_callback_url(base + path, FORBIDDEN_URL_WORDS)
+
+
+def callback_urls(base: str, key: str, c2b: Iterable[str] = (), billing: Iterable[str] = ()) -> list[tuple[str, str]]:
+    """Every callback URL Safaricom is given, labelled, for the registering host to print. Each carries its path
+    secret, so never log the result."""
+    urls = [
+        ("status result", callback_url(base, "status_result", status_path_secret(key, "result"))),
+        ("status timeout", callback_url(base, "status_timeout", status_path_secret(key, "timeout"))),
+        ("pull", callback_url(base, "pull", pull_path_secret(key))),
+    ]
+    for shortcode in map(normalise_shortcode, c2b):
+        urls += _shortcode_urls(base, "c2b", c2b_path_secret(key, shortcode), shortcode)
+    for shortcode in map(normalise_shortcode, billing):
+        urls += _shortcode_urls(base, "billing", billing_path_secret(key, shortcode), shortcode)
+    return urls
+
+
+def _shortcode_urls(base: str, door: Literal["c2b", "billing"], secret: str, shortcode: str) -> list[tuple[str, str]]:
+    validate: CallbackDoor = "c2b_validate" if door == "c2b" else "billing_validate"
+    return [
+        (f"{door} {shortcode} confirmation", callback_url(base, door, secret, shortcode)),
+        (f"{door} {shortcode} validation", callback_url(base, validate, secret, shortcode)),
+    ]
+
+
+def _status_urls(base: str | None, key: str | None) -> tuple[str, str] | None:
+    result, timeout = status_path_secret(key, "result"), status_path_secret(key, "timeout")
+    if not (base and result):
+        return None
+    return callback_url(base, "status_result", result), callback_url(base, "status_timeout", timeout)
+
+
+def _path_secret(key: str | None, purpose: str) -> str:
+    """Hex, so a derived secret never holds a word `validate_callback_url` refuses. Never log the result."""
+    raw = (key or "").strip()
+    if not raw:
+        return ""
+    return hmac.new(raw.encode(), purpose.encode(), hashlib.sha256).hexdigest()

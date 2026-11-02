@@ -38,8 +38,8 @@
           "TransactionID": "RKJ3HD7Q0P",
           "PartyA": "600986",
           "IdentifierType": "4",
-          "ResultURL": "https://api.rada.priori.co.ke/payments/status/result/s3cr3t",
-          "QueueTimeOutURL": "https://api.rada.priori.co.ke/payments/status/timeout/s3cr3t",
+          "ResultURL": "<scrubbed>",
+          "QueueTimeOutURL": "<scrubbed>",
           "Remarks": "Rada reversal watch",
           "Occasion": ""
         },

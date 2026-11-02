@@ -44,6 +44,9 @@ class PaymentIntake:
         self.sources = dict(sources)
 
     async def judge(self, row: Stored) -> str:
+        """The database has the last word: a body paid to another shortcode than the door the row was stored with
+        means a leaked secret or a misregistered URL, so `inbox_mark_parsed` keeps it as a mismatch, never credited,
+        for the webhook and the sweeper alike."""
         source = self.sources.get(row.source)
         if source is None:
             return UNSUPPORTED
@@ -56,8 +59,7 @@ class PaymentIntake:
             except PaymentPermanent as e:
                 await self.inbox.mark_unparseable(row.id, e.code)
                 return UNPARSEABLE
-            await self.inbox.mark_parsed(row.id, message)
-            return PARSED
+            return await self.inbox.mark_parsed(row.id, message)
         except Conflict as e:
             if e.code == "inbox_state":
                 return ALREADY

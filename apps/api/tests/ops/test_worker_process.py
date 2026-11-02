@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from rada.adapters import closing
 from rada.core.settings import Settings
 from rada.ops import processes
 from rada.ops.metrics import Metrics
@@ -37,6 +38,7 @@ class FakeSupervisor:
         self.ran = asyncio.Event()
         self.ends = asyncio.Event()
         self.stopped_with: float | None = None
+        self.closed = False
 
     def healthy(self) -> bool:
         return not self.dead
@@ -58,6 +60,9 @@ class FakeSupervisor:
     async def stop(self, grace: float) -> bool:
         self.stopped_with = grace
         return True
+
+    async def close(self) -> None:
+        self.closed = True
 
 
 def free_port() -> int:
@@ -107,7 +112,7 @@ async def test_readyz_needs_the_database_and_every_part(up, dead, status):
         await ops.close()
 
 
-async def test_a_stop_signal_stops_the_parts_within_the_grace_then_closes_the_pool(wired):
+async def test_a_stop_signal_stops_the_parts_within_the_grace_then_closes_the_adapters_and_the_pool(wired):
     s = Settings(ops_port=free_port(), worker_shutdown_seconds=2.5, worker_db_pool_max=6)
     task = asyncio.create_task(processes.run_worker(s))
     await asyncio.wait_for(wired.sup.ran.wait(), 5)
@@ -119,7 +124,7 @@ async def test_a_stop_signal_stops_the_parts_within_the_grace_then_closes_the_po
     assert wired.alive == wired.sup.healthy and wired.alive() is True
     wired.stop.set()
     await asyncio.wait_for(task, 5)
-    assert (wired.sup.stopped_with, wired.beat_cancelled, wired.db.closed) == (2.5, True, True)
+    assert (wired.sup.stopped_with, wired.beat_cancelled, wired.sup.closed, wired.db.closed) == (2.5, True, True, True)
     with pytest.raises(OSError):
         await asyncio.open_connection("127.0.0.1", s.ops_port)
 
@@ -131,7 +136,8 @@ async def test_a_part_that_ends_stops_the_rest_closes_everything_and_fails_the_p
     wired.sup.ends.set()
     with pytest.raises(PartEnded, match="sender"):
         await asyncio.wait_for(task, 5)
-    assert (wired.sup.stopped_with, wired.beat_cancelled, wired.db.closed) == (s.worker_shutdown_seconds, True, True)
+    closes = (wired.sup.stopped_with, wired.beat_cancelled, wired.sup.closed, wired.db.closed)
+    assert closes == (s.worker_shutdown_seconds, True, True, True)
     with pytest.raises(OSError):
         await asyncio.open_connection("127.0.0.1", s.ops_port)
 
@@ -162,7 +168,7 @@ async def test_a_pool_that_will_not_close_is_cut_at_the_bound(monkeypatch, caplo
     assert [r.event for r in caplog.records] == ["worker.pool_terminated"]
 
 
-def test_the_unit_waits_for_the_grace_and_both_closes_before_it_kills():
+def test_the_unit_waits_for_the_grace_and_every_close_before_it_kills():
     stop = int(re.search(r"^TimeoutStopSec=(\d+)$", UNIT.read_text(encoding="utf-8"), re.M).group(1))
     grace = Settings.model_fields["worker_shutdown_seconds"].default
-    assert grace + processes.OPS_CLOSE_SECONDS + processes.DB_CLOSE_SECONDS < stop
+    assert grace + max(processes.OPS_CLOSE_SECONDS + processes.DB_CLOSE_SECONDS, closing.CLOSE_SECONDS) < stop

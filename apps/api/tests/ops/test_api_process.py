@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import re
 import socket
 from pathlib import Path
@@ -9,6 +10,9 @@ import pytest
 from fastapi import FastAPI, Request
 from pydantic import ValidationError
 
+from rada.adapters import closing
+from rada.adapters.sms.fake import FakeSmsGateway
+from rada.api.app import create_app
 from rada.core.settings import Settings
 from rada.ops import processes
 from tests.ops.test_listener_process import get
@@ -116,6 +120,36 @@ async def test_the_api_trusts_no_forwarded_header_and_names_no_server(wired):
         await asyncio.wait_for(task, 5)
 
 
+async def test_the_api_closes_the_gateways_its_app_built_beside_the_pool_and_one_that_fails_stops_neither(
+    wired, caplog
+):
+    caplog.set_level(logging.WARNING, logger="rada.adapters")
+    gateway = FakeSmsGateway()
+
+    async def fails() -> None:
+        raise ConnectionError("gone")
+
+    def with_gateways(s, db) -> FastAPI:
+        app = make_app(s, db)
+        app.state.closers = [fails, gateway.aclose]
+        return app
+
+    s = Settings(api_port=free_port())
+    task = await started(s, wired, with_gateways)
+    wired.stop.set()
+    await asyncio.wait_for(task, 5)
+    assert gateway.closed and wired.db.closed
+    assert [r.error for r in caplog.records if getattr(r, "event", None) == "api.close_failed"] == ["ConnectionError"]
+
+
+def test_the_app_lists_only_the_gateways_it_built_so_a_callers_stays_the_callers():
+    passed = FakeSmsGateway()
+    app = create_app(Settings(), SimpleNamespace(), otp_sms=passed)
+    assert len(app.state.closers) == 1
+    assert create_app(Settings(), SimpleNamespace(), otp_sms=passed, notice_sms=passed).state.closers == []
+    assert not passed.closed
+
+
 async def test_a_request_still_running_at_the_stop_is_cut_at_the_grace(wired):
     s = Settings(api_port=free_port(), api_shutdown_seconds=1)
     task = await started(s, wired)
@@ -153,10 +187,10 @@ def test_the_api_binds_to_loopback_only():
         Settings(api_host="0.0.0.0")
 
 
-def test_the_unit_waits_for_the_grace_and_both_closes_before_it_kills():
+def test_the_unit_waits_for_the_grace_and_every_close_before_it_kills():
     stop = int(re.search(r"^TimeoutStopSec=(\d+)$", UNIT.read_text(encoding="utf-8"), re.M).group(1))
     grace = Settings.model_fields["api_shutdown_seconds"].default
-    assert grace + processes.OPS_CLOSE_SECONDS + processes.DB_CLOSE_SECONDS < stop
+    assert grace + max(processes.OPS_CLOSE_SECONDS + processes.DB_CLOSE_SECONDS, closing.CLOSE_SECONDS) < stop
 
 
 def test_the_unit_caddy_and_deploy_name_the_port_the_api_listens_on():

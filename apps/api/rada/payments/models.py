@@ -3,7 +3,7 @@ from datetime import date, datetime
 from typing import Any, Literal
 from uuid import UUID
 
-InboxSource = Literal["daraja_c2b", "daraja_status", "sms", "manual"]
+InboxSource = Literal["daraja_c2b", "daraja_billing", "daraja_status", "sms", "manual"]
 
 
 @dataclass(frozen=True, slots=True)

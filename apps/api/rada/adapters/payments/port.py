@@ -276,6 +276,23 @@ def parse_allowlist(csv: str | None, default: Iterable[str]) -> tuple[IpNetwork,
     return tuple(networks)
 
 
+NARROWEST_PUBLIC_PREFIX = {4: 24, 6: 48}
+
+
+def public_allowlist(networks: Iterable[IpNetwork]) -> tuple[IpNetwork, ...]:
+    """A provider calls from a few public addresses. A private, loopback or wide network would pass every neighbour
+    of the proxy, or the whole internet, as the provider."""
+    kept = tuple(networks)
+    for network in kept:
+        if not network.is_global:
+            raise PaymentPermanent("invalid_allowlist", f"not a public network: {network}")
+        if network.prefixlen < NARROWEST_PUBLIC_PREFIX[network.version]:
+            raise PaymentPermanent(
+                "invalid_allowlist", f"wider than /{NARROWEST_PUBLIC_PREFIX[network.version]}: {network}"
+            )
+    return kept
+
+
 def ip_allowed(client_ip: str, allowlist: Iterable[IpNetwork]) -> bool:
     try:
         address = ipaddress.ip_address((client_ip or "").strip())

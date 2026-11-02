@@ -189,3 +189,51 @@ async def test_a_supervisor_starts_once():
     with pytest.raises(RuntimeError, match="already_started"):
         sup.start()
     await sup.stop(grace=0.5)
+
+
+async def test_the_adapters_close_once_the_parts_are_done_even_when_one_had_to_be_cancelled():
+    calm, slow = Part("calm"), Part("slow", stubborn=True)
+    seen: list[tuple[str, bool]] = []
+
+    def closer(name: str):
+        async def close() -> None:
+            seen.append((name, calm.finished))
+
+        return close
+
+    _, wm = metrics()
+    sup = Supervisor([calm, slow], wm, [closer("notice"), closer("security")])
+    sup.start()
+    assert await sup.stop(grace=0.05) is False
+    assert seen == []
+    await sup.close()
+    assert seen == [("notice", True), ("security", True)]
+
+
+async def test_a_supervisor_that_never_started_still_closes_its_adapters():
+    closed: list[str] = []
+
+    async def close() -> None:
+        closed.append("sms")
+
+    _, wm = metrics()
+    await Supervisor([Part("a")], wm, [close]).close()
+    assert closed == ["sms"]
+
+
+async def test_an_adapter_that_fails_to_close_is_logged_as_the_workers_and_the_rest_still_close(caplog):
+    """The bound and the closing at once are `close_all`'s, tested in `tests/adapters/test_closing.py`."""
+    caplog.set_level("WARNING", logger="rada.adapters")
+    closed: list[str] = []
+
+    async def bad() -> None:
+        raise OSError("socket already gone")
+
+    async def good() -> None:
+        closed.append("security")
+
+    _, wm = metrics()
+    await Supervisor([Part("a")], wm, [bad, good]).close()
+    assert closed == ["security"]
+    (line,) = records(caplog, "worker.close_failed")
+    assert line.error == "OSError"

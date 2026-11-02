@@ -108,8 +108,20 @@ def test_credential_headers_never_reach_the_inbox():
 async def test_the_inbox_stores_raw_bytes_and_filtered_headers():
     db = RecordingDb("rada_api")
     await PaymentsInbox(db).append("daraja_c2b", b"\x00raw", {"authorization": "Basic x", "X-Forwarded-For": "1.2.3.4"})
-    source, raw, headers, peer = db.args_of("payments.inbox_append")
-    assert (source, raw, json.loads(headers), peer) == ("daraja_c2b", b"\x00raw", {"x-forwarded-for": "1.2.3.4"}, None)
+    source, raw, headers, peer, door = db.args_of("payments.inbox_append")
+    assert (source, raw, json.loads(headers), peer, door) == (
+        "daraja_c2b",
+        b"\x00raw",
+        {"x-forwarded-for": "1.2.3.4"},
+        None,
+        None,
+    )
+
+
+async def test_a_daraja_body_is_stored_with_the_door_it_came_in_on():
+    db = RecordingDb("rada_api")
+    await PaymentsInbox(db).append("daraja_billing", b"{}", {}, "196.201.214.200", "4001234")
+    assert db.args_of("payments.inbox_append")[3:] == ("196.201.214.200", "4001234")
 
 
 async def test_a_cash_correction_states_the_note_and_the_version_it_read():

@@ -2,16 +2,25 @@
 -- Callers: rada_api.
 -- Parameters: p_inbox, p_trans_id, p_parsed (amount_cents as an integer, trans_time as UTC, shortcode, an
 -- optional account_ref and a masked payer).
+-- Returns: the verdict, 'parsed' or 'mismatch'.
 -- Raises: RD404 inbox_not_found; RD409 inbox_state; RD400 trans_id_invalid, parsed_invalid.
 -- Invariants: only a row still `new` may be judged, so a late duplicate of the same webhook cannot overwrite a
--- verdict. The raw bytes are untouched; the trigger on the table would refuse it anyway.
+-- verdict. The raw bytes are untouched; the trigger on the table would refuse it anyway. A body paid to another
+-- shortcode than the door it came in on is a mismatch whoever judges it, through inbox_mark_mismatch and its
+-- alert; trans_id and parsed are kept as evidence, and nothing is raised, because the verdict is recorded.
+do $$ begin
+    if pg_get_function_result(to_regprocedure('payments.inbox_mark_parsed(bigint, text, jsonb)')) = 'void' then
+        drop function payments.inbox_mark_parsed(bigint, text, jsonb);
+    end if;
+end $$;
 create or replace function payments.inbox_mark_parsed(p_inbox bigint, p_trans_id text, p_parsed jsonb)
-returns void
+returns text
 language plpgsql volatile
 security definer set search_path = pg_catalog, payments
 as $$
 declare
     v_status text;
+    v_door text;
 begin
     perform set_config('app.bypass_rls', 'on', true);
     if p_trans_id is null or p_trans_id !~ '^[A-Za-z0-9]{1,40}$' then
@@ -22,14 +31,20 @@ begin
        or (p_parsed ->> 'amount_cents') is null or (p_parsed ->> 'trans_time') is null then
         raise exception 'parsed needs amount_cents and trans_time' using errcode = 'RD400', hint = 'parsed_invalid';
     end if;
-    select i.status into v_status from payments.inbox i where i.id = p_inbox for update;
+    select i.status, i.door_shortcode into v_status, v_door from payments.inbox i where i.id = p_inbox for update;
     if v_status is null then
         raise exception 'no such inbox row' using errcode = 'RD404', hint = 'inbox_not_found';
     end if;
     if v_status <> 'new' then
         raise exception 'the inbox row is %', v_status using errcode = 'RD409', hint = 'inbox_state';
     end if;
+    if v_door is not null and (p_parsed ->> 'shortcode') is distinct from v_door then
+        perform payments.inbox_mark_mismatch(p_inbox, 'shortcode_mismatch');
+        update payments.inbox i set trans_id = p_trans_id, parsed = p_parsed where i.id = p_inbox;
+        return 'mismatch';
+    end if;
     update payments.inbox i set status = 'parsed', trans_id = p_trans_id, parsed = p_parsed where i.id = p_inbox;
+    return 'parsed';
 end $$;
 
 -- payments.inbox_mark_unparseable: the body could not be read.

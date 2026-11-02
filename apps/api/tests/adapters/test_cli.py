@@ -1,10 +1,12 @@
 import argparse
+import secrets
 
 import pytest
 
 from rada.adapters import cli
 from rada.adapters.breach.fake import FakeBreachedPasswordChecker
 from rada.adapters.errors import HealthResult
+from rada.adapters.payments.daraja import c2b_path_secret, status_path_secret
 from rada.core.settings import Settings
 from tests.adapters.stub_db import StubDb
 
@@ -23,6 +25,9 @@ STATUS = {
     "otp_spent_cents": 0,
     "otp_messages": 0,
     "otp_share_pct": 80,
+    "security_reserve_pct": 5,
+    "security_reserve_cents": 2500,
+    "security_reserve_messages": 25,
 }
 
 
@@ -84,7 +89,11 @@ def test_check_exits_one_and_names_the_adapter_when_one_is_unhealthy(monkeypatch
 
 def test_a_misconfiguration_is_reported_not_raised_as_a_traceback(monkeypatch, capsys):
     """This command is what an operator runs to diagnose configuration, so it must survive a bad one."""
-    monkeypatch.setattr(cli, "settings", lambda: Settings(environment="production", geocoder="none", _env_file=None))
+    monkeypatch.setattr(
+        cli,
+        "settings",
+        lambda: Settings(environment="production", geocoder="none", payment_sources=["none"], _env_file=None),
+    )
     assert cli.cmd_adapters_check(args()) == 1
     captured = capsys.readouterr()
     assert "FAIL selection" in captured.err
@@ -98,12 +107,16 @@ def test_format_result_shows_state_name_latency_and_detail():
     assert "-" in cli.format_result(HealthResult(True, "fake", "", None))
 
 
-def test_add_adapter_commands_registers_exactly_the_check_handler():
+def test_add_adapter_commands_registers_exactly_the_check_and_daraja_urls_handlers():
     parser = argparse.ArgumentParser()
     handlers = cli.add_adapter_commands(parser.add_subparsers(dest="group"))
-    assert set(handlers) == {("adapters", "check")}
+    assert set(handlers) == {("adapters", "check"), ("adapters", "daraja-urls")}
     parsed = parser.parse_args(["adapters", "check", "--timeout", "2"])
     assert parsed.timeout == 2.0
+    parsed = parser.parse_args(
+        ["adapters", "daraja-urls", "--c2b", "600100", "--c2b", "600200", "--billing", "4001234"]
+    )
+    assert parsed.c2b == ["600100", "600200"] and parsed.billing == ["4001234"]
     with pytest.raises(SystemExit):
         parser.parse_args(["adapters"])
 
@@ -119,3 +132,39 @@ def test_a_verifier_without_a_healthcheck_is_left_out_rather_than_crashing(monke
     adapters = cli.selected_adapters(Settings(_env_file=None))
     assert all(hasattr(a, "healthcheck") for a in adapters)
     assert FakeBreachedPasswordChecker().name == "fake"
+
+
+def test_daraja_urls_prints_each_door_with_its_secret_to_stdout_only(monkeypatch, capsys, caplog):
+    key = secrets.token_urlsafe(32)
+    s = Settings(daraja_webhook_key=key, daraja_callback_base_url="https://api.rada.example/", _env_file=None)
+    monkeypatch.setattr(cli, "settings", lambda: s)
+    assert cli.cmd_adapters_daraja_urls(argparse.Namespace(c2b=["600100"], billing=[])) == 0
+    out = capsys.readouterr()
+    lines = dict(line.rsplit(" ", 1) for line in out.out.splitlines())
+    assert {label.strip() for label in lines} == {
+        "status result",
+        "status timeout",
+        "pull",
+        "c2b 600100 confirmation",
+        "c2b 600100 validation",
+    }
+    assert f"https://api.rada.example/payments/status/result/{status_path_secret(key, 'result')}" in lines.values()
+    assert f"https://api.rada.example/payments/c2b/600100/{c2b_path_secret(key, '600100')}" in lines.values()
+    assert out.err == "" and not caplog.records
+
+
+@pytest.mark.parametrize(
+    "update, code",
+    [
+        ({"daraja_callback_base_url": "https://api.rada.example"}, "callback_not_configured"),
+        ({"daraja_webhook_key": "set"}, "missing_setting"),
+        ({"daraja_webhook_key": "set", "daraja_callback_base_url": "http://api.rada.example"}, "bad_callback_base_url"),
+    ],
+)
+def test_daraja_urls_names_what_is_missing_and_prints_no_url(monkeypatch, capsys, update, code):
+    if update.get("daraja_webhook_key") == "set":
+        update = {**update, "daraja_webhook_key": secrets.token_urlsafe(32)}
+    monkeypatch.setattr(cli, "settings", lambda: Settings(**update, _env_file=None))
+    assert cli.cmd_adapters_daraja_urls(argparse.Namespace(c2b=["600100"], billing=[])) == 1
+    out = capsys.readouterr()
+    assert out.out == "" and code in out.err
