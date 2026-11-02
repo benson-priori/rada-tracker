@@ -10,6 +10,8 @@ if (!other) {
 }
 const sessionPath = `**/api/rada/sessions/${other.session_id}`;
 const revokeLabel = `Sign out ${other.user_agent}`;
+const PHONE_ROUTES = /\/api\/rada\/(?:me\/phone(?:\/verify)?|auth\/step-up(?:\/send)?)$/;
+const NEW_PHONE = "+254722000111";
 
 for (const kind of ["owner", "office"] as const) {
   test(`${kind} account is available without business permissions and escapes device labels`, async ({
@@ -38,6 +40,7 @@ for (const kind of ["owner", "office"] as const) {
     await expect(
       page.getByRole("button", { name: "Sign out <script>unexpected()</script>", exact: true }),
     ).toBeVisible();
+    await expect(page.getByRole("region", { name: "Change your phone number" })).toHaveCount(0);
     if (kind === "office") {
       await expect(page.getByText("office@example.invalid", { exact: true })).toBeVisible();
     }
@@ -146,6 +149,120 @@ test("account reads distinguish loading, errors and a returned empty list", asyn
   );
   await page.getByRole("button", { name: "Reload profile" }).click();
   await expect(page.getByText("Reference: profile-refused", { exact: true })).toBeVisible();
+});
+
+test("an owner changes their phone after a texted step-up, and only a valid code to the new number confirms it", async ({
+  page,
+}) => {
+  const app = new Workspace(page);
+  await app.open("/account");
+  await page.route("**/api/auth/me", (route) =>
+    route.fulfill({
+      json: {
+        ...fixtures.actors.owner,
+        permissions: [...fixtures.actors.owner.permissions, "phone_change"],
+      },
+    }),
+  );
+  let steppedUp = false;
+  const writes: { path: string; body: unknown }[] = [];
+  await page.route(PHONE_ROUTES, async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname.replace(/^\/api\/rada/, "");
+    writes.push({ path, body: request.postDataJSON() as unknown });
+    if (path === "/auth/step-up/send") {
+      await route.fulfill({ status: 202, json: { status: "sent_if_registered" } });
+    } else if (path === "/auth/step-up") {
+      steppedUp = true;
+      await route.fulfill({ json: { until: "2026-11-02T09:15:00Z" } });
+    } else if (path === "/me/phone" && !steppedUp) {
+      await route.fulfill({
+        status: 403,
+        json: { error: { code: "step_up_required", status: 403, request_id: "e2e-step-up" } },
+      });
+    } else if (path === "/me/phone") {
+      await route.fulfill({ status: 202, json: { status: "sent_if_available" } });
+    } else if (writes.filter((row) => row.path === "/me/phone/verify").length === 1) {
+      await route.fulfill({
+        status: 400,
+        json: { error: { code: "invalid_code", status: 400, request_id: "e2e-invalid-code" } },
+      });
+    } else {
+      await route.fulfill({
+        json: {
+          user_id: fixtures.actors.owner.user_id,
+          kind: "owner_user",
+          name: "James Kamau",
+          phone: NEW_PHONE,
+          email: null,
+          has_password: false,
+          has_totp: false,
+          cooling_until: "2026-11-03T09:20:00Z",
+          created_at: "2026-10-01T08:00:00Z",
+        },
+      });
+    }
+  });
+  await page.reload();
+
+  const panel = page.getByRole("region", { name: "Change your phone number" });
+  const phone = panel.getByLabel("New phone number");
+  const send = panel.getByRole("button", { name: "Text a code to the new number", exact: true });
+  await phone.fill("0722");
+  await send.click();
+  await expect(
+    panel.getByText("Enter a Kenyan mobile number, like 0712 345 678.", { exact: true }),
+  ).toBeVisible();
+  expect(writes).toEqual([]);
+
+  await phone.fill(" 0722 000 111 ");
+  await send.click();
+  await panel.getByLabel("Code from the SMS").fill("123456");
+  await panel.getByRole("button", { name: "Verify and continue", exact: true }).click();
+  await expect(
+    panel.getByText("If 0722 000 111 can receive texts, we have sent it a six-digit code.", {
+      exact: false,
+    }),
+  ).toBeVisible();
+  expect(
+    (
+      await new AxeBuilder({ page })
+        .include("main")
+        .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+        .analyze()
+    ).violations,
+  ).toEqual([]);
+
+  const code = panel.getByLabel("Code from the text");
+  const confirm = panel.getByRole("button", { name: "Confirm new number", exact: true });
+  await code.fill("12345");
+  await confirm.click();
+  await expect(
+    panel.getByText("Enter the six digits from the text.", { exact: true }),
+  ).toBeVisible();
+  await code.fill("654321");
+  await confirm.click();
+  await expect(panel.getByText("That code is not right.", { exact: false })).toBeVisible();
+  await code.fill("111222");
+  await confirm.click();
+  await expect(
+    panel.getByText(`Your phone number is now ${NEW_PHONE}.`, { exact: true }),
+  ).toBeVisible();
+  await expect(page.getByText(NEW_PHONE, { exact: true })).toBeVisible();
+
+  const begin = { path: "/me/phone", body: { phone: "0722 000 111" } };
+  expect(writes).toEqual([
+    begin,
+    { path: "/auth/step-up/send", body: {} },
+    { path: "/auth/step-up", body: { method: "sms_code", code: "123456" } },
+    begin,
+    { path: "/me/phone/verify", body: { code: "654321" } },
+    { path: "/me/phone/verify", body: { code: "111222" } },
+  ]);
+
+  await page.getByRole("button", { name: "Reload profile", exact: true }).click();
+  await expect(page.getByText("+254712345678", { exact: true })).toBeVisible();
+  expect(app.errors).toEqual([]);
 });
 
 test("actual BFF protects session reads and revocation with cookies, origin and strict bodies", async ({

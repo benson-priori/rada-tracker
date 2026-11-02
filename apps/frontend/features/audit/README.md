@@ -4,4 +4,4 @@ Owns the frontend read contract and gateway for audit. Domain data comes from th
 
 Application ports depend on pure contracts. Infrastructure implements those ports with the shared HTTP transport. The single public entry point is `src/index.ts`; no other feature may import this feature or its internal files. The API enforces authorization and business transitions.
 
-The default domain route is a proposed binding because the supplied API snapshot does not publish this HTTP router. Update the confirmed path in packages/contracts/src/operations.ts without changing screens or domain code. All lists request bounded pages; responses are runtime validated.
+The gateway reads `GET /staff/audit` (super admins, `audit_view_all`) newest first, one keyset page at a time: the page's `before` is the next page's cursor. The free-form `meta` reaches screens as one line of plain text from `auditDetails`, and screens render it as text, never as markup. Responses are runtime validated.

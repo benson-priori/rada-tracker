@@ -5,7 +5,8 @@
 -- limit (1..500, default 100).
 -- Raises: RD403 actor_unknown, actor_disabled, not_staff, permission_denied; RD400 filter_invalid.
 -- Invariants: never a hash or secret; newest first. q is escaped before it reaches LIKE, so a staff search cannot
--- widen into a wildcard listing.
+-- widen into a wildcard listing. Every call that answers writes one users.listed audit row after the read, with the
+-- filters and the row count, so a prefix-by-prefix walk of phone numbers leaves a trace a super can read.
 create or replace function identity.users_list(p_actor uuid, p_filter jsonb default '{}'::jsonb)
 returns setof identity.user_t
 language plpgsql volatile
@@ -17,6 +18,7 @@ declare
     v_q text;
     v_like text;
     v_limit integer;
+    v_n integer;
 begin
     perform identity.assert_staff(p_actor, 'customers_view');
     if jsonb_typeof(coalesce(p_filter, '{}'::jsonb)) <> 'object'
@@ -43,4 +45,8 @@ begin
                or u.name ilike v_like escape '\')
         order by u.created_at desc
         limit v_limit;
+    get diagnostics v_n = row_count;
+    perform audit.record(p_actor, null, 'users.listed',
+                         jsonb_build_object('kind', v_kind, 'status', v_status, 'q', v_q, 'limit', v_limit,
+                                            'rows', v_n));
 end $$;

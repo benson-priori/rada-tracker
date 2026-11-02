@@ -1,5 +1,6 @@
 """`radactl staff`: how a host where nobody can sign in yet gets its office. `create` adds a staff user, `password` sets
-its password, `totp` enrols its authenticator and `disable` retires one, the bootstrap actor first. Each runs as the
+its password, `totp` enrols its authenticator, `phone` sets where its security alerts go and `disable` retires one,
+the bootstrap actor first. Each runs as the
 staff user `--actor` names, or as the bootstrap actor for the very first super, through the domain calls the API would
 use: the password policy, the breached-password check (which fails closed) and the procedures' permission checks and
 audit all apply. The routes' step-up does not, since a shell holding the database credentials on the host is the
@@ -23,6 +24,7 @@ from rada.core.settings import Settings, settings
 from rada.identity import passwords, policy
 from rada.identity.actor import Actor
 from rada.identity.pg_store import PgIdentityStore
+from rada.identity.phones import normalise_phone, phone_last3
 from rada.identity.service import totp_box
 from rada.identity.sessions import Sessions
 from rada.identity.staff import Staff
@@ -58,6 +60,10 @@ REFUSALS = {
         "the output is not a terminal, and a pipe or file would keep the authenticator's secret: run it at a terminal, "
         "or pass --to-pipe if that is meant. Nothing was set"
     ),
+    "phone_missing": "no phone was given; nothing was set",
+    "phone_mismatch": "the two phones differ; nothing was set",
+    "phone_invalid": "that is not a Kenyan mobile number (+254 and 9 digits, or 07... / 01...); nothing was set",
+    "phone_in_use": "another user already has that phone; nothing was set",
     "last_super": "that is the last active super, and without one nobody can manage staff: add another super first",
     "self_disable": "staff cannot disable themselves; another super must do it",
     "db_unavailable": "the database could not be reached",
@@ -73,17 +79,31 @@ def actor_id(value: str) -> UUID:
     return BOOTSTRAP_ACTOR if value == "bootstrap" else UUID(value)
 
 
-def read_password(stdin: TextIO, ask: Callable[[str], str] = getpass.getpass) -> str:
+def read_twice(stdin: TextIO, ask: Callable[[str], str], prompt: str, field: str) -> str:
     """At a terminal, a no-echo prompt asked twice; piped, the first line of stdin."""
     if stdin.isatty():
-        password = ask("New password: ")
-        if ask("The same again: ") != password:
-            raise Invalid(code="password_mismatch")
+        value = ask(f"{prompt}: ")
+        if ask("The same again: ") != value:
+            raise Invalid(code=f"{field}_mismatch")
     else:
-        password = stdin.readline().rstrip("\r\n")
-    if not password:
-        raise Invalid(code="password_missing")
-    return password
+        value = stdin.readline().rstrip("\r\n")
+    if not value:
+        raise Invalid(code=f"{field}_missing")
+    return value
+
+
+def read_password(stdin: TextIO, ask: Callable[[str], str] = getpass.getpass) -> str:
+    return read_twice(stdin, ask, "New password", "password")
+
+
+def read_phone(stdin: TextIO, ask: Callable[[str], str] = getpass.getpass) -> str:
+    """Never argv, so the number stays out of shell history; normalised to +254 here so a typo is named before the
+    database is reached."""
+    typed = read_twice(stdin, ask, "Phone (+254...)", "phone")
+    try:
+        return normalise_phone(typed)
+    except ValueError:
+        raise Invalid(code="phone_invalid") from None
 
 
 def staff_domain(s: Settings, db: Db) -> Staff:
@@ -134,6 +154,19 @@ async def enrol(args: argparse.Namespace, db: Db, s: Settings) -> int:
     enrolment = await staff_domain(s, db).enrol_totp(actor, target.id, target.email)
     print(f"add this to {target.email}'s authenticator app now. It is shown once; clear the screen after:")
     print(enrolment.provisioning_uri)
+    return 0
+
+
+async def phone(args: argparse.Namespace, db: Db, s: Settings) -> int:
+    """Security alerts reach a staff user on this phone. Setting one raises the security alert staff_trust_reset;
+    replacing one also restarts the user's 72 hours."""
+    users = IdentityUsers(db)
+    target = await staff_user(users, await acting(users, args.actor), args.user_id)
+    if target.phone is not None:
+        print(f"this replaces the phone ending {phone_last3(target.phone)}, which then stops receiving security alerts")
+    number = read_phone(sys.stdin)
+    await users.staff_phone_set(args.actor, target.id, number)
+    print(f"phone ending {phone_last3(number)} set for {target.email}; security alerts now reach it")
     return 0
 
 
@@ -191,7 +224,9 @@ def add_staff_commands(sub: argparse._SubParsersAction, handlers: dict) -> None:
         required=True,
         help="your staff user id, or `bootstrap` for the very first super; checked and audited as that user",
     )
-    staff = sub.add_parser("staff", help="staff users: create, set a password, enrol an authenticator, disable")
+    staff = sub.add_parser(
+        "staff", help="staff users: create, set a password, enrol an authenticator, set the alert phone, disable"
+    )
     s = staff.add_subparsers(dest="action", required=True)
     cr = s.add_parser("create", parents=[actor], help="add a staff user; it signs in once it has a password and TOTP")
     cr.add_argument("--email", required=True)
@@ -207,9 +242,19 @@ def add_staff_commands(sub: argparse._SubParsersAction, handlers: dict) -> None:
     tp.add_argument(
         "--to-pipe", action="store_true", help="print the URI even when the output is a pipe or a file, which keeps it"
     )
+    ph = s.add_parser(
+        "phone", parents=[actor], help="set the phone security alerts reach, read from a no-echo prompt or piped stdin"
+    )
+    ph.add_argument("user_id", type=UUID)
     ds = s.add_parser(
         "disable", parents=[actor], help="disable a staff user, such as the bootstrap actor once a real super signs in"
     )
     ds.add_argument("user_id", type=actor_id)
-    for action, fn in (("create", create), ("password", password), ("totp", enrol), ("disable", disable)):
+    for action, fn in (
+        ("create", create),
+        ("password", password),
+        ("totp", enrol),
+        ("phone", phone),
+        ("disable", disable),
+    ):
         handlers[("staff", action)] = run(fn)

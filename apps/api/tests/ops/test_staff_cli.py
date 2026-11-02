@@ -51,6 +51,7 @@ def test_no_command_takes_a_password_or_a_secret_as_an_argument():
     assert dests["totp"] == {"help", "actor", "user_id", "replace", "to_pipe"}
     assert dests["create"] == {"help", "actor", "email", "name", "role"}
     assert dests["disable"] == {"help", "actor", "user_id"}
+    assert dests["phone"] == {"help", "actor", "user_id"}
 
 
 def test_a_password_typed_on_the_command_line_is_refused_before_anything_runs(capsys):
@@ -89,6 +90,28 @@ def test_piped_the_password_is_the_first_line_with_only_its_line_ending_dropped(
     with pytest.raises(Invalid) as e:
         staff_cli.read_password(io.StringIO(""))
     assert e.value.code == "password_missing"
+
+
+def test_a_phone_typed_on_the_command_line_is_refused_before_anything_runs(capsys):
+    with pytest.raises(SystemExit) as e:
+        cli.main(["staff", "phone", str(uuid4()), f"+2547{digits(8)}", "--actor", "bootstrap"])
+    assert e.value.code == 2
+    assert "unrecognized arguments" in capsys.readouterr().err
+
+
+def test_the_phone_is_asked_twice_and_normalised_to_plus_254():
+    local = f"07{digits(2)} {digits(3)} {digits(3)}"
+    assert staff_cli.read_phone(Tty(), lambda _: local) == "+254" + local[1:].replace(" ", "")
+    for answers, reason in (
+        ([local, local + "1"], "phone_mismatch"),
+        (["12345", "12345"], "phone_invalid"),
+        (["", ""], "phone_missing"),
+    ):
+        typed = iter(answers)
+        with pytest.raises(Invalid) as e:
+            staff_cli.read_phone(Tty(), lambda _, typed=typed: next(typed))
+        assert e.value.code == reason
+    assert staff_cli.read_phone(io.StringIO(f"{local}\nignored\n")).startswith("+2547")
 
 
 def test_an_unreachable_breach_check_says_the_password_was_not_set():
@@ -313,3 +336,34 @@ def test_a_real_super_disables_the_bootstrap_actor_and_carries_on_without_it(rad
 
     code, out, err = radactl("disable", str(sole_super), "--actor", str(sole_super))
     assert (code, out, err.strip()) == (1, "", f"error: {staff_cli.REFUSALS['last_super']} (last_super)")
+
+
+def test_a_super_sets_a_staff_phone_and_only_its_last_three_digits_are_shown(api, radactl):
+    user, email = created(radactl)
+    phone = f"+2547{digits(8)}"
+    code, out, err = radactl("phone", str(user), "--actor", "bootstrap", stdin=phone + "\n")
+    assert (code, err) == (0, "")
+    assert out.strip() == f"phone ending {phone[-3:]} set for {email}; security alerts now reach it"
+    assert asyncio.run(_user(api.db_api_dsn, user)).phone == phone
+
+    other = f"+2541{digits(8)}"
+    code, out, err = radactl("phone", str(user), "--actor", "bootstrap", stdin=other + "\n")
+    assert code == 0, err
+    replaced = f"this replaces the phone ending {phone[-3:]}, which then stops receiving security alerts"
+    assert out.splitlines()[0] == replaced
+    assert phone not in out + err and other not in out + err
+    assert asyncio.run(_user(api.db_api_dsn, user)).phone == other
+
+
+def test_a_staff_phone_is_refused_when_taken_or_when_the_actor_may_not_manage_staff(api, radactl):
+    first, _ = created(radactl)
+    second, _ = created(radactl)
+    phone = f"+2547{digits(8)}"
+    assert radactl("phone", str(first), "--actor", "bootstrap", stdin=phone + "\n")[0] == 0
+    for actor, typed, reason in (
+        ("bootstrap", phone, "phone_in_use"),
+        (str(first), f"+2541{digits(8)}", "permission_denied"),
+    ):
+        code, out, err = radactl("phone", str(second), "--actor", actor, stdin=typed + "\n")
+        assert (code, out, err.strip()) == (1, "", f"error: {staff_cli.REFUSALS[reason]} ({reason})"), reason
+    assert asyncio.run(_user(api.db_api_dsn, second)).phone is None

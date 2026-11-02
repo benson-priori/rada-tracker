@@ -5,6 +5,9 @@ import {
   boundedPage,
   type ListParams,
   MeSchema,
+  PhoneChangeInSchema,
+  PhoneChangeOutSchema,
+  PhoneVerifyInSchema,
   ProfileOutSchema,
   SessionsOutSchema,
   StepUpInSchema,
@@ -58,6 +61,16 @@ export function createIdentityGateway(http: ApiTransport): IdentityGateway {
       }),
     profile: (signal?: AbortSignal) =>
       http.request(operationPath("profile"), ProfileOutSchema, signal ? { signal } : {}),
+    phoneChange: (phone) =>
+      http.request(operationPath("phoneChange"), PhoneChangeOutSchema, {
+        method: "POST",
+        body: PhoneChangeInSchema.parse({ phone: phone.trim() }),
+      }),
+    phoneVerify: (code) =>
+      http.request(operationPath("phoneVerify"), ProfileOutSchema, {
+        method: "POST",
+        body: PhoneVerifyInSchema.parse({ code: code.trim() }),
+      }),
     async staff(params: ListParams = {}, signal?: AbortSignal) {
       const limit = params.limit ?? 100;
       const result = await http.request(operationPath("staff"), UsersOutSchema, {

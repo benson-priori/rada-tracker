@@ -63,6 +63,12 @@ class IdentityUsers:
         """Newest first."""
         return from_rows(User, await self.db.call("identity.users_list", actor, jsonb(filter)))
 
+    async def staff_phone_set(self, actor: UUID, user: UUID, phone: str) -> None:
+        """`staff_manage` only: the phone a staff user's security alerts reach, +254 and held by no other user. Setting
+        one raises the security alert staff_trust_reset and replacing one also restarts the user's 72 hours; the same
+        phone again changes nothing. Audited without the number."""
+        await self.db.call_value("identity.staff_phone_set", actor, user, phone)
+
     async def user_set_status(self, actor: UUID, user: UUID, status: UserStatus) -> None:
         """Disabling signs the user out everywhere and drops its grants and pending logins; staff cannot disable
         themselves. Re-activating a staff user restarts its 72 hours. An unknown user is answered before the

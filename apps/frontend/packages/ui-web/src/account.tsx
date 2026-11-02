@@ -2,6 +2,7 @@
 
 import type { Me, ProfileOut, SessionOut, SessionsOut } from "@rada/contracts";
 import { accountKindLabel, formatDate } from "@rada/format";
+import { type ReactNode, useState } from "react";
 
 import { useSessionControl } from "./account-control";
 import { DataTable, ErrorNotice, Modal } from "./data";
@@ -22,6 +23,8 @@ interface AccountProps {
   loadProfile: (signal: AbortSignal) => Promise<ProfileOut>;
   loadSessions: (signal: AbortSignal) => Promise<SessionsOut>;
   revokeSession: (id: string) => Promise<void>;
+  /** Renders a phone change below the details; it reports the changed profile, which the details then show. */
+  phoneChange?: ((onChanged: (profile: ProfileOut) => void) => ReactNode) | undefined;
 }
 
 function SessionAction({
@@ -44,8 +47,20 @@ function SessionAction({
   );
 }
 
-export function AccountView({ actor, loadProfile, loadSessions, revokeSession }: AccountProps) {
+export function AccountView({
+  actor,
+  loadProfile,
+  loadSessions,
+  revokeSession,
+  phoneChange,
+}: AccountProps) {
   const profile = useResource(loadProfile);
+  const [changed, setChanged] = useState<ProfileOut | null>(null);
+  const details = changed ?? profile.data;
+  const reloadProfile = () => {
+    setChanged(null);
+    profile.reload();
+  };
   const flow = useSessionControl(loadSessions, revokeSession);
 
   return (
@@ -58,7 +73,7 @@ export function AccountView({ actor, loadProfile, loadSessions, revokeSession }:
       <Panel>
         <div className="panel-heading">
           <h2>Your details</h2>
-          <Button className="ghost" onClick={profile.reload}>
+          <Button className="ghost" onClick={reloadProfile}>
             Reload profile
           </Button>
         </div>
@@ -66,27 +81,27 @@ export function AccountView({ actor, loadProfile, loadSessions, revokeSession }:
           {profile.loading ? (
             <Spinner label="Loading profile" />
           ) : profile.error ? (
-            <ErrorNotice error={profile.error} retry={profile.reload} />
-          ) : profile.data ? (
+            <ErrorNotice error={profile.error} retry={reloadProfile} />
+          ) : details ? (
             <DetailList
               items={[
-                { label: "Name", value: profile.data.name },
-                { label: "Phone", value: profile.data.phone },
-                { label: "Email", value: profile.data.email },
-                { label: "Account type", value: accountKindLabel(profile.data.kind) },
-                { label: "Member since", value: formatDate(profile.data.created_at) },
+                { label: "Name", value: details.name },
+                { label: "Phone", value: details.phone },
+                { label: "Email", value: details.email },
+                { label: "Account type", value: accountKindLabel(details.kind) },
+                { label: "Member since", value: formatDate(details.created_at) },
                 {
                   label: "Password",
-                  value: profile.data.has_password ? "Configured" : "Not configured",
+                  value: details.has_password ? "Configured" : "Not configured",
                 },
                 {
                   label: "Authenticator",
-                  value: profile.data.has_totp ? "Configured" : "Not configured",
+                  value: details.has_totp ? "Configured" : "Not configured",
                 },
                 {
                   label: "Cooling period",
-                  value: profile.data.cooling_until
-                    ? `Until ${formatDate(profile.data.cooling_until)}`
+                  value: details.cooling_until
+                    ? `Until ${formatDate(details.cooling_until)}`
                     : "None reported",
                 },
               ]}
@@ -94,6 +109,7 @@ export function AccountView({ actor, loadProfile, loadSessions, revokeSession }:
           ) : null}
         </div>
       </Panel>
+      {phoneChange?.(setChanged)}
       <Panel>
         <div className="panel-heading">
           <h2>Account access</h2>

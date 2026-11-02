@@ -2,10 +2,12 @@
 -- Callers: rada_api.
 -- Parameters: p_actor (staff_manage), p_user (a staff user), p_role (super | ops | finance | support).
 -- Raises: RD403 actor_unknown, actor_disabled, not_staff, permission_denied; RD400 role_invalid; RD404 user_unknown;
--- RD409 super_admin_cap.
--- Invariants: the super cap is checked under an advisory lock so two concurrent promotions cannot both pass;
--- audited. A change in either direction restarts the user's 72 hours (identity.users_trust_reset) and raises the
--- security alert staff_trust_reset with the role and what it was; the same role again does neither.
+-- RD409 super_admin_cap, last_super.
+-- Invariants: the super cap and the last active super are checked under an advisory lock, before the row lock, so
+-- two concurrent promotions cannot both pass and two supers demoting each other cannot leave none. The actor's
+-- permission is read under the same lock, so an actor demoted by a concurrent call is refused; audited. A
+-- change in either direction restarts the user's 72 hours (identity.users_trust_reset) and raises the security
+-- alert staff_trust_reset with the role and what it was; the same role again does neither.
 create or replace function identity.staff_role_set(p_actor uuid, p_user uuid, p_role text)
 returns void
 language plpgsql volatile
@@ -13,14 +15,15 @@ security definer set search_path = pg_catalog, identity
 as $$
 declare
     v_old text;
+    v_status text;
     v_trusted timestamptz;
 begin
+    perform pg_advisory_xact_lock(hashtext('identity:super_cap'));
     perform identity.assert_staff(p_actor, 'staff_manage');
     if p_role not in ('super', 'ops', 'finance', 'support') then
         raise exception 'role must be super, ops, finance or support' using errcode = 'RD400', hint = 'role_invalid';
     end if;
-    perform pg_advisory_xact_lock(hashtext('identity:super_cap'));
-    select u.staff_role into v_old from identity.users u where u.id = p_user and u.kind = 'staff' for update;
+    select u.staff_role, u.status into v_old, v_status from identity.users u where u.id = p_user and u.kind = 'staff' for update;
     if not found then
         raise exception 'unknown staff user' using errcode = 'RD404', hint = 'user_unknown';
     end if;
@@ -28,6 +31,11 @@ begin
        and (select count(*) from identity.users u where u.kind = 'staff' and u.staff_role = 'super' and u.status = 'active'
             and u.id <> p_user) >= 2 then
         raise exception 'at most two super admins' using errcode = 'RD409', hint = 'super_admin_cap';
+    end if;
+    if v_old = 'super' and p_role <> 'super' and v_status = 'active'
+       and not exists (select 1 from identity.users u where u.kind = 'staff' and u.staff_role = 'super' and u.status = 'active'
+                       and u.id <> p_user) then
+        raise exception 'the last active super admin' using errcode = 'RD409', hint = 'last_super';
     end if;
     update identity.users u set staff_role = p_role, updated_at = now() where u.id = p_user
     returning u.trusted_from into v_trusted;
