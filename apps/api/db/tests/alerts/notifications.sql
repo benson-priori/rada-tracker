@@ -1,7 +1,7 @@
 -- The notification life: claim (destination, recipient checks, the tenant cap taken once), the begin_send fence,
 -- every mark outcome and its retry safety, the sweep, quiet hours, the tenant cap setter, the quiet hours setter,
 -- and the prune. Every error code, the wrong role and the wrong staff permission.
-select plan(78);
+select plan(80);
 
 select tap.mk_tenant('Notify A') as a \gset
 select tap.mk_user('owner_user') as owner \gset
@@ -271,6 +271,10 @@ select is((select meta -> 'new' ->> 'start' from audit.log where what = 'alerts.
           'audited');
 
 update alerts.notifications set updated_at = now() - interval '100 days' where id in (:'n1', :'n2');
+insert into alerts.notifications(tenant_id, user_id, channel, template, dedupe_key, severity, status, last_error,
+                                 expires_at, updated_at)
+values (:'a', :'owner', 'sms', 'test.n', 'old-failed', 'info', 'failed', 'recipient_inactive', now(),
+        now() - interval '100 days');
 insert into alerts.sms_reservations(key, day, class, estimate_cents, status, outcome, reserved_at, settled_at)
 values ('old:1', current_date - 100, 'notice', 80, 'settled', 'accepted', now() - interval '100 days',
         now() - interval '100 days'),
@@ -280,11 +284,15 @@ values ('old:1', current_date - 100, 'notice', 80, 'settled', 'accepted', now() 
 set role rada_worker;
 select tap.throws_hint('select * from alerts.job_prune(''1 day'')', 'RD400', 'window_invalid',
                        'a keep under 7 days is refused');
+select tap.throws_hint('select * from alerts.job_prune(''731 days'')', 'RD400', 'window_invalid',
+                       'a keep over 730 days is refused');
+select is((select row(notifications, reservations)::text from alerts.job_prune('730 days')), '(0,0)',
+          'the 730-day ceiling itself is accepted, though an interval compare counts 2 years as 720 days');
 select tap.throws_hint('select * from alerts.job_prune(''90 days'', 0)', 'RD400', 'limit_invalid',
                        'a limit under 1 is refused');
 select is((select row(notifications, reservations)::text from alerts.job_prune('90 days', 1)), '(1,1)',
           'the prune deletes the old sent notification and one old settled reservation, at most the limit of each');
-select is((select row(notifications, reservations)::text from alerts.job_prune('90 days', 1)), '(0,1)',
+select is((select row(notifications, reservations)::text from alerts.job_prune('90 days', 1)), '(1,1)',
           'and the other one on the next call, so the caller repeats while a count equals its limit');
 reset role;
 select is((select string_agg(id::text, ',') from alerts.notifications where id in (:'n1', :'n2')), :'n2',

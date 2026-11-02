@@ -13,8 +13,9 @@
 --     resolved gives failed alert_resolved, and acknowledged gives failed alert_acknowledged unless the row is
 --     critical, which still goes out, so a stale message spends no SMS. A recipient who is no longer an active member
 --     or an active user: failed recipient_inactive. A row queued by notify_members whose recipient is no longer
---     alerts.recipient_entitled to it (the role lost the permission, or the scope lost the plate): failed
---     recipient_out_of_scope. No phone: parked no_contact for an hour, so adding a phone releases it. An sms row
+--     alerts.recipient_entitled to it (the role lost the permission, or payments_view for a money alert's row, or
+--     the scope lost the plate): failed recipient_out_of_scope. A row is about a money alert when its alert's kind is
+--     alerts.is_money_kind; a row with no alert never is. No phone: parked no_contact for an hour, so adding a phone releases it. An sms row
 --     that has never held a slot of the tenant's daily cap takes one now; over the cap it is parked tenant_cap
 --     until the next operating day. Otherwise it is claimed under a new token, so a claim the sweep took back and
 --     a later claim can never both pass the send fence, whatever the worker names are.
@@ -40,6 +41,7 @@ declare
     v_entitled boolean;
     v_ids bigint[];
     v_closed text;
+    v_money boolean;
 begin
     if p_worker is null or p_worker !~ '^[A-Za-z0-9:_.-]{1,64}$' then
         raise exception 'worker is 1 to 64 characters of [A-Za-z0-9:_.-]' using errcode = 'RD400',
@@ -78,8 +80,9 @@ begin
         select * from alerts.notifications n where n.id = any(v_ids) order by n.not_before, n.id
     loop
         select case when a.status = 'resolved' then 'alert_resolved'
-                    when a.status = 'acknowledged' and v_n.severity <> 'critical' then 'alert_acknowledged' end
-        into v_closed
+                    when a.status = 'acknowledged' and v_n.severity <> 'critical' then 'alert_acknowledged' end,
+               alerts.is_money_kind(a.kind)
+        into v_closed, v_money
         from alerts.alerts a where a.id = v_n.alert_id;
         if v_closed is not null then
             update alerts.notifications n
@@ -90,7 +93,8 @@ begin
         select u.phone, u.status = 'active' and m.status = 'active',
                v_n.permission is null
                or alerts.recipient_entitled(m.role, m.vehicle_scope, v_n.permission,
-                                            (select v.plate from fleet.vehicles v where v.id = v_n.vehicle_id))
+                                            (select v.plate from fleet.vehicles v where v.id = v_n.vehicle_id),
+                                            coalesce(v_money, false))
         into v_phone, v_active, v_entitled
         from identity.users u
         left join tenancy.memberships m on m.tenant_id = v_n.tenant_id and m.user_id = u.id

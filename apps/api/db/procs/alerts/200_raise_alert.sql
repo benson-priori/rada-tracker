@@ -12,7 +12,9 @@
 --     else, even when it was resolved: the key names the incident, and a new incident needs a new key. A rule
 --     whose condition can end and come back keys the episode, not the object (payment_target_missing).
 --  2. A new alert appends alerts.raised and fans out through alerts.notify_members with alerts_manage, in the
---     same transaction, so an alert is never stored without its notifications or the reverse.
+--     same transaction, so an alert is never stored without its notifications or the reverse. A money kind
+--     (alerts.is_money_kind) reaches only members whose role also holds payments_view, as the app shows it only to
+--     them.
 --  3. The alert's operating day is its trip's, else today's, so "first of its kind for a vehicle in a day" is
 --     about the day the trip ran.
 create or replace function alerts.raise_alert(p_tenant uuid, p_kind text, p_severity text, p_dedupe_key text,
