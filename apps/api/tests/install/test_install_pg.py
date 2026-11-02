@@ -26,7 +26,7 @@ WINDOWS: tuple[WindowKind, ...] = get_args(WindowKind)
 async def test_request_lifecycle_and_staff_reads(api_db):
     owner, tenant = await owner_and_tenant(api_db)
     install = InstallStore(api_db)
-    plate = f"kd{digits(3)}y"
+    plate = f"kd{digits(6)}y"
 
     req = await install.request_create(owner, tenant, plate, f"+2547{digits(8)}", "gate code 4411")
     assert (req.plate, req.status, req.tenant_id, req.vehicle_id) == (plate.upper(), "new", tenant, None)
@@ -92,7 +92,7 @@ async def assigned_job(api_db, admin):
     await install.technician_upsert(BOOTSTRAP, tech, "FitCo", fleets_allowed=[tenant], active=True)
     imei = luhn_imei("35400239" + digits(6))
     await DeviceAdmin(api_db, BOOTSTRAP).add_to_stock(imei, "FMB140")
-    plate = f"kd{digits(3)}z"
+    plate = f"kd{digits(6)}z"
     req = await install.request_create(owner, tenant, plate, f"+2547{digits(8)}")
     job = await install.job_create(BOOTSTRAP, req.id, tech, datetime.now(UTC) + timedelta(hours=1))
     return install, owner, tenant, tech, job.id, imei, plate

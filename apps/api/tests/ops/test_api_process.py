@@ -15,6 +15,7 @@ from rada.adapters.sms.fake import FakeSmsGateway
 from rada.api.app import create_app
 from rada.core.settings import Settings
 from rada.ops import processes
+from tests.identity.conftest import settings_for_tests
 from tests.ops.test_listener_process import get
 from tests.ops.test_worker_process import Db, free_port
 
@@ -144,9 +145,9 @@ async def test_the_api_closes_the_gateways_its_app_built_beside_the_pool_and_one
 
 def test_the_app_lists_only_the_gateways_it_built_so_a_callers_stays_the_callers():
     passed = FakeSmsGateway()
-    app = create_app(Settings(), SimpleNamespace(), otp_sms=passed)
+    app = create_app(settings_for_tests(), SimpleNamespace(), otp_sms=passed)
     assert len(app.state.closers) == 1
-    assert create_app(Settings(), SimpleNamespace(), otp_sms=passed, notice_sms=passed).state.closers == []
+    assert create_app(settings_for_tests(), SimpleNamespace(), otp_sms=passed, notice_sms=passed).state.closers == []
     assert not passed.closed
 
 
