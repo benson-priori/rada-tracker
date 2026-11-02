@@ -1,5 +1,6 @@
 import { ApiError } from "@rada/api-client";
 import { colors } from "@rada/design-tokens";
+import { formatTime } from "@rada/format";
 import {
   createInstallOperations,
   INSTALL_CHECK_KINDS,
@@ -76,13 +77,17 @@ export function JobScreen({ route, navigation }: NativeStackScreenProps<JobRoute
   const scan = useNativeMutation(
     useCallback((value: string) => operations.scan(job.id, value), [operations, job.id]),
   );
+  const [windows, setWindows] = useState<Partial<Record<InstallCheckKind, string | null>>>({});
   const check = useNativeMutation(
     useCallback(
       async (kind: InstallCheckKind) => {
         await operations.beginCheck(job.id, kind);
-        if (kind === "gps") {
-          await operations.phonePosition(job.id, await currentPhoneFix());
-        }
+        const run = await operations.runCheck(
+          job.id,
+          kind,
+          kind === "gps" ? await currentPhoneFix() : undefined,
+        );
+        setWindows((open) => ({ ...open, [kind]: run.result === "pending" ? run.ends_at : null }));
         reloadJob();
       },
       [operations, job.id, reloadJob],
@@ -227,7 +232,10 @@ export function JobScreen({ route, navigation }: NativeStackScreenProps<JobRoute
             Stand beside the vehicle. For the ignition check, switch ignition on and then off.
           </Text>
           {INSTALL_CHECK_KINDS.map((kind) => {
-            const status = readiness.latest.get(kind)?.result ?? "pending";
+            const until = windows[kind];
+            const status = until
+              ? `checking until ${formatTime(until)}, then check again`
+              : (readiness.latest.get(kind)?.result ?? "not started");
 
             return (
               <View style={styles.check} key={kind}>
@@ -236,7 +244,7 @@ export function JobScreen({ route, navigation }: NativeStackScreenProps<JobRoute
                   <Text style={status === "pass" ? styles.good : styles.description}>{status}</Text>
                 </View>
                 <NativeButton
-                  label="Start"
+                  label={until ? "Check again" : "Start"}
                   disabled={blocked || !job.imei || job.status === "live"}
                   onPress={() => void check.run(kind)}
                 />

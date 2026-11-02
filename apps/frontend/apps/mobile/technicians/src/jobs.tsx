@@ -1,7 +1,7 @@
-import type { InstallJob, ListParams } from "@rada/contracts";
+import type { ListParams } from "@rada/contracts";
 import { colors } from "@rada/design-tokens";
 import { formatDate, formatTime } from "@rada/format";
-import { createInstallGateway } from "@rada/install";
+import { createInstallGateway, type InstallJob } from "@rada/install";
 import { NativeButton, NativeCard, NativePagedList } from "@rada/ui-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { memo, useCallback, useMemo } from "react";

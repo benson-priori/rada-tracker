@@ -131,8 +131,10 @@ both ICCIDs:
 $R devices show --actor "$A" <IMEI>      # quarantined YES, inventory SIM, reported SIM, SIM matches NO
 ```
 - **The reported SIM is the right one** (the installer fitted a new SIM and its ICCID matches the label photo):
-  `$R devices clear-quarantine --actor "$A" <IMEI> --accept-iccid`. It becomes the inventory SIM;
-  `iccid_in_use` means another device holds it, so find out which before going on.
+  `$R devices clear-quarantine --actor "$A" <IMEI> --accept-iccid --expected-iccid <the reported SIM from show>`.
+  It becomes the inventory SIM. `attestation_changed` means the tracker reported another SIM after your `show`, so
+  nothing was written: run `show` again and decide on the SIM it gives now. `iccid_in_use` means another device
+  holds it, so find out which before going on.
 - **The inventory SIM is the right one:** refit it, wait for the tracker to reconnect, and check that `show` now
   says `SIM matches   yes`. Then `$R devices clear-quarantine --actor "$A" <IMEI>`.
 - **Nobody can account for the swap:** leave it quarantined and tell the user. A tracker whose SIM changed

@@ -1,10 +1,12 @@
 -- install.job_scan: the technician scans the tracker they are about to fit.
 -- Callers: rada_api.
 -- Parameters: p_actor (the job's technician), p_job, p_imei.
--- Raises: RD403 actor_unknown, actor_disabled, device_wrong_fleet; RD404 job_not_found, device_unknown;
--- RD400 imei_invalid; RD409 job_state, device_retired, device_faulty, device_installed, device_on_other_job.
+-- Raises: RD403 actor_unknown, actor_disabled; RD404 job_not_found, device_unknown; RD400 imei_invalid;
+-- RD409 job_state, device_retired, device_faulty, device_installed, device_on_other_job.
 -- Invariants: this is the step that goes wrong in the field, so every refusal has its own code and the
--- technician's screen can say what to do about it. Scanning the same IMEI again is a no-op that returns the job,
+-- technician's screen can say what to do about it. A unit another tenant holds is answered exactly like one outside
+-- inventory, before any check of its state, so a scan cannot tell whether another fleet has an IMEI or what it is
+-- doing. Scanning the same IMEI again is a no-op that returns the job,
 -- because the phone will retry. Scanning a different IMEI while checks_running replaces the first and clears
 -- the recorded checks and their windows, because power, ignition, GPS and SIM were measured on the unit that is
 -- now back in the bag; photos are kept, since they are of the vehicle. Audited.
@@ -31,7 +33,7 @@ begin
     end if;
     select d.status, d.tenant_id, d.quarantined into v_status, v_owner, v_quarantined
     from devices.devices d where d.imei = p_imei;
-    if v_status is null then
+    if v_status is null or (v_owner is not null and v_owner <> v_j.tenant_id) then
         raise exception 'that tracker is not in Rada inventory' using errcode = 'RD404', hint = 'device_unknown';
     end if;
     if v_status = 'retired' then
@@ -39,9 +41,6 @@ begin
     end if;
     if v_quarantined or v_status = 'tamper' then
         raise exception 'that tracker is flagged faulty' using errcode = 'RD409', hint = 'device_faulty';
-    end if;
-    if v_owner is not null and v_owner <> v_j.tenant_id then
-        raise exception 'that tracker belongs to another fleet' using errcode = 'RD403', hint = 'device_wrong_fleet';
     end if;
     if exists (select 1 from fleet.vehicle_devices d where d.imei = p_imei and d.effective_to is null) then
         raise exception 'that tracker is already fitted to a vehicle'

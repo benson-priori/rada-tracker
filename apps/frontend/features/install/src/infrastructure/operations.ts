@@ -1,164 +1,103 @@
 import type { ApiTransport } from "@rada/api-client";
-import { operationPath } from "@rada/contracts";
 import {
+  CheckRunOutSchema,
+  DeviceStatusOutSchema,
+  IdentifyOutSchema,
+  IdentifyReplyOutSchema,
   InstallInstallRequestSchema,
-  InstallJobCheckSchema,
-  InstallJobDeviceStatusSchema,
   InstallJobPhotoSchema,
-  InstallJobSchema,
   InstallTechnicianSchema,
+  JobChecksOutSchema,
+  JobOutSchema,
+  JobPositionsOutSchema,
   type ListParams,
+  operationPath,
   pageQuery,
   pageSchema,
+  PhoneFixInSchema,
+  ScanInSchema,
+  WindowOutSchema,
 } from "@rada/contracts";
 import { z } from "zod";
+
+import type { InstallCheckKind } from "../domain/readiness";
 const id = (value: string) => z.string().uuid().parse(value);
+const signalled = (signal?: AbortSignal) => (signal ? { signal } : {});
 
 export function createInstallOperations(http: ApiTransport) {
   return {
     get: (jobId: string, signal?: AbortSignal) =>
-      http.request(
-        operationPath("jobGet", {
-          jobId: id(jobId),
-        }),
-        InstallJobSchema,
-        signal
-          ? {
-              signal,
-            }
-          : {},
-      ),
+      http.request(operationPath("jobGet", { jobId: id(jobId) }), JobOutSchema, signalled(signal)),
     requests: (params: ListParams = {}, signal?: AbortSignal) =>
       http.request(operationPath("installRequests"), pageSchema(InstallInstallRequestSchema), {
         query: pageQuery(params),
-        ...(signal
-          ? {
-              signal,
-            }
-          : {}),
+        ...signalled(signal),
       }),
     technicians: (params: ListParams = {}, signal?: AbortSignal) =>
       http.request(operationPath("technicians"), pageSchema(InstallTechnicianSchema), {
         query: pageQuery(params),
-        ...(signal
-          ? {
-              signal,
-            }
-          : {}),
+        ...signalled(signal),
       }),
     scan: (jobId: string, imei: string) =>
+      http.request(operationPath("jobScan", { jobId: id(jobId) }), JobOutSchema, {
+        method: "POST",
+        body: ScanInSchema.parse({ imei }),
+      }),
+    identify: (jobId: string) =>
+      http.request(operationPath("jobIdentify", { jobId: id(jobId) }), IdentifyOutSchema, {
+        method: "POST",
+      }),
+    identifyReply: (jobId: string, commandId: number, signal?: AbortSignal) =>
       http.request(
-        operationPath("jobScan", {
+        operationPath("jobIdentifyReply", {
           jobId: id(jobId),
+          commandId: String(z.number().int().positive().parse(commandId)),
         }),
-        InstallJobSchema,
-        {
-          method: "POST",
-          body: {
-            imei: z
-              .string()
-              .regex(/^\d{15}$/)
-              .parse(imei),
-          },
-        },
+        IdentifyReplyOutSchema,
+        signalled(signal),
       ),
     status: (jobId: string, signal?: AbortSignal) =>
       http.request(
-        operationPath("jobStatus", {
-          jobId: id(jobId),
-        }),
-        InstallJobDeviceStatusSchema,
-        signal
-          ? {
-              signal,
-            }
-          : {},
+        operationPath("jobStatus", { jobId: id(jobId) }),
+        DeviceStatusOutSchema,
+        signalled(signal),
       ),
+    positions: (jobId: string, since?: string, signal?: AbortSignal) =>
+      http.request(operationPath("jobPositions", { jobId: id(jobId) }), JobPositionsOutSchema, {
+        ...(since ? { query: { since: z.string().datetime({ offset: true }).parse(since) } } : {}),
+        ...signalled(signal),
+      }),
     checks: (jobId: string, signal?: AbortSignal) =>
       http.request(
-        operationPath("jobChecks", {
-          jobId: id(jobId),
-        }),
-        pageSchema(InstallJobCheckSchema),
-        signal
-          ? {
-              signal,
-            }
-          : {},
+        operationPath("jobChecks", { jobId: id(jobId) }),
+        JobChecksOutSchema,
+        signalled(signal),
       ),
-    beginCheck: (jobId: string, kind: "power" | "ignition" | "gps" | "sim") =>
-      http.request(
-        operationPath("jobCheckBegin", {
-          jobId: id(jobId),
-          kind,
-        }),
-        z.object({
-          started_at: z.string().datetime({
-            offset: true,
-          }),
-        }),
-        {
-          method: "POST",
-          body: {
-            restart: false,
-          },
-        },
-      ),
+    beginCheck: (jobId: string, kind: InstallCheckKind) =>
+      http.request(operationPath("jobCheckBegin", { jobId: id(jobId), kind }), WindowOutSchema, {
+        method: "POST",
+        body: { restart: false },
+      }),
+    runCheck: (jobId: string, kind: InstallCheckKind, phone?: z.input<typeof PhoneFixInSchema>) =>
+      http.request(operationPath("jobCheckRun", { jobId: id(jobId), kind }), CheckRunOutSchema, {
+        method: "POST",
+        body: phone ? { phone: PhoneFixInSchema.parse(phone) } : {},
+      }),
     activate: (jobId: string) =>
-      http.request(
-        operationPath("jobActivate", {
-          jobId: id(jobId),
-        }),
-        InstallJobSchema,
-        {
-          method: "POST",
-        },
-      ),
+      http.request(operationPath("jobActivate", { jobId: id(jobId) }), JobOutSchema, {
+        method: "POST",
+      }),
     uploadPhoto: (jobId: string, form: FormData, kind: "before" | "after") =>
-      http.request(
-        operationPath("jobPhotos", {
-          jobId: id(jobId),
-        }),
-        InstallJobPhotoSchema,
-        {
-          method: "POST",
-          body: form,
-          query: {
-            kind,
-          },
-        },
-      ),
+      http.request(operationPath("jobPhotos", { jobId: id(jobId) }), InstallJobPhotoSchema, {
+        method: "POST",
+        body: form,
+        query: { kind },
+      }),
     photos: (jobId: string, signal?: AbortSignal) =>
       http.request(
-        operationPath("jobPhotosList", {
-          jobId: id(jobId),
-        }),
+        operationPath("jobPhotosList", { jobId: id(jobId) }),
         pageSchema(InstallJobPhotoSchema),
-        signal
-          ? {
-              signal,
-            }
-          : {},
-      ),
-    phonePosition: (
-      jobId: string,
-      fix: {
-        lat: number;
-        lon: number;
-        accuracy_m: number;
-      },
-    ) =>
-      http.request(
-        operationPath("jobPhonePosition", {
-          jobId: id(jobId),
-        }),
-        z.object({
-          status: z.literal("accepted"),
-        }),
-        {
-          method: "POST",
-          body: fix,
-        },
+        signalled(signal),
       ),
   };
 }

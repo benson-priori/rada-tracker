@@ -182,6 +182,7 @@ def test_every_class_has_an_ip_or_principal_rule_and_auth_classes_fail_closed():
         assert any(r.dimension in ("ip", "user", "session", "device", "login_token") for r in rules), name
         assert all(r.limit > 0 and r.window_seconds > 0 for r in rules)
     assert {"otp_send", "otp_verify", "login", "totp", "step_up", "refresh", "lockout", "webhook"} <= FAIL_CLOSED
+    assert "job_scan" in FAIL_CLOSED, "a typed IMEI is answered only behind its limit"
     assert "api" not in FAIL_CLOSED
     with pytest.raises(ValueError):
         RateLimiter.rules("nope")

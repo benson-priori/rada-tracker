@@ -40,7 +40,9 @@ and cannot explain.
 5. **`job_scan` has a distinct code for every way it goes wrong**: `device_unknown`, `device_retired`,
    `device_faulty`, `device_wrong_fleet`, `device_installed`, `device_on_other_job`, plus `imei_invalid`. A
    technician holding a unit that will not scan needs to know whether to fetch another one, call the office or
-   check the plate, and a single `RD409 conflict` cannot tell them.
+   check the plate, and a single `RD409 conflict` cannot tell them. Amended 2026-11-02: a unit another tenant
+   holds now reads `device_unknown`, with the same message, before any check of its state, so a scan cannot probe
+   another fleet's inventory; `device_wrong_fleet` is no longer raised.
 6. **Changing the scanned device clears the recorded checks.** Power, ignition, GPS and SIM were measured on the
    unit now back in the bag. Photos are kept, because they are of the vehicle.
 7. **A technician is never a member of the tenant.** No procedure here takes a tenant from the caller: it comes

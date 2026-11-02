@@ -1,4 +1,4 @@
-import type { InstallJob } from "@rada/contracts";
+import type { InstallJob } from "@rada/install";
 import type { NativeSession } from "@rada/native-runtime";
 import { createContext, useContext } from "react";
 

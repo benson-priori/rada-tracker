@@ -77,7 +77,8 @@ def report(at: datetime, ignition: int) -> dict:
     }
 
 
-async def scanned_job(api_db, admin):
+async def assigned_job(api_db, admin):
+    """A job scheduled for a technician with a phone, and a stocked unit for it not yet scanned."""
     owner, tenant = await owner_and_tenant(api_db)
     tech = await api_db.call_value(
         "identity.user_create", BOOTSTRAP, "technician", f"+2547{digits(8)}", None, "Fundi Test", "contractor"
@@ -94,8 +95,13 @@ async def scanned_job(api_db, admin):
     plate = f"kd{digits(3)}z"
     req = await install.request_create(owner, tenant, plate, f"+2547{digits(8)}")
     job = await install.job_create(BOOTSTRAP, req.id, tech, datetime.now(UTC) + timedelta(hours=1))
-    await install.job_scan(tech, job.id, imei)
     return install, owner, tenant, tech, job.id, imei, plate
+
+
+async def scanned_job(api_db, admin):
+    install, owner, tenant, tech, job, imei, plate = await assigned_job(api_db, admin)
+    await install.job_scan(tech, job, imei)
+    return install, owner, tenant, tech, job, imei, plate
 
 
 async def test_a_visit_goes_live_on_checks_judged_from_the_reads_and_accepted_by_the_database(
