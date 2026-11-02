@@ -1,6 +1,6 @@
 from datetime import timedelta
 
-from rada.alerts.models import PaymentAlertRun, Pruned, Sweep
+from rada.alerts.models import PaymentAlertRun, Pruned, Sweep, TrackerSilentRun
 from rada.core.db import Db
 from rada.core.records import from_row
 
@@ -19,6 +19,13 @@ class AlertsJobs:
     async def trip_payment_alerts(self, *, grace: timedelta, lookback: timedelta, low_ratio: float) -> PaymentAlertRun:
         row = await self.db.call_one("alerts.job_trip_payment_alerts", grace, lookback, low_ratio)
         return from_row(PaymentAlertRun, row)
+
+    async def tracker_silent(self, *, silent_for: timedelta, parked_for: timedelta, limit: int) -> TrackerSilentRun:
+        """Raises `tracker_silent` once per silence of a linked tracker, oldest first and at most `limit` per call,
+        so call it again while `considered` equals `limit`. A tracker whose last fix had the ignition on is silent
+        after `silent_for`, a parked one (ignition off or unknown) after `parked_for`."""
+        row = await self.db.call_one("alerts.job_tracker_silent", silent_for, limit, parked_for)
+        return from_row(TrackerSilentRun, row)
 
     async def prune(self, *, keep: timedelta, limit: int = 10_000) -> Pruned:
         """Deletes finished notifications, settled reservations and delivery reports nothing holds, at most `limit`

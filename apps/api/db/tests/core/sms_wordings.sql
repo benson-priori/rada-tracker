@@ -13,16 +13,16 @@ select tap.mk_user('staff', 'support') as support \gset
 select tap.mk_user('owner_user') as owner \gset
 update identity.users set status = 'disabled' where id = :'super_off';
 
-select is((select count(*)::integer from core.sms_wordings), 15, 'fifteen keys are seeded');
+select is((select count(*)::integer from core.sms_wordings), 16, 'sixteen keys are seeded');
 select is((select string_agg(key, ' ' order by key) from core.sms_wordings where guarded),
           'billing.features_paused billing.invoice_due billing.invoice_due_soon billing.invoice_issued '
           'billing.invoice_overdue identity.invite identity.phone_change_code identity.phone_changed '
           'identity.sign_in_code identity.step_up_code security.alert',
           'the five identity keys, the five billing keys with the payment instruction and the security alert are guarded');
-select is((select count(*)::integer from core.sms_wordings where version = 1 and updated_by is null), 15,
+select is((select count(*)::integer from core.sms_wordings where version = 1 and updated_by is null), 16,
           'every seed is version 1 with no author');
 select is((select count(*)::integer from core.sms_wording_versions v join core.sms_wordings w using (key)
-           where v.version = 1 and v.body = w.body), 15, 'and each seed is the first version in the history');
+           where v.version = 1 and v.body = w.body), 16, 'and each seed is the first version in the history');
 
 select is((select row(g.text, g.version)::text from core.sms_wording_get('identity.sign_in_code') g),
           '("Rada code: {code}. It expires in 5 minutes. Never share it with anyone.",1)',
@@ -30,7 +30,7 @@ select is((select row(g.text, g.version)::text from core.sms_wording_get('identi
 select is((select count(*)::integer from core.sms_wording_get('identity.no_such_key')), 0,
           'an unknown key has no row, so the reader sends its seed');
 
-select is((select count(*)::integer from core.sms_wordings_list(:'ops_new')), 15, 'staff with platform_settings list all');
+select is((select count(*)::integer from core.sms_wordings_list(:'ops_new')), 16, 'staff with platform_settings list all');
 select is((select string_agg(l.key, ' ') from (select key from core.sms_wordings_list(:'super_a') limit 2) l),
           'alert.low_payment alert.no_payment', 'by key');
 select tap.throws_hint(format('select core.sms_wordings_list(%L)', :'finance'), 'RD403', 'permission_denied',

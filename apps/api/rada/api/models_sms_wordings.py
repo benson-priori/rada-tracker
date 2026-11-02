@@ -9,9 +9,8 @@ from pydantic import Field
 
 from rada.adapters.sms.wording import CATALOGUE, MAX_WORDING_CHARS
 from rada.adapters.sms.wording_admin import SmsWording, SmsWordingVersion
-from rada.api.security.models import ResponseModel, StrictModel
+from rada.api.security.models import ResponseModel, StrictModel, Version
 
-Version = Annotated[int, Field(ge=1, le=2**31 - 1)]
 HISTORY_MAX = 100
 """Under the 200 `core.sms_wording_history` clamps to, so the route's one extra row to see a next page always fits."""
 
