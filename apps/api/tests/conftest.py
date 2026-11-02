@@ -9,6 +9,16 @@ from rada.core.settings import Settings
 from rada.ops import migrate as m
 
 TEST_DB = os.environ.get("RADA_TEST_DB") or f"rada_test_{os.getpid()}"
+PG_FIXTURES = {"db_ready", "db_or_skip"}
+
+
+def pytest_collection_modifyitems(items):
+    """Every test that reaches the test database is marked `pg`, whatever its file is called: `-m "not pg"` never
+    touches Postgres, and `-m pg` is the run that needs the heavy slot. `db_or_skip` asks for `db_ready` only at run
+    time, so it is named here too."""
+    for item in items:
+        if PG_FIXTURES & set(getattr(item, "fixturenames", ())):
+            item.add_marker(pytest.mark.pg)
 
 
 def _settings() -> Settings:

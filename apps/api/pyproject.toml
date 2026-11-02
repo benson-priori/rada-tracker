@@ -37,6 +37,7 @@ include = ["rada*"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["tests"]
+markers = ["pg: reaches the local test Postgres (set in tests/conftest.py); a run of these needs the heavy slot"]
 
 [tool.ruff]
 line-length = 120
