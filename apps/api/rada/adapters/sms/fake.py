@@ -48,6 +48,7 @@ class FakeSmsGateway:
         self.webhook_secret = webhook_secret
         self.sent: list[FakeSend] = []
         self.healthy = True
+        self.closed = False
         self.resends_after_indeterminate = 0
         self.states: dict[str, DeliveryState] = {}
         self._by_key: dict[str, FakeSend] = {}
@@ -109,3 +110,6 @@ class FakeSmsGateway:
 
     async def healthcheck(self) -> HealthResult:
         return HealthResult(self.healthy, self.name, "" if self.healthy else "forced unhealthy", 0)
+
+    async def aclose(self) -> None:
+        self.closed = True

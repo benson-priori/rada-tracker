@@ -78,10 +78,12 @@ confirming the state is recorded.
 
 The day's SMS budget (cents and messages, reset at 03:00 Nairobi) is shared by OTP and owner notices. Notices may
 use at most their share (seeded 70 %), so OTP always keeps some. OTP has its own ceiling (refusal `otp_share`,
-80 % of cents and messages), which is seeded at 100 %, so off, until db's second step turns it on; until then a
-flood of sign-in codes can silence no-payment and tamper notices until 03:00. Per-number limits (3 an hour) do
-not bound the total: a flood spread over every registered number sends 3 an hour to each. The page fires at
-half of either limit so a person looks while half the day is left.
+seeded at 80 % of cents and messages), so a flood of sign-in codes cannot silence no-payment and tamper notices.
+Inside the notice share, the security reserve (seeded 5 % of the day, 1 to 20 and below the share) is kept for the
+warning to an old number and the security alert: other notices stop at the share less the reserve (refusal
+`notice_share`), and only the worker's security texts may use the rest. Per-number limits (3 an hour) do not bound
+the total: a flood spread over every registered number sends 3 an hour to each. The page fires at half of either
+limit so a person looks while half the day is left.
 
 ```
 set -a; . /etc/rada/env; set +a
@@ -94,8 +96,11 @@ psql "$RADA_DB_WORKER_DSN" -c "select kind, outcome, ip, count(*) from identity.
   `alerts.sms_budget_set` and record why. Never raise it to outlast a flood: that only buys the attacker more.
 - A flood: tell the user. Signed-in owners keep their sessions, so the cost of letting OTP run out is new
   sign-ins only; the cost of notices running out is the product. The user's decision (S4,
-  `docs/security/threat-model.md` section 8) is the 80 % OTP ceiling so notices keep a floor; until it is on,
-  the only lever is the budget.
+  `docs/security/threat-model.md` section 8) is the 80 % OTP ceiling, so notices keep a floor.
+- The summary ends with the security reserve in cents and messages at today's limits. "holds no message at
+  today's limits" means the integer floors left it empty at a small cap, so an owner-alert storm can hold a
+  security warning until 03:00. It never pages: raise the cap or the reserve with `alerts.sms_budget_set_v2`
+  (`docs/runbooks/db-alerts.md`, Changing the limits) and record why.
 - A page that stays on after the burst has ended: open reservations count as used, and one left by a crashed
   API process stays open until the stale-reservation job releases it (`alerts.job_release_stale_sms_reservations`,
   which no process runs until `rada-worker` is in `RADA_UNITS`) or the day resets at 03:00. Compare

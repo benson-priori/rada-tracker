@@ -72,6 +72,11 @@ TYPICAL = {
         "body": "Trips are recorded, but payments cannot be matched to them until a till or paybill is set.",
         "plate": "KDA 123X",
     },
+    "alert.tracker_silent": {
+        "title": "KDA 123X: tracker silent",
+        "body": "No position for over 30 minutes.",
+        "plate": "KDA 123X",
+    },
     "install.vehicle_live": {"tenant_id": "6f1c2d3e-0000-4000-8000-000000000002", "plate": "KDA 123X"},
     **{
         f"billing.{name}": {"account": "482918", "amount_cents": 1_250_000, "due_on": "2026-11-08", "paybill": PAYBILL}
@@ -101,6 +106,7 @@ EXPECTED = {
     "M-Pesa takings were under 50 % of what this route usually takes at this time.",
     "alert.payment_target_missing": "Rada: KDA 123X: no till or paybill set, so fares cannot be checked. "
     "Trips are recorded, but payments cannot be matched to them until a till or paybill is set.",
+    "alert.tracker_silent": "Rada: KDA 123X: tracker silent. No position for over 30 minutes.",
     "install.vehicle_live": "Rada: tracking is live on KDA 123X. Open the Rada app to see it on the map.",
     "billing.invoice_issued": "Rada: your invoice of KSh 12,500 is ready, due on 8 Nov. "
     "Pay by M-Pesa to paybill 4123456, account 482918.",

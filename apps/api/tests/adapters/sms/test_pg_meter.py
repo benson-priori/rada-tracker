@@ -25,6 +25,9 @@ STATUS = {
     "otp_spent_cents": 80,
     "otp_messages": 1,
     "otp_share_pct": 80,
+    "security_reserve_pct": 5,
+    "security_reserve_cents": 500,
+    "security_reserve_messages": 25,
 }
 
 
@@ -117,7 +120,8 @@ async def test_healthcheck_reports_the_days_totals_and_fails_truthfully():
     healthy = await meter(StubDb({"alerts.sms_budget_status": STATUS})).healthcheck()
     assert healthy.ok and healthy.adapter == "pg_meter"
     assert healthy.detail == (
-        "spent 160 of 10000 cents (OTP 80), 2 of 500 messages (OTP 1), 0 refused, notices up to 70%, OTP up to 80%"
+        "spent 160 of 10000 cents (OTP 80), 2 of 500 messages (OTP 1), 0 refused, notices up to 70%, OTP up to 80%, "
+        "security reserve 5% (25 messages)"
     )
     down = await meter(StubDb(error=DbUnavailable("OSError"))).healthcheck()
     assert not down.ok and down.detail == "db_unavailable"

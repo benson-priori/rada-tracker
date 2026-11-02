@@ -145,7 +145,8 @@ class CostMeterContract:
         assert e.value.detail["refusal"] == "budget", "640 of notices plus 4 OTPs is 960; a fifth would pass 1000"
 
     async def test_notices_stop_at_their_share_of_the_message_cap_too(self):
-        m = await self.meter(budget_cents=100_000, message_cap=10, notice_share_pct=70)
+        """75% less the 5% security reserve is 7 of 10, the same 7 a meter without the reserve allows."""
+        m = await self.meter(budget_cents=100_000, message_cap=10, notice_share_pct=75)
         for i in range(7):
             await m.reserve(f"ntf:{i}", 80, "notice")
         with pytest.raises(BudgetExceeded) as e:
@@ -252,3 +253,65 @@ class CostMeterContract:
         m = await self.meter(budget_cents=1000, message_cap=100)
         health = await m.healthcheck()
         assert health.ok and health.adapter
+
+
+class SecurityReserveContract:
+    """Every CostMeter that sends `security` passes this. A subclass supplies `security_meter`, a meter on a fresh
+    operating day with the limits, the notice share and the security reserve."""
+
+    async def security_meter(
+        self, budget_cents: int, message_cap: int, notice_share_pct: int, security_reserve_pct: int
+    ) -> CostMeter:
+        raise NotImplementedError
+
+    async def test_a_notice_storm_still_leaves_room_for_a_security_text_in_cents(self):
+        m = await self.security_meter(budget_cents=1000, message_cap=100, notice_share_pct=70, security_reserve_pct=5)
+        for i in range(13):
+            await m.reserve(f"ntf:{i}", 50, "notice")
+        with pytest.raises(BudgetExceeded) as e:
+            await m.reserve("ntf:13", 50, "notice")
+        assert e.value.detail["refusal"] == "notice_share", "650 is the share less the reserve"
+        await m.reserve("sec:0", 50, "security")
+        with pytest.raises(BudgetExceeded) as e:
+            await m.reserve("sec:1", 50, "security")
+        assert e.value.detail["refusal"] == "notice_share", "700 is the whole notice share"
+        await m.reserve("otp:0", 50, "otp")
+
+    async def test_a_notice_storm_still_leaves_room_for_security_texts_in_messages(self):
+        m = await self.security_meter(
+            budget_cents=1_000_000, message_cap=100, notice_share_pct=70, security_reserve_pct=5
+        )
+        for i in range(65):
+            await m.reserve(f"ntf:{i}", 80, "notice")
+        with pytest.raises(BudgetExceeded) as e:
+            await m.reserve("ntf:65", 80, "notice")
+        assert e.value.detail["refusal"] == "notice_share"
+        for i in range(5):
+            await m.reserve(f"sec:{i}", 80, "security")
+        with pytest.raises(BudgetExceeded) as e:
+            await m.reserve("sec:5", 80, "security")
+        assert e.value.detail["refusal"] == "notice_share"
+        for i in range(10):
+            await m.reserve(f"otp:{i}", 80, "otp")
+
+    async def test_security_texts_count_as_non_otp_use_so_they_shrink_the_notices_room(self):
+        m = await self.security_meter(
+            budget_cents=1_000_000, message_cap=100, notice_share_pct=70, security_reserve_pct=5
+        )
+        for i in range(5):
+            await m.reserve(f"sec:{i}", 80, "security")
+        for i in range(60):
+            await m.reserve(f"ntf:{i}", 80, "notice")
+        with pytest.raises(BudgetExceeded) as e:
+            await m.reserve("ntf:60", 80, "notice")
+        assert e.value.detail["refusal"] == "notice_share"
+
+    async def test_the_whole_budget_still_binds_a_security_text(self):
+        m = await self.security_meter(budget_cents=1000, message_cap=100, notice_share_pct=70, security_reserve_pct=5)
+        for i in range(12):
+            await m.reserve(f"otp:{i}", 50, "otp")
+        for i in range(8):
+            await m.reserve(f"ntf:{i}", 50, "notice")
+        with pytest.raises(BudgetExceeded) as e:
+            await m.reserve("sec:0", 50, "security")
+        assert e.value.detail["refusal"] == "budget", "600 of OTP and 400 of notices; 50 more passes 1000"

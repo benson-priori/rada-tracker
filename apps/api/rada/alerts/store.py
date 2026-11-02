@@ -59,10 +59,16 @@ class AlertsStore:
         tenant_daily_cap: int,
         notice_share_pct: int,
         otp_share_pct: int,
+        security_reserve_pct: int | None = None,
     ) -> None:
-        """Staff with `platform_settings`. `otp_share_pct` (50..90) caps OTP's share of the day's cents and messages."""
+        """Staff with `platform_settings`. `otp_share_pct` (50..90) caps OTP's share of the day's cents and messages.
+        `security_reserve_pct` (1..20, below the notice share) is the slice of it only security texts may use; None
+        keeps the current reserve."""
         args = (actor, budget_cents, message_cap, tenant_daily_cap, notice_share_pct, otp_share_pct)
-        await self.db.call_value("alerts.sms_budget_set", *args)
+        if security_reserve_pct is None:
+            await self.db.call_value("alerts.sms_budget_set", *args)
+        else:
+            await self.db.call_value("alerts.sms_budget_set_v2", *args, security_reserve_pct)
 
     async def sms_budget_status(self, day: date | None = None) -> BudgetStatus | None:
         return from_row_or_none(BudgetStatus, await self.db.call_one("alerts.sms_budget_status", day))

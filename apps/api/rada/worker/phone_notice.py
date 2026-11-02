@@ -1,8 +1,8 @@
 """The old-number notice: when a user changes the phone they sign in with, the number it replaced is told, so an owner
 whose account was taken over hears of it on the phone they still hold.
 
-It is sent straight through the metered notice gateway, not as a notification row: a row goes to the user's current
-number, which is the one this notice must not rely on."""
+It is sent straight through the metered security gateway, which may use the notice share's reserve, not as a
+notification row: a row goes to the user's current number, which is the one this notice must not rely on."""
 
 import logging
 from datetime import timedelta

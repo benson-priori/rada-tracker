@@ -119,6 +119,15 @@ async def test_a_non_string_body_is_refused_before_anything_is_reserved():
     assert meter.reserved == {} and meter.spent_cents == 0 and fake.sent == []
 
 
+async def test_closing_a_wrapped_gateway_closes_the_gateway_inside():
+    clock = FakeClock(NAIROBI_0100_UTC)
+    inner = FakeSmsGateway()
+    meter = MemoryCostMeter(daily_budget_cents=250, clock=clock)
+    g = with_cost_reporting(with_retry(inner, RetryPolicy(attempts=3, jitter=0), clock), meter, purpose="notice")
+    await g.aclose()
+    assert inner.closed is True
+
+
 def test_select_refuses_an_in_process_meter_in_production():
     memory = MemoryCostMeter(daily_budget_cents=1000)
     with pytest.raises(AdapterConfigError) as e:

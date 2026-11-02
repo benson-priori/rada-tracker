@@ -20,6 +20,7 @@ from rada.alerts.models import (
     Pruned,
     Raised,
     Sweep,
+    TrackerSilentRun,
 )
 from rada.alerts.notices import Notices
 from rada.alerts.store import AlertsStore
@@ -28,7 +29,12 @@ from tests.contract import RecordingDb, assert_matches_returns, assert_matches_t
 
 ACTOR, TENANT, VEHICLE, ALERT, USER = uuid4(), uuid4(), uuid4(), uuid4(), uuid4()
 AT = datetime(2026, 10, 24, 6, tzinfo=UTC)
-METER = {"alerts.sms_budget_reserve", "alerts.sms_budget_reserve_notice", "alerts.sms_budget_settle"}
+METER = {
+    "alerts.sms_budget_reserve",
+    "alerts.sms_budget_reserve_notice",
+    "alerts.sms_budget_reserve_security",
+    "alerts.sms_budget_settle",
+}
 DELIVERY = {"alerts.delivery_report_record"}
 CLAIMED = Claimed(7, TENANT, USER, "sms", "alert.no_payment", {}, 0, None, "ntf:7", "+254712345678", 9001)
 
@@ -52,9 +58,10 @@ async def test_every_api_call_is_on_the_contract_and_every_api_procedure_but_the
     await s.tenant_cap_set(ACTOR, TENANT, 20)
     await s.tenant_cap_set(ACTOR, TENANT, None)
     await s.auto_zones_hold_set(ACTOR, 3)
-    await s.sms_budget_set(
-        ACTOR, budget_cents=50000, message_cap=500, tenant_daily_cap=50, notice_share_pct=70, otp_share_pct=80
-    )
+    limits = {"budget_cents": 50000, "message_cap": 500, "tenant_daily_cap": 50, "notice_share_pct": 70}
+    await s.sms_budget_set(ACTOR, **limits, otp_share_pct=80)
+    await s.sms_budget_set(ACTOR, **limits, otp_share_pct=80, security_reserve_pct=5)
+    assert db.args_of("alerts.sms_budget_set_v2")[-1] == 5
     await s.sms_budget_status()
     assert {fn for fn, _ in db.calls} == granted("rada_api") - METER - DELIVERY
 
@@ -77,6 +84,7 @@ async def test_every_worker_call_is_on_the_contract_and_every_worker_procedure_b
     await n.mark(CLAIMED, "retry", "provider_temporary", 30)
     await j.notifications_sweep()
     await j.trip_payment_alerts(grace=timedelta(minutes=30), lookback=timedelta(hours=12), low_ratio=0.5)
+    await j.tracker_silent(silent_for=timedelta(minutes=30), parked_for=timedelta(hours=3), limit=500)
     await j.prune(keep=timedelta(days=90))
     await j.release_stale_sms_reservations(older_than=timedelta(minutes=15))
     assert {fn for fn, _ in db.calls} == granted("rada_worker") - METER - {"alerts.sms_budget_status"}
@@ -98,6 +106,7 @@ def test_models_match_the_composite_types():
     assert_matches_returns(Enqueued, "alerts.notification_enqueue")
     assert_matches_returns(Sweep, "alerts.job_notifications_sweep")
     assert_matches_returns(PaymentAlertRun, "alerts.job_trip_payment_alerts")
+    assert_matches_returns(TrackerSilentRun, "alerts.job_tracker_silent")
     assert_matches_returns(Pruned, "alerts.job_prune")
     assert_matches_returns(BudgetStatus, "alerts.sms_budget_status")
 

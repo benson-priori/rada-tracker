@@ -337,6 +337,7 @@ CATALOGUE: Mapping[str, Wording] = {
     "alert.no_payment": Wording("Rada alert: {title}. {body}", {"title": 120, "body": 160}),
     "alert.low_payment": Wording("Rada: {title}. {body}", {"title": 120, "body": 160}),
     "alert.payment_target_missing": Wording("Rada: {title}. {body}", {"title": 120, "body": 160}),
+    "alert.tracker_silent": Wording("Rada: {title}. {body}", {"title": 120, "body": 160}),
     "install.vehicle_live": Wording(
         "Rada: tracking is live on {plate}. Open the Rada app to see it on the map.", {"plate": 16}
     ),

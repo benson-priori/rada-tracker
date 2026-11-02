@@ -16,9 +16,12 @@ class PgCostMeter:
 
     The budget and the message cap live in the database, set by staff, so the API and the worker
     always agree on them and a restart cannot reset the day's spend. A notice reserves through
-    `alerts.sms_budget_reserve_notice`, whose class is fixed, so the worker's role needs no grant
-    that could spend OTP's reserve.
+    `alerts.sms_budget_reserve_notice` and a security text through `alerts.sms_budget_reserve_security`,
+    whose classes are fixed, so the worker's role needs no grant that could spend OTP's reserve, and the
+    API's role holds no grant that could reserve as `security`.
     """
+
+    FIXED_CLASS = {"notice": "alerts.sms_budget_reserve_notice", "security": "alerts.sms_budget_reserve_security"}
 
     name = "pg_meter"
 
@@ -30,8 +33,8 @@ class PgCostMeter:
 
     async def reserve(self, key: str, estimated_cents: int, purpose: Purpose) -> None:
         check_reserve(key, estimated_cents, purpose)
-        if purpose == "notice":
-            row = await self._call(self.db.call_one, "alerts.sms_budget_reserve_notice", key, estimated_cents)
+        if purpose in self.FIXED_CLASS:
+            row = await self._call(self.db.call_one, self.FIXED_CLASS[purpose], key, estimated_cents)
         else:
             row = await self._call(self.db.call_one, "alerts.sms_budget_reserve", key, estimated_cents, purpose)
         if row is None:
@@ -63,7 +66,8 @@ class PgCostMeter:
         detail = (
             f"spent {row['spent_cents']} of {row['budget_cents']} cents (OTP {row['otp_spent_cents']}), "
             f"{row['messages']} of {row['message_cap']} messages (OTP {row['otp_messages']}), "
-            f"{row['refused']} refused, notices up to {row['notice_share_pct']}%, OTP up to {row['otp_share_pct']}%"
+            f"{row['refused']} refused, notices up to {row['notice_share_pct']}%, OTP up to {row['otp_share_pct']}%, "
+            f"security reserve {row['security_reserve_pct']}% ({row['security_reserve_messages']} messages)"
         )
         return HealthResult(True, self.name, detail, self._ms(started))
 

@@ -5,12 +5,12 @@ import pytest
 from rada.adapters.clock.fake import FakeClock
 from rada.adapters.errors import AdapterConfigError
 from rada.adapters.sms.meter import BudgetExceeded, CostMeter, MemoryCostMeter
-from tests.adapters.sms.meter_contract import KEY, CostMeterContract
+from tests.adapters.sms.meter_contract import KEY, CostMeterContract, SecurityReserveContract
 
 NAIROBI_0100_UTC = datetime(2026, 10, 15, 22, 0, tzinfo=UTC)
 
 
-class TestMemoryCostMeterContract(CostMeterContract):
+class TestMemoryCostMeterContract(CostMeterContract, SecurityReserveContract):
     async def meter(
         self, budget_cents: int, message_cap: int, notice_share_pct: int = 70, otp_share_pct: int = 80
     ) -> CostMeter:
@@ -19,6 +19,17 @@ class TestMemoryCostMeterContract(CostMeterContract):
     async def totals(self, meter: CostMeter) -> tuple[int, int]:
         assert isinstance(meter, MemoryCostMeter)
         return meter.spent_cents, meter.messages
+
+    async def security_meter(
+        self, budget_cents: int, message_cap: int, notice_share_pct: int, security_reserve_pct: int
+    ) -> CostMeter:
+        return MemoryCostMeter(
+            budget_cents,
+            message_cap,
+            FakeClock(NAIROBI_0100_UTC),
+            notice_share_pct,
+            security_reserve_pct=security_reserve_pct,
+        )
 
 
 @pytest.mark.parametrize("share", [10, 70, 90])
@@ -78,3 +89,21 @@ async def test_a_reservation_open_across_the_roll_is_counted_on_the_day_it_settl
     assert (meter.spent_cents, meter.messages) == (80, 1), (
         "an estimate open across the roll still counts when it settles"
     )
+
+
+@pytest.mark.parametrize(("reserve", "share"), [(1, 70), (5, 70), (20, 70), (9, 10)])
+def test_a_security_reserve_from_1_to_20_below_the_notice_share_is_accepted(reserve, share):
+    assert MemoryCostMeter(notice_share_pct=share, security_reserve_pct=reserve).security_reserve_pct == reserve
+
+
+@pytest.mark.parametrize(
+    ("reserve", "share"), [(0, 70), (21, 70), (10, 10), (5.0, 70), (True, 70), ("5", 70), (None, 70)]
+)
+def test_a_security_reserve_outside_1_to_20_or_not_below_the_notice_share_is_refused(reserve, share):
+    with pytest.raises(AdapterConfigError) as e:
+        MemoryCostMeter(notice_share_pct=share, security_reserve_pct=reserve)
+    assert e.value.code == "invalid_security_reserve"
+
+
+def test_the_security_reserve_defaults_to_5_percent_as_security_agreed():
+    assert MemoryCostMeter().security_reserve_pct == 5

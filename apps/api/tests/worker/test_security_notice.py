@@ -14,8 +14,12 @@ from rada.adapters.sms.port import SmsTemporary
 from rada.adapters.sms.wording import CATALOGUE, SeedWordings
 from rada.core.outbox import Event
 from rada.identity.jobs import AlertRecipient
+from rada.ops.metrics import Metrics
+from rada.worker.compose import NOTICE_LOOP, NOTICE_OUTCOMES
+from rada.worker.metrics import WorkerMetrics
 from rada.worker.phone_notice import held_back
 from rada.worker.security_notice import SECURITY_ALERT, WORDING, SecurityNotice
+from tests.worker.support import sample
 
 AT = datetime(2026, 10, 30, 21, tzinfo=UTC)
 PHONES = ["+254712000001", "+254712000002", "+254712000003"]
@@ -46,8 +50,16 @@ def alert(event_id: int, rule: str = "sms_wording_changed", severity: str = "hig
     return Event(event_id, f"security:{rule}", SECURITY_ALERT, payload, AT)
 
 
-def notice(stand: Stand, sms: FakeSmsGateway, clock: FakeClock, *, quiet: float = 900, always=("sms_wording_changed",)):
-    return SecurityNotice(stand, sms, SeedWordings(), clock, quiet=timedelta(seconds=quiet), always=always)
+def notice(
+    stand: Stand,
+    sms: FakeSmsGateway,
+    clock: FakeClock,
+    *,
+    quiet: float = 900,
+    always=("sms_wording_changed",),
+    tally=lambda _: None,
+):
+    return SecurityNotice(stand, sms, SeedWordings(), clock, quiet=timedelta(seconds=quiet), always=always, tally=tally)
 
 
 def body(severity: str, rule: str) -> str:
@@ -117,7 +129,7 @@ async def test_one_recipient_failing_or_without_a_phone_does_not_keep_the_others
     assert ("security_notice.refused", str(named[1].user_id)) in events
     assert ("security_notice.indeterminate", str(named[2].user_id)) in events
     told = next(r for r in caplog.records if r.__dict__.get("event") == "security_notice.sent")
-    assert told.__dict__["told"] == 1
+    assert (told.__dict__["told"], told.__dict__["unknown"]) == (1, 1)
 
 
 async def test_a_temporary_failure_holds_the_stream_and_its_retry_is_not_quieted():
@@ -157,7 +169,8 @@ async def test_a_rule_goes_quiet_after_it_is_told_unless_it_is_always_told_or_wo
 
 
 @pytest.mark.parametrize("case", ["no one", "no phone", "all refused"])
-async def test_an_alert_that_reached_no_one_does_not_quiet_its_rule(case):
+async def test_an_alert_that_reached_no_one_is_an_error_and_does_not_quiet_its_rule(caplog, case):
+    caplog.set_level(logging.INFO)
     supers = {"no one": [], "no phone": [AlertRecipient(uuid4(), None)], "all refused": people(2)}[case]
     stand, sms = Stand([], supers), FakeSmsGateway()
     n = notice(stand, sms, FakeClock(AT), always=())
@@ -165,16 +178,22 @@ async def test_an_alert_that_reached_no_one_does_not_quiet_its_rule(case):
         sms.fail_next("permanent")
         sms.fail_next("permanent")
     await n.alert(alert(40, "payment_signature_mismatch"))
+    unreached = [r for r in caplog.records if r.__dict__.get("event") == "security_notice.unreached"]
+    assert [(r.levelno, r.__dict__["recipients"]) for r in unreached] == [(logging.ERROR, len(supers))]
+    assert "security_notice.sent" not in logged(caplog)
     stand.supers = people(1)
     await n.alert(alert(41, "payment_signature_mismatch"))
     assert sms.sent[-1].idempotency_key.startswith("security_alert:41:")
 
 
-async def test_an_indeterminate_send_counts_as_reached_and_quiets_the_rule():
+async def test_an_indeterminate_send_counts_as_reached_and_quiets_the_rule(caplog):
+    caplog.set_level(logging.INFO)
     stand, sms = Stand([], people(1)), FakeSmsGateway()
     n = notice(stand, sms, FakeClock(AT), always=())
     sms.fail_next("indeterminate")
     await n.alert(alert(50, "payment_signature_mismatch"))
+    told = next(r for r in caplog.records if r.__dict__.get("event") == "security_notice.sent")
+    assert (told.__dict__["told"], told.__dict__["unknown"]) == (0, 1)
     await n.alert(alert(51, "payment_signature_mismatch"))
     assert not any(s.idempotency_key.startswith("security_alert:51:") for s in sms.sent)
 
@@ -185,3 +204,29 @@ async def test_a_zero_window_never_quiets():
     for i in range(3):
         await n.alert(alert(30 + i, "payment_signature_mismatch"))
     assert len(sms.sent) == 3
+
+
+async def test_an_alert_no_one_can_be_texted_moves_unreached_from_0_to_1_and_sent_stays_0():
+    ops = Metrics("worker")
+    tally = WorkerMetrics(ops).tally(NOTICE_LOOP, NOTICE_OUTCOMES)
+    stand, sms = Stand([], [AlertRecipient(uuid4(), None)]), FakeSmsGateway()
+
+    def counts() -> dict[str, float | None]:
+        return {o: sample(ops, "rada_worker_items_total", loop="security_notice", outcome=o) for o in NOTICE_OUTCOMES}
+
+    assert counts() == {"sent": 0, "unreached": 0, "quiet": 0}
+    await notice(stand, sms, FakeClock(AT), always=(), tally=tally).alert(alert(60, "payment_signature_mismatch"))
+    assert counts() == {"sent": 0, "unreached": 1, "quiet": 0}
+
+
+async def test_each_told_of_alert_counts_once_and_a_retried_one_once():
+    counted: list[str] = []
+    stand, sms = Stand([], people(1)), FakeSmsGateway()
+    n = notice(stand, sms, FakeClock(AT), always=(), tally=counted.append)
+    await n.alert(alert(70, "payment_signature_mismatch", severity="medium"))
+    sms.fail_next("temporary")
+    with pytest.raises(SmsTemporary):
+        await n.alert(alert(71, "payment_signature_mismatch"))
+    await n.alert(alert(71, "payment_signature_mismatch"))
+    await n.alert(alert(72, "payment_signature_mismatch"))
+    assert counted == ["sent", "quiet"]

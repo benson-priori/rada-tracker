@@ -2,6 +2,9 @@
 
 The day has two limits, cents and messages, and either can run out first: at the seeded 50000 cents, 500
 messages and 80 cents a message, the message cap does. So the check pages when OTP has used half of either.
+
+The ping also names the security reserve, the slice of the notice share that only security texts may use. It never
+pages: at a small cap the integer floors can leave the reserve holding no message, and the summary says so.
 """
 
 import asyncio
@@ -26,12 +29,32 @@ def pct(part: int, whole: int) -> int:
 
 
 @dataclass(frozen=True)
+class SecurityReserve:
+    pct: int
+    cents: int
+    messages: int
+
+    @classmethod
+    def of(cls, status: BudgetStatus) -> "SecurityReserve":
+        return cls(status.security_reserve_pct, status.security_reserve_cents, status.security_reserve_messages)
+
+    @property
+    def holds_none(self) -> bool:
+        return self.cents <= 0 or self.messages <= 0
+
+    def summary(self) -> str:
+        held = ", which holds no message at today's limits" if self.holds_none else ""
+        return f"security texts keep {self.pct} % of the day ({self.cents} cents, {self.messages} messages){held}"
+
+
+@dataclass(frozen=True)
 class OtpShare:
     day: date
     budget_cents: int
     message_cap: int
     otp_cents: int
     otp_messages: int
+    reserve: SecurityReserve
 
     @classmethod
     def of(cls, status: BudgetStatus) -> "OtpShare":
@@ -41,6 +64,7 @@ class OtpShare:
             status.message_cap,
             status.otp_spent_cents + status.otp_reserved_cents,
             status.otp_messages + status.otp_reserved_count,
+            SecurityReserve.of(status),
         )
 
     @property
@@ -59,7 +83,8 @@ class OtpShare:
         verdict = "PAGE" if self.paging else "ok"
         return (
             f"sms budget {verdict}: on {self.day} OTP has used {self.cents_pct} % of {self.budget_cents} cents "
-            f"and {self.messages_pct} % of {self.message_cap} messages (page at {PAGE_AT_PCT} %)"
+            f"and {self.messages_pct} % of {self.message_cap} messages (page at {PAGE_AT_PCT} %); "
+            f"{self.reserve.summary()}"
         )
 
 

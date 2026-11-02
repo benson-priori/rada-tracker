@@ -2,13 +2,15 @@
 names no one or no one it names has a phone, so a guarded SMS wording changed in the staff panel, or an attack the
 API detects, reaches a person.
 
-It is sent straight through the metered notice gateway, one SMS per recipient. The SMS says only the severity and the
-rule; the subject and any detail (a wording's old and new text) stay in the audit row, and no phone is logged."""
+It is sent straight through the metered security gateway, which may use the notice share's reserve, one SMS per
+recipient. The SMS says only the severity and the rule; the subject and any detail (a wording's old and new text)
+stay in the audit row, and no phone is logged."""
 
 import logging
-from collections.abc import Collection
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Literal, get_args
 from uuid import UUID
 
 from rada.adapters.clock.port import Clock
@@ -25,6 +27,9 @@ SECURITY_ALERT = "security.alert"
 WORDING = "security.alert"
 TOLD = {"high": 1, "critical": 2}
 """The severities a person is told of, ranked; `low` and `medium` stay in the audit log."""
+Outcome = Literal["sent", "unreached", "quiet"]
+OUTCOMES: tuple[Outcome, ...] = get_args(Outcome)
+"""What a told-of alert came to, one each: it reached someone, it reached no one, or its rule was quiet."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,7 +43,8 @@ class SecurityNotice:
     text earlier recipients again. A permanent or indeterminate failure for one recipient is logged and the rest are
     told; an indeterminate one is never resent. Once an alert reaches someone (a send accepted or indeterminate), its
     rule is quiet for `quiet` (zero: never) unless it is in `always` or a higher severity arrives; an alert that reached
-    no one leaves the window as it was. The quiet state is this process's; a restart clears it."""
+    no one leaves the window as it was. The quiet state is this process's; a restart clears it. Each told-of alert
+    `tally`s its outcome once it is handled, so a retried one counts once."""
 
     def __init__(
         self,
@@ -49,6 +55,7 @@ class SecurityNotice:
         *,
         quiet: timedelta,
         always: Collection[str],
+        tally: Callable[[Outcome], None],
     ):
         self.identity = identity
         self.sms = sms
@@ -56,6 +63,7 @@ class SecurityNotice:
         self.clock = clock
         self.quiet = quiet
         self.always = frozenset(always)
+        self.tally = tally
         self.quiet_until: dict[str, Quiet] = {}
 
     @property
@@ -71,6 +79,7 @@ class SecurityNotice:
         now = self.clock.now()
         if self.quieted(rule, rank, now):
             log.info("alert inside its rule's quiet window", extra={"event": "security_notice.quiet", **about})
+            self.tally("quiet")
             return
         recipients = await self.recipients(named(event.payload.get("notify")), about)
         body = (await self.wordings.template(WORDING)).render({"severity": severity, "rule": rule.replace("_", " ")})
@@ -90,11 +99,16 @@ class SecurityNotice:
                 unknown += 1
                 continue
             told += 1
-        if not recipients:
-            log.error("no one to tell", extra={"event": "security_notice.no_recipient", **about})
         if told or unknown:
             self.quiet_from(rule, rank, now)
-        log.info("staff told", extra={"event": "security_notice.sent", "told": told, **about})
+            log.info("staff told", extra={"event": "security_notice.sent", "told": told, "unknown": unknown, **about})
+            self.tally("sent")
+            return
+        log.error(
+            "the alert reached no one",
+            extra={"event": "security_notice.unreached", "recipients": len(recipients), **about},
+        )
+        self.tally("unreached")
 
     async def recipients(self, users: list[UUID] | None, about: dict) -> list[AlertRecipient]:
         """The named staff, or every super when none of them has a phone to text."""
