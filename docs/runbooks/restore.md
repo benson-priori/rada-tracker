@@ -58,6 +58,30 @@ loss the order is:
 2. Restore the data.
 3. Run `radactl db migrate` for any newer migrations. It refuses a copy whose objects are not all owned by
    `rada_owner`.
+4. Recreate the backup role (next section), or the next night's backup fails.
+
+## The backup role
+
+`pg_dump` cannot run as `rada_owner`: `force row level security` binds the owner too, and the dump stops at
+`alerts.alerts` with "query would be affected by row-level security policy". Never give the owner BYPASSRLS
+(every security-definer procedure would then run with RLS off), and never dump with `--enable-row-security`
+(the copy would silently hold only the rows no policy hides). The dump runs as `rada_backup`, which has
+BYPASSRLS and `pg_read_all_data` and nothing else. Its DSN lives in `/etc/rada/backup.env`, which only
+`rada-backup.service` reads (`tests/ops/test_unit_release.py`). The row counts in the manifest still come from
+the owner, the only role that may call `core.table_counts`.
+
+Once per cluster, as root on the droplet. Only a superuser may grant BYPASSRLS, and nothing secret is printed:
+```
+umask 077
+pw=$(openssl rand -hex 24)
+printf "create role rada_backup login bypassrls nosuperuser nocreatedb nocreaterole connection limit 2 password '%s';\ngrant pg_read_all_data to rada_backup;\ngrant connect on database rada to rada_backup;\n" "$pw" \
+  | sudo -u postgres psql -p 5433 -X -v ON_ERROR_STOP=1 -d rada
+printf 'RADA_DB_BACKUP_DSN=postgresql://rada_backup:%s@127.0.0.1:5433/rada\n' "$pw" > /etc/rada/backup.env
+chmod 600 /etc/rada/backup.env; unset pw
+systemctl start rada-backup.service; journalctl -u rada-backup -n 20 --no-pager -o cat; ls -l /var/backups/rada
+```
+A release older than this change dumps as the owner whatever the file says, so the job fails until a
+release carries it.
 
 ## A. Point-in-time recovery, managed cluster (first choice)
 

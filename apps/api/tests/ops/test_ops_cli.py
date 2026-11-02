@@ -78,7 +78,8 @@ def test_canary_run_reports_failure_as_exit_code_1(capsys, monkeypatch):
 @pytest.mark.parametrize(("used", "code"), [(0, 0), (250, 2)])
 def test_sms_budget_exits_2_when_paging_so_systemd_keeps_failure_for_a_broken_check(used, code, monkeypatch, capsys):
     async def fake_check():
-        return sms_budget.OtpShare(date(2026, 10, 23), 50_000, 500, used * 80, used)
+        reserve = sms_budget.SecurityReserve(5, 2500, 25)
+        return sms_budget.OtpShare(date(2026, 10, 23), 50_000, 500, used * 80, used, reserve)
 
     monkeypatch.setenv("RADA_LOG_FORMAT", "text")
     monkeypatch.setattr(sms_budget, "check", fake_check)

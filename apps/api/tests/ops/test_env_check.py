@@ -15,6 +15,7 @@ PW = "Aa1Bb2Cc3Dd4Ee5Ff6"
 TOTP_KEY = base64.b64encode(bytes(range(32))).decode()
 REMOTE_DSN = "postgresql://doadmin:{pw}@db.example:25060/{db}?sslmode=verify-full&sslrootcert=/etc/rada/do-ca.crt"
 NOT_IN_THE_ENV_FILE = {
+    "RADA_DB_BACKUP_DSN",
     "RADA_DEPLOY_BASE",
     "RADA_DEPLOY_ENV_FILE",
     "RADA_SYSTEMD_DIR",
@@ -338,13 +339,16 @@ def test_adapter_selection_is_checked_only_when_a_unit_composes_adapters():
         "adapters: missing_setting: RADA_AT_USERNAME and RADA_AT_API_KEY are required when "
         "RADA_SMS_GATEWAY=africastalking"
     ]
-    production = {"RADA_UNITS": "rada-worker", "RADA_ENVIRONMENT": "production"}
+    production = {"RADA_UNITS": "rada-worker", "RADA_ENVIRONMENT": "production", "RADA_PAYMENT_SOURCES": "none"}
     fakes = {"fake_geocoder_in_production", "fake_breach_checker_in_production"}
     found = faults(**production)
     assert len(found) == 1 and found[0].split(":")[1].strip() in fakes
     found = faults(**production, RADA_GEOCODER="none") + faults(**production, RADA_BREACHED_PASSWORD_CHECKER="hibp")
     assert {fault.split(":")[1].strip() for fault in found} == fakes
     assert faults(**production, RADA_GEOCODER="none", RADA_BREACHED_PASSWORD_CHECKER="hibp") == []
+    fixed = {**production, "RADA_GEOCODER": "none", "RADA_BREACHED_PASSWORD_CHECKER": "hibp"}
+    found = faults(**{**fixed, "RADA_PAYMENT_SOURCES": "fake"})
+    assert [fault.split(":")[1].strip() for fault in found] == ["fake_payment_source_in_production"]
 
 
 @pytest.mark.parametrize(

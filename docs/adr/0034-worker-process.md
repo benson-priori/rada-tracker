@@ -91,10 +91,12 @@ Every scheduled job is idempotent; that is what makes the early retry and an ove
 | `payments.inbox_sweep` | every 5 min, repeated while the page was full and something was judged | a second mark is `RD409 inbox_state`, so a verdict is recorded once |
 | `payments.job_invariants` | every 15 min | read only; failing checks set `rada_payments_invariant_ok{name}` to 0 |
 | `alerts.job_trip_payment_alerts` | every 5 min | dedupe keys; serialised on an advisory lock |
+| `alerts.job_tracker_silent` | every 5 min, repeated while a call considered 500 | a dedupe key per silence |
 | `alerts.job_notifications_sweep` | every 60 s, repeated while a count is 5000 | skips locked rows |
 | `alerts.job_release_stale_sms_reservations` | every 5 min, 15 min window (F7) | releases each reservation once |
 | `alerts.job_prune` | daily 00:40 UTC, keep 90 days, repeated while a kind's count is 10 000 | deletes terminal rows only |
 | `trips.job_close_stale_trips` | hourly, 6 h | skips trips being written; a close is announced once |
+| `trips.rerun_late_records` | every 60 s, a page of 50 days that rested 2 min after their last late record, repeated while the page was full and a day was rebuilt | the apply checks the window's revision under the vehicle's locks, so a race is refused as `rerun_stale` or `engine_moved` and the day is listed again; a rebuilt trip that starts when a stored one did keeps its id |
 | `trips.job_refresh_expected_takings` | daily 00:30 UTC, repeated while 1 000 trips were stamped, up to 100 calls | replaces the window; a stamped trip matches its cell, so the repeats converge |
 | `core.job_prune_events` | daily 00:50 UTC, keep 7 days, repeated while 10 000 were deleted | keeps unacked and parked events |
 | `telemetry.job_ensure_partitions` | daily 00:10 UTC, 3 months | creates only what is missing; exports `partition_status` |
@@ -185,8 +187,10 @@ Billing has no consumer until it exists in the database.
 `run_worker`:
 1. configures observability (`process = worker`);
 2. opens the `rada_worker` pool (`statement_timeout_ms` from settings, so `command_timeout` is 61 s);
-3. composes adapters: `sms.select(settings, meter=PgCostMeter(db), purpose="notice")`, `payments.select(settings)`
-   for the sweeper, and `geocoder.select(settings, store=PgPlaceStore(db))` for learned places;
+3. composes adapters: two SMS gateways on one `PgCostMeter(db)`, `sms.select(settings, meter=..., purpose="notice")`
+   for notifications and `purpose="security"` for the old-number notice and security alerts (they may use the notice
+   share's reserve; nothing else binds `security`), `payments.select(settings)` for the sweeper, and
+   `geocoder.select(settings, store=PgPlaceStore(db))` for learned places;
 4. builds services, jobs and loops, and starts the ops server on `RADA_OPS_PORT`;
 5. serves until SIGTERM or SIGINT.
 Startup never migrates.

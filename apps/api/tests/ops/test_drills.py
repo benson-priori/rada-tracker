@@ -215,6 +215,30 @@ async def test_the_backup_keeps_owners_and_privileges_in_the_dump(monkeypatch, t
     assert not OWNER_FLAGS & set(args), "a dump without owners or privileges restores with RLS off"
 
 
+async def test_the_dump_runs_as_the_backup_role_and_the_counts_as_the_owner(monkeypatch, tmp_path):
+    """FORCE RLS binds the owner, so pg_dump as the owner refuses alerts.alerts; only the owner may count rows."""
+    owner, backup_role = "postgresql://rada_owner@127.0.0.1:5433/rada", "postgresql://rada_backup@127.0.0.1:5433/rada"
+    seen, counted = [], []
+
+    def run(tool, args, dsn, s=None, **kw):
+        seen.append((tool, dsn))
+        Path(next(a for a in args if a.startswith("--file=")).removeprefix("--file=")).write_bytes(b"dump")
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    async def counts(dsn):
+        counted.append(dsn)
+        return {"core.events": 1}
+
+    monkeypatch.setattr(drills, "run_pg", run)
+    monkeypatch.setattr(drills, "table_counts", counts)
+    monkeypatch.setenv("RADA_DB_OWNER_DSN", owner)
+    monkeypatch.setenv("RADA_DB_BACKUP_DSN", backup_role)
+    s = Settings(db_admin_dsn=LIVE, backup_remote=None, backup_age_recipient=None, healthchecks_ping_key=None)
+    await drills.backup(s, out_dir=tmp_path, label="role", upload=False)
+    assert seen == [("pg_dump", backup_role), ("pg_dumpall", backup_role)]
+    assert counted == [owner]
+
+
 def drill_files(tmp_path: Path) -> None:
     dump = tmp_path / "rada-x.dump"
     dump.write_bytes(b"dump")

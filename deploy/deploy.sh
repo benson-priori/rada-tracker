@@ -205,6 +205,7 @@ copy_source() {
   tar -C "$src" --exclude=./.venv --exclude=./.local --exclude=./.git --exclude='./node_modules' --exclude='__pycache__' \
       --exclude='.pytest_cache' --exclude='.ruff_cache' --exclude='.hypothesis' --exclude='*.egg-info' \
       -cf - . | tar -C "$target" -xf -
+  chmod -R u=rwX,g=rX "$target"
 }
 
 web_units() {

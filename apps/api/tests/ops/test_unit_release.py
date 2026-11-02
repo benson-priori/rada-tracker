@@ -18,10 +18,22 @@ def test_the_radactl_units_are_found():
     assert {"rada-api", "rada-worker", "rada-listener", "rada-backup"} <= set(RADACTL_UNITS)
 
 
+OWN_ENV = {"rada-backup": ["-/etc/rada/backup.env"]}
+
+
+def env_files(unit: str) -> list[str]:
+    return re.findall(r"(?m)^EnvironmentFile=(.+)$", (SYSTEMD / f"{unit}.service").read_text(encoding="utf-8"))
+
+
 @pytest.mark.parametrize("unit", RADACTL_UNITS)
 def test_every_radactl_unit_reads_the_release_after_the_shared_env(unit):
-    text = (SYSTEMD / f"{unit}.service").read_text(encoding="utf-8")
-    assert re.findall(r"(?m)^EnvironmentFile=(.+)$", text) == ["/etc/rada/env", "-/opt/rada/current/release.env"]
+    assert env_files(unit) == ["/etc/rada/env", *OWN_ENV.get(unit, []), "-/opt/rada/current/release.env"]
+
+
+def test_only_the_backup_reads_the_backup_role():
+    """The backup role reads every row past RLS; a unit that loads its file holds that power."""
+    readers = {p.stem for p in SYSTEMD.glob("*.service") if "/etc/rada/backup.env" in p.read_text("utf-8")}
+    assert readers == {"rada-backup"}
 
 
 def test_deploy_writes_the_release_env_beside_the_marker():

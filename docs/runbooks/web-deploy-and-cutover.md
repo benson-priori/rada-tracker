@@ -169,7 +169,7 @@ RADA_AT_USERNAME=<live username>
 RADA_AT_API_KEY=<live key>
 RADA_SMS_SENDER_ID=<approved sender>
 RADA_GEOCODER=none
-RADA_PAYMENT_SOURCES=fake
+RADA_PAYMENT_SOURCES=none
 ```
 - Generate `RADA_OTP_PEPPER`, `RADA_TOTP_KEY`, `RADA_SMS_WEBHOOK_SECRET` and `RADA_PII_HASH_KEY` with the commands
   in the file's comments.
@@ -190,9 +190,17 @@ RADA_PAYMENT_SOURCES=fake
   Nominatim, rate, cache-TTL and Google lines are ignored under it. A release older than that stops at
   `deploy.sh check` with `RADA_GEOCODER is not a known adapter`, before anything changes, so never work around it
   with another value.
-- `RADA_PAYMENT_SOURCES=fake` (adapters, 2026-10-30) is inert in this release. No API route takes a payment
-  webhook, and the fake's statement pull reads an empty in-process list, only for paybills, of which there are
-  none at launch. The worker needs one source named. A `none` source comes after the deploy.
+- `RADA_PAYMENT_SOURCES=none` switches payments off (security's S-6, 2026-11-02). It trusts no callback, registers
+  nothing and pulls an empty statement, which is all the worker needs. Name it alone, since the process refuses to
+  start with `none` beside another source. Never `fake` in production, because the fake accepts any caller. Switch
+  to `daraja` when payments go live. A release older than `none` refuses it at start-up, so set it only with a
+  release that carries `rada/adapters/payments/none.py`.
+- A release that carries `none.py` also refuses `fake` under `RADA_ENVIRONMENT=production`
+  (`fake_payment_source_in_production`, S-6 step 3), and `deploy.sh check` stops on it before anything changes.
+  An older release refuses `none` instead, so neither value works for both. Change the line to `none` in the same
+  sitting as the deploy that brings `none.py`, just before `deploy.sh`, because a unit that restarts on the old
+  release in between fails on `none`. If that deploy stops, or `deploy.sh rollback` returns to a release without
+  `none.py`, put `fake` back first.
 - A setting the API refuses names its rule, never its value (`hide_input_in_errors`, ops-and-security-3), so a
   mistyped secret does not end up in journald.
 
@@ -347,6 +355,11 @@ Put encrypted copies of both apps' env (the table's values) in the break-glass k
    - Later staff: `staff create ... --actor <super id>`, then `password` and `totp` with the same `--actor`. A
      staff user may set their own password with `--actor <own id>`. Each password or TOTP set by someone else
      raises a medium `staff_trust_reset` alert and restarts that user's 72-hour money cooling, by design.
+   - Security alerts reach a staff user only on a phone: `$R staff phone <id> --actor <super id>`, typed twice at
+     the hidden prompt (`07...`, `01...` or `+254...`), never on the command line. It prints only the last three
+     digits. Setting one raises a medium `staff_trust_reset`; replacing one also restarts the 72 hours. A number
+     another user holds is refused (`phone_in_use`). To check without printing numbers: `runuser -u postgres --
+     psql -p 5433 -d rada -Atc "select name, phone is not null from identity.users where kind = 'staff'"`.
 
    adapters-3's commands, 2026-10-30. ops-and-security-3's security review of them is pending.
 4. **The client address check. Stop if it is wrong.** The web apps sign whatever address MochaHost's front proxy
@@ -423,6 +436,12 @@ being true at the swap. Run deploy.sh directly.
    tail -f /opt/rada/deploy-<sha>.log    # until "deploy.sh exit 0"
    ```
    Don't edit `SHA=` lines in any wrapper: the sha is deploy.sh's argument.
+   When origin's CI cannot run and the user chose in that session to ship on benson-priori's run, add
+   `RADA_SOURCE_DIR=/root/rada-src` (checked out at `<sha>` in step 3) to the check and the deploy. deploy.sh then
+   copies that tree and skips its own CI check. The copy gets modes 750/640 whatever the checkout's modes. It also
+   takes any untracked file in the tree, so check `git -C /root/rada-src status --porcelain` is empty first. The
+   `git -c tar.umask=0022 archive` export into `/opt/rada/src-<sha>` (used for eff7c1e to 5a142bc) carries only the
+   commit's files and still works.
 6. Afterwards:
    - `deploy.sh health` lists every unit ready and `port 5027: held by rada-listener; expected rada-listener`;
    - the three public health URLs answer 200;
@@ -516,3 +535,4 @@ Check memory first: the two web units add up to 512M of caps on the 2 GB host.
 | 2026-10-31 | release-2026-10-31-3 (6abd16a), deploy.sh guards, all units | 27 s (09:04:51 to 09:05:18 UTC) | | | ops-and-security-9, approved by the user in that session ("Commit and push in 1 commit, tag the release and deploy"). The first release by the new "A release after the swap" steps: window.sh and e15.sh retired, deploy.sh run directly. Origin push run 41186045493 (deploy-scripts: harness scenarios 22 to 27 and the as-root web checks passed) and PR run 41186048733 (secrets green with the `.gitleaksignore` fingerprints) were all green, as was benson-priori tag run 41186500344, keep-guard included. `deploy/fetch-web-artefact.sh` fetched artefact 13037365515 (89091499 bytes, digest sha256:6f9bb5e1…b4d2) and verified it on the droplet (digest, `sha256sum -c`, MANIFEST release=6abd16a). rada-src at 6abd16a; no `db/` change since c06a4f6. `deploy.sh check` passed (env ok, 440 sql files linted). `deploy.sh 6abd16a…` exit 0, log /opt/rada/deploy-6abd16a….log. After: `deploy.sh health` shows "port 5027: held by rada-listener; expected rada-listener", fmb-listener inactive and disabled; 3 health URLs 200; current 6abd16a, previous c06a4f6; rada-listener (pid 1320118) on 5027. The tracker was accepted at 09:05:05; 33 telemetry.positions rows by 09:06:10. Listener, API and worker log `"release":"6abd16a…"` (48 lines); the web units log only the Next.js banner, so their MANIFEST is the release check (now in step 6). main pid 3582367, rada pid 876337, both unchanged; 767 MB available, swap 878/2047 MB. |
 | 2026-10-31 | release-2026-10-31-4 (eff7c1e), legacy import, auto zones, history replay, all units | 25 s (14:22:08 to 14:22:33 UTC) | | | ops-and-security-9, approved by the user in this session ("Yes, option 1. Commit everything that is there to be committed, even from other sessions"). Origin CI could not run: every job of push runs 41207684370 and 41207683910 and PR run 41207688762 was refused unstarted, "recent account payments have failed or your spending limit needs to be increased" (Benson-Kim billing). deploy.sh's require_green_ci reads Benson-Kim, so the user chose in this session "Ship on benson-priori's run": benson-priori tag run 41208825227 was all green, keep-guard included (branch run 41208825361 failed only at the PR-opening job, as before). fetch-web-artefact.sh verified artefact 13045751828 (89095553 bytes, digest sha256:6380eb4a…73ed). The first `deploy.sh check` with RADA_SOURCE_DIR=/root/rada-src refused safely ("user rada cannot run …/.venv/bin/python"): copy_source's tar keeps /root/rada-src's 0700 dir modes. That unused release dir was removed, the commit exported with `git -c tar.umask=0022 archive` into /opt/rada/src-<sha> (755/644, 1477 files), and the check passed from there (env ok, 450 sql files). `RADA_SOURCE_DIR=/opt/rada/src-<sha> RADA_WEB_ARTEFACT=… deploy.sh <sha>` applied 0045_legacy_import and 0046_auto_zones; every unit ready; exit 0. After: `deploy.sh health` all ready, "port 5027: held by rada-listener", fmb-listener inactive and disabled; 3 health URLs 200; current eff7c1e, previous 6abd16a; MANIFEST release=eff7c1e; 43 listener/API/worker log lines carry the release; 21 telemetry.positions rows by 14:23:25. main pid 3582367 and rada pid 876337 unchanged; 664 MB available. Follow-up: copy_source should normalise modes as web/ does, so RADA_SOURCE_DIR works from /root/rada-src. |
 | 2026-10-31 | release-2026-10-31-5 (f6dabb1), on-screen owner sign-in code, password-only staff sign-in, sign-out fix, all units | 27 s (19:42:28 to 19:42:55 UTC) | | | The on-screen code session, approved by the user in that session ("Yes, ship all of it", then "Ship on benson-priori's run"). One commit carrying ops-and-security-9's 0047 and sign-out fix. Origin push runs 41234629206 and 41234637001 and PR run 41234633620 were refused unstarted (Benson-Kim billing). Benson-priori tag run 41234674404 was all green, keep-guard included. fetch-web-artefact.sh verified artefact 13054684962 (89099045 bytes, digest sha256:77f32af8…2896). The commit was exported with `git -c tar.umask=0022 archive` into /opt/rada/src-<sha> (755/644, 1481 files). `deploy.sh check` passed (env ok, 453 sql files). `RADA_SOURCE_DIR=/opt/rada/src-<sha> RADA_WEB_ARTEFACT=… deploy.sh <sha>` applied 0047_staff_password_only; every unit ready; exit 0. After: `deploy.sh health` all ready, "port 5027: held by rada-listener", fmb-listener inactive and disabled; radatrack and office /api/health/ready and api /healthz 200; current f6dabb1, previous eff7c1e; MANIFEST release=f6dabb1; 35 listener/API/worker log lines carry the release; 37 telemetry.positions rows in 3 minutes. main pid 3582367 and rada pid 876337 unchanged. RADA_OTP_ON_SCREEN_PHONES stays unset until the user types it into /etc/rada/env and restarts rada-api. |
+| 2026-11-01 | release-2026-11-01 (5a142bc), on-screen sign-in code decoder fix, all units | 21 s (16:38:19 to 16:38:40 UTC) | | | The on-screen code session, approved by the user in that session ("Yes, ship it now"). The user reported the code never showed. Since 21:00 UTC on 31 Oct the API had returned it for the listed phone (`otp_send on_screen` logged, the SMS refused as blacklisted), but web-owner answered 502 `invalid_response` each time: `OtpSentSchema` checked the code against a regex missing its backslash, six letter d's, so every real code failed the decoder. The fix reuses `VerificationCode`, and a contract test decodes a reply with and without a code. Origin push runs 41326425887 and 41326421814 and PR run 41326428379 were green, as was benson-priori tag run 41326431323, keep-guard included. fetch-web-artefact.sh verified artefact 13091807028 (89100342 bytes, digest sha256:703d9ff6…8484). The source was exported with `git -c tar.umask=0022 archive` into /opt/rada/src-<sha> (1481 files); no `db/` change. `deploy.sh check` passed (env ok, 453 sql files), then `deploy.sh <sha>` exit 0. After: `deploy.sh health` all ready, "port 5027: held by rada-listener", fmb-listener inactive and disabled; the 3 health URLs 200; current 5a142bc, previous f6dabb1; MANIFEST release=5a142bc; 35 listener/API/worker log lines carry the release; the tracker ACKs records under the new release. The broken pattern is in 4 files of the previous owner bundle and 0 of the current, which has the fixed one in 4. main pid 3582367 and rada pid 876337 unchanged; 624 MB available. |

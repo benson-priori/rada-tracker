@@ -76,6 +76,7 @@ Nairobi, which is 02:00 to 19:00 UTC.
 | 48 | Billing staff work waiting | `max by (check) (rada_billing_invariant_failing{check=~"receipt_held_1d\|approval_pending_1d"}) > 0`: a receipt held, or an approval waiting, for over a day | 0 min | Ticket | `docs/runbooks/billing-runs.md` sections I and J |
 | 49 | Billing paybill changed | `max(rada_billing_invariant_failing{check="paybill_advertised_1h"}) > 0`: the paybill that billing SMS name was advertised or withdrawn in the last hour; owners pay the number they are sent, so a wrong one sends their money elsewhere | 0 min | Page | `docs/runbooks/billing-runs.md` section O1 |
 | 50 | Billing statement pull stalled | `max(rada_billing_invariant_failing{check="statement_pull_late_30m"}) > 0`: while M-Pesa verification is on, a listed paybill's statement has not been pulled through for over 30 minutes, so no M-Pesa receipt is verified and every owner paying by M-Pesa stays paused | 0 min | Page | `docs/runbooks/billing-runs.md` section L5 |
+| 51 | Security alert reached no one | `increase(rada_worker_items_total{process="worker",loop="security_notice",outcome="unreached"}[1h]) > 0`: a security alert's text was accepted for no one, because no recipient had a phone on file or the provider refused every send, so the people who must act on it have not been told | 0 min | Notify | `docs/runbooks/security-notice.md` |
 
 Thresholds marked `<...>` are set when the number exists (SMS budget, 7-day median); until then the rule is
 created paused so it cannot fire on a placeholder.

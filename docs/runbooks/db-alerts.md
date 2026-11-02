@@ -20,6 +20,8 @@ Watch:
 - `alerts.sms_budget_status()`: `refused` above zero means OTP or notices were turned away today. Page when
   `otp_spent_cents + otp_reserved_cents` reaches half of `budget_cents`: that is an OTP flood getting past
   identity's limits, and it spends what logins and notices share. Notice use is each total minus its `otp_*` part.
+  `security_reserve_cents` and `security_reserve_messages` are the security reserve at today's limits; 0 in either
+  means it holds no message (`radactl ops sms-budget` says so, `docs/runbooks/sms-outage.md` section E).
 
 ## Changing the limits
 
@@ -30,8 +32,9 @@ under that id.
 ```sql
 set role rada_api;
 -- platform SMS budget: cents a day, messages a day, default per-tenant SMS a day, notice share % (10..90, the rest
--- is kept for OTP)
-select alerts.sms_budget_set('<staff uuid with customer_billing_edit>', 50000, 500, 50, 70);
+-- is kept for OTP), OTP's own ceiling % (50..90), and the security reserve % (1..20, below the notice share; only
+-- the worker's security texts may use it)
+select alerts.sms_budget_set_v2('<staff uuid with platform_settings>', 50000, 500, 50, 70, 80, 5);
 -- quiet hours, Nairobi time; equal times switch them off
 select alerts.quiet_hours_set('<staff uuid with customer_billing_edit>', '21:00', '06:30');
 -- one tenant's daily SMS cap: 0 silences it, null returns it to the default
@@ -39,7 +42,8 @@ select alerts.tenant_cap_set('<staff uuid with customers_edit>', '<tenant uuid>'
 reset role;
 ```
 
-`sms_budget_set` applies to today at once and wakes rows parked on the budget. `tenant_cap_set` wakes that tenant's
+`sms_budget_set_v2` applies to today at once and wakes rows parked on the budget; the five-limit `sms_budget_set`
+does the same and keeps the current reserve. `tenant_cap_set` wakes that tenant's
 rows parked on the cap when the effective cap rises. A cut takes nothing back.
 
 ## Symptom: an owner says they were never told

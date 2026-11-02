@@ -170,7 +170,7 @@ def ping(
     if state not in _SUFFIX:
         raise ValueError(f"bad healthchecks state {state!r}")
     s = s or settings()
-    if s.healthchecks_ping_key is None:
+    if s.healthchecks_ping_key is None or not s.healthchecks_ping_key.get_secret_value():
         return False
     url = f"{s.healthchecks_base_url.rstrip('/')}/{s.healthchecks_ping_key.get_secret_value()}/{slug}{_SUFFIX[state]}"
     req = urllib.request.Request(

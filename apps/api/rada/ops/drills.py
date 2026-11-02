@@ -252,9 +252,15 @@ async def backup(
 ) -> BackupResult:
     """Dump the database with its owners and privileges. Without them a restore hands every object to the
     restoring admin, which bypasses row level security, so every security-definer procedure would run with RLS
-    off, and the `revoke ... from public` in grants.sql would be lost with nothing to show it."""
+    off, and the `revoke ... from public` in grants.sql would be lost with nothing to show it.
+
+    The dump cannot run as the owner: `force row level security` binds the owner too, and pg_dump refuses a table
+    the policy would filter. It runs as `RADA_DB_BACKUP_DSN`, a role with BYPASSRLS and `pg_read_all_data` and
+    nothing else, kept in `/etc/rada/backup.env` so no other process holds it. The counts stay with the owner,
+    the only role that may call `core.table_counts`."""
     s = s or settings()
     owner_dsn = os.environ.get("RADA_DB_OWNER_DSN") or s.db_admin_dsn
+    dump_dsn = os.environ.get("RADA_DB_BACKUP_DSN") or owner_dsn
     out_dir = Path(out_dir or s.backup_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     stamp = label or datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
@@ -267,13 +273,13 @@ async def backup(
         r = run_pg(
             "pg_dump",
             ["--format=custom", "--compress=6", f"--file={dump_path}"],
-            owner_dsn,
+            dump_dsn,
             s,
         )
         if r.returncode != 0:
             dump_path.unlink(missing_ok=True)
             raise RuntimeError(f"pg_dump failed: {trim(r.stderr)}")
-        roles_path = dump_roles(out_dir / f"rada-{stamp}.roles.sql", owner_dsn, s)
+        roles_path = dump_roles(out_dir / f"rada-{stamp}.roles.sql", dump_dsn, s)
         manifest = Manifest(
             created_at=datetime.now(UTC).isoformat(timespec="seconds"),
             database=database_of(owner_dsn),

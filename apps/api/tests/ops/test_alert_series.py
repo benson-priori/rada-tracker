@@ -7,7 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from rada.ops.metrics import DbPoolCollector, ListenerCollector, Metrics
-from rada.worker.compose import ENGINE_OUTCOMES, SENDER_OUTCOMES
+from rada.worker.compose import ENGINE_OUTCOMES, NOTICE_LOOP, NOTICE_OUTCOMES, SENDER_OUTCOMES
 from rada.worker.metrics import WorkerMetrics
 
 DOCS = Path(__file__).resolve().parents[4] / "docs" / "ops"
@@ -66,7 +66,7 @@ def test_every_series_an_alert_reads_is_in_the_catalogue():
 def test_every_worker_outcome_an_alert_reads_is_created_at_zero():
     """`increase()` sees nothing on a series that does not exist yet, so a rule on an outcome the loop never
     creates at start stays silent through its first occurrence, or for ever if the label is misspelt."""
-    created = {"sender": set(SENDER_OUTCOMES), "engine": set(ENGINE_OUTCOMES)}
+    created = {"sender": set(SENDER_OUTCOMES), "engine": set(ENGINE_OUTCOMES), NOTICE_LOOP: set(NOTICE_OUTCOMES)}
     text = (DOCS / "alerts.md").read_text(encoding="utf-8")
     read = re.findall(r'loop="(\w+)",outcome=~?"([^"]+)"', text)
     assert {loop for loop, _ in read} == set(created)
