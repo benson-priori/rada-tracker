@@ -1,7 +1,8 @@
 "use client";
 
 import type { Me } from "@rada/contracts";
-import { formatDistance, formatMoney } from "@rada/format";
+import { formatDistance, formatMoney, operatingDay } from "@rada/format";
+import { reportEndDate } from "@rada/reports";
 import { Button, Metric, PageTitle, Panel, Spinner, TakingsChart } from "@rada/ui-web";
 import { DataTable, ErrorNotice, useResource } from "@rada/ui-web/client";
 import { useCallback, useState } from "react";
@@ -19,17 +20,13 @@ export default function Reports({
   actor: Me;
   demo?: boolean;
 }) {
+  const [today] = useState(() => operatingDay(new Date()));
+  const [to, setTo] = useState(today);
   const [days, setDays] = useState(7);
   const resource = useResource(
     useCallback(
-      (signal: AbortSignal) =>
-        services.reports.list(
-          {
-            days,
-          },
-          signal,
-        ),
-      [services, days],
+      (signal: AbortSignal) => services.reports.list({ days, to }, signal),
+      [services, days, to],
     ),
   );
   const latest = resource.data?.items.at(-1);
@@ -41,6 +38,21 @@ export default function Reports({
         title="A clearer view of your days."
         description="Trips, distance and collections by operating day."
       >
+        <label>
+          Period ending
+          <input
+            type="date"
+            value={to}
+            max={today}
+            required
+            onChange={(event) => {
+              const chosen = reportEndDate(event.target.value, today);
+              if (chosen) {
+                setTo(chosen);
+              }
+            }}
+          />
+        </label>
         <div className="segment-control">
           {[1, 7, 31].map((value) => (
             <button
@@ -71,7 +83,8 @@ export default function Reports({
           <div>
             <h2>M-Pesa collected each day</h2>
             <span>
-              Selected period · up to {days === 1 ? "1 operating day" : `${days} operating days`}
+              Selected period · up to {days === 1 ? "1 operating day" : `${days} operating days`}{" "}
+              ending {to}
             </span>
           </div>
         </div>
@@ -136,25 +149,9 @@ export default function Reports({
           ]}
         />
       </Panel>
-      {latest ? (
-        <VehicleReport
-          key={`vehicles:${latest.day}:${days}`}
-          services={services}
-          to={latest.day}
-          days={days}
-        />
-      ) : null}
-      {latest &&
-      !resource.loading &&
-      !resource.error &&
-      !demo &&
-      actor.permissions.includes("export") ? (
-        <TripExport
-          key={`export:${latest.day}:${days}`}
-          reports={services.reports}
-          to={latest.day}
-          days={days}
-        />
+      <VehicleReport key={`vehicles:${to}:${days}`} services={services} to={to} days={days} />
+      {!resource.loading && !resource.error && !demo && actor.permissions.includes("export") ? (
+        <TripExport key={`export:${to}:${days}`} reports={services.reports} to={to} days={days} />
       ) : null}
     </>
   );

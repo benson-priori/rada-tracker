@@ -132,6 +132,37 @@ test("a refused export shows its reference and no download; recovery remains acc
   ).toEqual([]);
 });
 
+test("one end date drives the chart, the vehicle report and the export, and a future day is refused", async ({
+  page,
+}) => {
+  const app = new Workspace(page);
+  await app.open("/reports");
+  const picker = page.getByLabel("Period ending", { exact: true });
+  await expect(picker).toHaveAttribute("max", await picker.inputValue());
+  const asked = (resource: string) =>
+    page.waitForRequest(
+      (request) =>
+        request.url().includes(`/reports/${resource}?`) &&
+        new URL(request.url()).searchParams.get("to") === "2026-10-20",
+    );
+  const chart = asked("fleet-days");
+  const vehicles = asked("vehicle-days");
+  await picker.fill("2026-10-20");
+  await Promise.all([chart, vehicles]);
+  let exported = "";
+  await page.route("**/api/rada/reports/trips.csv?**", (route) => {
+    exported = route.request().url();
+
+    return route.fulfill({ contentType: "text/csv", body: exportFixture.csv });
+  });
+  await page.getByRole("button", { name: "Prepare trip CSV", exact: true }).click();
+  await expect(page.getByRole("link", { name: "Download CSV", exact: true })).toBeVisible();
+  expect(new URL(exported).searchParams.get("to")).toBe("2026-10-20");
+  await picker.fill("2999-01-01");
+  await expect(picker).toHaveValue("2026-10-20");
+  expect(app.errors).toEqual([]);
+});
+
 async function signIn(request: APIRequestContext) {
   const response = await request.post("http://127.0.0.1:3000/api/auth/otp/verify", {
     headers: { Origin: "http://127.0.0.1:3000", "X-Rada-Client": "web" },
