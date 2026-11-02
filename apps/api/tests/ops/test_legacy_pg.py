@@ -17,7 +17,9 @@ from rada.fleet.store import FleetStore
 from rada.ops import legacy as lg
 from rada.ops.legacy_pg import PgLegacy
 from rada.trips import history
+from rada.trips.engines import V2
 from rada.trips.history import PgHistory
+from rada.trips.machine import MACHINE_VERSION, MachineConfig
 from tests.core.test_db_errors import luhn_imei
 from tests.fleet.test_fleet_pg import BOOTSTRAP, digits, owner_and_tenant
 from tests.ops.test_legacy import line
@@ -34,6 +36,11 @@ class Fleet:
 
 @pytest.fixture
 async def fleet(api_db) -> Fleet:
+    return await a_fleet(api_db)
+
+
+async def a_fleet(api_db) -> Fleet:
+    """An owner's vehicle and an unlinked tracker in its fleet, with Alpha Stage and Bravo Terminus published."""
     owner, tenant = await owner_and_tenant(api_db)
     imei = luhn_imei(f"35209307{random.randint(0, 999999):06d}")
     devices = DeviceAdmin(api_db, BOOTSTRAP)
@@ -106,10 +113,13 @@ async def test_the_open_link_moves_back_once_and_the_replay_writes_history_trips
         await legacy.backdate_link(fleet.vehicle, fleet.imei, start - timedelta(seconds=1), None, None)
     live = "select cursor_time, state from trips.engine_states where vehicle_id = $1"
     before = await admin.fetchrow(live, fleet.vehicle)
-    out = await history.replay(side, fleet.vehicle)
+    config = await side.thresholds()
+    out = await history.replay(side, fleet.vehicle, V2(config))
     await history.write(side, fleet.vehicle, out)
     await history.write(side, fleet.vehicle, out)
 
+    assert config == MachineConfig.from_thresholds(await admin.fetchrow("select * from trips.thresholds_active()"))
+    assert out.engine_version == MACHINE_VERSION
     assert isinstance(link, UUID) and (again.value.code, early.value.code) == (
         "already_backdated",
         "from_before_first_legacy",
@@ -156,7 +166,8 @@ CALLS = {
     ),
     "plan": lambda legacy, side, f: side.plan(f.vehicle),
     "positions": lambda legacy, side, f: side.positions(f.vehicle, None, 10),
-    "apply": lambda legacy, side, f: side.apply(f.vehicle, []),
+    "apply": lambda legacy, side, f: side.apply(f.vehicle, [], 1),
+    "thresholds": lambda legacy, side, f: side.thresholds(),
 }
 
 

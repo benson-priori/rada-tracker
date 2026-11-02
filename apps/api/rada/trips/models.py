@@ -1,6 +1,7 @@
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from datetime import datetime
+from decimal import Decimal
 from typing import Any, Self
 from uuid import UUID
 
@@ -30,6 +31,13 @@ class Trip:
     expected_cents: int | None
     taken_cents: int | None
     close_reason: str | None
+    reasons: list[str]
+    threshold_version: int | None
+    departure_odometer_m: int | None
+    arrival_odometer_m: int | None
+    km_source: str | None
+    checkpoints_passed: int | None
+    checkpoints_total: int | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -90,3 +98,42 @@ class EngineWork:
     imei: str
     after: datetime
     until: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class Thresholds:
+    """One version of the state machine's thresholds (`trips.engine_thresholds`), as the staff screen lists it."""
+
+    version: int
+    zone_debounce_pings: int
+    stopped_below_kmh: int
+    first_checkpoint_window_s: int
+    confirm_travel_m: Decimal
+    timeout_fallback_s: int
+    min_sats: int
+    max_hdop: Decimal | None
+    jump_kmh: Decimal
+    jump_min_m: Decimal
+    max_gap_s: int
+    stop_min_s: int
+    checkpoint_radius_m: int
+    checkpoint_ratio_completed: Decimal
+    duration_low_factor: Decimal
+    duration_high_factor: Decimal
+    km_range_fraction: Decimal
+    timeout_factor: Decimal
+    note: str | None
+    created_by: UUID | None
+    created_at: datetime
+
+
+THRESHOLD_NAMES = tuple(
+    f.name for f in fields(Thresholds) if f.name not in {"version", "note", "created_by", "created_at"}
+)
+"""What a change may name: every column of a version but its bookkeeping, as `trips.thresholds_set` allows."""
+
+
+@dataclass(frozen=True, slots=True)
+class ThresholdsSet:
+    version: int
+    changed: bool

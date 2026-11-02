@@ -20,6 +20,7 @@ from rada.ops import legacy as lg
 from rada.ops.legacy_pg import PgLegacy
 from rada.ops.staff_cli import run
 from rada.trips import dwell, history
+from rada.trips.engines import V2
 
 LAST = "last"
 REFUSALS = {
@@ -248,7 +249,8 @@ def render_replay(vehicle: UUID, r: history.Replayed, out: TextIO) -> None:
     w, p = out.write, r.plan
     w(
         f"replays vehicle {vehicle} ({p.imei}) from {_fmt(p.from_at)} to {_fmt(p.until)} UTC (exclusive) into zone set "
-        f"version {p.zones.version}\n{'day (UTC)':10} {'positions':>9} {'trips':>5} {'done':>5} {'km':>7}\n"
+        f"version {p.zones.version} under engine version {r.engine_version}\n"
+        f"{'day (UTC)':10} {'positions':>9} {'trips':>5} {'done':>5} {'km':>7}\n"
     )
     for day, d in sorted(r.days.items()):
         w(f"{day!s:10} {d.positions:9} {d.trips:5} {d.done:5} {d.distance_m / 1000:7.1f}\n")
@@ -259,7 +261,10 @@ def render_replay(vehicle: UUID, r: history.Replayed, out: TextIO) -> None:
 async def replay(args: argparse.Namespace, side: history.PgHistory, out: TextIO, err: TextIO | None = None) -> int:
     err = err or sys.stderr
     r = await history.replay(
-        side, args.vehicle, progress=lambda n, upto: err.write(f"read {n} positions to {_fmt(upto)}\n")
+        side,
+        args.vehicle,
+        V2(await side.thresholds()),
+        progress=lambda n, upto: err.write(f"read {n} positions to {_fmt(upto)}\n"),
     )
     render_replay(args.vehicle, r, out)
     if not args.yes:
@@ -374,7 +379,8 @@ def add_legacy_commands(sub: argparse._SubParsersAction, handlers: dict) -> None
     rep = acts.add_parser(
         "replay",
         parents=[actor],
-        help="turn a vehicle's back-dated span into history trips; after `legacy link` and `radactl zones auto --yes`",
+        help="turn a vehicle's back-dated span into history trips on the trip engine's thresholds in force; after "
+        "`legacy link` and `radactl zones auto --yes`",
     )
     rep.add_argument("--vehicle", type=UUID, required=True)
     rep.add_argument("--yes", action="store_true", help="write the trips; without this it only prints them")

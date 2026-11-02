@@ -1,4 +1,4 @@
-import { parseErrorEnvelope } from "@rada/contracts/errors";
+import { type FieldError, parseErrorEnvelope } from "@rada/contracts/errors";
 
 import type { ApiQuery, ApiRequest, ApiTransport, Decoder } from "./contracts";
 
@@ -13,9 +13,15 @@ export class ApiError extends Error {
     readonly requestId: string | null = null,
     readonly outcome: FailureOutcome = "rejected",
     readonly retryAfter: number | null = null,
+    readonly fields: readonly FieldError[] = [],
   ) {
     super(errorMessage(status, code, outcome));
     this.name = "ApiError";
+  }
+
+  /** The rule the API says `path` (such as `body.text`) breaks, or null when it named no rule there. */
+  fieldRule(path: string): string | null {
+    return this.fields.find((field) => field.path === path)?.type ?? null;
   }
 }
 
@@ -118,6 +124,7 @@ export class ApiClient implements ApiTransport {
           error?.request_id ?? requestId,
           method !== "GET" && response.status >= 500 ? "unknown" : "rejected",
           Number.isInteger(retry) && retry > 0 && retry <= 3600 ? retry : null,
+          error?.fields ?? [],
         );
       }
 
@@ -342,6 +349,12 @@ function errorMessage(status: number, code: string, outcome: FailureOutcome): st
   if (code === "user_unknown") {
     return "That account could not be found, or it is no longer active.";
   }
+  if (code === "last_super") {
+    return "This is the last active super admin, and without one nobody can manage staff. Make another staff member a super admin first.";
+  }
+  if (code === "super_admin_cap") {
+    return "Rada already has two active super admins. Disable or demote one of them first.";
+  }
   if (code === "invalid_code") {
     return "That code is not right. Check it and try again.";
   }
@@ -353,6 +366,9 @@ function errorMessage(status: number, code: string, outcome: FailureOutcome): st
   }
   if (code === "iccid_in_use") {
     return "That SIM is already recorded on another tracker.";
+  }
+  if (code === "attestation_changed") {
+    return "The tracker reported another SIM while you were deciding. Check the SIM it reports now and choose again.";
   }
   if (code === "model_unknown") {
     return "Rada has no device profile for that model. Check the model name.";
@@ -398,6 +414,27 @@ function errorMessage(status: number, code: string, outcome: FailureOutcome): st
   }
   if (code === "zone_invalid") {
     return "That zone is not valid. Check its name, position and radius.";
+  }
+  if (code === "stale_version") {
+    return "Someone changed this wording since you opened it. The latest text is on screen now; review it and save again.";
+  }
+  if (code === "guarded_writes_off") {
+    return "Guarded wordings can't be changed yet. They stay as approved until Rada's security notice to staff is switched on.";
+  }
+  if (code === "staff_untrusted") {
+    return "A staff account can't change a guarded wording in its first 72 hours after it is created or reset.";
+  }
+  if (code === "wording_not_found") {
+    return "Rada has no SMS wording with that name. Reload the list.";
+  }
+  if (code === "audit_filter_invalid") {
+    return "Filter by an action's name, like identity.phone_changed, or by the start of one ending in a dot, like device.";
+  }
+  if (code === "invite_not_found") {
+    return "This invitation can't be used. It may have expired, been used already, or been sent to another number. Ask the fleet owner to send a new one.";
+  }
+  if (code === "range_invalid") {
+    return "Choose a period of 1 to 31 days. A report can't end after today's operating day.";
   }
   if (status === 401) {
     return "Your session has expired. Sign in again.";

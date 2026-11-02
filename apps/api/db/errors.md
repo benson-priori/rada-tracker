@@ -34,12 +34,14 @@ and may change; SQLSTATE and hint are the contract. A hint appears here before a
 | `iccid_invalid` | RD400 | `devices.add_to_stock`, `devices.attest_sim` | not 18 to 22 digits |
 | `model_unknown` | RD400 | `devices.add_to_stock` | no profile for the model |
 | `profile_not_found` | RD404 | `devices.get_profile` | no profile for the model |
-| `device_unknown` | RD404 | devices and telemetry procedures; `identity.session_create`, `identity.pin_device_approve` | IMEI not in inventory (staff and machine paths); or the mobile device is not an active device of the user |
+| `device_unknown` | RD404 | devices and telemetry procedures; `install.job_scan`; `identity.session_create`, `identity.pin_device_approve` | IMEI not in inventory (staff and machine paths); for `install.job_scan` also a unit another tenant holds, with the same message, so a scan cannot probe another fleet; or the mobile device is not an active device of the user |
 | `device_not_found` | RD404 | `devices.enqueue_command`, `telemetry.visible_device` (so `latest_for_device` and `positions_for_device`) | IMEI not in inventory, not owned by `p_tenant`, or outside the member's vehicle scope (tenant path) |
 | `device_retired` | RD409 | `telemetry.ingest_batch`, `devices.enqueue_command`, `devices.enqueue_identify`, `fleet.link_device`, `install.job_scan` | device status is `retired` |
 | `device_not_in_stock` | RD409 | `devices.add_to_stock`, `devices.assign_to_fleet` | IMEI exists in a status other than `stock`, or (assign) is already in a fleet |
 | `plate_invalid` | RD400 | `devices.add_to_stock` | plate not 2 to 16 letters, digits, spaces or dashes after normalisation |
 | `iccid_in_use` | RD409 | `devices.add_to_stock`, `devices.clear_quarantine` | the SIM is already bound to another device |
+| `attestation_changed` | RD409 | `devices.clear_quarantine` | accepting a SIM whose expected ICCID is not the one the tracker attested under the row lock (a newer attestation landed, or none) |
+| `expected_iccid_required` | RD400 | `devices.clear_quarantine` | accepting the attested SIM without the ICCID the clerk was shown |
 | `raw_immutable` | RD403 | trigger on `telemetry.raw_packets` | update or delete attempted (retention drops whole partitions instead) |
 | `command_length` | RD400 | `devices.enqueue_command` | empty after trim or longer than 1000 chars |
 | `command_not_ascii` | RD400 | `devices.enqueue_command` | characters outside printable ASCII |
@@ -66,7 +68,7 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 
 | Hint | SQLSTATE | Raised by | When |
 |---|---|---|---|
-| `phone_invalid` | RD400 | `identity.otp_*`, `identity.user_create`, `identity.phone_change_begin`, `tenancy.invite_create` | not `+254` followed by 9 digits |
+| `phone_invalid` | RD400 | `identity.otp_*`, `identity.user_create`, `identity.phone_change_begin`, `identity.staff_phone_set`, `tenancy.invite_create` | not `+254` followed by 9 digits (`staff_phone_set`: or null) |
 | `email_invalid` | RD400 | `identity.user_create` | not a lower-case address with one `@` and a dot in the domain |
 | `hash_invalid` | RD400 | every procedure taking a token, code, refresh or device-secret hash | not 64 lower-case hex characters (the app sends hex SHA-256) |
 | `secret_invalid` | RD400 | `identity.staff_totp_set` | encrypted secret not 16 to 256 bytes |
@@ -80,14 +82,16 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 | `self_transfer` | RD400 | `tenancy.ownership_transfer_start` | the target is the current owner |
 | `until_invalid` | RD400 | `tenancy.support_grant_create` | grant end not inside the next 24 hours |
 | `key_invalid` | RD400 | `identity.rate_limit_hit`, `alerts.sms_budget_reserve`, `alerts.sms_budget_settle` | rate limit: key empty or longer than 200 characters; SMS budget: key not 1 to 128 characters of `[A-Za-z0-9:_.-]` |
-| `window_invalid` | RD400 | `identity.rate_limit_hit`, `trips.job_refresh_expected_takings`, `trips.job_close_stale_trips`, `alerts.job_release_stale_sms_reservations`, `alerts.job_trip_payment_alerts`, `alerts.job_prune`, `fleet.job_prune_learned_visits`, `identity.job_prune_rate_limits`, `identity.job_prune_login_events` | a window or sample size outside the bounds the procedure documents |
-| `limit_invalid` | RD400 | `identity.budget_hit`, `trips.list_for_day`, `payments.job_process_inbox`, `payments.inbox_stuck_list`, `alerts.notification_claim_batch`, `alerts.notifications_list`, `core.job_prune_events`, `fleet.job_prune_place_cache`, `trips.engine_work_list`, `alerts.job_prune`, `telemetry.job_prune_device_events`, `trips.job_refresh_expected_takings`, `devices.job_prune_rejected`, `fleet.job_prune_learned_visits`, `reports.vehicle_days`, `reports.export_rows`, `billing.job_verify_receipts`, `billing.statement_lines_for_day`, `identity.job_prune_rate_limits`, `identity.job_prune_login_events` | missing principal or day, or a limit outside the bounds the procedure documents |
-| `settle_invalid` | RD400 | `payments.job_process_inbox` | a settle interval shorter than the stage window or longer than 6 hours |
-| `stage_invalid` | RD400 | `payments.job_process_inbox` | a stage window outside 1 minute to 2 hours (`payments.stage_window_max()`) |
+| `window_invalid` | RD400 | `identity.rate_limit_hit`, `trips.job_refresh_expected_takings`, `trips.job_close_stale_trips`, `alerts.job_release_stale_sms_reservations`, `alerts.job_trip_payment_alerts`, `alerts.job_tracker_silent`, `alerts.job_prune`, `fleet.job_prune_learned_visits`, `identity.job_prune_rate_limits`, `identity.job_prune_login_events`, `trips.rerun_apply` | a window or sample size outside the bounds the procedure documents |
+| `limit_invalid` | RD400 | `identity.budget_hit`, `trips.list_for_day`, `payments.job_process_inbox`, `payments.inbox_stuck_list`, `alerts.notification_claim_batch`, `alerts.notifications_list`, `core.job_prune_events`, `fleet.job_prune_place_cache`, `trips.engine_work_list`, `alerts.job_prune`, `telemetry.job_prune_device_events`, `trips.job_refresh_expected_takings`, `devices.job_prune_rejected`, `fleet.job_prune_learned_visits`, `reports.vehicle_days`, `reports.export_rows`, `billing.job_verify_receipts`, `billing.statement_lines_for_day`, `identity.job_prune_rate_limits`, `identity.job_prune_login_events`, `alerts.job_tracker_silent`, `trips.rerun_work_list`, `trips.thresholds_list` | missing principal or day, or a limit outside the bounds the procedure documents |
+| `parked_invalid` | RD400 | `alerts.job_tracker_silent` | a parked window shorter than the silent window, over 24 hours, or missing |
+| `settle_invalid` | RD400 | `payments.job_process_inbox`, `trips.rerun_work_list` | a settle interval shorter than the stage window or longer than 6 hours (`rerun_work_list`: null, or outside 0 to 1 hour) |
+| `days_invalid` | RD400 | `trips.rerun_back_fill` | a day count missing or outside 1 to 60 |
+| `stage_invalid` | RD400 | `payments.job_process_inbox`, `trips.rerun_apply` | a stage window outside 1 minute to 2 hours (`payments.stage_window_max()`) |
 | `estimate_invalid` | RD400 | `alerts.sms_budget_reserve`, `alerts.sms_budget_settle` | an estimate (or an actual cost that is not null) outside 0 to 100000 cents |
 | `class_invalid` | RD400 | `alerts.sms_budget_reserve` | class not `otp` or `notice` |
 | `outcome_invalid` | RD400 | `alerts.sms_budget_settle`, `alerts.notification_mark` | settle: outcome not `accepted`, `rejected`, `temporary`, `permanent` or `indeterminate`; mark: not `sent`, `retry`, `failed`, `unknown` or `parked` |
-| `budget_invalid` | RD400 | `alerts.sms_budget_set` | a limit null or out of range: budget 1 to 100000000 cents, caps 1 to 1000000, notice share 10 to 90 |
+| `budget_invalid` | RD400 | `alerts.sms_budget_set`, `alerts.sms_budget_set_v2` | a limit null or out of range: budget 1 to 100000000 cents, caps 1 to 1000000, notice share 10 to 90, OTP share 50 to 90, security reserve 1 to 20 and below the notice share |
 | `rule_invalid` | RD400 | `core.security_alert`, `billing.approval_rule_set` | rule not 1 to 60 characters of `[a-z0-9_]`; an approval rule is the action's floor (`approval_actions.min_needed`) to 3 approvers, a bound only on an action that moves money, and 0 to 7 days |
 | `severity_invalid` | RD400 | `core.security_alert` | severity not `low`, `medium`, `high` or `critical` |
 | `not_mobile_user` | RD403 | `identity.pin_device_register`, `identity.phone_change_begin` | the actor is staff; only owner users and technicians hold a phone or a device |
@@ -99,9 +103,10 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 | `invite_not_found` | RD404 | `tenancy.invite_accept`, `tenancy.invite_revoke` | unknown, expired, revoked or already used token |
 | `grant_not_found` | RD404 | `tenancy.support_view_record` | no active support grant with that id |
 | `transfer_not_found` | RD404 | `tenancy.ownership_transfer_*` | unknown transfer, or one the actor is not a party to (`accept` needs the target, `cancel` either party or staff `customers_edit`); the two are indistinguishable so a transfer id cannot be probed |
-| `phone_in_use` | RD409 | `identity.user_create`, `tenancy.invite_create` | the number belongs to another user (or to a staff or technician user) |
+| `phone_in_use` | RD409 | `identity.user_create`, `identity.staff_phone_set`, `tenancy.invite_create` | the number belongs to another user (or to a staff or technician user) |
 | `email_in_use` | RD409 | `identity.user_create` | the address belongs to another user |
-| `super_admin_cap` | RD409 | `identity.user_create`, `identity.staff_role_set` | a third active super admin would exist |
+| `super_admin_cap` | RD409 | `identity.user_create`, `identity.staff_role_set`, `identity.user_set_status` | a third active super admin would exist (created, promoted or enabled again) |
+| `last_super` | RD409 | `identity.user_set_status`, `identity.staff_role_set` | disabling or demoting the target would leave no active super admin |
 | `self_disable` | RD409 | `identity.user_set_status` | a staff actor tried to disable itself |
 | `password_missing` | RD409 | `identity.staff_password_only_set` | password-only sign-in turned on for a staff user with no password |
 | `device_exists` | RD409 | `identity.pin_device_register` | the device id is already registered |
@@ -165,7 +170,6 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 | `job_not_found` | RD404 | every job procedure | unknown job, a technician's job that is not theirs, or staff without `technicians_view`; the three are indistinguishable so a job id cannot be probed |
 | `job_state` | RD409 | every job procedure | the step does not apply in the job's current status, and the message names it |
 | `job_no_device` | RD409 | `install.job_identify`, `install.job_identify_get`, `install.job_activate`, `install.job_device_status`, `install.job_positions` | nothing has been scanned yet |
-| `device_wrong_fleet` | RD403 | `install.job_scan` | that tracker is in another tenant's inventory |
 | `device_faulty` | RD409 | `install.job_scan` | the tracker is quarantined or in status `tamper` |
 | `device_installed` | RD409 | `install.job_scan`, `install.job_identify`, `install.job_identify_get`, `install.job_check_begin`, `install.job_device_status`, `install.job_positions` | the tracker is already fitted to a vehicle |
 | `device_on_other_job` | RD409 | `install.job_scan`, `fleet.link_device` (so `fleet.vehicle_link_device`) | the tracker is scanned on another job that is running |
@@ -187,11 +191,20 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 | Hint | SQLSTATE | Raised by | When |
 |---|---|---|---|
 | `state_invalid` | RD400 | `trips.engine_apply` | the engine state is not a json object, or is over 64 KiB |
-| `trips_invalid` | RD400 | `trips.engine_apply` | not an array of at most 500 objects, or a trip without `started_at`, with an unknown status, with a route key outside `[a-z0-9-]`, or closed without a reason the engine knows |
-| `trip_times_invalid` | RD400 | `trips.engine_apply` | a time that is not a timestamp, a finished trip with no `ended_at`, or `ended_at` at or before `started_at` |
+| `trips_invalid` | RD400 | `trips.engine_apply`, `trips.history_apply`, `trips.rerun_apply` (all three through `trips.trip_details_apply`) | not an array of at most 500 objects, or a trip without `started_at`, with an unknown status, with a route key outside `[a-z0-9-]`, or closed without a reason the engine knows; for `rerun_apply` also a trip that is not closed (`done` or `short`), or an `id` that is not a uuid; for all three also a malformed optional detail or event (see `trips.engine_apply`) |
+| `trip_times_invalid` | RD400 | `trips.engine_apply`, `trips.rerun_apply` | a time that is not a timestamp, a finished trip with no `ended_at`, or `ended_at` at or before `started_at` |
+| `rerun_none` | RD404 | `trips.rerun_window` | nothing is queued for that vehicle and day (another worker's apply took it, or it was never late) |
+| `rerun_not_ready` | RD409 | `trips.rerun_window` | the live engine has not yet passed the late record at a quiet point; `trips.rerun_work_list` never lists such a row |
+| `rerun_stale` | RD409 | `trips.rerun_apply` | the queue row's revision is not the one passed (a later late batch or another apply came first), the kept and gone ids are not exactly the window's stored closed trips, or a rebuilt trip's start, kept or new, is already another trip's (a gone one's included); read the window again |
+| `engine_moved` | RD409 | `trips.rerun_apply` | the live engine holds part of the window: it has no state, its cursor is more than 1 microsecond before `until`, or a live trip starts before `until` |
+| `outside_window` | RD409 | `trips.rerun_apply` | a rebuilt trip starts at or before `from_at`, at or after `until`, or ends after `until`; or an excursion leaves at or before `from_at`, or returns (or, never back, leaves) after `until` |
 | `events_invalid` | RD400 | `trips.engine_apply` | not an array of at most 100 objects, an event without a dotted type or with a payload that is not an object, or a `trips.trip_closed` whose `started_at` names no closed trip of the vehicle |
+| `excursions_invalid` | RD400 | `trips.engine_apply`, `trips.history_apply`, `trips.rerun_apply` (all three through `trips.excursions_apply`) | `p_excursions` is not an array of at most 100 objects (500 for `history_apply` and `rerun_apply`), or an excursion without a string `zone` of 1 to 60 characters, a string `exited_at` that is a time, a `returned_at` that is null or a time after `exited_at`, or a whole `distance_m` of 0 or more; or two excursions in one call with the same `exited_at` |
 | `cursor_backwards` | RD409 | `trips.engine_apply` | the batch would retreat a cursor the engine already acknowledged |
 | `live_trip_conflict` | RD409 | `trips.engine_apply` | the batch opens a second live trip while another is still live for that vehicle |
+| `thresholds_stale` | RD409 | `trips.thresholds_set` | the thresholds moved past the version the change was made against; reload them and set again |
+| `thresholds_invalid` | RD400 | `trips.thresholds_set` | changes is not an object of threshold name to number (null only for `max_hdop`), a whole-number threshold got a fraction, a value is outside its range, `timeout_factor` is below `duration_high_factor`, or the note is not 1 to 500 characters |
+| `thresholds_immutable` | RD403 | trigger on `trips.engine_thresholds` | update, delete or truncate attempted; a change is a new version |
 | `trip_not_found` | RD404 | `trips.trip_get`, `alerts.raise_alert`, `payments.assign_unmatched`, `fleet.learned_place_observe` | unknown trip, one of another tenant, or one on a vehicle outside the actor's scope; for `raise_alert`, a trip that is not the given vehicle's; for `learned_place_observe`, also a trip still live, or one not closed with the kind's reason (`turned_back` for a turn, `long_stop` for a stop) |
 
 ## Hints: payments
@@ -205,6 +218,7 @@ not be allowed to confuse.
 |---|---|---|---|
 | `raw_too_large` | RD400 | `payments.inbox_append` | the body is empty or over 64 KiB |
 | `headers_invalid` | RD400 | `payments.inbox_append` | headers not a json object, or over 8 KiB |
+| `door_invalid` | RD400 | `payments.inbox_append` | `p_door_shortcode` not 5 to 7 digits, or given on a source other than `daraja_c2b` or `daraja_billing` |
 | `inbox_immutable` | RD403 | trigger on `payments.inbox` | an attempt to change `raw`, `source` or `received_at`, or to delete a row; the body is evidence |
 | `inbox_not_found` | RD404 | `payments.inbox_mark_*` | no inbox row with that id |
 | `inbox_state` | RD409 | `payments.inbox_mark_*` | the row was already judged; a verdict is not overwritten |
@@ -236,7 +250,7 @@ another notification already holds is not an error: the row is `sent` with no re
 | `text_invalid` | RD400 | `alerts.raise_alert`, `core.sms_wording_set` (see SMS wordings) | title not 1 to 120 characters, body over 500, or either carrying a phone number |
 | `payload_invalid` | RD400 | `alerts.raise_alert` | payload not a json object under 8 KiB |
 | `expiry_invalid` | RD400 | `alerts.raise_alert`, `alerts.notify_members`, `alerts.notification_enqueue` | expiry outside 5 minutes to 7 days |
-| `template_invalid` | RD400 | `alerts.notify_members`, `alerts.notification_enqueue` | template not 1 to 40 characters of `[a-z_.]` |
+| `template_invalid` | RD400 | `alerts.notify_members`, `alerts.notification_enqueue` | template not 1 to 40 characters of `[a-z_.]`; for `notification_enqueue` also any `alert.<kind>` template, which only `raise_alert` queues, with its alert |
 | `params_invalid` | RD400 | same | params not a json object under 4 KiB, or carrying a phone number (`alerts.phone_shaped`) |
 | `permission_invalid` | RD400 | `alerts.notify_members` | not a tenant permission in `identity.permission_matrix` |
 | `channel_invalid` | RD400 | `alerts.notification_enqueue` | channel not `sms` |
@@ -362,8 +376,8 @@ another notification already holds is not an error: the row is `sent` with no re
 | `history_exists` | RD409 | `fleet.legacy_backdate_link` | the vehicle's history span belongs to another tracker |
 | `engine_behind` | RD409 | `fleet.legacy_backdate_link` | an earlier link of the vehicle still holds a position the live trip engine has not read |
 | `history_none` | RD404 | `trips.history_plan`, `trips.history_positions`, `trips.history_apply` | the vehicle has no history span |
-| `zones_unpublished` | RD409 | `trips.history_plan` | the vehicle's tenant has no published zone set |
-| `outside_history` | RD409 | `trips.history_apply` | a trip starts before the span or ends after it |
+| `zones_unpublished` | RD409 | `trips.history_plan`, `trips.rerun_window` | the vehicle's tenant has no published zone set |
+| `outside_history` | RD409 | `trips.history_apply` | a trip or an excursion starts before the span or ends after it |
 
 ## Adding a code
 

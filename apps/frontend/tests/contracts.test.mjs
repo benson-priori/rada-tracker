@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import test from "node:test";
@@ -254,8 +255,14 @@ test("operation bindings agree with the routes in openapi.json", () => {
     }),
   );
   assert.equal(
-    contracts.matchOperation("POST", "/install/jobs/------------------------------------/activate"),
+    contracts.matchOperation("POST", "/jobs/------------------------------------/activate"),
     undefined,
+  );
+  assert.throws(() =>
+    contracts.operationPath("jobIdentifyReply", {
+      jobId: fixtures.data.jobs[0].id,
+      commandId: "1/../../scan",
+    }),
   );
 });
 test("proxy query and mutation contracts reject mass assignment and unbounded requests", () => {
@@ -551,7 +558,9 @@ test("activation requires this job's four checks and before/after evidence", asy
   await operations.scan(job.id, "864123456789012");
   await assert.rejects(operations.activate(job.id), (error) => error.code === "checks_incomplete");
   for (const kind of ["power", "ignition", "gps", "sim"]) {
-    await operations.beginCheck(job.id, kind);
+    assert.equal((await operations.beginCheck(job.id, kind)).kind, kind);
+    const phone = kind === "gps" ? { lat: -1.29, lon: 36.82, accuracy_m: 8 } : undefined;
+    assert.equal((await operations.runCheck(job.id, kind, phone)).recorded, true);
   }
   assert.equal(
     (await operations.checks(other.id)).items.some((value) => value.result === "pass"),
@@ -571,11 +580,14 @@ test("a historical pass cannot hide a newer failed installation check", () => {
   const jobId = fixtures.data.jobs[0].id;
   const checks = fixtures.data.jobChecks
     .filter((check) => check.job_id === jobId)
-    .map((check) => ({
-      ...check,
-      result: "pass",
-      at: "2026-10-27T08:00:00Z",
-    }));
+    .map((check) =>
+      contracts.JobCheckOutSchema.parse({
+        ...check,
+        result: "pass",
+        at: "2026-10-27T08:00:00Z",
+      }),
+    );
+  assert.equal(Object.hasOwn(checks[0], "job_id"), false);
   const photos = ["before", "after"].map((kind) => ({
     job_id: jobId,
     kind,
@@ -589,6 +601,27 @@ test("a historical pass cannot hide a newer failed installation check", () => {
   const readiness = installationReadiness(jobId, checks, photos);
   assert.equal(readiness.latest.get("power").result, "fail");
   assert.equal(readiness.ready, false);
+});
+test("free-form audit and check details keep every key the API sends", () => {
+  const entry = contracts.AuditEntryOutSchema.parse({
+    actor: null,
+    at: "2026-11-02T08:00:00Z",
+    id: 1,
+    meta: { expected_iccid: "8925400000000000001", nested: { n: 2 } },
+    tenant: null,
+    what: "device.quarantine_cleared",
+  });
+  assert.deepEqual(entry.meta, { expected_iccid: "8925400000000000001", nested: { n: 2 } });
+  const run = contracts.CheckRunOutSchema.parse({
+    ends_at: null,
+    kind: "power",
+    reason: "",
+    recorded: true,
+    result: "pass",
+    started_at: "2026-11-02T08:00:00Z",
+    value: { volts: 12.4 },
+  });
+  assert.equal(run.value.volts, 12.4);
 });
 test("invalid login input and unenrolled mobile login never consume an OTP request", async () => {
   let calls = 0;
@@ -847,6 +880,30 @@ test("vehicle report pagination preserves the operating-day anchor and backend c
   assert.equal(page.after_plate, "KDA 431B");
 });
 
+test("one end date reaches the fleet-days chart, the vehicle report and the trip export", async () => {
+  const queries = {};
+  const services = createOwnerServices({
+    async request(path, decoder, options) {
+      queries[path] = options.query;
+      const bodies = {
+        "/reports/fleet-days": { items: [] },
+        "/reports/vehicle-days": { items: [], after_plate: null },
+        "/reports/trips.csv": "trip_id\n",
+      };
+
+      return decoder.parse(bodies[path]);
+    },
+  });
+  const period = { to: "2026-10-20", days: 7 };
+  await services.reports.list(period);
+  await services.reports.vehicles(period);
+  const file = await services.reports.exportTrips(period);
+  assert.deepEqual(queries["/reports/fleet-days"], period);
+  assert.deepEqual(queries["/reports/vehicle-days"], { ...period, limit: 25 });
+  assert.deepEqual(queries["/reports/trips.csv"], period);
+  assert.equal(file.filename, "trips-2026-10-20-7d.csv");
+});
+
 test("served alert contracts hide internal fields and refuse client-defined state", async () => {
   const owner = createOwnerServices(createDemoTransport("owner"));
   const alerts = await owner.alerts.list({ limit: 2, status: "open" });
@@ -871,7 +928,6 @@ test("served alert contracts hide internal fields and refuse client-defined stat
 const position = (overrides = {}) => ({
   angle: null,
   ignition: true,
-  imei: null,
   lat: -1.286,
   lon: 36.817,
   moving: true,
@@ -1037,7 +1093,7 @@ test("office tracker actions send only validated bodies to the landed device rou
   const stock = { imei: tracker.imei, model: "FMB140", sim_iccid: null, plate: "KDA 482Q" };
   assert.equal((await office.deviceCommands.addToStock(stock)).imei, tracker.imei);
   await office.deviceCommands.markCommissioned(tracker.imei);
-  await office.deviceCommands.clearQuarantine(tracker.imei, true);
+  await office.deviceCommands.clearQuarantine(tracker.imei, true, "89254021234567890123");
   await office.devices.get(tracker.imei);
   await office.identity.stepUp("totp", "123456");
   assert.deepEqual(calls, [
@@ -1045,7 +1101,10 @@ test("office tracker actions send only validated bodies to the landed device rou
     { path: `/staff/devices/${tracker.imei}/commissioned`, request: { method: "POST", body: {} } },
     {
       path: `/staff/devices/${tracker.imei}/quarantine/clear`,
-      request: { method: "POST", body: { accept_iccid: true } },
+      request: {
+        method: "POST",
+        body: { accept_iccid: true, expected_iccid: "89254021234567890123" },
+      },
     },
     { path: `/staff/devices/${tracker.imei}`, request: {} },
     {
@@ -1057,7 +1116,8 @@ test("office tracker actions send only validated bodies to the landed device rou
   assert.throws(() => office.deviceCommands.addToStock({ ...stock, imei: "35209308963451" }));
   assert.throws(() => office.deviceCommands.addToStock({ ...stock, model: "" }));
   assert.throws(() => office.deviceCommands.markCommissioned("../../me"));
-  assert.throws(() => office.deviceCommands.clearQuarantine(tracker.imei, "yes"));
+  assert.throws(() => office.deviceCommands.clearQuarantine(tracker.imei, "yes", null));
+  assert.throws(() => office.deviceCommands.clearQuarantine(tracker.imei, true, "8925"));
   assert.throws(() => office.devices.get("352093089634510/commands"));
   assert.throws(() => office.identity.stepUp("totp", "12345"));
   assert.equal(calls.length, 5);
@@ -1082,4 +1142,106 @@ test("office tracker actions send only validated bodies to the landed device rou
     contracts.validateMutationBody(clear, { accept_iccid: true, imei: tracker.imei }),
   );
   assert.throws(() => contracts.validateMutationBody(clear, {}));
+});
+test("the audit gateway pages by before, filters by action, and refuses a bad filter before transport", async () => {
+  const calls = [];
+  const office = createOfficeServices({
+    async request(path, decoder, options) {
+      calls.push({ path, options });
+
+      return decoder.parse({ items: fixtures.data.audit.slice(0, 1), before: 103 });
+    },
+  });
+  const page = await office.audit.list({ q: " Cash handin. ", cursor: "200", limit: 1 });
+  assert.deepEqual(calls, [
+    { path: "/staff/audit", options: { query: { limit: 1, before: "200", what: "cash_handin." } } },
+  ]);
+  assert.equal(page.next_cursor, "103");
+  await assert.rejects(
+    office.audit.list({ q: "<img src=x onerror=alert(1)>" }),
+    (error) => error.code === "audit_filter_invalid",
+  );
+  assert.equal(calls.length, 1);
+
+  const demo = createOfficeServices(createDemoTransport("office"));
+  const first = await demo.audit.list({ limit: 2 });
+  assert.deepEqual(
+    first.items.map((row) => row.id),
+    [103, 102],
+  );
+  assert.equal(first.next_cursor, "102");
+  const second = await demo.audit.list({ limit: 2, cursor: first.next_cursor });
+  assert.deepEqual(
+    second.items.map((row) => row.id),
+    [101],
+  );
+  assert.equal(second.next_cursor, null);
+  const filtered = await demo.audit.list({ q: "alert." });
+  assert.deepEqual(
+    filtered.items.map((row) => row.what),
+    ["alert.acknowledge"],
+  );
+});
+
+test("the phone change posts the trimmed number and a six-digit code, and refuses a bad code before transport", async () => {
+  const calls = [];
+  const profile = await createOwnerServices(createDemoTransport("owner")).identity.profile();
+  const owner = createOwnerServices({
+    async request(path, decoder, options) {
+      calls.push({ path, options });
+
+      return decoder.parse(path === "/me/phone" ? { status: "sent_if_available" } : profile);
+    },
+  });
+  assert.deepEqual(await owner.identity.phoneChange(" 0712 345678 "), {
+    status: "sent_if_available",
+  });
+  assert.deepEqual((await owner.identity.phoneVerify(" 123456 ")).user_id, profile.user_id);
+  assert.deepEqual(calls, [
+    { path: "/me/phone", options: { method: "POST", body: { phone: "0712 345678" } } },
+    { path: "/me/phone/verify", options: { method: "POST", body: { code: "123456" } } },
+  ]);
+  for (const bad of ["12345", "1234567", "12a456", "<b>1</b>"]) {
+    assert.throws(() => owner.identity.phoneVerify(bad));
+  }
+  assert.throws(() => owner.identity.phoneChange("0712"));
+  assert.equal(calls.length, 2);
+});
+
+test("an invitation is read from the link's fragment and accepted with a well-formed token only", async () => {
+  const { inviteTokenFrom } = await load("features/tenancy/src/index.ts");
+  const token = crypto.randomBytes(16).toString("base64url");
+  assert.equal(token.length, 22);
+  assert.equal(inviteTokenFrom(`#${token}`), token);
+  for (const hash of [
+    "",
+    "#",
+    `#${token}x`,
+    `#${token.slice(1)}`,
+    `#${token.slice(1)}=`,
+    "#<b>x</b>",
+  ]) {
+    assert.equal(inviteTokenFrom(hash), null);
+  }
+  const membership = {
+    tenant_id: "00000000-0000-4000-8000-000000000901",
+    role: "viewer",
+    vehicle_scope: null,
+  };
+  const calls = [];
+  const owner = createOwnerServices({
+    async request(path, decoder, options) {
+      calls.push({ path, options });
+
+      return decoder.parse(membership);
+    },
+  });
+  assert.deepEqual(await owner.members.acceptInvite(token), membership);
+  assert.deepEqual(calls, [
+    { path: "/invites/accept", options: { method: "POST", body: { token } } },
+  ]);
+  for (const bad of ["", ` ${token}`, `${token}/x`, "../invites", token.slice(2)]) {
+    assert.throws(() => owner.members.acceptInvite(bad));
+  }
+  assert.equal(calls.length, 1);
 });

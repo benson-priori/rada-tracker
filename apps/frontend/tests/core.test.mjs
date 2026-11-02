@@ -5,7 +5,7 @@ import { pathToFileURL } from "node:url";
 const load = (name) => import(pathToFileURL(`${process.env.RADA_CORE_BUILD}/${name}.mjs`).href);
 const { ApiClient, ApiError } = await load("client");
 const { SessionManager } = await load("session");
-const { accountKindLabel, formatMoney, operatingDay, parseMoney, paymentTargetLabel } =
+const { accountKindLabel, formatMoney, operatingDay, parseMoney, paymentTargetLabel, tripStatus } =
   await load("format");
 const { imageMime, MAX_IMAGE_BYTES } = await load("images");
 const {
@@ -18,6 +18,8 @@ const {
 } = await load("guards");
 const { tripCovering } = await load("tripCover");
 const { tripEnd } = await load("tripJourney");
+const { auditActionFilter, auditDetails } = await load("audit");
+const { reportEndDate } = await load("reports");
 const { contentSecurityPolicy, mapStyleOrigin, DEFAULT_MAP_STYLE_URL } = await load("csp");
 const { serverConfig } = await load("bffConfig");
 const json = (value, status = 200, headers = {}) =>
@@ -134,6 +136,50 @@ test("API errors preserve the nested code, support reference and retry hint", as
       error.requestId === "reference123" &&
       error.retryAfter === 30,
   );
+});
+test("a refused field keeps the rule the API named, and a malformed field entry is dropped", async () => {
+  const http = new ApiClient({
+    baseUrl,
+    fetchImpl: async () =>
+      json(
+        {
+          error: {
+            code: "invalid",
+            status: 400,
+            request_id: "reference123",
+            fields: [
+              { path: "body.text", type: "phone_shaped" },
+              { path: "body.version", type: "<script>" },
+              { path: "body text", type: "number" },
+              "body.text",
+            ],
+          },
+        },
+        400,
+      ),
+  });
+  await assert.rejects(
+    http.request("/staff/sms-wordings/identity.invite", identity, {
+      method: "PUT",
+      body: { text: "Rada", version: 1 },
+    }),
+    (error) =>
+      error instanceof ApiError &&
+      error.code === "invalid" &&
+      error.fields.length === 1 &&
+      error.fieldRule("body.text") === "phone_shaped" &&
+      error.fieldRule("body.version") === null,
+  );
+  assert.deepEqual(new ApiError(400, "invalid").fields, []);
+});
+test("a refused SMS wording write reads in plain words", () => {
+  assert.match(new ApiError(409, "stale_version").message, /changed this wording/);
+  assert.match(new ApiError(403, "guarded_writes_off").message, /security notice/);
+  assert.match(new ApiError(403, "staff_untrusted").message, /first 72 hours/);
+});
+test("a refused super admin change says which super to add or remove first", () => {
+  assert.match(new ApiError(409, "last_super").message, /last active super admin/);
+  assert.match(new ApiError(409, "super_admin_cap").message, /two active super admins/);
 });
 test("a refused payment assignment reads as what to do next, and an unconfirmed one never as a refusal", () => {
   assert.match(new ApiError(409, "payment_time_outside_trip").message, /Choose another trip/);
@@ -681,6 +727,13 @@ test("account kinds and payment targets read as words, never as raw enum values"
   assert.equal(paymentTargetLabel("till", null), "Not set");
   assert.equal(paymentTargetLabel(null, null), "Not set");
 });
+test("a trip's status reads as the owner's word, done as Completed and short as Partial", () => {
+  assert.deepEqual(tripStatus("done"), { label: "Completed", tone: "positive" });
+  assert.deepEqual(tripStatus("short"), { label: "Partial", tone: "warning" });
+  assert.deepEqual(tripStatus("live"), { label: "Live", tone: "positive" });
+  assert.deepEqual(tripStatus("stale_close"), { label: "stale_close", tone: "neutral" });
+  assert.deepEqual(tripStatus("constructor"), { label: "constructor", tone: "neutral" });
+});
 test("image evidence rejects disguised content and oversized files", () => {
   assert.equal(imageMime(new Uint8Array([255, 216, 255, 0])), "image/jpeg");
   assert.equal(imageMime(new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])), "image/png");
@@ -1045,4 +1098,37 @@ test("the content security policy adds only the map origin and same-origin worke
   );
   assert.equal(dev["connect-src"], "connect-src 'self' http://127.0.0.1:8080 ws:");
   assert.equal(dev["upgrade-insecure-requests"], undefined);
+});
+test("audit details are one plain-text line that keeps markup as text and clips long values", () => {
+  const markup = '<img src=x onerror="alert(1)">';
+  assert.equal(
+    auditDetails({ note: markup, previous_role: null, count: 3 }),
+    `note: ${markup}; previous role: none; count: 3`,
+  );
+  assert.equal(auditDetails({ note: "a".repeat(500) }), `note: ${"a".repeat(119)}…`);
+  const many = auditDetails(
+    Object.fromEntries(Array.from({ length: 10 }, (_, index) => [`k${index}`, "b".repeat(100)])),
+  );
+  assert.equal(many.length, 400);
+  assert.ok(many.endsWith("…"));
+  assert.equal(auditDetails({}), "No details");
+  assert.equal(auditActionFilter(" Cash handin. "), "cash_handin.");
+  assert.equal(auditActionFilter(markup), null);
+});
+test("a report ends on a real day no later than today's operating day", () => {
+  const today = operatingDay(new Date("2026-11-02T23:30:00Z"));
+  assert.equal(today, "2026-11-02");
+  assert.equal(reportEndDate("2026-11-02", today), "2026-11-02");
+  assert.equal(reportEndDate("2026-10-31", today), "2026-10-31");
+  assert.equal(reportEndDate("2026-11-03", today), null);
+  assert.equal(reportEndDate("2026-02-30", today), null);
+  assert.equal(reportEndDate("2026-1-5", today), null);
+  assert.equal(reportEndDate("", today), null);
+  assert.equal(reportEndDate("<img src=x>", today), null);
+  assert.equal(
+    reportEndDate("2026-11-02", operatingDay(new Date("2026-11-01T23:59:00Z"))),
+    null,
+    "at 02:59 Nairobi on the 2nd the operating day is still the 1st",
+  );
+  assert.match(new ApiError(400, "range_invalid").message, /1 to 31 days/);
 });

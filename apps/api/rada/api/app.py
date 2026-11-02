@@ -4,15 +4,32 @@ database."""
 
 from functools import partial
 
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
 
-from rada.adapters import breach, sms, totp
+from rada.adapters import breach, payments as payment_sources, sms, totp
 from rada.adapters.clock import SystemClock
-from rada.adapters.sms import PgCostMeter
+from rada.adapters.closing import Closer
+from rada.adapters.sms import PgCostMeter, SmsGateway
 from rada.adapters.sms.wording import SmsWordings
 from rada.adapters.sms.wording_admin import SmsWordingAdmin
 from rada.alerts.store import AlertsStore
-from rada.api.routers import alerts, devices, fleet, live, payments, reports, sms_wordings, staff, team, trips, zones
+from rada.api.routers import (
+    alerts,
+    devices,
+    engine_thresholds,
+    fleet,
+    install,
+    live,
+    payment_webhooks,
+    payments,
+    reports,
+    sms_wordings,
+    staff,
+    staff_install,
+    team,
+    trips,
+    zones,
+)
 from rada.api.security.app import install_security
 from rada.api.services import Services
 from rada.core.db import Db
@@ -25,6 +42,10 @@ from rada.identity.pg_store import PgIdentityStore, PgInviteStore
 from rada.identity.ports import Clock, SmsSender
 from rada.identity.service import Identity
 from rada.identity.users import IdentityUsers
+from rada.install.field import FieldChecks
+from rada.install.store import InstallStore
+from rada.payments.inbox import PaymentsInbox
+from rada.payments.intake import PaymentIntake
 from rada.payments.store import PaymentsStore
 from rada.reports.export import TripsExport
 from rada.reports.store import ReportsStore
@@ -42,11 +63,18 @@ def create_app(
 ) -> FastAPI:
     """`db` is the `rada_api` pool. Sign-in codes and invites send through separate metered gateways, OTP's and
     notices', so invites can never spend the reserve that keeps sign-in working. `clock`, `otp_sms` and `notice_sms`
-    replace the configured ones in tests only."""
+    replace the configured ones in tests only, and stay their caller's to close. The gateways built here are on
+    `app.state.closers`, which the process closes when it stops."""
     clock = clock or SystemClock()
     meter = PgCostMeter(db, clock)
-    otp_sms = otp_sms or sms.select(s, meter=meter, purpose="otp", clock=clock)
-    notice_sms = notice_sms or sms.select(s, meter=meter, purpose="notice", clock=clock)
+    closers: list[Closer] = []
+
+    def closed_at_stop(gateway: SmsGateway) -> SmsGateway:
+        closers.append(gateway.aclose)
+        return gateway
+
+    otp_sms = otp_sms or closed_at_stop(sms.select(s, meter=meter, purpose="otp", clock=clock))
+    notice_sms = notice_sms or closed_at_stop(sms.select(s, meter=meter, purpose="notice", clock=clock))
     store = PgIdentityStore(db)
     wordings = SmsWordings(db)
     identity = Identity(
@@ -60,10 +88,12 @@ def create_app(
     )
 
     app = FastAPI(title="Rada", docs_url=None, redoc_url=None, openapi_url=None)
+    app.state.closers = closers
 
     install_security(app, settings=s, identity=identity, clock=clock)
 
     report_store = ReportsStore(db)
+    install_store = InstallStore(db)
     app.state.services = Services(
         users=IdentityUsers(db),
         tenancy=TenancyStore(db),
@@ -79,10 +109,13 @@ def create_app(
         sms_wordings=SmsWordingAdmin(db),
         clock=clock,
         audit=AuditLog(db),
+        install=install_store,
+        field_checks=FieldChecks(install_store),
     )
 
     app.include_router(staff.router)
     app.include_router(sms_wordings.router)
+    app.include_router(engine_thresholds.router)
     app.include_router(team.router)
     app.include_router(reports.router)
     app.include_router(fleet.router)
@@ -92,5 +125,19 @@ def create_app(
     app.include_router(live.router)
     app.include_router(trips.router)
     app.include_router(payments.router)
+    app.include_router(install.router)
+    app.include_router(staff_install.router)
+    if "daraja" in s.payment_sources:
+        app.include_router(_daraja_webhooks(s, db, clock, closers))
 
     return app
+
+
+def _daraja_webhooks(s: Settings, db: Db, clock: Clock, closers: list[Closer]) -> APIRouter:
+    """Safaricom's callbacks. The source is built unwrapped: the routes never call out, and its client closes
+    at stop."""
+    source = payment_sources.registry.build("daraja", s)
+    closers.append(source.aclose)
+    inbox = PaymentsInbox(db)
+    intake = PaymentIntake(inbox, {"daraja_c2b": source, "daraja_billing": source})
+    return payment_webhooks.router(source, inbox, intake, payment_webhooks.WebhookSecrets.from_settings(s), clock)

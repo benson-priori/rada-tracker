@@ -4,9 +4,12 @@ rate limited by address, every signed-in route names its permission unless it ac
 and every mutation is classified for step-up. A new route fails here until its line is added and security has read
 it."""
 
+import secrets
+
 from fastapi import FastAPI
 from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute, iter_route_contexts
+from pydantic import SecretStr
 
 from rada.api.app import create_app
 from rada.identity.testing import FakeSms
@@ -79,6 +82,18 @@ STEP_UP = {
     ("PUT", "/payments/vehicles/{vehicle_id}/cash-handin"): "never",
     ("PUT", "/staff/sms-wordings/{key}"): "required",
     ("POST", "/staff/sms-wordings/{key}/revert"): "required",
+    ("PATCH", "/staff/engine-thresholds"): "required",
+    ("POST", "/jobs/{job_id}/scan"): "never",
+    ("POST", "/jobs/{job_id}/identify"): "never",
+    ("POST", "/jobs/{job_id}/checks/{kind}/begin"): "never",
+    ("POST", "/jobs/{job_id}/checks/{kind}"): "never",
+    ("POST", "/payments/c2b/{shortcode}/{secret}"): "never",
+    ("POST", "/payments/c2b/{shortcode}/{secret}/validate"): "never",
+    ("POST", "/payments/billing/{shortcode}/{secret}"): "never",
+    ("POST", "/payments/billing/{shortcode}/{secret}/validate"): "never",
+    ("POST", "/payments/status/result/{secret}"): "never",
+    ("POST", "/payments/status/timeout/{secret}"): "never",
+    ("POST", "/payments/pull/{secret}"): "never",
 }
 """`required` is the `requires_step_up` dependency; `by_kind` is decided in the route from the body and proved in
 `tests/api`; `never` has neither."""
@@ -96,7 +111,13 @@ def calls(dependant: Dependant) -> set[str]:
 
 
 def production_app() -> FastAPI:
-    app = create_app(settings_for_tests(), object(), otp_sms=FakeSms(), notice_sms=FakeSms())
+    daraja = {
+        "payment_sources": ["daraja"],
+        "daraja_consumer_key": SecretStr(secrets.token_hex(16)),
+        "daraja_consumer_secret": SecretStr(secrets.token_hex(16)),
+    }
+    s = settings_for_tests().model_copy(update=daraja)
+    app = create_app(s, object(), otp_sms=FakeSms(), notice_sms=FakeSms())
     app.include_router(router(Health("api")))
     return app
 
@@ -128,6 +149,17 @@ def test_every_route_proves_its_caller_unless_it_is_a_reviewed_public_entry():
 def test_every_route_but_the_probes_is_rate_limited_by_address():
     unlimited = {r for r, names in ROUTES.items() if not any(n.startswith("rate_limited_") for n in names)}
     assert unlimited == PROBES, f"unlimited routes other than the probes: {sorted(unlimited - PROBES)}"
+
+
+def test_a_provider_callback_is_limited_only_by_the_webhook_class():
+    callbacks = {r: names for r, names in ROUTES.items() if any(n.startswith("webhook_guard_") for n in names)}
+    assert len(callbacks) >= 7, f"the Daraja callbacks are not mounted, so this proves nothing: {sorted(callbacks)}"
+    wrong = {
+        r
+        for r, names in callbacks.items()
+        if {n for n in names if n.startswith("rate_limited_")} != {"rate_limited_webhook"}
+    }
+    assert wrong == set(), f"a callback under another class answers a provider's burst with 429: {sorted(wrong)}"
 
 
 def test_every_signed_in_route_names_its_permission_unless_it_acts_on_the_callers_own_data():

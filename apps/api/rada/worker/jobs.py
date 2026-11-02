@@ -13,7 +13,7 @@ from rada.adapters.clock.port import Clock
 from rada.adapters.geocoder.pg_store import PgPlaceStore
 from rada.adapters.payments import StatementSource
 from rada.alerts.jobs import AlertsJobs
-from rada.alerts.models import Pruned, Sweep
+from rada.alerts.models import Pruned, Sweep, TrackerSilentRun
 from rada.billing.jobs import BillingJobs
 from rada.billing.models import IssueRun, ReceiptsRun, RemindersRun
 from rada.core.db import Db
@@ -26,7 +26,9 @@ from rada.identity.jobs import CountersPruned, IdentityJobs
 from rada.payments.intake import InboxSweeper
 from rada.payments.jobs import PaymentsJobs
 from rada.trips.engine_store import EngineStore
+from rada.trips.engines import EngineChoice
 from rada.trips.models import Refreshed
+from rada.trips.rerun import PgRerun, RerunJob
 from rada.worker.metrics import WorkerMetrics, replace
 from rada.worker.pull import StatementPull
 from rada.worker.scheduler import Job
@@ -37,6 +39,9 @@ log = logging.getLogger("rada.worker.jobs")
 DAILY_JITTER_S = 60.0
 SWEEP_PAGE = 5000
 """`alerts.job_notifications_sweep` handles at most this many rows of each case per call."""
+SILENT_PAGE = 500
+"""The `tracker_silent` alerts `alerts.job_tracker_silent` raises at most per call. Each fans out to the tenant's alert
+managers in the same transaction, so the page stays under the database's cap of 1000."""
 PRUNE_PAGE = 10_000
 """The rows a daily batch job writes at most per call: the deletes of `core.job_prune_events`,
 `alerts.job_prune` and `identity.job_prune_rate_limits` (of each kind), `telemetry.job_prune_device_events`,
@@ -108,6 +113,7 @@ class Services:
     billing: BillingJobs
     statements: StatementSource
     identity: IdentityJobs
+    engines: EngineChoice | None = None
 
 
 def every(seconds: float) -> dict[str, object]:
@@ -122,6 +128,8 @@ def scheduled(s: Settings, svc: Services, db: Db, metrics: WorkerMetrics, clock:
     grace = timedelta(seconds=s.worker_payment_alert_grace_seconds)
     lookback = timedelta(seconds=s.worker_payment_alert_lookback_seconds)
     pull = StatementPull(svc.billing, svc.statements, clock, BILLING_PAGE)
+    settle = timedelta(seconds=s.worker_rerun_settle_seconds)
+    rerun = RerunJob(PgRerun(db), limit=s.worker_rerun_batch, settle=settle, engines=svc.engines)
 
     async def process_inbox(stop: asyncio.Event) -> object:
         return await svc.payments.process_inbox(limit=s.worker_inbox_batch)
@@ -135,6 +143,13 @@ def scheduled(s: Settings, svc: Services, db: Db, metrics: WorkerMetrics, clock:
     async def payment_alerts(stop: asyncio.Event) -> object:
         return await svc.alerts.trip_payment_alerts(
             grace=grace, lookback=lookback, low_ratio=s.worker_payment_alert_low_ratio
+        )
+
+    async def tracker_silent(stop: asyncio.Event) -> object:
+        return await svc.alerts.tracker_silent(
+            silent_for=timedelta(minutes=s.worker_tracker_silent_minutes),
+            parked_for=timedelta(minutes=s.worker_tracker_parked_minutes),
+            limit=SILENT_PAGE,
         )
 
     async def notifications_sweep(stop: asyncio.Event) -> object:
@@ -215,6 +230,12 @@ def scheduled(s: Settings, svc: Services, db: Db, metrics: WorkerMetrics, clock:
         Job("payments.job_invariants", invariants, **every(s.worker_invariants_interval_seconds)),
         Job("alerts.job_trip_payment_alerts", payment_alerts, **every(s.worker_payment_alerts_interval_seconds)),
         Job(
+            "alerts.job_tracker_silent",
+            tracker_silent,
+            repeat_while=silent_full,
+            **every(s.worker_tracker_silent_interval_seconds),
+        ),
+        Job(
             "alerts.job_notifications_sweep",
             notifications_sweep,
             repeat_while=sweep_full,
@@ -226,6 +247,12 @@ def scheduled(s: Settings, svc: Services, db: Db, metrics: WorkerMetrics, clock:
             **every(s.worker_sms_reservations_interval_seconds),
         ),
         Job("trips.job_close_stale_trips", close_stale_trips, **every(s.worker_stale_trips_interval_seconds)),
+        Job(
+            "trips.rerun_late_records",
+            rerun.run_once,
+            repeat_while=lambda run: run.more,
+            **every(s.worker_rerun_interval_seconds),
+        ),
         Job("core.outbox_backlog", outbox_backlog, **every(s.worker_backlog_interval_seconds)),
         Job(
             "billing.job_issue_invoices",
@@ -269,6 +296,11 @@ def scheduled(s: Settings, svc: Services, db: Db, metrics: WorkerMetrics, clock:
 
 def sweep_full(run: Sweep) -> bool:
     return SWEEP_PAGE in (run.requeued, run.unknown, run.expired)
+
+
+def silent_full(run: TrackerSilentRun) -> bool:
+    """A full page means more silences may be waiting, even when an overlapping run raised some of them first."""
+    return run.considered >= SILENT_PAGE
 
 
 def pruned_full(run: Pruned) -> bool:

@@ -1,5 +1,6 @@
 "use client";
 
+import { auditActionLabel, auditActorLabel, auditDetails, auditTenantLabel } from "@rada/audit";
 import type { FleetOut, ListParams, Me, TrackerOut, UserOut } from "@rada/contracts";
 import { accountKindLabel, formatDate, formatMoney, formatTime } from "@rada/format";
 import {
@@ -301,6 +302,7 @@ export function Devices({ services, actor }: { services: OfficeServices; actor: 
         <Records
           title="Tracker inventory"
           searchMaxLength={15}
+          searchPlaceholder="IMEI prefix…"
           load={load}
           revision={revision}
           rowKey={(row) => row.imei}
@@ -557,33 +559,19 @@ export function Audit({ services }: { services: OfficeServices }) {
       <Records
         title="Audit log"
         load={load}
-        rowKey={(row) => row.id}
+        rowKey={(row) => String(row.id)}
+        searchMaxLength={64}
+        searchPlaceholder="Action, like device."
         columns={[
           {
             key: "at",
             label: "When",
             cell: (row) => `${formatDate(row.at)} · ${formatTime(row.at)}`,
           },
-          {
-            key: "actor",
-            label: "Who",
-            cell: (row) => row.actor_label,
-          },
-          {
-            key: "action",
-            label: "Action",
-            cell: (row) => row.action.replaceAll("_", " "),
-          },
-          {
-            key: "subject",
-            label: "Subject",
-            cell: (row) => row.subject,
-          },
-          {
-            key: "reference",
-            label: "Reference",
-            cell: (row) => row.request_id ?? "—",
-          },
+          { key: "actor", label: "Who", cell: (row) => auditActorLabel(row.actor) },
+          { key: "action", label: "Action", cell: (row) => auditActionLabel(row.what) },
+          { key: "tenant", label: "Fleet", cell: (row) => auditTenantLabel(row.tenant) },
+          { key: "details", label: "Details", cell: (row) => auditDetails(row.meta) },
         ]}
       />
     </>

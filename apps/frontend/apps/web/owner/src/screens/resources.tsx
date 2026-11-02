@@ -15,6 +15,7 @@ import {
   formatTime,
   operatingDay,
   paymentTargetLabel,
+  tripStatus,
 } from "@rada/format";
 import { tripEnd } from "@rada/trips";
 import { Button, PageTitle, Panel, Spinner, StatusPill } from "@rada/ui-web";
@@ -243,7 +244,7 @@ export function TripsScreen({ services }: { services: OwnerServices }) {
           {
             key: "status",
             label: "Status",
-            cell: (row) => <StatusPill status={row.status} />,
+            cell: (row) => <TripStatus status={row.status} />,
           },
         ]}
       />
@@ -283,13 +284,19 @@ function TripDetails({
   );
 }
 
+function TripStatus({ status }: { status: string }) {
+  const { label, tone } = tripStatus(status);
+
+  return <StatusPill status={label} tone={tone} />;
+}
+
 function TripFacts({ trip }: { trip: TripOut }) {
   return (
     <dl className="detail-list">
       <div>
         <dt>Status</dt>
         <dd>
-          <StatusPill status={trip.status} />
+          <TripStatus status={trip.status} />
         </dd>
       </div>
       <div>

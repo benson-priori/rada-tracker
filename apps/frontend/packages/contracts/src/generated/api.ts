@@ -45,7 +45,7 @@ export const AuditEntryOutSchema = z.object({
   actor: z.guid().nullable(),
   at: z.iso.datetime({ offset: true }),
   id: z.int(),
-  meta: z.object({}),
+  meta: z.record(z.string(), z.unknown()),
   tenant: z.guid().nullable(),
   what: z.string(),
 });
@@ -75,6 +75,35 @@ export const CashHandinOutSchema = z.object({
   version: z.int(),
 });
 export type CashHandinOut = z.infer<typeof CashHandinOutSchema>;
+
+export const CheckBeginInSchema = z.strictObject({
+  restart: z.boolean().optional(),
+});
+export type CheckBeginIn = z.infer<typeof CheckBeginInSchema>;
+
+export const PhoneFixInSchema = z.strictObject({
+  accuracy_m: z.number().max(100000),
+  lat: z.number().min(-90).max(90),
+  lon: z.number().min(-180).max(180),
+});
+export type PhoneFixIn = z.infer<typeof PhoneFixInSchema>;
+
+export const CheckInSchema = z.strictObject({
+  phone: PhoneFixInSchema.nullable().optional(),
+  result: z.enum(["pass", "fail"]).nullable().optional(),
+});
+export type CheckIn = z.infer<typeof CheckInSchema>;
+
+export const CheckRunOutSchema = z.object({
+  ends_at: z.iso.datetime({ offset: true }).nullable(),
+  kind: z.enum(["power", "ignition", "gps", "sim", "tamper", "mounting"]),
+  reason: z.string(),
+  recorded: z.boolean(),
+  result: z.enum(["pass", "fail", "pending"]),
+  started_at: z.iso.datetime({ offset: true }).nullable(),
+  value: z.record(z.string(), z.unknown()),
+});
+export type CheckRunOut = z.infer<typeof CheckRunOutSchema>;
 
 export const CommandOutSchema = z.object({
   answered_at: z.iso.datetime({ offset: true }).nullable(),
@@ -107,6 +136,29 @@ export const DeviceRegisterInSchema = z.strictObject({
 });
 export type DeviceRegisterIn = z.infer<typeof DeviceRegisterInSchema>;
 
+export const DeviceStatusOutSchema = z.object({
+  at: z.iso.datetime({ offset: true }),
+  attested_at: z.iso.datetime({ offset: true }).nullable(),
+  attested_iccid: z.string().nullable(),
+  gps_started_at: z.iso.datetime({ offset: true }).nullable(),
+  ignition: z.int().nullable(),
+  ignition_started_at: z.iso.datetime({ offset: true }).nullable(),
+  imei: z.string(),
+  last_seen: z.iso.datetime({ offset: true }).nullable(),
+  lat: z.number().nullable(),
+  lon: z.number().nullable(),
+  online: z.boolean(),
+  power_started_at: z.iso.datetime({ offset: true }).nullable(),
+  quarantined: z.boolean(),
+  received_at: z.iso.datetime({ offset: true }).nullable(),
+  sats: z.int().nullable(),
+  sim_iccid: z.string().nullable(),
+  sim_started_at: z.iso.datetime({ offset: true }).nullable(),
+  time: z.iso.datetime({ offset: true }).nullable(),
+  voltage_mv: z.int().nullable(),
+});
+export type DeviceStatusOut = z.infer<typeof DeviceStatusOutSchema>;
+
 export const FieldErrorSchema = z.object({
   path: z.string(),
   type: z.string(),
@@ -125,6 +177,17 @@ export const ErrorEnvelopeSchema = z.object({
   error: ErrorBodySchema,
 });
 export type ErrorEnvelope = z.infer<typeof ErrorEnvelopeSchema>;
+
+export const FixOutSchema = z.object({
+  ignition: z.int().nullable(),
+  lat: z.number(),
+  lon: z.number(),
+  received_at: z.iso.datetime({ offset: true }).nullable(),
+  sats: z.int(),
+  time: z.iso.datetime({ offset: true }),
+  voltage_mv: z.int().nullable(),
+});
+export type FixOut = z.infer<typeof FixOutSchema>;
 
 export const FleetCreateInSchema = z.strictObject({
   kind: z.enum(["sacco", "group", "owner"]),
@@ -188,6 +251,20 @@ export const HesabuOutSchema = z.object({
 });
 export type HesabuOut = z.infer<typeof HesabuOutSchema>;
 
+export const IdentifyOutSchema = z.object({
+  command_id: z.int(),
+});
+export type IdentifyOut = z.infer<typeof IdentifyOutSchema>;
+
+export const IdentifyReplyOutSchema = z.object({
+  answered_at: z.iso.datetime({ offset: true }).nullable(),
+  created_at: z.iso.datetime({ offset: true }),
+  response: z.string().nullable(),
+  sent_at: z.iso.datetime({ offset: true }).nullable(),
+  status: z.string(),
+});
+export type IdentifyReplyOut = z.infer<typeof IdentifyReplyOutSchema>;
+
 export const InviteAcceptInSchema = z.strictObject({
   token: z.string().min(1).max(64),
 });
@@ -221,6 +298,44 @@ export const InvitesOutSchema = z.object({
   items: z.array(InviteOutSchema),
 });
 export type InvitesOut = z.infer<typeof InvitesOutSchema>;
+
+export const JobCheckOutSchema = z.object({
+  at: z.iso.datetime({ offset: true }),
+  id: z.guid(),
+  kind: z.string(),
+  result: z.string(),
+  value: z.record(z.string(), z.unknown()).nullable(),
+});
+export type JobCheckOut = z.infer<typeof JobCheckOutSchema>;
+
+export const JobChecksOutSchema = z.object({
+  items: z.array(JobCheckOutSchema),
+});
+export type JobChecksOut = z.infer<typeof JobChecksOutSchema>;
+
+export const JobOutSchema = z.object({
+  activated_at: z.iso.datetime({ offset: true }).nullable(),
+  created_at: z.iso.datetime({ offset: true }),
+  id: z.guid(),
+  imei: z.string().nullable(),
+  plate: z.string(),
+  return_reason: z.string().nullable(),
+  returned_at: z.iso.datetime({ offset: true }).nullable(),
+  scheduled_for: z.iso.datetime({ offset: true }),
+  started_at: z.iso.datetime({ offset: true }).nullable(),
+  status: z.string(),
+});
+export type JobOut = z.infer<typeof JobOutSchema>;
+
+export const JobPositionsOutSchema = z.object({
+  items: z.array(FixOutSchema).max(500),
+});
+export type JobPositionsOut = z.infer<typeof JobPositionsOutSchema>;
+
+export const JobsOutSchema = z.object({
+  items: z.array(JobOutSchema).max(500),
+});
+export type JobsOut = z.infer<typeof JobsOutSchema>;
 
 export const LiveTripOutSchema = z.object({
   distance_m: z.int().nullable(),
@@ -361,7 +476,6 @@ export type PinLockoutIn = z.infer<typeof PinLockoutInSchema>;
 export const PositionOutSchema = z.object({
   angle: z.int().nullable(),
   ignition: z.boolean().nullable(),
-  imei: z.string().nullable(),
   lat: z.number().nullable(),
   lon: z.number().nullable(),
   moving: z.boolean(),
@@ -397,6 +511,7 @@ export type ProfileOut = z.infer<typeof ProfileOutSchema>;
 
 export const QuarantineClearInSchema = z.strictObject({
   accept_iccid: z.boolean(),
+  expected_iccid: z.string().max(2000).regex(new RegExp("^[0-9]{18,22}$")).nullable().optional(),
 });
 export type QuarantineClearIn = z.infer<typeof QuarantineClearInSchema>;
 
@@ -423,6 +538,11 @@ export const RevertInSchema = z.strictObject({
   version: z.int().min(1).max(2147483647),
 });
 export type RevertIn = z.infer<typeof RevertInSchema>;
+
+export const ScanInSchema = z.strictObject({
+  imei: z.string().max(2000).regex(new RegExp("^[0-9]{15}$")),
+});
+export type ScanIn = z.infer<typeof ScanInSchema>;
 
 export const SessionOutSchema = z.object({
   created_at: z.iso.datetime({ offset: true }),
@@ -491,6 +611,50 @@ export const SupportGrantOutSchema = z.object({
   until: z.iso.datetime({ offset: true }),
 });
 export type SupportGrantOut = z.infer<typeof SupportGrantOutSchema>;
+
+export const ThresholdsOutSchema = z.object({
+  checkpoint_radius_m: z.int(),
+  checkpoint_ratio_completed: z.number(),
+  confirm_travel_m: z.number(),
+  created_at: z.iso.datetime({ offset: true }),
+  created_by: z.guid().nullable(),
+  duration_high_factor: z.number(),
+  duration_low_factor: z.number(),
+  first_checkpoint_window_s: z.int(),
+  jump_kmh: z.number(),
+  jump_min_m: z.number(),
+  km_range_fraction: z.number(),
+  max_gap_s: z.int(),
+  max_hdop: z.number().nullable(),
+  min_sats: z.int(),
+  note: z.string().nullable(),
+  stop_min_s: z.int(),
+  stopped_below_kmh: z.int(),
+  timeout_factor: z.number(),
+  timeout_fallback_s: z.int(),
+  version: z.int(),
+  zone_debounce_pings: z.int(),
+});
+export type ThresholdsOut = z.infer<typeof ThresholdsOutSchema>;
+
+export const ThresholdsHistoryOutSchema = z.object({
+  items: z.array(ThresholdsOutSchema).max(100),
+  next_before: z.int().nullable(),
+});
+export type ThresholdsHistoryOut = z.infer<typeof ThresholdsHistoryOutSchema>;
+
+export const ThresholdsInSchema = z.strictObject({
+  changes: z.record(z.string(), z.union([z.int(), z.number()]).nullable()),
+  expected_version: z.int().min(1).max(2147483647),
+  note: z.string().min(1).max(500).nullable().optional(),
+});
+export type ThresholdsIn = z.infer<typeof ThresholdsInSchema>;
+
+export const ThresholdsSetOutSchema = z.object({
+  changed: z.boolean(),
+  version: z.int(),
+});
+export type ThresholdsSetOut = z.infer<typeof ThresholdsSetOutSchema>;
 
 export const TokenPairOutSchema = z.object({
   access_token: z.string(),
@@ -657,6 +821,13 @@ export const VehiclesOutSchema = z.object({
 });
 export type VehiclesOut = z.infer<typeof VehiclesOutSchema>;
 
+export const WindowOutSchema = z.object({
+  ends_at: z.iso.datetime({ offset: true }),
+  kind: z.enum(["power", "ignition", "gps", "sim"]),
+  started_at: z.iso.datetime({ offset: true }),
+});
+export type WindowOut = z.infer<typeof WindowOutSchema>;
+
 export const WordingVersionOutSchema = z.object({
   text: z.string(),
   updated_at: z.iso.datetime({ offset: true }),
@@ -762,6 +933,15 @@ export const apiQueries = {
     with_device: z.stringbool().optional(),
     limit: z.coerce.number().int().min(1).max(1000).optional(),
   }),
+  jobs_list_jobs_get: z.strictObject({
+    status: z.enum(["scheduled", "checks_running", "live", "returned", "cancelled"]).optional(),
+    from: z.iso.datetime({ offset: true }).optional(),
+    to: z.iso.datetime({ offset: true }).optional(),
+    limit: z.coerce.number().int().min(1).max(500).optional(),
+  }),
+  positions_jobs__job_id__positions_get: z.strictObject({
+    since: z.iso.datetime({ offset: true }).optional(),
+  }),
   hesabu_payments_hesabu_get: z.strictObject({
     day: z.iso.date().optional(),
   }),
@@ -806,10 +986,21 @@ export const apiQueries = {
   commands_list_staff_devices__imei__commands_get: z.strictObject({
     limit: z.coerce.number().int().min(1).max(500).optional(),
   }),
+  thresholds_list_staff_engine_thresholds_get: z.strictObject({
+    before: z.coerce.number().int().min(1).max(2147483647).optional(),
+    limit: z.coerce.number().int().min(1).max(100).optional(),
+  }),
   fleets_list_staff_fleets_get: z.strictObject({
     kind: z.enum(["sacco", "group", "owner"]).optional(),
     status: z.enum(["active", "suspended", "closed"]).optional(),
     q: z.string().min(1).max(120).optional(),
+    limit: z.coerce.number().int().min(1).max(500).optional(),
+  }),
+  staff_jobs_list_staff_jobs_get: z.strictObject({
+    status: z.enum(["scheduled", "checks_running", "live", "returned", "cancelled"]).optional(),
+    technician_id: z.guid().optional(),
+    from: z.iso.datetime({ offset: true }).optional(),
+    to: z.iso.datetime({ offset: true }).optional(),
     limit: z.coerce.number().int().min(1).max(500).optional(),
   }),
   wording_history_staff_sms_wordings__key__history_get: z.strictObject({
@@ -1190,6 +1381,164 @@ export const apiRoutes = [
     "body": "InviteAcceptIn",
     "responses": {
       "200": "MembershipOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "jobs_list_jobs_get",
+    "method": "GET",
+    "path": "/jobs",
+    "pathParams": [],
+    "query": [
+      "status",
+      "from",
+      "to",
+      "limit"
+    ],
+    "body": null,
+    "responses": {
+      "200": "JobsOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "job_get_jobs__job_id__get",
+    "method": "GET",
+    "path": "/jobs/{job_id}",
+    "pathParams": [
+      "job_id"
+    ],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": "JobOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "checks_list_jobs__job_id__checks_get",
+    "method": "GET",
+    "path": "/jobs/{job_id}/checks",
+    "pathParams": [
+      "job_id"
+    ],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": "JobChecksOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "check_run_jobs__job_id__checks__kind__post",
+    "method": "POST",
+    "path": "/jobs/{job_id}/checks/{kind}",
+    "pathParams": [
+      "job_id",
+      "kind"
+    ],
+    "query": [],
+    "body": "CheckIn",
+    "responses": {
+      "200": "CheckRunOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "check_begin_jobs__job_id__checks__kind__begin_post",
+    "method": "POST",
+    "path": "/jobs/{job_id}/checks/{kind}/begin",
+    "pathParams": [
+      "job_id",
+      "kind"
+    ],
+    "query": [],
+    "body": "CheckBeginIn",
+    "responses": {
+      "200": "WindowOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "device_status_jobs__job_id__device_status_get",
+    "method": "GET",
+    "path": "/jobs/{job_id}/device-status",
+    "pathParams": [
+      "job_id"
+    ],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": "DeviceStatusOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "job_identify_jobs__job_id__identify_post",
+    "method": "POST",
+    "path": "/jobs/{job_id}/identify",
+    "pathParams": [
+      "job_id"
+    ],
+    "query": [],
+    "body": null,
+    "responses": {
+      "202": "IdentifyOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "identify_get_jobs__job_id__identify__command_id__get",
+    "method": "GET",
+    "path": "/jobs/{job_id}/identify/{command_id}",
+    "pathParams": [
+      "job_id",
+      "command_id"
+    ],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": "IdentifyReplyOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "positions_jobs__job_id__positions_get",
+    "method": "GET",
+    "path": "/jobs/{job_id}/positions",
+    "pathParams": [
+      "job_id"
+    ],
+    "query": [
+      "since"
+    ],
+    "body": null,
+    "responses": {
+      "200": "JobPositionsOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "job_scan_jobs__job_id__scan_post",
+    "method": "POST",
+    "path": "/jobs/{job_id}/scan",
+    "pathParams": [
+      "job_id"
+    ],
+    "query": [],
+    "body": "ScanIn",
+    "responses": {
+      "200": "JobOut",
       "400": "ErrorEnvelope",
       "default": "ErrorEnvelope"
     }
@@ -1592,6 +1941,35 @@ export const apiRoutes = [
     }
   },
   {
+    "operationId": "thresholds_list_staff_engine_thresholds_get",
+    "method": "GET",
+    "path": "/staff/engine-thresholds",
+    "pathParams": [],
+    "query": [
+      "before",
+      "limit"
+    ],
+    "body": null,
+    "responses": {
+      "200": "ThresholdsHistoryOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "thresholds_set_staff_engine_thresholds_patch",
+    "method": "PATCH",
+    "path": "/staff/engine-thresholds",
+    "pathParams": [],
+    "query": [],
+    "body": "ThresholdsIn",
+    "responses": {
+      "200": "ThresholdsSetOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
     "operationId": "fleets_list_staff_fleets_get",
     "method": "GET",
     "path": "/staff/fleets",
@@ -1648,6 +2026,25 @@ export const apiRoutes = [
     "body": "FleetStatusIn",
     "responses": {
       "204": null,
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "staff_jobs_list_staff_jobs_get",
+    "method": "GET",
+    "path": "/staff/jobs",
+    "pathParams": [],
+    "query": [
+      "status",
+      "technician_id",
+      "from",
+      "to",
+      "limit"
+    ],
+    "body": null,
+    "responses": {
+      "200": "JobsOut",
       "400": "ErrorEnvelope",
       "default": "ErrorEnvelope"
     }

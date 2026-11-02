@@ -37,6 +37,7 @@ from rada.payments.inbox import PaymentsInbox
 from rada.payments.intake import InboxSweeper, PaymentIntake
 from rada.payments.jobs import PaymentsJobs
 from rada.trips.engine_store import EngineStore
+from rada.trips.engines import tuned
 from rada.trips.runner import OUTCOMES as ENGINE_OUTCOMES, EngineRun, TripRunner, ZoneLookup
 from rada.trips.telemetry import PositionReader
 from rada.trips.zones import ZoneSet
@@ -47,7 +48,7 @@ from rada.worker.metrics import OpsMetrics, WorkerMetrics
 from rada.worker.phone_notice import CONSUMER as PHONE_NOTICE, OldNumberNotice, held_back
 from rada.worker.places import CONSUMER as PLACES, NAME_TIMEOUT_S, PlaceLearner
 from rada.worker.scheduler import JobRunner
-from rada.worker.security_notice import CONSUMER as SECURITY_NOTICE, SecurityNotice
+from rada.worker.security_notice import CONSUMER as SECURITY_NOTICE, OUTCOMES as NOTICE_OUTCOMES, SecurityNotice
 from rada.worker.supervisor import Supervisor
 
 log = logging.getLogger("rada.worker.compose")
@@ -58,6 +59,8 @@ confirmation body on its own URL, so the Daraja adapter reads both (`docs/integr
 MARK_MARGIN_S = 10
 """What a lease keeps beyond the send deadline, for `begin_send` and the mark."""
 SENDER_OUTCOMES = (*get_args(Outcome), "skipped", "released", *(f"fault_{step}" for step in get_args(FaultStep)))
+NOTICE_LOOP = "security_notice"
+"""The `loop` label the security notice's `NOTICE_OUTCOMES` count under, one item per told-of alert."""
 
 
 def compose(
@@ -67,28 +70,41 @@ def compose(
     *,
     clock: Clock | None = None,
     gateway: SmsGateway | None = None,
+    security_gateway: SmsGateway | None = None,
     sources: Mapping[str, PaymentSource] | None = None,
     statements: StatementSource | None = None,
     geocoder: Geocoder | None = None,
     rng: random.Random | None = None,
 ) -> Supervisor:
-    """`db` is the `rada_worker` pool. The SMS gateway is composed with the durable meter for notices, so the
-    budget holds across restarts, and the geocoder with the durable place cache. The statement source makes one
-    attempt a page (`NO_RETRY`): a retry would not fit the Pull job's timeout, and the next run pulls the range
-    again. `gateway`, `sources`, `statements` and `geocoder` replace the configured adapters in tests only."""
+    """`db` is the `rada_worker` pool. Both SMS gateways are composed with the durable meter, so the budget holds
+    across restarts: notifications send as `notice`, and the warning to an old number and the security alerts as
+    `security`, which may use the notice share's reserve, so an owner-alert storm cannot hold a warning back. This is
+    the only place `security` is bound. The geocoder is composed with the durable place cache. The statement source
+    makes one attempt a page (`NO_RETRY`): a retry would not fit the Pull job's timeout, and the next run pulls the
+    range again. The supervisor closes the gateways composed here when it stops. `gateway`, `security_gateway`,
+    `sources`, `statements` and `geocoder` replace the configured adapters in tests only, and stay their caller's to
+    close."""
     check(s)
     clock = clock or SystemClock()
     rng = rng or random.Random()
     wm = WorkerMetrics(metrics)
-    gateway = gateway or sms.select(s, meter=PgCostMeter(db, clock), purpose="notice", clock=clock)
+    meter = PgCostMeter(db, clock)
+    closers = []
+    if gateway is None:
+        gateway = sms.select(s, meter=meter, purpose="notice", clock=clock)
+        closers.append(gateway.aclose)
+    if security_gateway is None:
+        security_gateway = sms.select(s, meter=meter, purpose="security", clock=clock)
+        closers.append(security_gateway.aclose)
     sources = payments.select(s, clock=clock) if sources is None else sources
     statements = statements or payments.select_statement_source(s, clock=clock, retry=NO_RETRY)
 
+    engine_store = EngineStore(db)
     svc = Services(
         payments=PaymentsJobs(db),
         sweeper=InboxSweeper(db, PaymentIntake(PaymentsInbox(db), inbox_sources(sources))),
         alerts=AlertsJobs(db),
-        engine=EngineStore(db),
+        engine=engine_store,
         core=CoreJobs(db),
         devices=DeviceJobs(db),
         places=PgPlaceStore(db, clock),
@@ -96,6 +112,7 @@ def compose(
         billing=BillingJobs(db),
         statements=statements,
         identity=IdentityJobs(db),
+        engines=tuned(engine_store.thresholds),
     )
     geocoder = geocoder or geocoders.select(s, clock=clock, store=svc.places)
     jobs = scheduled(s, svc, db, wm, clock)
@@ -119,7 +136,8 @@ def compose(
     async def send(stop):
         return await sender.run_once(name, s.worker_sender_batch, s.worker_sender_lease_seconds, stop)
 
-    runner = TripRunner(svc.engine, PositionReader(db), engine_zones(FleetLookups(db)), page=s.worker_engine_page)
+    zones = engine_zones(FleetLookups(db))
+    runner = TripRunner(svc.engine, PositionReader(db), zones, page=s.worker_engine_page, engines=svc.engines)
 
     async def engine(stop):
         return await runner.run_once(s.worker_engine_batch, s.worker_engine_concurrency, stop)
@@ -131,7 +149,7 @@ def compose(
         clock=clock,
         metrics=wm,
     )
-    notice = OldNumberNotice(svc.identity, gateway, wordings)
+    notice = OldNumberNotice(svc.identity, security_gateway, wordings)
     phone_notice = Consumer(
         Outbox(db, PHONE_NOTICE, notice.handlers, max_attempts=s.worker_outbox_max_attempts, transient=held_back),
         batch=one_send_each_batch(s),
@@ -140,11 +158,12 @@ def compose(
     )
     alerts = SecurityNotice(
         svc.identity,
-        gateway,
+        security_gateway,
         wordings,
         clock,
         quiet=timedelta(seconds=s.worker_security_notice_quiet_seconds),
         always=s.worker_security_notice_always,
+        tally=wm.tally(NOTICE_LOOP, NOTICE_OUTCOMES),
     )
     security_notice = Consumer(
         Outbox(db, SECURITY_NOTICE, alerts.handlers, max_attempts=s.worker_outbox_max_attempts, transient=held_back),
@@ -192,7 +211,7 @@ def compose(
         ),
     ]
     runners = [JobRunner(j, clock, wm, rng) for j in jobs if j.name not in off]
-    return Supervisor([*loops, *runners], wm)
+    return Supervisor([*loops, *runners], wm, closers)
 
 
 def check(s: Settings) -> None:
@@ -202,7 +221,8 @@ def check(s: Settings) -> None:
     rule. A lease shorter than a send would let the sweep mark a
     row `unknown` while it is still being sent. A pass must end inside the loop's step timeout, and a reservation
     must outlive a send, or the stale-reservation job releases budget a send still holds. A place lookup must fit
-    twice in a step, or no places batch could end inside it.
+    twice in a step, or no places batch could end inside it. A parked tracker's silence is never shorter than a
+    running one's.
 
     `radactl ops env-check` calls this before a deploy and prints only the text before the first colon, so each
     refusal is a `ValueError` of "code" or "code: detail"."""
@@ -219,6 +239,8 @@ def check(s: Settings) -> None:
         raise ValueError("sender_pass_exceeds_step_timeout")
     if s.worker_sms_reservation_stale_seconds < 2 * deadline:
         raise ValueError("sms_reservation_window_shorter_than_send")
+    if s.worker_tracker_parked_minutes < s.worker_tracker_silent_minutes:
+        raise ValueError("tracker_parked_shorter_than_silent")
 
 
 def places_batch(s: Settings) -> int:

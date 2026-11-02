@@ -150,14 +150,20 @@ const bindings: readonly OperationDefinition[] = [
   {
     key: "jobs",
     method: "GET",
-    path: "/install/jobs",
-    confirmed: false,
+    path: "/jobs",
+    confirmed: true,
+  },
+  {
+    key: "officeJobs",
+    method: "GET",
+    path: "/staff/jobs",
+    confirmed: true,
   },
   {
     key: "jobGet",
     method: "GET",
-    path: "/install/jobs/{jobId}",
-    confirmed: false,
+    path: "/jobs/{jobId}",
+    confirmed: true,
   },
   {
     key: "installRequests",
@@ -174,49 +180,67 @@ const bindings: readonly OperationDefinition[] = [
   {
     key: "jobScan",
     method: "POST",
-    path: "/install/jobs/{jobId}/scan",
-    confirmed: false,
+    path: "/jobs/{jobId}/scan",
+    confirmed: true,
+  },
+  {
+    key: "jobIdentify",
+    method: "POST",
+    path: "/jobs/{jobId}/identify",
+    confirmed: true,
+  },
+  {
+    key: "jobIdentifyReply",
+    method: "GET",
+    path: "/jobs/{jobId}/identify/{commandId}",
+    confirmed: true,
   },
   {
     key: "jobStatus",
     method: "GET",
-    path: "/install/jobs/{jobId}/device-status",
-    confirmed: false,
+    path: "/jobs/{jobId}/device-status",
+    confirmed: true,
+  },
+  {
+    key: "jobPositions",
+    method: "GET",
+    path: "/jobs/{jobId}/positions",
+    confirmed: true,
   },
   {
     key: "jobChecks",
     method: "GET",
-    path: "/install/jobs/{jobId}/checks",
-    confirmed: false,
+    path: "/jobs/{jobId}/checks",
+    confirmed: true,
   },
   {
     key: "jobCheckBegin",
     method: "POST",
-    path: "/install/jobs/{jobId}/checks/{kind}/begin",
-    confirmed: false,
+    path: "/jobs/{jobId}/checks/{kind}/begin",
+    confirmed: true,
+  },
+  {
+    key: "jobCheckRun",
+    method: "POST",
+    path: "/jobs/{jobId}/checks/{kind}",
+    confirmed: true,
   },
   {
     key: "jobActivate",
     method: "POST",
-    path: "/install/jobs/{jobId}/activate",
+    path: "/jobs/{jobId}/activate",
     confirmed: false,
   },
   {
     key: "jobPhotos",
     method: "POST",
-    path: "/install/jobs/{jobId}/photos",
+    path: "/jobs/{jobId}/photos",
     confirmed: false,
   },
   {
     key: "jobPhotosList",
     method: "GET",
-    path: "/install/jobs/{jobId}/photos",
-    confirmed: false,
-  },
-  {
-    key: "jobPhonePosition",
-    method: "POST",
-    path: "/install/jobs/{jobId}/phone-position",
+    path: "/jobs/{jobId}/photos",
     confirmed: false,
   },
   {
@@ -288,8 +312,8 @@ const bindings: readonly OperationDefinition[] = [
   {
     key: "audit",
     method: "GET",
-    path: "/audit",
-    confirmed: false,
+    path: "/staff/audit",
+    confirmed: true,
   },
   {
     key: "telemetry",
@@ -335,6 +359,9 @@ export const operations: readonly OperationDefinition[] = (
       confirmed: true,
     },
     { key: "invites", method: "GET", path: "/team/invites", confirmed: true },
+    { key: "inviteAccept", method: "POST", path: "/invites/accept", confirmed: true },
+    { key: "phoneChange", method: "POST", path: "/me/phone", confirmed: true },
+    { key: "phoneVerify", method: "POST", path: "/me/phone/verify", confirmed: true },
     { key: "zoneDraft", method: "GET", path: "/fleet/zones/draft", confirmed: true },
     { key: "zoneDraftOpen", method: "POST", path: "/fleet/zones/draft", confirmed: true },
     { key: "zoneAdd", method: "POST", path: "/fleet/zones/draft/zones", confirmed: true },
@@ -365,6 +392,25 @@ export const operations: readonly OperationDefinition[] = (
       path: "/fleet/vehicles/{vehicleId}/tracker",
       confirmed: true,
     },
+    { key: "smsWordings", method: "GET", path: "/staff/sms-wordings", confirmed: true },
+    {
+      key: "smsWordingHistory",
+      method: "GET",
+      path: "/staff/sms-wordings/{wordingKey}/history",
+      confirmed: true,
+    },
+    {
+      key: "smsWordingSet",
+      method: "PUT",
+      path: "/staff/sms-wordings/{wordingKey}",
+      confirmed: true,
+    },
+    {
+      key: "smsWordingRevert",
+      method: "POST",
+      path: "/staff/sms-wordings/{wordingKey}/revert",
+      confirmed: true,
+    },
   ] satisfies OperationDefinition[]
 ).map((binding) => {
   const route = generated.apiRoutes.find(
@@ -393,7 +439,11 @@ const parameter = (key: string) =>
     ? "[0-9]{15}"
     : key === "kind"
       ? "(?:power|ignition|gps|sim)"
-      : "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
+      : key === "wordingKey"
+        ? "[a-z][a-z0-9_]*(?:[.][a-z0-9_]+)+"
+        : key === "commandId"
+          ? "[1-9][0-9]{0,17}"
+          : "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
 
 export function operationPath(key: string, params: Readonly<Record<string, string>> = {}): string {
   const operation = operations.find((item) => item.key === key);
@@ -452,23 +502,6 @@ export function validateMutationBody(operation: OperationDefinition, body: unkno
         code: z.string().regex(/^\d{6}$/),
       })
       .strict(),
-    jobScan: z
-      .object({
-        imei: z.string().regex(/^\d{15}$/),
-      })
-      .strict(),
-    jobCheckBegin: z
-      .object({
-        restart: z.boolean(),
-      })
-      .strict(),
-    jobPhonePosition: z
-      .object({
-        lat: z.number().min(-90).max(90),
-        lon: z.number().min(-180).max(180),
-        accuracy_m: z.number().positive().finite(),
-      })
-      .strict(),
   };
 
   return (bodies[operation.key] ?? empty).parse(body ?? {});
@@ -477,7 +510,7 @@ const pagedOperations = new Set([
   "vehicles",
   "alerts",
   "reports",
-  "jobs",
+  "officeJobs",
   "installRequests",
   "technicians",
   "devices",
@@ -487,7 +520,6 @@ const pagedOperations = new Set([
   "staff",
   "audit",
   "telemetry",
-  "jobChecks",
   "jobPhotosList",
 ]);
 

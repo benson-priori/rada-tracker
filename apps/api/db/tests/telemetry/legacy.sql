@@ -1,7 +1,7 @@
 -- The legacy history import (0045): the old listener's records written as legacy positions before the seam, a
 -- tracker link moved back or added closed over that history, the live engine's cursor raised past it, and the
 -- bounded replay's trips kept out of expected takings and payment alerts. Only a super with legacy_import runs it.
-select plan(78);
+select plan(81);
 
 select tap.mk_tenant('Legacy A') as a \gset
 select tap.mk_tenant('Legacy B') as b \gset
@@ -227,8 +227,13 @@ select jsonb_build_object('status', 'done', 'reason', 'arrived', 'route_key', 'r
                           'end_zone', 'Town', 'started_at', :'t0'::timestamptz,
                           'ended_at', :'t0'::timestamptz + interval '40 minutes', 'distance_m', 9000,
                           'duration_s', 2400, 'zone_set_version', 1) as h1 \gset
-select jsonb_build_object('status', 'done', 'reason', 'gap', 'started_at', :'t0'::timestamptz + interval '1 hour',
-                          'ended_at', :'t0'::timestamptz + interval '2 hours') as h2 \gset
+select jsonb_build_object('status', 'short', 'reason', 'gap', 'reasons', jsonb_build_array('gap'), 'started_at', :'t0'::timestamptz + interval '1 hour',
+                          'ended_at', :'t0'::timestamptz + interval '2 hours', 'departure_odometer_m', 1000,
+                          'events', jsonb_build_array(jsonb_build_object('type', 'departed',
+                                                                         'at', :'t0'::timestamptz + interval '1 hour'))) as h2 \gset
+select jsonb_build_array(jsonb_build_object('zone', 'Town', 'exited_at', :'t0'::timestamptz + interval '45 minutes',
+                                            'returned_at', :'t0'::timestamptz + interval '50 minutes',
+                                            'distance_m', 700)) as hx \gset
 select tap.throws_hint(format('select trips.history_apply(%L, %L, 1, %L)', :'super', :'v1',
                               jsonb_build_array(:'h1'::jsonb || jsonb_build_object('status', 'live'))),
                        'RD400', 'trips_invalid', 'only closed trips are written');
@@ -239,26 +244,39 @@ select tap.throws_hint(format('select trips.history_apply(%L, %L, 1, %L)', :'sup
                               jsonb_build_array(:'h1'::jsonb || jsonb_build_object('started_at',
                                   :'t0'::timestamptz - interval '1 minute'))),
                        'RD409', 'outside_history', 'and inside the span');
-select tap.throws_hint(format('select trips.history_apply(%L, %L, 1, %L)', :'super', :'v1',
+select tap.throws_hint(format('select trips.history_apply(%L, %L, 2, %L)', :'super', :'v1',
                               jsonb_build_array(:'h2'::jsonb || jsonb_build_object('ended_at', :'seam'::timestamptz
                                   + interval '1 second'))),
                        'RD409', 'outside_history', 'never running into the live engine''s time');
+select tap.throws_hint(format('select trips.history_apply(%L, %L, 2, %L, %L)', :'super', :'v1', '[]',
+                              jsonb_build_array(jsonb_build_object('zone', 'Town', 'exited_at', :'seam'::timestamptz
+                                  - interval '5 minutes', 'returned_at', :'seam'::timestamptz + interval '1 second',
+                                  'distance_m', 0))),
+                       'RD409', 'outside_history', 'an excursion never runs into the live engine''s time either');
 insert into trips.trips(tenant_id, vehicle_id, status, started_at, operating_day)
 values (:'a', :'v1', 'live', :'t0', core.operating_day(:'t0'::timestamptz))
 returning id as live_trip \gset
 select tap.throws_hint(format('select trips.history_apply(%L, %L, 1, %L)', :'super', :'v1', jsonb_build_array(:'h1'::jsonb)),
                        'RD409', 'live_trip_conflict', 'a live trip is never overwritten');
 delete from trips.trips where id = :'live_trip';
-select is(trips.history_apply(:'super', :'v1', 3, jsonb_build_array(:'h1'::jsonb, :'h2'::jsonb)), 2,
+select is(trips.history_apply(:'super', :'v1', 2, jsonb_build_array(:'h1'::jsonb, :'h2'::jsonb), :'hx'), 2,
           'two history trips are written');
-select is(trips.history_apply(:'super', :'v1', 3, jsonb_build_array(:'h1'::jsonb, :'h2'::jsonb)), 2,
+select is(trips.history_apply(:'super', :'v1', 2, jsonb_build_array(:'h1'::jsonb, :'h2'::jsonb), :'hx'), 2,
           'a rerun rewrites them');
 select is((select array_agg(row(imei, status, close_reason, engine_version, stale_close)::text order by started_at)
            from trips.trips where vehicle_id = :'v1'),
-          array[row(:'dev', 'done', 'arrived', 3, false)::text, row(:'dev', 'done', 'gap', 3, false)::text],
+          array[row(:'dev', 'done', 'arrived', 2, false)::text, row(:'dev', 'short', 'gap', 2, false)::text],
           'once each, on the tracker of the link at their start');
-select is((select count(*) from audit.log where what = 'trips.history_applied' and actor = :'super'
-           and meta ->> 'vehicle' = :'v1'), 2::bigint, 'each write is audited, a refused one is not');
+select is((select row(t.departure_odometer_m, (select count(*) from trips.trip_events e where e.trip_id = t.id))::text
+           from trips.trips t where t.vehicle_id = :'v1' and t.close_reason = 'gap'),
+          row(1000, 1)::text, 'a history trip keeps its details and its events, once');
+select is((select array_agg(row(e.tenant_id, e.returned_at, e.distance_m, e.engine_version)::text)
+           from trips.excursions e where e.vehicle_id = :'v1'),
+          array[row(:'a'::uuid, :'t0'::timestamptz + interval '50 minutes', 700, 2)::text],
+          'a history excursion is written once, under the vehicle''s tenant');
+select is((select row(count(*), max(meta ->> 'excursions'))::text from audit.log
+           where what = 'trips.history_applied' and actor = :'super' and meta ->> 'vehicle' = :'v1'),
+          row(2::bigint, '1')::text, 'each write is audited with its excursions, a refused one is not');
 select is((select row(cursor_time, cursor_seq)::text from trips.engine_states where vehicle_id = :'v1'),
           row(:'seam'::timestamptz - interval '1 microsecond', 0)::text, 'the replay never moves the live cursor');
 

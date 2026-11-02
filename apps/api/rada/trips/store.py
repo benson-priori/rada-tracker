@@ -1,13 +1,16 @@
+import json
+from collections.abc import Mapping
 from datetime import date, datetime
 from uuid import UUID
 
 from rada.core.db import Db
 from rada.core.records import from_row, from_row_or_none, from_rows
-from rada.trips.models import Expected, Trip, TripsPage
+from rada.trips.models import Expected, Thresholds, ThresholdsSet, Trip, TripsPage
 
 
 class TripsStore:
-    """The `rada_api` trip reads: a day's trips, one trip, the trips open now, and what a route usually takes."""
+    """The `rada_api` side of trips: a day's trips, one trip, the trips open now, what a route usually takes, and the
+    state machine's thresholds, which a staff super lists and sets and whose past days they queue to be rebuilt."""
 
     def __init__(self, db: Db):
         self.db = db
@@ -35,3 +38,21 @@ class TripsStore:
     ) -> Expected | None:
         row = await self.db.call_one("trips.expected_for_route", actor, tenant, route_key, at)
         return from_row_or_none(Expected, row)
+
+    async def thresholds_list(self, actor: UUID, before: int | None = None, limit: int = 50) -> list[Thresholds]:
+        """Every version of the thresholds, newest first; `before` lists the versions below it."""
+        return from_rows(Thresholds, await self.db.call("trips.thresholds_list", actor, before, limit))
+
+    async def thresholds_set(
+        self, actor: UUID, expected_version: int, changes: Mapping[str, int | float | None], note: str | None = None
+    ) -> ThresholdsSet:
+        """Sets the named thresholds as a new version made from `expected_version`; the others keep their values. A
+        newer version in force is `thresholds_stale`: reload, show the change and set again."""
+        payload = json.dumps(dict(changes), separators=(",", ":"), allow_nan=False)
+        row = await self.db.call_one("trips.thresholds_set", actor, expected_version, payload, note)
+        return from_row(ThresholdsSet, row)
+
+    async def rerun_back_fill(self, actor: UUID, days: int) -> int:
+        """Queues the last `days` operating days, today's included, of every vehicle that had a tracker on them, for
+        the re-run job to rebuild under the thresholds in force; returns the vehicle-days queued."""
+        return await self.db.call_value("trips.rerun_back_fill", actor, days)

@@ -8,10 +8,8 @@ restores them after: the outcome never depends on the hour the suite runs."""
 
 import asyncio
 import json
-from datetime import time, timedelta, timezone
+from datetime import timedelta, timezone
 from uuid import uuid4
-
-import pytest
 
 from rada.adapters.clock import FakeClock
 from rada.alerts.models import AlertFilter
@@ -24,23 +22,12 @@ from rada.payments.inbox import PaymentsInbox
 from rada.worker import compose
 from tests.alerts.test_sender import metered
 from tests.core.test_db_errors import luhn_imei
-from tests.fleet.test_fleet_pg import BOOTSTRAP, digits, owner_and_tenant
+from tests.fleet.test_fleet_pg import digits, owner_and_tenant
 from tests.trips.tracks import Track, zones
 from tests.worker.support import AT, sample
 from tests.worker.test_failures_pg import Provider, part, passes, until
 
 NAIROBI = timezone(timedelta(hours=3))
-
-
-@pytest.fixture
-async def no_quiet_hours(admin, api_db):
-    start, end = await admin.fetchrow("select quiet_start, quiet_end from alerts.settings")
-    store = AlertsStore(api_db)
-    await store.quiet_hours_set(BOOTSTRAP, time(0), time(0))
-    try:
-        yield
-    finally:
-        await store.quiet_hours_set(BOOTSTRAP, start, end)
 
 
 async def fitted_vehicle_with_a_till(admin, api_db, since) -> tuple:

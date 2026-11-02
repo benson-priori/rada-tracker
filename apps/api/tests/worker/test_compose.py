@@ -9,6 +9,7 @@ import pytest
 from pydantic import ValidationError
 
 from rada.adapters.clock import FakeClock
+from rada.adapters.errors import AdapterConfigError
 from rada.adapters.geocoder import cell_for
 from rada.adapters.payments import select_one
 from rada.adapters.retry import NO_RETRY
@@ -37,6 +38,8 @@ from tests.trips.test_runner import IMEI_1, IMEI_2, IMEI_3, TENANT_A, V1, V2, V3
 from tests.worker.support import AT, PHONE, records, sample
 
 WORKER_NAME = re.compile(r"^[A-Za-z0-9:_.-]{1,64}$")
+RESERVED = {"allowed": True, "refusal": None, "spent_cents": 0, "messages": 0, "retry_after": None}
+STAFF_PHONE = "+254712000009"
 
 
 def claimed(n: int = 1) -> dict:
@@ -53,13 +56,8 @@ def worker_db(rows: list[dict]) -> RecordingDb:
         {
             "alerts.notification_claim_batch": rows,
             "alerts.notification_begin_send": None,
-            "alerts.sms_budget_reserve_notice": {
-                "allowed": True,
-                "refusal": None,
-                "spent_cents": 0,
-                "messages": 0,
-                "retry_after": None,
-            },
+            "alerts.sms_budget_reserve_notice": RESERVED,
+            "alerts.sms_budget_reserve_security": RESERVED,
             "alerts.sms_budget_settle": None,
             "alerts.notification_mark": "sent",
         },
@@ -81,6 +79,24 @@ def sender_loop(sup: Supervisor) -> Loop:
     return loop_named(sup, "sender")
 
 
+THRESHOLDS = {
+    "version": 1,
+    "zone_debounce_pings": 2,
+    "stopped_below_kmh": 5,
+    "first_checkpoint_window_s": 600,
+    "confirm_travel_m": 1000,
+    "timeout_fallback_s": 10800,
+    "min_sats": 4,
+    "max_hdop": None,
+    "jump_kmh": 180,
+    "jump_min_m": 200,
+    "max_gap_s": 1800,
+    "stop_min_s": 20,
+    "checkpoint_radius_m": 100,
+}
+"""The starting thresholds migration 0054 seeds."""
+
+
 def engine_db(io: str | None = None) -> RecordingDb:
     rows = rows_of(IMEI_1, journey())
     if io is not None:
@@ -92,8 +108,13 @@ def engine_db(io: str | None = None) -> RecordingDb:
             "fleet.zone_set_for_engine": [],
             "trips.engine_state_get": [],
             "telemetry.positions_since": rows,
+            "trips.thresholds_active": THRESHOLDS,
         },
     )
+
+
+def thresholds_reads(db: RecordingDb) -> int:
+    return sum(fn == "trips.thresholds_active" for fn, _ in db.calls)
 
 
 def test_the_defaults_compose_a_sender_loop_an_engine_loop_the_three_consumers_and_every_job():
@@ -110,9 +131,11 @@ def test_the_defaults_compose_a_sender_loop_an_engine_loop_the_three_consumers_a
         "payments.inbox_sweep",
         "payments.job_invariants",
         "alerts.job_trip_payment_alerts",
+        "alerts.job_tracker_silent",
         "alerts.job_notifications_sweep",
         "alerts.job_release_stale_sms_reservations",
         "trips.job_close_stale_trips",
+        "trips.rerun_late_records",
         "core.outbox_backlog",
         "billing.job_issue_invoices",
         "billing.job_apply_receipts",
@@ -136,6 +159,26 @@ def test_the_defaults_compose_a_sender_loop_an_engine_loop_the_three_consumers_a
 def test_the_pull_job_reads_the_statement_source_with_one_attempt_a_page():
     (runner,) = [p for p in built().parts if p.name == "billing.verify_pull"]
     assert runner.job.run.__self__.source.policy == NO_RETRY
+
+
+def production(**kw) -> Settings:
+    return Settings(environment="production", geocoder="none", _env_file=None, **kw)
+
+
+def composed(s: Settings) -> Supervisor:
+    """The start-up path: compose builds the payment sources and the statement source from settings."""
+    return compose(s, RecordingDb("rada_worker"), Metrics("worker"), clock=FakeClock(AT))
+
+
+def test_production_with_payments_off_starts_and_pulls_the_empty_statement():
+    (runner,) = [p for p in composed(production(payment_sources=["none"])).parts if p.name == "billing.verify_pull"]
+    assert runner.job.run.__self__.source.name == "none"
+
+
+def test_production_on_the_default_fake_payment_source_refuses_to_start():
+    with pytest.raises(AdapterConfigError) as e:
+        composed(production())
+    assert e.value.code == "fake_payment_source_in_production"
 
 
 def closed_turn_back(event_id: int, trip, tenant, vehicle) -> dict:
@@ -179,30 +222,99 @@ async def test_the_places_loop_registers_at_the_head_names_through_the_place_cac
     assert db.args_of("core.events_ack") == ("worker.places", 41)
 
 
-async def test_the_phone_notice_loop_tells_the_old_number_through_the_metered_gateway_and_acks_it():
-    user = uuid4()
-    event = {
-        "id": 43,
+def phone_changed(event_id: int, user) -> dict:
+    payload = {"user_id": str(user), "old_last3": "678", "new_last3": "432"}
+    return {
+        "id": event_id,
         "aggregate": f"user:{user}",
         "type": "identity.phone_changed",
-        "payload": json.dumps({"user_id": str(user), "old_last3": "678", "new_last3": "432"}),
+        "payload": json.dumps(payload),
         "created_at": AT,
     }
-    db = worker_db([])
+
+
+def security_alert(event_id: int, staff) -> dict:
+    payload = {"rule": "sms_wording_changed", "severity": "high", "notify": [str(staff)]}
+    return {
+        "id": event_id,
+        "aggregate": "security:sms_wording_changed",
+        "type": "security.alert",
+        "payload": json.dumps(payload),
+        "created_at": AT,
+    }
+
+
+def noticed_db(user, staff, rows: list[dict] | None = None) -> RecordingDb:
+    """Each consumer claims its own stream: the old-number notice event 43, the security alert event 44."""
+    streams = {"worker.phone_notice": [phone_changed(43, user)], "worker.security_notice": [security_alert(44, staff)]}
+    db = worker_db(rows or [])
     db.script |= {
-        "core.events_claim": [event],
+        "core.events_claim": lambda consumer, _limit: streams.get(consumer, []),
         "core.events_claim_unparked": [],
         "identity.phone_change_notice": {"old_phone": PHONE, "new_phone": "+254798765432", "completed_at": AT},
+        "identity.security_alert_recipients": [{"user_id": staff, "phone": STAFF_PHONE}],
     }
-    gateway = FakeSmsGateway()
-    sup = compose(Settings(), db, Metrics("worker"), clock=FakeClock(AT), sources={}, gateway=gateway)
+    return db
+
+
+async def test_the_phone_notice_loop_tells_the_old_number_through_the_security_gateway_and_acks_it():
+    user = uuid4()
+    db = noticed_db(user, uuid4())
+    security = FakeSmsGateway()
+    sup = compose(Settings(), db, Metrics("worker"), clock=FakeClock(AT), sources={}, security_gateway=security)
     lp = loop_named(sup, "outbox:worker.phone_notice")
     assert await lp.run_once(asyncio.Event()) == Settings().worker_outbox_interval_seconds
     assert db.args_of("core.events_register") == ("worker.phone_notice", "head")
     assert db.args_of("identity.phone_change_notice") == (user,)
     assert db.args_of("core.sms_wording_get") == ("identity.phone_changed",)
-    assert [(s.to, s.idempotency_key) for s in gateway.sent] == [(PHONE, "phone_changed:43")]
+    assert [(s.to, s.idempotency_key) for s in security.sent] == [(PHONE, "phone_changed:43")]
     assert db.args_of("core.events_ack") == ("worker.phone_notice", 43)
+
+
+async def test_only_the_old_number_warning_and_security_alerts_send_through_the_security_gateway():
+    staff = uuid4()
+    db = noticed_db(uuid4(), staff, [claimed()])
+    notices, security = FakeSmsGateway(), FakeSmsGateway()
+    sup = compose(
+        Settings(), db, Metrics("worker"), clock=FakeClock(AT), sources={}, gateway=notices, security_gateway=security
+    )
+    for name in ("sender", "outbox:worker.phone_notice", "outbox:worker.security_notice"):
+        await loop_named(sup, name).run_once(asyncio.Event())
+    assert [s.idempotency_key for s in notices.sent] == ["ntf:1"]
+    assert [(s.to, s.idempotency_key) for s in security.sent] == [
+        (PHONE, "phone_changed:43"),
+        (STAFF_PHONE, f"security_alert:44:{staff}"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("consumer", "key"),
+    [("worker.phone_notice", "phone_changed:43"), ("worker.security_notice", "security_alert:44:{staff}")],
+)
+async def test_the_configured_security_gateway_reserves_through_the_workers_security_entry_only(consumer, key):
+    staff = uuid4()
+    db = noticed_db(uuid4(), staff)
+    await loop_named(built(db=db), f"outbox:{consumer}").run_once(asyncio.Event())
+    key = key.format(staff=staff)
+    assert db.args_of("alerts.sms_budget_reserve_security")[0] == key
+    assert db.args_of("alerts.sms_budget_settle")[::2] == (key, "accepted")
+    assert "alerts.sms_budget_reserve_notice" not in {fn for fn, _ in db.calls}
+
+
+async def test_a_closing_worker_closes_the_gateways_it_composed_and_leaves_a_passed_one_to_its_caller(monkeypatch):
+    made: dict[str, list[FakeSmsGateway]] = {"notice": [], "security": []}
+
+    def select(s, *, meter, purpose, clock):
+        made[purpose].append(FakeSmsGateway())
+        return made[purpose][-1]
+
+    monkeypatch.setattr("rada.adapters.sms.select", select)
+    await built().close()
+    passed = FakeSmsGateway()
+    db = RecordingDb("rada_worker")
+    await compose(Settings(), db, Metrics("worker"), clock=FakeClock(AT), sources={}, security_gateway=passed).close()
+    assert {p: [g.closed for g in gs] for p, gs in made.items()} == {"notice": [True, True], "security": [True]}
+    assert passed.closed is False
 
 
 def test_the_phone_notice_claims_only_what_fits_half_a_step():
@@ -309,6 +421,22 @@ async def test_an_engine_pass_feeds_each_listed_vehicle_its_segment_with_the_con
     assert sample(ops, "rada_worker_items_total", loop="engine", outcome="applied") == 1
 
 
+async def test_an_engine_pass_writes_under_version_2_on_the_thresholds_read_once_for_the_pass():
+    db = engine_db()
+    lp = loop_named(built(db=db), "engine")
+    await lp.run_once(asyncio.Event())
+    assert db.args_of("trips.engine_apply")[4] == 2
+    assert thresholds_reads(db) == 1
+
+
+async def test_an_engine_pass_with_no_work_never_reads_the_thresholds():
+    db = engine_db()
+    db.script["trips.engine_work_list"] = []
+    lp = loop_named(built(db=db), "engine")
+    assert await lp.run_once(asyncio.Event()) == 10.0
+    assert thresholds_reads(db) == 0
+
+
 @pytest.mark.parametrize(("io", "delay"), [(None, 0.0), ("{not json", 10.0)])
 async def test_a_full_engine_page_goes_again_at_once_only_when_a_vehicle_advanced(io, delay):
     lp = loop_named(built(Settings(worker_engine_batch=1), engine_db(io)), "engine")
@@ -396,6 +524,11 @@ def test_a_worker_name_outside_the_claim_grammar_is_refused_at_start_up():
         ({"worker_step_timeout_seconds": 70}, "sender_pass_exceeds_step_timeout"),
         ({"worker_sms_reservation_stale_seconds": 120}, "sms_reservation_window_shorter_than_send"),
         ({"worker_step_timeout_seconds": 19}, "places_lookup_exceeds_step_timeout"),
+        (
+            {"worker_tracker_silent_minutes": 60, "worker_tracker_parked_minutes": 59},
+            "tracker_parked_shorter_than_silent",
+        ),
+        ({"worker_tracker_silent_minutes": 60, "worker_tracker_parked_minutes": 60}, None),
     ],
 )
 def test_unsafe_sender_or_places_settings_are_refused_with_their_code_first(kw, code):

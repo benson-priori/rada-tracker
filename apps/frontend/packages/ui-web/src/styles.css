@@ -187,6 +187,21 @@ legend {
 .muted {
   color: var(--rada-muted);
 }
+.field-error {
+  color: var(--rada-danger);
+}
+.sms-text {
+  margin: 6px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--rada-line);
+  border-radius: var(--rada-radius);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.wording-history {
+  margin: 0;
+  padding-left: 18px;
+}
 .sr-only {
   position: absolute;
   width: 1px;

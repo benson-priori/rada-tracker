@@ -1,7 +1,7 @@
 -- The money path end to end: nothing judged at the door, deduplication on TransID, resolution against the
 -- payment target in force at the payment's own time, a trip decided only once the trips around the payment are
 -- final, the manual corrections, and the day's invariants.
-select plan(87);
+select plan(93);
 
 select tap.mk_tenant('A') as a \gset
 select tap.mk_user('owner_user') as owner_a \gset
@@ -93,6 +93,46 @@ select payments.inbox_mark_parsed(:'in7', 'QGS3', format('{"amount_cents": 5000,
 select payments.job_process_inbox(100);
 select is((select state || ': ' || reason from payments.payments where trans_id = 'QGS3'), 'unmatched: no trip data for that time',
           'a payment still pending a day later goes to the hand-assignment list');
+
+-- The tracker's data comes after its fares expired: each is placed once the engine is past it, and only once.
+select (fleet.vehicle_create(:'owner_a', :'a', 'KDA 009A', null)).id as v9 \gset
+select fleet.vehicle_set_payment_target(:'owner_a', :'a', :'v9', 'till', '600200');
+update fleet.vehicle_payment_targets set effective_from = now() - interval '3 days' where vehicle_id = :'v9';
+select payments.inbox_mark_parsed(
+           payments.inbox_append('daraja_c2b', convert_to(format('{"TransID":"%s"}', f.trans_id), 'UTF8')), f.trans_id,
+           format('{"amount_cents": %s, "trans_time": "%s", "shortcode": "600200"}', f.amount, now() - f.ago)::jsonb)
+from (values ('QGE1', 4000, interval '30 hours'), ('QGE2', 3000, interval '28 hours'),
+             ('QGE3', 2000, interval '26 hours'), ('QGE4', 1000, interval '29 hours')) f(trans_id, amount, ago);
+select is((select row(pending, unmatched)::text from payments.job_process_inbox(100)), row(4, 4)::text,
+          'with no engine run, all four expire');
+insert into trips.trips(tenant_id, vehicle_id, status, started_at, ended_at, start_zone, close_reason, operating_day)
+values (:'a', :'v9', 'done', now() - interval '30 hours 10 minutes', now() - interval '28 hours 50 minutes', 'Kencom',
+        'arrived', core.operating_day(now() - interval '30 hours'))
+returning id as trip_e \gset
+select payments.assign_unmatched(:'owner_a', :'a', (select id from payments.payments where trans_id = 'QGE4'),
+                                 :'trip_e', 'driver said');
+insert into trips.engine_states(vehicle_id, tenant_id, cursor_time) values (:'v9', :'a', now() - interval '25 hours 30 minutes');
+select is((select row(matched, unmatched)::text from payments.job_process_inbox(100)), row(1, 0)::text,
+          'once the engine is past them, the fare a trip covers is matched and the other counted no more');
+select is((select array_agg(row(trans_id, state, trip_id, reason)::text order by trans_id) from payments.payments
+           where trans_id like 'QGE%'),
+          array[row('QGE1', 'matched', :'trip_e'::uuid, null::text)::text,
+                row('QGE2', 'unmatched', null::uuid, 'no trip around that time')::text,
+                row('QGE3', 'unmatched', null::uuid, 'no trip data for that time')::text,
+                row('QGE4', 'assigned', :'trip_e'::uuid, 'driver said')::text],
+          'one matched, one with no trip around it, one the engine is not p_settle past yet, the hand-assigned one left');
+select is((select taken_cents from trips.trips where id = :'trip_e'), 5000, 'the trip takes the fare once, beside the assigned one');
+insert into trips.trips(tenant_id, vehicle_id, status, started_at, ended_at, start_zone, close_reason, operating_day)
+values (:'a', :'v9', 'done', now() - interval '28 hours 10 minutes', now() - interval '25 hours 50 minutes', 'Kencom',
+        'arrived', core.operating_day(now() - interval '28 hours'))
+returning id as trip_f \gset
+update trips.engine_states set cursor_time = now() - interval '25 hours 15 minutes' where vehicle_id = :'v9';
+select is((select row(matched, unmatched)::text from payments.job_process_inbox(100)), row(1, 0)::text,
+          'with the engine exactly p_settle past the last one, it is matched');
+select is((select array_agg(row(trans_id, state, trip_id)::text order by trans_id) from payments.payments
+           where trans_id in ('QGE2', 'QGE3')),
+          array[row('QGE2', 'unmatched', null::uuid)::text, row('QGE3', 'matched', :'trip_f'::uuid)::text],
+          'and a fare the data showed no trip around is never taken again by the matcher');
 
 -- The stage fare and the closing-dwell fare: both arrive before the engine has written the trip they pay for.
 insert into trips.engine_states(vehicle_id, tenant_id, cursor_time) values (:'v3', :'a', now() - interval '120 minutes');

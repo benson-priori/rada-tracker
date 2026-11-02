@@ -100,6 +100,7 @@ export function Records<T>({
   search = true,
   revision = 0,
   searchMaxLength = 100,
+  searchPlaceholder = "Search…",
   toolbar,
 }: {
   title: string;
@@ -109,6 +110,7 @@ export function Records<T>({
   search?: boolean;
   revision?: number;
   searchMaxLength?: number;
+  searchPlaceholder?: string;
   toolbar?: ReactNode;
 }) {
   const [query, setQuery] = useState("");
@@ -163,7 +165,7 @@ export function Records<T>({
             <form className="search-form" onSubmit={submit}>
               <input
                 aria-label={`Search ${title}`}
-                placeholder={title === "Tracker inventory" ? "IMEI prefix…" : "Search…"}
+                placeholder={searchPlaceholder}
                 maxLength={searchMaxLength}
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}

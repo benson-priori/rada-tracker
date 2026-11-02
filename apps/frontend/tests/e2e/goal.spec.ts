@@ -164,8 +164,8 @@ test("office onboards a fleet and assigns it a tracker; its owner links it, publ
   const runBack = owner.getByRole("row").filter({ hasText: `${BACK.name} → ${OUT.name}` });
   await expect(runOut).toHaveCount(1);
   await expect(runBack).toHaveCount(1);
-  await expect(runOut).toContainText("done");
-  await expect(runBack).toContainText("done");
+  await expect(runOut).toContainText("Completed");
+  await expect(runBack).toContainText("Completed");
   await runBack.getByRole("button", { name: PLATE, exact: true }).click();
   await expect(
     owner.getByRole("dialog").getByText(`${BACK.name} → ${OUT.name}`, { exact: true }),

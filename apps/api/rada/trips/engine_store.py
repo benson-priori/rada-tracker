@@ -5,7 +5,8 @@ from uuid import UUID
 
 from rada.core.db import Db
 from rada.core.records import from_row, from_row_or_none, from_rows
-from rada.trips.engine import ENGINE_VERSION, Batch
+from rada.trips.engine import Batch
+from rada.trips.machine import MachineConfig
 from rada.trips.models import Applied, EngineState, EngineWork, Refreshed
 
 
@@ -32,11 +33,16 @@ class EngineStore:
             _json(batch.state),
             batch.cursor_time,
             batch.cursor_seq,
-            ENGINE_VERSION,
+            batch.engine_version,
             _json(batch.trips),
             _json(batch.events),
+            _json(batch.excursions),
         )
         return from_row(Applied, row)
+
+    async def thresholds(self) -> MachineConfig:
+        """The state machine's thresholds in force. Read once per pass, so a staff change applies from the next."""
+        return MachineConfig.from_thresholds(await self.db.call_one("trips.thresholds_active"))
 
     async def refresh_expected_takings(self, days: int = 28, min_n: int = 5, limit: int = 10_000) -> Refreshed:
         """Republishes what each route usually takes and stamps at most `limit` trips with it, so call it again

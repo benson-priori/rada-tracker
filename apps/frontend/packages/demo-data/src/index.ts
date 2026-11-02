@@ -99,6 +99,9 @@ export function createDemoTransport(role: DemoRole): ApiTransport {
         if (operation.key === "vehicleDays") {
           records = data.vehicleDays ?? [];
         }
+        if (operation.key === "officeJobs") {
+          records = data.jobs ?? [];
+        }
         if (operation.key === "reports" && request.query?.to) {
           records = records.filter((row) => String(row.day) <= String(request.query?.to));
         }
@@ -111,7 +114,7 @@ export function createDemoTransport(role: DemoRole): ApiTransport {
           records = records.slice(-Number(request.query.days));
         }
         if (operation.key === "jobChecks" || operation.key === "jobPhotosList") {
-          records = records.filter((row) => row.job_id === path.split("/")[3]);
+          records = records.filter((row) => row.job_id === path.split("/")[2]);
         }
         const search = String(request.query?.q ?? "").toLowerCase();
         if (search) {
@@ -162,11 +165,26 @@ export function createDemoTransport(role: DemoRole): ApiTransport {
             before: start + limit < records.length && page.length ? page.at(-1)?.id : null,
           };
         }
+        if (operation.key === "audit") {
+          const what = request.query?.what ? String(request.query.what) : "";
+          const before = request.query?.before ? Number(request.query.before) : null;
+          const matching = records.filter(
+            (row) =>
+              (!what ||
+                (what.endsWith(".") ? String(row.what).startsWith(what) : row.what === what)) &&
+              (before === null || Number(row.id) < before),
+          );
+          const page = matching.slice(0, limit);
+          value = {
+            items: page,
+            before: matching.length > limit ? Number(page.at(-1)?.id) : null,
+          };
+        }
         if (operation.key === "jobStatus") {
           value = data.jobStatus?.[0];
         }
         if (operation.key === "jobGet") {
-          value = data.jobs?.find((job) => job.id === path.split("/")[3]);
+          value = data.jobs?.find((job) => job.id === path.split("/")[2]);
         }
       } else {
         const body =
@@ -242,17 +260,25 @@ export function createDemoTransport(role: DemoRole): ApiTransport {
           }
           value = job;
         } else if (operation.key === "jobCheckBegin") {
-          const kind = path.split("/").at(-2);
+          value = {
+            kind: path.split("/").at(-2),
+            started_at: "2026-10-27T08:00:00Z",
+            ends_at: "2026-10-27T08:02:00Z",
+          };
+        } else if (operation.key === "jobCheckRun") {
+          const kind = path.split("/").at(-1);
           const check = data.jobChecks?.find((item) => item.kind === kind && item.job_id === id);
           if (check) {
             check.result = "pass";
           }
           value = {
+            kind,
+            result: "pass",
+            reason: "demo",
+            value: {},
+            recorded: true,
             started_at: "2026-10-27T08:00:00Z",
-          };
-        } else if (operation.key === "jobPhonePosition") {
-          value = {
-            status: "accepted",
+            ends_at: "2026-10-27T08:02:00Z",
           };
         } else if (operation.key === "jobPhotos") {
           const kind = request.query?.kind;

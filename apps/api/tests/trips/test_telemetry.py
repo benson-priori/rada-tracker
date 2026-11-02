@@ -48,6 +48,23 @@ def test_a_row_maps_to_a_position_with_its_ignition_input():
     assert to_position(row(4, 3, quarantined=True)).quarantined is True
 
 
+def test_hdop_movement_and_the_can_readings_decode_from_the_stored_inputs():
+    p = to_position(row(1, 0, {"239": 1, "182": 12, "240": 1, "81": 47, "87": 123456789}))
+    assert (p.hdop, p.moving, p.can_speed, p.can_odometer_m) == (1.2, True, 47, 123456789)
+    still = to_position(row(2, 1, {"182": 0, "240": 0, "81": 0, "87": 0}))
+    assert (still.hdop, still.moving, still.can_speed, still.can_odometer_m) == (0.0, False, 0, 0)
+
+
+@pytest.mark.parametrize(
+    "io",
+    [{}, {"182": None, "240": None, "81": None, "87": None}, {"182": "zz", "240": [1], "81": -1, "87": 1.5}],
+    ids=["absent", "null", "not-whole"],
+)
+def test_an_input_the_device_did_not_send_or_garbled_reads_as_none(io):
+    p = to_position(row(1, 0, io))
+    assert (p.ignition, p.hdop, p.moving, p.can_speed, p.can_odometer_m) == (None, None, None, None, None)
+
+
 @pytest.mark.parametrize(
     ("until_minute", "limit", "kept", "more"),
     [(None, 3, 3, True), (None, 5, 3, False), (2, 3, 1, False), (10, 3, 3, True)],

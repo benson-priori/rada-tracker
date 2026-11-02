@@ -7,8 +7,8 @@ from uuid import UUID
 
 from rada.core.errors import Conflict, RadaError, error_code
 from rada.core.outbox import retryable, suspect
-from rada.trips.engine import EngineConfig, run
 from rada.trips.engine_store import EngineStore
+from rada.trips.engines import V1, EngineChoice, TripEngine, fixed
 from rada.trips.models import EngineWork
 from rada.trips.telemetry import PositionReader
 from rada.trips.zones import ZoneSet
@@ -37,9 +37,10 @@ class TripRunner:
     A vehicle whose batch fails for a reason of its own is counted as `failed`, logged, and sent to the back as well
     (`trips.engine_attempt_failed`), so vehicles that fail every time cost one slot per pass over the fleet and cannot
     starve the rest. An outage is nobody's vehicle: it cancels the call's other batches and raises, as a failure to
-    read the work list does, so the loop backs off. A batch another worker already wrote is refused as
-    `cursor_backwards` and counted as `cursor_behind`. A page in which no vehicle advanced is not `more`, so failing
-    vehicles cannot keep the loop hot. Zones are read once per tenant per call."""
+    read the work list or to choose the engine does, so the loop backs off. A batch another worker already wrote is
+    refused as `cursor_backwards` and counted as `cursor_behind`. A page in which no vehicle advanced is not `more`, so
+    failing vehicles cannot keep the loop hot. Zones are read once per tenant per call, and the engine once per call
+    with work, so every batch in a call runs under the same engine and settings."""
 
     def __init__(
         self,
@@ -48,16 +49,19 @@ class TripRunner:
         zones: ZoneLookup,
         *,
         page: int = 500,
-        config: EngineConfig | None = None,
+        engines: EngineChoice | None = None,
     ):
         self.store = store
         self.positions = positions
         self.zones = zones
         self.page = page
-        self.config = config or EngineConfig()
+        self.engines = engines or fixed(V1())
 
     async def run_once(self, limit: int, concurrency: int, stop: asyncio.Event) -> EngineRun:
         work = await self.store.work_list(limit)
+        if not work:
+            return EngineRun(0)
+        engine = await self.engines()
         bulkhead = asyncio.Semaphore(concurrency)
         zones: dict[UUID, asyncio.Task[ZoneSet]] = {}
         outcomes: Counter[str] = Counter()
@@ -69,9 +73,9 @@ class TripRunner:
                 try:
                     if w.tenant_id not in zones:
                         zones[w.tenant_id] = asyncio.ensure_future(self.zones(w.tenant_id))
-                    outcome = await self._serve(w, await zones[w.tenant_id])
+                    outcome = await self._serve(w, await zones[w.tenant_id], engine)
                 except Exception as e:
-                    if _outage(e):
+                    if outage(e):
                         raise
                     outcome = FAILED
                     _warn(
@@ -96,14 +100,14 @@ class TripRunner:
         advanced = sum(outcomes[o] for o in PROGRESS)
         return EngineRun(looked, dict(outcomes), more=len(work) >= limit and looked == len(work) and advanced > 0)
 
-    async def _serve(self, w: EngineWork, zones: ZoneSet) -> str:
+    async def _serve(self, w: EngineWork, zones: ZoneSet, engine: TripEngine) -> str:
         state = await self.store.state(w.vehicle_id)
         cursor = state.cursor if state else None
         after = max(w.after, cursor[0]) if cursor else w.after
         positions, _ = await self.positions.since(w.imei, after, limit=self.page, until=w.until)
         if not positions:
             return EMPTY
-        batch = run(state.state if state else None, positions, zones, self.config, cursor)
+        batch = engine.run(state.state if state else None, positions, zones, cursor)
         try:
             await self.store.apply(w.vehicle_id, batch)
         except Conflict as e:
@@ -119,7 +123,7 @@ class TripRunner:
         try:
             await self.store.attempt_failed(vehicle)
         except Exception as e:
-            if _outage(e):
+            if outage(e):
                 raise
             _warn("trips.engine_set_aside_failed", vehicle_id=str(vehicle), error=error_code(e))
 
@@ -128,7 +132,7 @@ def _warn(event: str, *, exc_info: bool = False, **fields: object) -> None:
     log.warning(event, extra={"event": event, **fields}, exc_info=exc_info)
 
 
-def _outage(e: Exception) -> bool:
+def outage(e: Exception) -> bool:
     """The database could not be reached or could not take the call: no vehicle is the cause, so the whole call stops.
     A deadlock or a timeout on the statement itself can be the vehicle's, and stays its own failure."""
     return retryable(e) and not suspect(e)

@@ -35,7 +35,7 @@ grant execute on function devices.list_devices(uuid, jsonb) to rada_api;
 grant execute on function devices.list_rejected(uuid) to rada_api;
 grant execute on function devices.get_profile(text) to rada_api;
 grant execute on function devices.set_profile(uuid, text, text, jsonb) to rada_api;
-grant execute on function devices.clear_quarantine(uuid, text, boolean) to rada_api;
+grant execute on function devices.clear_quarantine(uuid, text, boolean, text) to rada_api;
 grant execute on function devices.assign_to_fleet(uuid, text, uuid) to rada_api;
 grant execute on function telemetry.latest_for_tenant(uuid, uuid) to rada_api;
 grant execute on function telemetry.latest_for_device(uuid, text) to rada_api;
@@ -48,7 +48,10 @@ grant execute on function telemetry.legacy_day_counts(uuid, text) to rada_api;
 grant execute on function fleet.legacy_backdate_link(uuid, uuid, text, timestamptz, timestamptz, timestamptz) to rada_api;
 grant execute on function trips.history_plan(uuid, uuid) to rada_api;
 grant execute on function trips.history_positions(uuid, uuid, timestamptz, integer) to rada_api;
-grant execute on function trips.history_apply(uuid, uuid, integer, jsonb) to rada_api;
+grant execute on function trips.history_apply(uuid, uuid, integer, jsonb, jsonb) to rada_api;
+grant execute on function trips.thresholds_set(uuid, integer, jsonb, text) to rada_api;
+grant execute on function trips.thresholds_list(uuid, integer, integer) to rada_api;
+grant execute on function trips.rerun_back_fill(uuid, integer) to rada_api;
 
 -- rada_api, the stage catalogue the automatic zones start from and their SMS hold (radactl, staff with
 -- stage_catalogue or platform_settings).
@@ -81,6 +84,7 @@ grant execute on function identity.staff_totp_accept(uuid, bigint) to rada_api;
 grant execute on function identity.staff_password_set(uuid, uuid, text, uuid) to rada_api;
 grant execute on function identity.staff_totp_set(uuid, uuid, bytea) to rada_api;
 grant execute on function identity.staff_role_set(uuid, uuid, text) to rada_api;
+grant execute on function identity.staff_phone_set(uuid, uuid, text) to rada_api;
 grant execute on function identity.pin_device_register(uuid, uuid, uuid, text, text, text) to rada_api;
 grant execute on function identity.pin_device_verify(uuid, text) to rada_api;
 grant execute on function identity.pin_device_lockout(uuid, text) to rada_api;
@@ -175,7 +179,7 @@ grant execute on function trips.live_for_tenant(uuid, uuid) to rada_api;
 grant execute on function trips.expected_for_route(uuid, uuid, text, timestamptz) to rada_api;
 
 -- rada_api, payments: the webhook inbox, the owner's money screens and the manual corrections.
-grant execute on function payments.inbox_append(text, bytea, jsonb, text) to rada_api;
+grant execute on function payments.inbox_append(text, bytea, jsonb, text, text) to rada_api;
 grant execute on function payments.inbox_mark_parsed(bigint, text, jsonb) to rada_api;
 grant execute on function payments.inbox_mark_unparseable(bigint, text) to rada_api;
 grant execute on function payments.inbox_mark_mismatch(bigint, text) to rada_api;
@@ -199,6 +203,7 @@ grant execute on function alerts.sms_budget_reserve_notice(text, integer) to rad
 grant execute on function alerts.sms_budget_settle(text, integer, text) to rada_api;
 grant execute on function alerts.sms_budget_status(date) to rada_api;
 grant execute on function alerts.sms_budget_set(uuid, bigint, integer, integer, integer, integer) to rada_api;
+grant execute on function alerts.sms_budget_set_v2(uuid, bigint, integer, integer, integer, integer, integer) to rada_api;
 grant execute on function alerts.list_for_tenant(uuid, uuid, jsonb) to rada_api;
 grant execute on function alerts.alert_get(uuid, uuid, uuid) to rada_api;
 grant execute on function alerts.acknowledge(uuid, uuid, uuid) to rada_api;
@@ -247,9 +252,15 @@ grant execute on function fleet.job_prune_learned_visits(interval, integer) to r
 grant execute on function trips.engine_state_get(uuid) to rada_worker;
 grant execute on function trips.engine_work_list(integer) to rada_worker;
 grant execute on function trips.engine_attempt_failed(uuid) to rada_worker;
-grant execute on function trips.engine_apply(uuid, jsonb, timestamptz, bigint, integer, jsonb, jsonb) to rada_worker;
+grant execute on function trips.engine_apply(uuid, jsonb, timestamptz, bigint, integer, jsonb, jsonb, jsonb) to rada_worker;
 grant execute on function trips.job_refresh_expected_takings(integer, integer, integer) to rada_worker;
 grant execute on function trips.job_close_stale_trips(interval) to rada_worker;
+grant execute on function trips.rerun_work_list(integer, interval) to rada_worker;
+grant execute on function trips.rerun_window(uuid, date) to rada_worker;
+grant execute on function trips.rerun_positions(uuid, timestamptz, timestamptz, integer) to rada_worker;
+grant execute on function trips.rerun_apply(uuid, date, integer, timestamptz, timestamptz, integer, jsonb, uuid[], interval, jsonb) to rada_worker;
+grant execute on function trips.rerun_attempt_failed(uuid, date) to rada_worker;
+grant execute on function trips.thresholds_active() to rada_worker;
 grant execute on function payments.job_process_inbox(integer, interval, interval) to rada_worker;
 grant execute on function payments.job_invariants(date) to rada_worker;
 grant execute on function payments.inbox_stuck_list(integer) to rada_worker;
@@ -257,6 +268,7 @@ grant execute on function payments.inbox_mark_parsed(bigint, text, jsonb) to rad
 grant execute on function payments.inbox_mark_unparseable(bigint, text) to rada_worker;
 grant execute on function payments.inbox_mark_mismatch(bigint, text) to rada_worker;
 grant execute on function alerts.sms_budget_reserve_notice(text, integer) to rada_worker;
+grant execute on function alerts.sms_budget_reserve_security(text, integer) to rada_worker;
 grant execute on function alerts.sms_budget_settle(text, integer, text) to rada_worker;
 grant execute on function alerts.sms_budget_status(date) to rada_worker;
 grant execute on function alerts.job_release_stale_sms_reservations(interval) to rada_worker;
@@ -269,6 +281,7 @@ grant execute on function alerts.notification_release(bigint, bigint) to rada_wo
 grant execute on function alerts.notification_mark(bigint, bigint, text, text, integer, text, text) to rada_worker;
 grant execute on function alerts.job_notifications_sweep() to rada_worker;
 grant execute on function alerts.job_trip_payment_alerts(interval, interval, numeric) to rada_worker;
+grant execute on function alerts.job_tracker_silent(interval, integer, interval) to rada_worker;
 grant execute on function alerts.job_prune(interval, integer) to rada_worker;
 grant execute on function telemetry.positions_since(text, timestamptz, integer) to rada_worker;
 grant execute on function telemetry.job_ensure_partitions(integer) to rada_worker;

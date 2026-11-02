@@ -9,6 +9,9 @@ class CloseReason(StrEnum):
     TURNED_BACK = "turned_back"
     LONG_STOP = "long_stop"
     GAP = "gap"
+    RETURNED_TO_ORIGIN = "returned_to_origin"
+    OFF_ROUTE_END = "off_route_end"
+    TIMEOUT = "timeout"
 
 
 class StateReset(StrEnum):

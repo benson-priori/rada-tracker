@@ -69,6 +69,10 @@ const screens: Record<
     permission: null,
     view: lazy(() => import("./screens/account")),
   },
+  invite: {
+    permission: null,
+    view: lazy(() => import("./screens/invite")),
+  },
 };
 
 export default function Portal({ section }: { section: string }) {
@@ -115,6 +119,7 @@ export default function Portal({ section }: { section: string }) {
     zones: "zones",
     team: "members",
     account: "profile",
+    invite: "inviteAccept",
   };
   const available = (target: string) =>
     demo || isOperationAvailable(sectionOperations[target] ?? "");

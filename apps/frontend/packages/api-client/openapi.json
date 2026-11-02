@@ -388,6 +388,125 @@
         "title": "CashHandinOut",
         "type": "object"
       },
+      "CheckBeginIn": {
+        "additionalProperties": false,
+        "properties": {
+          "restart": {
+            "default": false,
+            "title": "Restart",
+            "type": "boolean"
+          }
+        },
+        "title": "CheckBeginIn",
+        "type": "object"
+      },
+      "CheckIn": {
+        "additionalProperties": false,
+        "description": "`result` only for tamper and mounting, `phone` only for gps; the server judges the window kinds.",
+        "properties": {
+          "phone": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PhoneFixIn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "result": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pass",
+                  "fail"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          }
+        },
+        "title": "CheckIn",
+        "type": "object"
+      },
+      "CheckRunOut": {
+        "additionalProperties": false,
+        "properties": {
+          "ends_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ends At"
+          },
+          "kind": {
+            "enum": [
+              "power",
+              "ignition",
+              "gps",
+              "sim",
+              "tamper",
+              "mounting"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "recorded": {
+            "title": "Recorded",
+            "type": "boolean"
+          },
+          "result": {
+            "enum": [
+              "pass",
+              "fail",
+              "pending"
+            ],
+            "title": "Result",
+            "type": "string"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "value": {
+            "additionalProperties": true,
+            "title": "Value",
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "result",
+          "reason",
+          "value",
+          "recorded",
+          "started_at",
+          "ends_at"
+        ],
+        "title": "CheckRunOut",
+        "type": "object"
+      },
       "CommandOut": {
         "additionalProperties": false,
         "properties": {
@@ -545,6 +664,224 @@
         "title": "DeviceRegisterIn",
         "type": "object"
       },
+      "DeviceStatusOut": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "attested_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attested At"
+          },
+          "attested_iccid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attested Iccid"
+          },
+          "gps_started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Gps Started At"
+          },
+          "ignition": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ignition"
+          },
+          "ignition_started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ignition Started At"
+          },
+          "imei": {
+            "title": "Imei",
+            "type": "string"
+          },
+          "last_seen": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen"
+          },
+          "lat": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lat"
+          },
+          "lon": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lon"
+          },
+          "online": {
+            "title": "Online",
+            "type": "boolean"
+          },
+          "power_started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Power Started At"
+          },
+          "quarantined": {
+            "title": "Quarantined",
+            "type": "boolean"
+          },
+          "received_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Received At"
+          },
+          "sats": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sats"
+          },
+          "sim_iccid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sim Iccid"
+          },
+          "sim_started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sim Started At"
+          },
+          "time": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Time"
+          },
+          "voltage_mv": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voltage Mv"
+          }
+        },
+        "required": [
+          "imei",
+          "online",
+          "last_seen",
+          "sim_iccid",
+          "attested_iccid",
+          "attested_at",
+          "quarantined",
+          "time",
+          "received_at",
+          "lat",
+          "lon",
+          "sats",
+          "ignition",
+          "voltage_mv",
+          "power_started_at",
+          "ignition_started_at",
+          "gps_started_at",
+          "sim_started_at",
+          "at"
+        ],
+        "title": "DeviceStatusOut",
+        "type": "object"
+      },
       "ErrorBody": {
         "additionalProperties": false,
         "properties": {
@@ -608,6 +945,73 @@
           "type"
         ],
         "title": "FieldError",
+        "type": "object"
+      },
+      "FixOut": {
+        "additionalProperties": false,
+        "properties": {
+          "ignition": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ignition"
+          },
+          "lat": {
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "title": "Lon",
+            "type": "number"
+          },
+          "received_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Received At"
+          },
+          "sats": {
+            "title": "Sats",
+            "type": "integer"
+          },
+          "time": {
+            "format": "date-time",
+            "title": "Time",
+            "type": "string"
+          },
+          "voltage_mv": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voltage Mv"
+          }
+        },
+        "required": [
+          "time",
+          "lat",
+          "lon",
+          "sats",
+          "ignition",
+          "voltage_mv",
+          "received_at"
+        ],
+        "title": "FixOut",
         "type": "object"
       },
       "FleetCreateIn": {
@@ -912,6 +1316,78 @@
         "title": "HesabuRowOut",
         "type": "object"
       },
+      "IdentifyOut": {
+        "additionalProperties": false,
+        "properties": {
+          "command_id": {
+            "title": "Command Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "command_id"
+        ],
+        "title": "IdentifyOut",
+        "type": "object"
+      },
+      "IdentifyReplyOut": {
+        "additionalProperties": false,
+        "properties": {
+          "answered_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Answered At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "response": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Response"
+          },
+          "sent_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sent At"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "response",
+          "created_at",
+          "sent_at",
+          "answered_at"
+        ],
+        "title": "IdentifyReplyOut",
+        "type": "object"
+      },
       "InviteAcceptIn": {
         "additionalProperties": false,
         "description": "Any text up to 64 characters: a malformed token gets the same 404 as an unknown one.",
@@ -1081,6 +1557,203 @@
           "items"
         ],
         "title": "InvitesOut",
+        "type": "object"
+      },
+      "JobCheckOut": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "result": {
+            "title": "Result",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "result",
+          "value",
+          "at"
+        ],
+        "title": "JobCheckOut",
+        "type": "object"
+      },
+      "JobChecksOut": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/JobCheckOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "JobChecksOut",
+        "type": "object"
+      },
+      "JobOut": {
+        "additionalProperties": false,
+        "properties": {
+          "activated_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Activated At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "imei": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Imei"
+          },
+          "plate": {
+            "title": "Plate",
+            "type": "string"
+          },
+          "return_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Return Reason"
+          },
+          "returned_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Returned At"
+          },
+          "scheduled_for": {
+            "format": "date-time",
+            "title": "Scheduled For",
+            "type": "string"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "plate",
+          "status",
+          "imei",
+          "scheduled_for",
+          "started_at",
+          "activated_at",
+          "returned_at",
+          "return_reason",
+          "created_at"
+        ],
+        "title": "JobOut",
+        "type": "object"
+      },
+      "JobPositionsOut": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FixOut"
+            },
+            "maxItems": 500,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "JobPositionsOut",
+        "type": "object"
+      },
+      "JobsOut": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/JobOut"
+            },
+            "maxItems": 500,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "JobsOut",
         "type": "object"
       },
       "LiveTripOut": {
@@ -1786,6 +2459,37 @@
         "title": "PhoneChangeOut",
         "type": "object"
       },
+      "PhoneFixIn": {
+        "additionalProperties": false,
+        "description": "Where the phone says it is. The server stamps when it arrived, so the phone sends no time.",
+        "properties": {
+          "accuracy_m": {
+            "exclusiveMinimum": 0.0,
+            "maximum": 100000.0,
+            "title": "Accuracy M",
+            "type": "number"
+          },
+          "lat": {
+            "maximum": 90.0,
+            "minimum": -90.0,
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "maximum": 180.0,
+            "minimum": -180.0,
+            "title": "Lon",
+            "type": "number"
+          }
+        },
+        "required": [
+          "lat",
+          "lon",
+          "accuracy_m"
+        ],
+        "title": "PhoneFixIn",
+        "type": "object"
+      },
       "PhoneVerifyIn": {
         "additionalProperties": false,
         "properties": {
@@ -1850,17 +2554,6 @@
               }
             ],
             "title": "Ignition"
-          },
-          "imei": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Imei"
           },
           "lat": {
             "anyOf": [
@@ -1966,7 +2659,6 @@
         "required": [
           "vehicle_id",
           "plate",
-          "imei",
           "time",
           "received_at",
           "lat",
@@ -2093,6 +2785,20 @@
             "description": "True makes the SIM the tracker last reported the inventory SIM; false keeps the inventory SIM.",
             "title": "Accept Iccid",
             "type": "boolean"
+          },
+          "expected_iccid": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "pattern": "^[0-9]{18,22}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The reported SIM the clerk saw, required with accept_iccid true. A tracker that has reported another SIM since is refused with 409 attestation_changed.",
+            "title": "Expected Iccid"
           }
         },
         "required": [
@@ -2192,6 +2898,22 @@
           "version"
         ],
         "title": "RevertIn",
+        "type": "object"
+      },
+      "ScanIn": {
+        "additionalProperties": false,
+        "properties": {
+          "imei": {
+            "maxLength": 2000,
+            "pattern": "^[0-9]{15}$",
+            "title": "Imei",
+            "type": "string"
+          }
+        },
+        "required": [
+          "imei"
+        ],
+        "title": "ScanIn",
         "type": "object"
       },
       "SessionOut": {
@@ -2529,6 +3251,264 @@
           "until"
         ],
         "title": "SupportGrantOut",
+        "type": "object"
+      },
+      "ThresholdsHistoryOut": {
+        "additionalProperties": false,
+        "description": "Newest first, so without `before` the first is the version in force. `next_before` asks for the versions below\nthis page, or is null on the last page.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ThresholdsOut"
+            },
+            "maxItems": 100,
+            "title": "Items",
+            "type": "array"
+          },
+          "next_before": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Before"
+          }
+        },
+        "required": [
+          "items",
+          "next_before"
+        ],
+        "title": "ThresholdsHistoryOut",
+        "type": "object"
+      },
+      "ThresholdsIn": {
+        "additionalProperties": false,
+        "description": "A whole-number threshold takes a whole number. Only `max_hdop` takes null, which turns the HDOP check off.",
+        "properties": {
+          "changes": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "minProperties": 1,
+            "propertyNames": {
+              "enum": [
+                "zone_debounce_pings",
+                "stopped_below_kmh",
+                "first_checkpoint_window_s",
+                "confirm_travel_m",
+                "timeout_fallback_s",
+                "min_sats",
+                "max_hdop",
+                "jump_kmh",
+                "jump_min_m",
+                "max_gap_s",
+                "stop_min_s",
+                "checkpoint_radius_m",
+                "checkpoint_ratio_completed",
+                "duration_low_factor",
+                "duration_high_factor",
+                "km_range_fraction",
+                "timeout_factor"
+              ]
+            },
+            "title": "Changes",
+            "type": "object"
+          },
+          "expected_version": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          }
+        },
+        "required": [
+          "expected_version",
+          "changes"
+        ],
+        "title": "ThresholdsIn",
+        "type": "object"
+      },
+      "ThresholdsOut": {
+        "additionalProperties": false,
+        "properties": {
+          "checkpoint_radius_m": {
+            "title": "Checkpoint Radius M",
+            "type": "integer"
+          },
+          "checkpoint_ratio_completed": {
+            "title": "Checkpoint Ratio Completed",
+            "type": "number"
+          },
+          "confirm_travel_m": {
+            "title": "Confirm Travel M",
+            "type": "number"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "created_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created By"
+          },
+          "duration_high_factor": {
+            "title": "Duration High Factor",
+            "type": "number"
+          },
+          "duration_low_factor": {
+            "title": "Duration Low Factor",
+            "type": "number"
+          },
+          "first_checkpoint_window_s": {
+            "title": "First Checkpoint Window S",
+            "type": "integer"
+          },
+          "jump_kmh": {
+            "title": "Jump Kmh",
+            "type": "number"
+          },
+          "jump_min_m": {
+            "title": "Jump Min M",
+            "type": "number"
+          },
+          "km_range_fraction": {
+            "title": "Km Range Fraction",
+            "type": "number"
+          },
+          "max_gap_s": {
+            "title": "Max Gap S",
+            "type": "integer"
+          },
+          "max_hdop": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Hdop"
+          },
+          "min_sats": {
+            "title": "Min Sats",
+            "type": "integer"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "stop_min_s": {
+            "title": "Stop Min S",
+            "type": "integer"
+          },
+          "stopped_below_kmh": {
+            "title": "Stopped Below Kmh",
+            "type": "integer"
+          },
+          "timeout_factor": {
+            "title": "Timeout Factor",
+            "type": "number"
+          },
+          "timeout_fallback_s": {
+            "title": "Timeout Fallback S",
+            "type": "integer"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          },
+          "zone_debounce_pings": {
+            "title": "Zone Debounce Pings",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "zone_debounce_pings",
+          "stopped_below_kmh",
+          "first_checkpoint_window_s",
+          "confirm_travel_m",
+          "timeout_fallback_s",
+          "min_sats",
+          "max_hdop",
+          "jump_kmh",
+          "jump_min_m",
+          "max_gap_s",
+          "stop_min_s",
+          "checkpoint_radius_m",
+          "checkpoint_ratio_completed",
+          "duration_low_factor",
+          "duration_high_factor",
+          "km_range_fraction",
+          "timeout_factor",
+          "note",
+          "created_by",
+          "created_at"
+        ],
+        "title": "ThresholdsOut",
+        "type": "object"
+      },
+      "ThresholdsSetOut": {
+        "additionalProperties": false,
+        "description": "The version in force. `changed` is false when every value sent was already in force, so nothing was written.",
+        "properties": {
+          "changed": {
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "changed"
+        ],
+        "title": "ThresholdsSetOut",
         "type": "object"
       },
       "TokenPairOut": {
@@ -3597,6 +4577,38 @@
           "items"
         ],
         "title": "VehiclesOut",
+        "type": "object"
+      },
+      "WindowOut": {
+        "additionalProperties": false,
+        "properties": {
+          "ends_at": {
+            "format": "date-time",
+            "title": "Ends At",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "power",
+              "ignition",
+              "gps",
+              "sim"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "started_at",
+          "ends_at"
+        ],
+        "title": "WindowOut",
         "type": "object"
       },
       "WordingHistoryOut": {
@@ -5459,6 +6471,697 @@
         ]
       }
     },
+    "/jobs": {
+      "get": {
+        "description": "The signed-in technician's jobs, soonest scheduled first, 100 when `limit` is unset; `from` and `to` bound\n`scheduled_for` (from inclusive, to exclusive).",
+        "operationId": "jobs_list_jobs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "scheduled",
+                    "checks_running",
+                    "live",
+                    "returned",
+                    "cancelled"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Jobs List",
+        "tags": [
+          "install"
+        ]
+      }
+    },
+    "/jobs/{job_id}": {
+      "get": {
+        "operationId": "job_get_jobs__job_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Job Get",
+        "tags": [
+          "install"
+        ]
+      }
+    },
+    "/jobs/{job_id}/checks": {
+      "get": {
+        "description": "Every recorded check, newest first.",
+        "operationId": "checks_list_jobs__job_id__checks_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobChecksOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Checks List",
+        "tags": [
+          "install"
+        ]
+      }
+    },
+    "/jobs/{job_id}/checks/{kind}": {
+      "post": {
+        "description": "Judges a window kind from the unit's own reports, with the phone's position for gps, and records a pass or a\nfail; pending comes back unrecorded until the window closes. Tamper and mounting record the stated `result`.\nA window not yet begun is 409 `check_not_begun`; a result or phone where the kind takes none is 400\n`check_input_invalid`.",
+        "operationId": "check_run_jobs__job_id__checks__kind__post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "power",
+                "ignition",
+                "gps",
+                "sim",
+                "tamper",
+                "mounting"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckRunOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Check Run",
+        "tags": [
+          "install"
+        ]
+      }
+    },
+    "/jobs/{job_id}/checks/{kind}/begin": {
+      "post": {
+        "description": "Opens the kind's window on the database's clock, or returns the open one unless `restart`.",
+        "operationId": "check_begin_jobs__job_id__checks__kind__begin_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "power",
+                "ignition",
+                "gps",
+                "sim"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckBeginIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WindowOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Check Begin",
+        "tags": [
+          "install"
+        ]
+      }
+    },
+    "/jobs/{job_id}/device-status": {
+      "get": {
+        "operationId": "device_status_jobs__job_id__device_status_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Device Status",
+        "tags": [
+          "install"
+        ]
+      }
+    },
+    "/jobs/{job_id}/identify": {
+      "post": {
+        "description": "Asks the job's unit who it is; a queued identify of the same technician is reused.",
+        "operationId": "job_identify_jobs__job_id__identify_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentifyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Job Identify",
+        "tags": [
+          "install"
+        ]
+      }
+    },
+    "/jobs/{job_id}/identify/{command_id}": {
+      "get": {
+        "operationId": "identify_get_jobs__job_id__identify__command_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "command_id",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Command Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IdentifyReplyOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Identify Get",
+        "tags": [
+          "install"
+        ]
+      }
+    },
+    "/jobs/{job_id}/positions": {
+      "get": {
+        "description": "The unit's reports after `since`, oldest first, at most 500.",
+        "operationId": "positions_jobs__job_id__positions_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobPositionsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Positions",
+        "tags": [
+          "install"
+        ]
+      }
+    },
+    "/jobs/{job_id}/scan": {
+      "post": {
+        "description": "Binds the scanned unit to the job and starts its checks. A unit that cannot be fitted is refused with why:\n`device_unknown` (also a unit another fleet holds), `device_retired`, `device_faulty`, `device_installed` or\n`device_on_other_job` (409).",
+        "operationId": "job_scan_jobs__job_id__scan_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScanIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Job Scan",
+        "tags": [
+          "install"
+        ]
+      }
+    },
     "/live/map": {
       "get": {
         "description": "The same for every fleet; asked from inside one so the route answers only a member.",
@@ -6986,7 +8689,7 @@
     },
     "/staff/devices/{imei}/quarantine/clear": {
       "post": {
-        "description": "Behind a step-up: the tracker's positions count again from now. Positions stored while it was quarantined\nstay flagged.",
+        "description": "Behind a step-up: the tracker's positions count again from now. Positions stored while it was quarantined\nstay flagged. Accepting the reported SIM names it in `expected_iccid` (422 without it), and is refused with 409\n`attestation_changed` when the tracker has reported another SIM since the clerk read it.",
         "operationId": "quarantine_clear_staff_devices__imei__quarantine_clear_post",
         "parameters": [
           {
@@ -7038,6 +8741,131 @@
         "summary": "Quarantine Clear",
         "tags": [
           "devices"
+        ]
+      }
+    },
+    "/staff/engine-thresholds": {
+      "get": {
+        "operationId": "thresholds_list_staff_engine_thresholds_get",
+        "parameters": [
+          {
+            "description": "A version: the page holds the ones below it.",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 2147483647,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "A version: the page holds the ones below it.",
+              "title": "Before"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThresholdsHistoryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Thresholds List",
+        "tags": [
+          "staff"
+        ]
+      },
+      "patch": {
+        "description": "A new version over `expected_version`, with the named thresholds changed and the rest kept. On 409\n`thresholds_stale`, reload, show the caller the newer version and set again.",
+        "operationId": "thresholds_set_staff_engine_thresholds_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThresholdsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThresholdsSetOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Thresholds Set",
+        "tags": [
+          "staff"
         ]
       }
     },
@@ -7319,6 +9147,142 @@
         "summary": "Fleet Set Status",
         "tags": [
           "staff"
+        ]
+      }
+    },
+    "/staff/jobs": {
+      "get": {
+        "description": "Every technician's jobs, soonest scheduled first, 100 when `limit` is unset; `technician_id` narrows to one\ntechnician, and `from` and `to` bound `scheduled_for` (from inclusive, to exclusive).",
+        "operationId": "staff_jobs_list_staff_jobs_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "scheduled",
+                    "checks_running",
+                    "live",
+                    "returned",
+                    "cancelled"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "technician_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Technician Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "From"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "To"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Staff Jobs List",
+        "tags": [
+          "install"
         ]
       }
     },

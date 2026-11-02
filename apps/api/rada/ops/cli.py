@@ -11,6 +11,7 @@ from rada.ops import dbtest, migrate as m
 from rada.ops.legacy_cli import add_legacy_commands
 from rada.ops.ops_cli import add_ops_commands
 from rada.ops.staff_cli import add_staff_commands
+from rada.ops.trips_cli import add_trips_commands
 from rada.ops.zones_cli import add_zones_commands
 
 
@@ -145,6 +146,7 @@ def main(argv=None):
     add_staff_commands(sub, handlers)
     add_legacy_commands(sub, handlers)
     add_zones_commands(sub, handlers)
+    add_trips_commands(sub, handlers)
     args = p.parse_args(argv)
     try:
         return handlers[(args.group, args.action)](args)

@@ -145,8 +145,13 @@ JSON_SHAPES: dict[tuple[str, str], tuple[str, ...]] = {
     ("install.requests_list", "p_filter"): ("install.requests_list",),
     ("install.jobs_list", "p_filter"): ("install.jobs_list",),
     ("alerts.list_for_tenant", "p_filter"): ("alerts.list_for_tenant",),
-    ("trips.engine_apply", "p_trips"): ("trips.engine_apply",),
+    ("trips.engine_apply", "p_trips"): ("trips.engine_apply", "trips.trip_reasons", "trips.trip_details_apply"),
     ("trips.engine_apply", "p_events"): ("trips.engine_apply",),
+    ("trips.history_apply", "p_trips"): ("trips.history_apply", "trips.trip_reasons", "trips.trip_details_apply"),
+    ("trips.rerun_apply", "p_trips"): ("trips.rerun_apply", "trips.trip_reasons", "trips.trip_details_apply"),
+    ("trips.engine_apply", "p_excursions"): ("trips.excursions_apply",),
+    ("trips.history_apply", "p_excursions"): ("trips.excursions_apply",),
+    ("trips.rerun_apply", "p_excursions"): ("trips.excursions_apply",),
     ("payments.inbox_mark_parsed", "p_parsed"): ("payments.inbox_mark_parsed", "payments.job_process_inbox"),
 }
 """JSON arguments a procedure reads key by key, and the procedures that read them. Every key a wrapper sends must
@@ -248,6 +253,42 @@ def _composite_columns(name: str) -> list[tuple[str, str]]:
     return cols
 
 
+_CREATE_TABLE = re.compile(r"create\s+table\s+(?:if\s+not\s+exists\s+)?([a-z_]+\.[a-z0-9_]+)\s*\(", re.I)
+_NOT_A_COLUMN = re.compile(r"(?:constraint|primary\s+key|unique|check|foreign\s+key|exclude|like)\b", re.I)
+_COLUMN_END = re.compile(
+    r"\s+(?:not|null|default|check|references|primary|unique|generated|constraint|collate)\b", re.I
+)
+
+
+def _table_column(text: str) -> tuple[str, str]:
+    name, rest = text.split(None, 1)
+    return name.strip('"'), normalise_type(_COLUMN_END.split(rest, maxsplit=1)[0])
+
+
+@cache
+def table_columns(name: str) -> tuple[tuple[str, str], ...] | None:
+    """A table's row type, which a function returning the table returns: its columns in order, read from the
+    migrations, with the columns later migrations add, drop or rename."""
+    cols: list[tuple[str, str]] | None = None
+    alter = re.compile(rf"alter\s+table\s+(?:if\s+exists\s+)?(?:only\s+)?{re.escape(name)}\s+(.*?);", re.I | re.S)
+    for path in sorted((DB_DIR / "migrations").glob("*.sql")):
+        text = _strip_comments(path.read_text(encoding="utf-8"))
+        for m in _CREATE_TABLE.finditer(text):
+            if m.group(1).lower() == name:
+                body = text[m.end() : _close_paren(text, m.end())]
+                cols = [_table_column(p) for p in _split_top(body) if not _NOT_A_COLUMN.match(p)]
+        for m in alter.finditer(text) if cols is not None else ():
+            for action in _split_top(m.group(1)):
+                if add := re.match(r"add\s+(?:column\s+)?(?:if\s+not\s+exists\s+)?(.+)$", action, re.I | re.S):
+                    if not _NOT_A_COLUMN.match(add.group(1)):
+                        cols.append(_table_column(add.group(1)))
+                elif drop := re.match(r"drop\s+(?:column\s+)?(?:if\s+exists\s+)?\"?(\w+)\"?", action, re.I):
+                    cols = [c for c in cols if c[0] != drop.group(1)]
+                elif rename := re.match(r"rename\s+(?:column\s+)?\"?(\w+)\"?\s+to\s+\"?(\w+)\"?", action, re.I):
+                    cols = [(rename.group(2), t) if n == rename.group(1) else (n, t) for n, t in cols]
+    return tuple(cols) if cols is not None else None
+
+
 def returns_columns(sig: Signature) -> list[tuple[str, str]] | None:
     r = sig.returns
     if r.startswith(("table(", "record(")):
@@ -256,6 +297,8 @@ def returns_columns(sig: Signature) -> list[tuple[str, str]] | None:
     base = r.removeprefix("setof ").strip()
     if base in composite_types():
         return _composite_columns(base)
+    if (table := table_columns(base)) is not None:
+        return list(table)
     return None
 
 

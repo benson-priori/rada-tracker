@@ -12,6 +12,8 @@ from rada.identity.audit import AuditLog
 from rada.identity.invites import Invites
 from rada.identity.ports import Clock
 from rada.identity.users import IdentityUsers
+from rada.install.field import FieldChecks
+from rada.install.store import InstallStore
 from rada.payments.store import PaymentsStore
 from rada.reports.export import TripsExport
 from rada.reports.store import ReportsStore
@@ -40,6 +42,9 @@ class Services:
     clock: Clock
     """The app's clock, the one security reads; "today" comes from here, never from the wall."""
     audit: AuditLog
+    install: InstallStore
+    field_checks: FieldChecks
+    """The window checks a technician runs, judged on the database's clock over `install`."""
 
 
 def services(request: Request) -> Services:

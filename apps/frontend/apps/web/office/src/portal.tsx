@@ -59,6 +59,10 @@ const screens: Record<
     permission: "audit_view_all",
     view: resource("Audit"),
   },
+  "sms-wordings": {
+    permission: "platform_settings",
+    view: lazy(() => import("./screens/sms-wordings")),
+  },
 };
 
 export default function Portal({ section }: { section: string }) {
@@ -100,11 +104,12 @@ export default function Portal({ section }: { section: string }) {
     dashboard: "customers",
     customers: "customers",
     packages: "packages",
-    installations: "jobs",
+    installations: "officeJobs",
     devices: "devices",
     technicians: "staff",
     staff: "staff",
     audit: "audit",
+    "sms-wordings": "smsWordings",
   };
   const available = (target: string) =>
     demo || isOperationAvailable(sectionOperations[target] ?? "");

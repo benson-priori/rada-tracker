@@ -25,19 +25,6 @@ export const MemberSchema = z.object({
   version: z.number().int().nonnegative(),
 });
 
-export const AuditEventSchema = z.object({
-  id: z.string(),
-  at: z.string().datetime({
-    offset: true,
-  }),
-  actor_label: z.string(),
-  action: z.string(),
-  subject: z.string(),
-  request_id: z.string().nullable(),
-});
-
 export type Customer = z.infer<typeof CustomerSchema>;
 
 export type Member = z.infer<typeof MemberSchema>;
-
-export type AuditEvent = z.infer<typeof AuditEventSchema>;

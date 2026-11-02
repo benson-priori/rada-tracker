@@ -12,6 +12,14 @@ export class Workspace {
   private readonly owners: (typeof fixtures.data.ownerUsers)[number][] = [];
   private readonly fleets: (typeof fixtures.data.customers)[number][] = [];
   mapStyleStatus = 200;
+  audit: {
+    id: number;
+    at: string;
+    actor: string | null;
+    tenant: string | null;
+    what: string;
+    meta: Record<string, unknown>;
+  }[] = fixtures.data.audit;
 
   constructor(page: Page, kind: "owner" | "office" = "owner") {
     this.page = page;
@@ -252,6 +260,8 @@ export class Workspace {
               !url.searchParams.get("status") || row.status === url.searchParams.get("status"),
           ),
         };
+      } else if (resource === "/staff/audit") {
+        body = { items: this.audit, before: null };
       } else if (resource === "/staff/devices/rejected") {
         body = { items: fixtures.data.rejectedDevices };
       } else if (/^\/staff\/devices\/\d{15}\/commands$/.test(resource)) {

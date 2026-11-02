@@ -6,6 +6,7 @@ from rada.api.routers import (
     alerts,
     devices,
     fleet,
+    install,
     live,
     payments,
     reports,
@@ -34,6 +35,7 @@ ROUTERS = (
     live.router,
     trips.router,
     payments.router,
+    install.router,
 )
 
 

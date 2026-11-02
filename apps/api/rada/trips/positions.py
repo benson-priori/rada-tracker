@@ -12,6 +12,10 @@ class Position:
     sats: int
     ignition: bool | None = None
     quarantined: bool = False
+    hdop: float | None = None
+    moving: bool | None = None
+    can_speed: int | None = None
+    can_odometer_m: int | None = None
 
     def __post_init__(self) -> None:
         if self.time.tzinfo is None:

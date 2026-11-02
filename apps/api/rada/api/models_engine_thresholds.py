@@ -1,0 +1,74 @@
+"""Request and response shapes of the staff routes over the trip state machine's thresholds. A change names only the
+thresholds it changes, over the version read; the database checks each value's range."""
+
+from dataclasses import asdict
+from datetime import datetime
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import Field, StrictFloat, StrictInt
+
+from rada.api.security.models import ResponseModel, StrictModel, Version
+from rada.trips.models import THRESHOLD_NAMES, Thresholds, ThresholdsSet
+
+HISTORY_MAX = 100
+"""Under the 200 `trips.thresholds_list` takes, so the route's one extra row to see a next page always fits."""
+NOTE_MAX = 500
+
+ThresholdName = Literal[THRESHOLD_NAMES]
+Value = StrictInt | Annotated[StrictFloat, Field(allow_inf_nan=False)]
+
+
+class ThresholdsIn(StrictModel):
+    """A whole-number threshold takes a whole number. Only `max_hdop` takes null, which turns the HDOP check off."""
+
+    expected_version: Version
+    changes: Annotated[dict[ThresholdName, Value | None], Field(min_length=1)]
+    note: Annotated[str | None, Field(min_length=1, max_length=NOTE_MAX)] = None
+
+
+class ThresholdsOut(ResponseModel):
+    version: int
+    zone_debounce_pings: int
+    stopped_below_kmh: int
+    first_checkpoint_window_s: int
+    confirm_travel_m: float
+    timeout_fallback_s: int
+    min_sats: int
+    max_hdop: float | None
+    jump_kmh: float
+    jump_min_m: float
+    max_gap_s: int
+    stop_min_s: int
+    checkpoint_radius_m: int
+    checkpoint_ratio_completed: float
+    duration_low_factor: float
+    duration_high_factor: float
+    km_range_fraction: float
+    timeout_factor: float
+    note: str | None
+    created_by: UUID | None
+    created_at: datetime
+
+    @classmethod
+    def of(cls, t: Thresholds) -> "ThresholdsOut":
+        return cls.model_validate(asdict(t))
+
+
+class ThresholdsHistoryOut(ResponseModel):
+    """Newest first, so without `before` the first is the version in force. `next_before` asks for the versions below
+    this page, or is null on the last page."""
+
+    items: Annotated[list[ThresholdsOut], Field(max_length=HISTORY_MAX)]
+    next_before: int | None
+
+
+class ThresholdsSetOut(ResponseModel):
+    """The version in force. `changed` is false when every value sent was already in force, so nothing was written."""
+
+    version: int
+    changed: bool
+
+    @classmethod
+    def of(cls, s: ThresholdsSet) -> "ThresholdsSetOut":
+        return cls(version=s.version, changed=s.changed)

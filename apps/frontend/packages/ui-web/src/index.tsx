@@ -1,3 +1,4 @@
+import type { Tone } from "@rada/format";
 import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from "react";
 
 export * from "./charts";
@@ -70,18 +71,18 @@ export function Spinner({ label = "Loading" }: { label?: string }) {
   );
 }
 
-export function StatusPill({ status }: { status: string }) {
-  const state = status.toLowerCase();
-  const tone = [
-    "active",
-    "paid",
-    "live",
-    "pass",
-    "resolved",
-    "online",
-    "complete",
-    "closed",
-  ].includes(state)
+export function StatusPill({ status, tone }: { status: string; tone?: Tone }) {
+  return (
+    <span className={`rada-pill ${tone ?? statusTone(status.toLowerCase())}`}>
+      {status.replaceAll("_", " ")}
+    </span>
+  );
+}
+
+function statusTone(state: string): Tone {
+  return ["active", "paid", "live", "pass", "resolved", "online", "complete", "closed"].includes(
+    state,
+  )
     ? "positive"
     : ["overdue", "failed", "rejected", "offline", "cancelled", "locked", "critical"].includes(
           state,
@@ -99,8 +100,6 @@ export function StatusPill({ status }: { status: string }) {
           ].includes(state)
         ? "warning"
         : "neutral";
-
-  return <span className={`rada-pill ${tone}`}>{status.replaceAll("_", " ")}</span>;
 }
 
 export function PageTitle({

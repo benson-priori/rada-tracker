@@ -1,9 +1,10 @@
+import { createSmsWordings } from "@rada/alerts";
 import type { ApiTransport } from "@rada/api-client";
 import { createAuditGateway } from "@rada/audit";
 import { createBillingGateway } from "@rada/billing";
 import { createDeviceCommands, createDevicesGateway } from "@rada/devices";
 import { createIdentityGateway, createUserCommands } from "@rada/identity";
-import { createInstallGateway, createInstallOperations } from "@rada/install";
+import { createInstallOperations, createOfficeJobsGateway } from "@rada/install";
 import { createFleetCommands, createTenancyGateway } from "@rada/tenancy";
 
 export function createOfficeServices(http: ApiTransport) {
@@ -13,11 +14,12 @@ export function createOfficeServices(http: ApiTransport) {
     packages: createBillingGateway(http),
     devices: createDevicesGateway(http),
     deviceCommands: createDeviceCommands(http),
-    jobs: createInstallGateway(http),
+    jobs: createOfficeJobsGateway(http),
     install: createInstallOperations(http),
     identity: createIdentityGateway(http),
     userCommands: createUserCommands(http),
     audit: createAuditGateway(http),
+    smsWordings: createSmsWordings(http),
   };
 }
 

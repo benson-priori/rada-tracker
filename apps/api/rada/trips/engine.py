@@ -1,5 +1,5 @@
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
@@ -64,7 +64,9 @@ class Batch:
     cursor_seq: int | None
     trips: list[dict[str, Any]]
     events: list[dict[str, Any]]
+    engine_version: int
     reset: StateReset | None = None
+    excursions: list[dict[str, Any]] = field(default_factory=list)
 
 
 class VehicleEngine:
@@ -283,7 +285,7 @@ def run(
             full_at = p.time
     trips, events = engine.take()
     cursor_time, cursor_seq = engine.cursor if engine.cursor else (None, None)
-    return Batch(engine.to_state(), cursor_time, cursor_seq, trips, events, engine.reset)
+    return Batch(engine.to_state(), cursor_time, cursor_seq, trips, events, ENGINE_VERSION, engine.reset)
 
 
 def cut(state: dict[str, Any] | None, config: EngineConfig | None = None) -> list[dict[str, Any]]:

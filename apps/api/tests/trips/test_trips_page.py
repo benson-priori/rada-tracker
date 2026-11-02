@@ -10,7 +10,8 @@ TENANT, VEHICLE = uuid4(), uuid4()
 def trip(minute: int) -> Trip:
     return Trip(
         uuid4(), TENANT, VEHICLE, "KDA 001A", None, "done", AT + timedelta(minutes=minute), None, None,
-        None, [], None, 0, 0, 0, 0, "a-b", None, 1, False, None, None, "arrived",
+        None, [], None, 0, 0, 0, 0, "a-b", None, 1, False, None, None, "arrived", [], None, None, None, None, None,
+        None,
     )  # fmt: skip
 
 

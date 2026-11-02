@@ -96,6 +96,11 @@ export const OFFICE_NAV: ReadonlyArray<{
     href: "/audit",
     permission: "audit_view_all",
   },
+  {
+    label: "SMS wordings",
+    href: "/sms-wordings",
+    permission: "platform_settings",
+  },
   { label: "Account", href: "/account", permission: null },
 ];
 

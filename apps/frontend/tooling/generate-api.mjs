@@ -118,6 +118,9 @@ function zod(node, { strict, coerce = false }) {
         if (node.additionalProperties && typeof node.additionalProperties === "object") {
           return `z.record(z.string(), ${zod(node.additionalProperties, { strict })})`;
         }
+        if (node.additionalProperties === true) {
+          return "z.record(z.string(), z.unknown())";
+        }
 
         return strict ? "z.strictObject({})" : "z.object({})";
       }

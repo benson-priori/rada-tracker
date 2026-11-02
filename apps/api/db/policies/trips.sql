@@ -35,3 +35,17 @@ create policy tenant_rows on trips.vehicle_days as permissive for all to public
            or tenant_id = (select nullif(current_setting('app.tenant_id', true), '')::uuid))
     with check ((select current_setting('app.bypass_rls', true)) = 'on'
            or tenant_id = (select nullif(current_setting('app.tenant_id', true), '')::uuid));
+
+drop policy if exists tenant_rows on trips.trip_events;
+create policy tenant_rows on trips.trip_events as permissive for all to public
+    using ((select current_setting('app.bypass_rls', true)) = 'on'
+           or tenant_id = (select nullif(current_setting('app.tenant_id', true), '')::uuid))
+    with check ((select current_setting('app.bypass_rls', true)) = 'on'
+           or tenant_id = (select nullif(current_setting('app.tenant_id', true), '')::uuid));
+
+drop policy if exists tenant_rows on trips.excursions;
+create policy tenant_rows on trips.excursions as permissive for all to public
+    using ((select current_setting('app.bypass_rls', true)) = 'on'
+           or tenant_id = (select nullif(current_setting('app.tenant_id', true), '')::uuid))
+    with check ((select current_setting('app.bypass_rls', true)) = 'on'
+           or tenant_id = (select nullif(current_setting('app.tenant_id', true), '')::uuid));

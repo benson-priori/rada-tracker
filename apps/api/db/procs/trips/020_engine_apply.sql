@@ -2,10 +2,12 @@
 -- Callers: rada_worker.
 -- Parameters: p_vehicle, p_state (the engine's own state, an object under 64 KiB), p_cursor_time and
 -- p_cursor_seq (the last position consumed), p_engine_version, p_trips (the trips this batch created or
--- changed, each closed one with its reason, and always the trip the engine holds open), p_events (what the engine
--- wants on the outbox).
--- Raises: RD404 vehicle_not_found; RD400 state_invalid, trips_invalid, trip_times_invalid, events_invalid;
--- RD409 cursor_backwards, live_trip_conflict (the batch itself carries two live trips).
+-- changed, each closed one with its reason and, under version 2, its reasons, as trips.trip_reasons checks them, and
+-- always the trip the engine holds open; each trip's optional details and events are written by
+-- trips.trip_details_apply), p_events (what the engine wants on the outbox), p_excursions (at most 100, as
+-- trips.excursions_apply takes them; version 1 sends none).
+-- Raises: RD404 vehicle_not_found; RD400 state_invalid, trips_invalid, trip_times_invalid, events_invalid,
+-- excursions_invalid; RD409 cursor_backwards, live_trip_conflict (the batch itself carries two live trips).
 -- Invariants: one transaction, so a worker that dies mid-batch re-reads the same cursor and recomputes the same
 -- trips rather than leaving a half-written one. A trip is upserted on (vehicle_id, started_at), so recomputing
 -- a batch updates the trip it wrote before instead of adding a second. Trips are applied in started_at order,
@@ -23,12 +25,15 @@
 -- it stood at the trip's start, so a trip keeps the tracker that produced it even after the device is swapped.
 -- The km of the positions between the stored cursor and the new one are added to trips.odometer_days by
 -- trips.odometer_advance, under the same lock and in the same transaction, so they are never counted twice and never
--- come from the worker.
+-- come from the worker. The batch's excursions are upserted on (vehicle_id, exited_at), so a recomputed batch
+-- rewrites the same ones.
 -- Lifts RLS: the tenant comes from the vehicle.
 -- Returns the trips written, the events appended (a stale close of a superseded trip included) and the cursor.
+drop function if exists trips.engine_apply(uuid, jsonb, timestamptz, bigint, integer, jsonb, jsonb);
 create or replace function trips.engine_apply(p_vehicle uuid, p_state jsonb, p_cursor_time timestamptz,
                                               p_cursor_seq bigint, p_engine_version integer, p_trips jsonb,
-                                              p_events jsonb default '[]'::jsonb)
+                                              p_events jsonb default '[]'::jsonb,
+                                              p_excursions jsonb default '[]'::jsonb)
 returns table(trips_written integer, events_written integer, cursor_time timestamptz)
 language plpgsql volatile
 security definer set search_path = pg_catalog, trips
@@ -48,6 +53,7 @@ declare
     v_ended timestamptz;
     v_status text;
     v_reason text;
+    v_reasons text[];
     v_payload jsonb;
     v_trip uuid;
     v_imei text;
@@ -109,10 +115,7 @@ begin
                 using errcode = 'RD400', hint = 'trips_invalid';
         end if;
         v_reason := case when v_t ->> 'status' = 'live' then null else v_t ->> 'reason' end;
-        if v_t ->> 'status' <> 'live'
-           and (v_reason is null or v_reason <> all (array['arrived', 'short_turn', 'turned_back', 'long_stop', 'gap'])) then
-            raise exception 'a closed trip needs a reason the engine knows' using errcode = 'RD400', hint = 'trips_invalid';
-        end if;
+        v_reasons := trips.trip_reasons(coalesce(p_engine_version, 1), v_t);
         begin
             v_started := (v_t ->> 'started_at')::timestamptz;
             v_ended := (v_t ->> 'ended_at')::timestamptz;
@@ -143,14 +146,14 @@ begin
           and (d.effective_to is null or d.effective_to > v_started);
         insert into trips.trips(tenant_id, vehicle_id, imei, status, started_at, ended_at, start_zone, end_zone,
                                 via, far_point, distance_m, duration_s, max_speed, stops, route_key,
-                                zone_set_version, engine_version, operating_day, close_reason)
+                                zone_set_version, engine_version, operating_day, close_reason, reasons)
         values (v_tenant, p_vehicle, v_imei, v_status, v_started, v_ended,
                 left(v_t ->> 'start_zone', 60), left(v_t ->> 'end_zone', 60),
                 coalesce(v_t -> 'via', '[]'::jsonb), v_t -> 'far_point',
                 (v_t ->> 'distance_m')::integer, (v_t ->> 'duration_s')::integer,
                 (v_t ->> 'max_speed')::integer, (v_t ->> 'stops')::integer, v_t ->> 'route_key',
                 (v_t ->> 'zone_set_version')::integer, coalesce(p_engine_version, 1),
-                core.operating_day(v_started), v_reason)
+                core.operating_day(v_started), v_reason, v_reasons)
         on conflict (vehicle_id, started_at) do update
             set imei = excluded.imei, status = excluded.status, ended_at = excluded.ended_at,
                 start_zone = excluded.start_zone, end_zone = excluded.end_zone, via = excluded.via,
@@ -158,7 +161,10 @@ begin
                 duration_s = excluded.duration_s, max_speed = excluded.max_speed, stops = excluded.stops,
                 route_key = excluded.route_key, zone_set_version = excluded.zone_set_version,
                 engine_version = excluded.engine_version, operating_day = excluded.operating_day,
-                close_reason = excluded.close_reason, stale_close = false, updated_at = now();
+                close_reason = excluded.close_reason, reasons = excluded.reasons, stale_close = false,
+                updated_at = now()
+        returning id into v_trip;
+        perform trips.trip_details_apply(v_trip, v_t);
         v_trips := v_trips + 1;
     end loop;
 
@@ -195,6 +201,7 @@ begin
                                                                    'at', v_e ->> 'at'));
         v_events := v_events + 1;
     end loop;
+    perform trips.excursions_apply(p_vehicle, v_tenant, p_engine_version, p_excursions, 100);
 
     if p_cursor_time is not null then
         perform trips.odometer_advance(p_vehicle, v_tenant, v_prev, p_cursor_time);

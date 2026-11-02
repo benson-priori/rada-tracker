@@ -1210,28 +1210,28 @@
     ],
     "audit": [
       {
-        "id": "0",
+        "id": 103,
         "at": "2026-10-27T07:42:00Z",
-        "actor_label": "James Kamau",
-        "action": "cash_handin.set",
-        "subject": "KDA 482Q",
-        "request_id": "demo-reference"
+        "actor": "00000000-0000-4000-8000-000000000600",
+        "tenant": "00000000-0000-4000-8000-000000000001",
+        "what": "cash_handin.set",
+        "meta": { "plate": "KDA 482Q", "amount_kes": 2500 }
       },
       {
-        "id": "1",
-        "at": "2026-10-27T07:42:00Z",
-        "actor_label": "Mary Njeri",
-        "action": "alert.acknowledge",
-        "subject": "KDB 217R",
-        "request_id": "demo-reference"
+        "id": 102,
+        "at": "2026-10-27T07:31:00Z",
+        "actor": "00000000-0000-4000-8000-000000000601",
+        "tenant": "00000000-0000-4000-8000-000000000001",
+        "what": "alert.acknowledge",
+        "meta": { "plate": "KDB 217R" }
       },
       {
-        "id": "2",
-        "at": "2026-10-27T07:42:00Z",
-        "actor_label": "Rada system",
-        "action": "trip.closed",
-        "subject": "KDC 903L",
-        "request_id": "demo-reference"
+        "id": 101,
+        "at": "2026-10-27T07:12:00Z",
+        "actor": null,
+        "tenant": null,
+        "what": "staff.role_set",
+        "meta": { "role": "ops", "previous_role": null }
       }
     ],
     "ownerUsers": [

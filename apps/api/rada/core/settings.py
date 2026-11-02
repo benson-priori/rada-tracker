@@ -55,8 +55,9 @@ class Settings(BaseSettings):
     daraja_initiator_name: str | None = None
     daraja_security_credential: SecretStr | None = None
     daraja_ip_allowlist: str | None = None
-    daraja_status_result_url: str | None = None
-    daraja_status_timeout_url: str | None = None
+    daraja_callback_base_url: str | None = None
+    """Where Safaricom reaches the API, e.g. https://api.example.com. With `RADA_DARAJA_WEBHOOK_KEY` it builds every
+    callback URL: the status queries send theirs, and `radactl adapters daraja-urls` prints the rest to register."""
     payments_max_amount_cents: int = 50_000_000
 
     push_gateway: str = "none"
@@ -108,6 +109,17 @@ class Settings(BaseSettings):
     empty it once they have signed in."""
     totp_key: SecretStr | None = None
     sms_webhook_secret: SecretStr | None = None
+    daraja_webhook_key: SecretStr | None = None
+    """Derives every Daraja callback's path secret. Unset, no Daraja callback route answers."""
+
+    @field_validator("daraja_webhook_key")
+    @classmethod
+    def _daraja_webhook_key_shape(cls, value: SecretStr | None) -> SecretStr | None:
+        raw = value.get_secret_value().strip() if value is not None else ""
+        if raw and not _CLIENT_IP_SECRET.fullmatch(raw):
+            raise ValueError("daraja_webhook_key is 32 to 256 of A-Z a-z 0-9 + / = _ . ~ -")
+        return value
+
     api_trusted_proxies: list[str] = Field(default_factory=lambda: ["127.0.0.1", "::1"])
 
     @field_validator("api_trusted_proxies")
@@ -168,6 +180,9 @@ class Settings(BaseSettings):
     worker_engine_batch: int = Field(default=100, ge=1, le=500)
     worker_engine_concurrency: int = Field(default=4, ge=1, le=16)
     worker_engine_page: int = Field(default=500, ge=1, le=1000)
+    worker_rerun_interval_seconds: float = Field(default=60.0, gt=0, le=3600, allow_inf_nan=False)
+    worker_rerun_batch: int = Field(default=50, ge=1, le=1000)
+    worker_rerun_settle_seconds: int = Field(default=120, ge=0, le=3600)
     worker_sender_interval_seconds: float = Field(default=5.0, gt=0, le=3600, allow_inf_nan=False)
     worker_sender_batch: int = Field(default=4, ge=1, le=500)
     worker_sender_concurrency: int = Field(default=4, ge=1, le=16)
@@ -193,6 +208,11 @@ class Settings(BaseSettings):
     worker_payment_alert_grace_seconds: int = Field(default=1800, ge=300, le=21600)
     worker_payment_alert_lookback_seconds: int = Field(default=43200, ge=3600, le=172800)
     worker_payment_alert_low_ratio: float = Field(default=0.5, ge=0.1, le=0.9)
+    worker_tracker_silent_interval_seconds: float = Field(default=300.0, gt=0, le=3600, allow_inf_nan=False)
+    worker_tracker_silent_minutes: int = Field(default=30, ge=10, le=1440)
+    """How long a linked tracker whose last fix had the ignition on may send nothing before `tracker_silent`."""
+    worker_tracker_parked_minutes: int = Field(default=180, ge=10, le=1440)
+    """The same for a parked tracker (ignition off or unknown), which reports less often; never under the above."""
     worker_notifications_sweep_interval_seconds: float = Field(default=60.0, gt=0, le=3600, allow_inf_nan=False)
     worker_sms_reservations_interval_seconds: float = Field(default=300.0, gt=0, le=3600, allow_inf_nan=False)
     worker_sms_reservation_stale_seconds: int = Field(default=900, ge=60, le=86400)

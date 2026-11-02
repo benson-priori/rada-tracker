@@ -82,6 +82,19 @@ export function paymentTargetLabel(kind: string | null, ref: string | null): str
   return name ? `${name} ${ref}` : ref;
 }
 
+export type Tone = "positive" | "negative" | "warning" | "neutral";
+
+const TRIP_STATUSES: ReadonlyMap<string, { label: string; tone: Tone }> = new Map([
+  ["live", { label: "Live", tone: "positive" }],
+  ["done", { label: "Completed", tone: "positive" }],
+  ["short", { label: "Partial", tone: "warning" }],
+]);
+
+/** The database keeps done and short; the owner reads Completed and Partial. An unknown status shows as it comes. */
+export function tripStatus(status: string): { label: string; tone: Tone } {
+  return TRIP_STATUSES.get(status) ?? { label: status, tone: "neutral" };
+}
+
 const operatingDate = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Africa/Nairobi",
   year: "numeric",

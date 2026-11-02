@@ -1,0 +1,131 @@
+import asyncio
+from uuid import uuid4
+
+import pytest
+
+from rada.trips import history, rerun
+from rada.trips.engine import EngineConfig
+from rada.trips.engine_store import EngineStore
+from rada.trips.engines import V1, V2, fixed, tuned
+from rada.trips.machine import MachineConfig
+from rada.trips.runner import TripRunner
+from rada.trips.telemetry import PositionReader
+from tests.trips.test_history import FakeHistory
+from tests.trips.test_rerun import FakeSide, FakeStore, job
+from tests.trips.test_runner import IMEI_1, IMEI_2, TENANT_A, TENANT_B, Fake, rows_of, work
+from tests.trips.tracks import T0, Track, zones
+
+VEHICLE = uuid4()
+ENGINES = [(None, 1), (V1(), 1), (V2(), 2)]
+
+
+def a_run():
+    return Track().dwell(300).drive(east_m=10000).dwell(300).positions
+
+
+@pytest.mark.parametrize("engine", [V1(), V2()])
+def test_each_engine_names_its_version_on_the_batch_it_makes(engine):
+    batch = engine.run(None, a_run(), zones())
+    assert batch.engine_version == engine.version
+    assert [(t["status"], t["end_zone"]) for t in batch.trips] == [("done", "Bravo Terminus")]
+
+
+def test_each_engine_runs_with_the_config_it_was_given():
+    for engine in (V1(EngineConfig(min_sats=99)), V2(MachineConfig(min_sats=99))):
+        assert engine.run(None, a_run(), zones()).trips == []
+
+
+def test_only_version_2_records_excursions_and_its_cut_ends_an_open_one():
+    positions = Track().dwell(300).drive(east_m=300).positions
+    v1, v2 = V1(), V2()
+    assert v1.cut(v1.run(None, positions, zones()).state) == ([], [])
+    trips, excursions = v2.cut(v2.run(None, positions, zones()).state)
+    assert trips == [] and [x["returned_at"] for x in excursions] == [None]
+
+
+@pytest.mark.parametrize(("engine", "version"), ENGINES)
+async def test_the_runner_writes_each_batch_under_its_engines_version(engine, version):
+    fake = Fake([work(VEHICLE, TENANT_A, IMEI_1)], {IMEI_1: rows_of(IMEI_1, a_run())})
+    engines = None if engine is None else fixed(engine)
+    runner = TripRunner(EngineStore(fake.db), PositionReader(fake.db), fake.zones, engines=engines)
+    await runner.run_once(limit=10, concurrency=1, stop=asyncio.Event())
+    assert fake.db.args_of("trips.engine_apply")[4] == version
+
+
+class Counted:
+    """An engine choice that counts how often it is asked."""
+
+    def __init__(self, *engines):
+        self.engines = iter(engines)
+        self.asked = 0
+
+    async def __call__(self):
+        self.asked += 1
+        return next(self.engines)
+
+
+async def test_the_runner_chooses_its_engine_once_per_pass_and_not_at_all_for_an_empty_one():
+    listed = [work(VEHICLE, TENANT_A, IMEI_1), work(uuid4(), TENANT_B, IMEI_2)]
+    fake = Fake(listed, {imei: rows_of(imei, a_run()) for imei in (IMEI_1, IMEI_2)})
+    choice = Counted(V1(), V1())
+    runner = TripRunner(EngineStore(fake.db), PositionReader(fake.db), fake.zones, engines=choice)
+    ran = await runner.run_once(limit=10, concurrency=2, stop=asyncio.Event())
+    assert choice.asked == 1 and ran.outcomes == {"applied": 2}
+    idle = TripRunner(EngineStore(Fake([], {}).db), PositionReader(fake.db), fake.zones, engines=choice)
+    await idle.run_once(limit=10, concurrency=2, stop=asyncio.Event())
+    assert choice.asked == 1
+
+
+async def test_tuned_runs_version_2_on_the_thresholds_read_for_each_pass():
+    configs = iter([MachineConfig(min_sats=4), MachineConfig(min_sats=6)])
+
+    async def thresholds():
+        return next(configs)
+
+    choose = tuned(thresholds)
+    assert [await choose(), await choose()] == [V2(MachineConfig(min_sats=4)), V2(MachineConfig(min_sats=6))]
+
+
+@pytest.mark.parametrize(("engine", "version"), ENGINES)
+async def test_a_replayed_history_is_written_under_its_engines_version(engine, version):
+    side = FakeHistory(a_run())
+    out = await history.replay(side, VEHICLE, engine)
+    await history.write(side, VEHICLE, out)
+    assert out.engine_version == version and out.written == 1
+    assert side.versions == {version}
+
+
+class VersionedSide(FakeSide):
+    def __init__(self, positions):
+        super().__init__(positions)
+        self.versions: list[int] = []
+
+    async def apply(self, vehicle, window, plan, engine_version):
+        self.versions.append(engine_version)
+        return await super().apply(vehicle, window, plan, engine_version)
+
+
+@pytest.mark.parametrize(("engine", "version"), ENGINES)
+async def test_a_rerun_is_written_under_its_engines_version(engine, version):
+    side = VersionedSide(a_run())
+    done = await rerun.rerun(side, VEHICLE, a_run()[0].time.date(), engine)
+    assert done.trips == 1 and side.versions == [version]
+
+
+class VersionedStore(FakeStore):
+    def __init__(self, listed):
+        super().__init__(listed)
+        self.versions: list[int] = []
+
+    async def apply(self, vehicle, window, plan, engine_version):
+        self.versions.append(engine_version)
+        return await super().apply(vehicle, window, plan, engine_version)
+
+
+async def test_the_rerun_job_chooses_its_engine_once_per_pass_and_not_at_all_for_an_empty_one():
+    store = VersionedStore([(uuid4(), T0.date()), (uuid4(), T0.date())])
+    choice = Counted(V2())
+    ran = await job(store, 10, engines=choice).run_once(asyncio.Event())
+    assert choice.asked == 1 and ran.rebuilt == 2 and store.versions == [2, 2]
+    await job(VersionedStore([]), 10, engines=choice).run_once(asyncio.Event())
+    assert choice.asked == 1

@@ -196,6 +196,7 @@ async function respond(
               : apiError.code,
           status: apiError.status,
           request_id: reference,
+          ...(apiError.status === 400 && apiError.fields.length ? { fields: apiError.fields } : {}),
         },
       },
       {

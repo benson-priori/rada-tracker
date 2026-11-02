@@ -84,16 +84,19 @@ end $$;
 
 -- trips.history_apply: write the closed trips the replay found in a vehicle's history span.
 -- Parameters: p_actor, p_vehicle, p_engine_version, p_trips (at most 500, the trip shape of trips.engine_apply,
--- each closed: done or short, with a reason the engine knows).
--- Raises: RD404 vehicle_not_found, history_none; RD400 trips_invalid, trip_times_invalid; RD409 outside_history,
--- live_trip_conflict.
--- Invariants: a trip starts at or after from_at and ends no later than until, so a drive that crosses the end of the
--- span is cut there by the replay rather than written into the live engine's time. Upserted on
+-- each closed: done or short, with a reason the engine knows), p_excursions (at most 500, as
+-- trips.excursions_apply takes them).
+-- Raises: RD404 vehicle_not_found, history_none; RD400 trips_invalid, trip_times_invalid, excursions_invalid;
+-- RD409 outside_history, live_trip_conflict.
+-- Invariants: a trip or an excursion starts at or after from_at and ends no later than until, so a drive that
+-- crosses the end of the span is cut there by the replay rather than written into the live engine's time. Upserted on
 -- (vehicle_id, started_at) as engine_apply does, keeping what payments set, so a rerun with the same engine version
 -- and zones rewrites the same rows; a live row at that start is never overwritten. The trip's device is the link's
--- at its start. All of it or none of it.
+-- at its start. Excursions are upserted on (vehicle_id, exited_at) the same way. All of it or none of it.
 -- Returns the number of trips written.
-create or replace function trips.history_apply(p_actor uuid, p_vehicle uuid, p_engine_version integer, p_trips jsonb)
+drop function if exists trips.history_apply(uuid, uuid, integer, jsonb);
+create or replace function trips.history_apply(p_actor uuid, p_vehicle uuid, p_engine_version integer, p_trips jsonb,
+                                               p_excursions jsonb default '[]'::jsonb)
 returns integer
 language plpgsql volatile
 security definer set search_path = pg_catalog, trips
@@ -107,7 +110,10 @@ declare
     v_first timestamptz;
     v_last timestamptz;
     v_imei text;
+    v_reasons text[];
+    v_trip uuid;
     v_n integer := 0;
+    v_x record;
 begin
     perform identity.assert_staff(p_actor, 'legacy_import');
     perform set_config('app.bypass_rls', 'on', true);
@@ -126,12 +132,11 @@ begin
 
     for v_t in select e from jsonb_array_elements(p_trips) e loop
         if jsonb_typeof(v_t) <> 'object' or (v_t ->> 'status') is null or (v_t ->> 'status') not in ('done', 'short')
-           or (v_t ->> 'reason') is null
-           or (v_t ->> 'reason') <> all (array['arrived', 'short_turn', 'turned_back', 'long_stop', 'gap'])
            or (v_t ? 'route_key' and (v_t ->> 'route_key') !~ '^[a-z0-9-]{1,60}$') then
-            raise exception 'each trip is closed, with a reason the engine knows and a route key of [a-z0-9-]'
+            raise exception 'each trip is closed, with a route key of [a-z0-9-]'
                 using errcode = 'RD400', hint = 'trips_invalid';
         end if;
+        v_reasons := trips.trip_reasons(coalesce(p_engine_version, 1), v_t);
         begin
             v_started := (v_t ->> 'started_at')::timestamptz;
             v_ended := (v_t ->> 'ended_at')::timestamptz;
@@ -155,14 +160,14 @@ begin
           and (d.effective_to is null or d.effective_to > v_started);
         insert into trips.trips(tenant_id, vehicle_id, imei, status, started_at, ended_at, start_zone, end_zone,
                                 via, far_point, distance_m, duration_s, max_speed, stops, route_key,
-                                zone_set_version, engine_version, operating_day, close_reason)
+                                zone_set_version, engine_version, operating_day, close_reason, reasons)
         values (v_tenant, p_vehicle, v_imei, v_t ->> 'status', v_started, v_ended,
                 left(v_t ->> 'start_zone', 60), left(v_t ->> 'end_zone', 60),
                 coalesce(v_t -> 'via', '[]'::jsonb), v_t -> 'far_point',
                 (v_t ->> 'distance_m')::integer, (v_t ->> 'duration_s')::integer,
                 (v_t ->> 'max_speed')::integer, (v_t ->> 'stops')::integer, v_t ->> 'route_key',
                 (v_t ->> 'zone_set_version')::integer, coalesce(p_engine_version, 1),
-                core.operating_day(v_started), v_t ->> 'reason')
+                core.operating_day(v_started), v_t ->> 'reason', v_reasons)
         on conflict (vehicle_id, started_at) do update
             set imei = excluded.imei, status = excluded.status, ended_at = excluded.ended_at,
                 start_zone = excluded.start_zone, end_zone = excluded.end_zone, via = excluded.via,
@@ -170,13 +175,22 @@ begin
                 duration_s = excluded.duration_s, max_speed = excluded.max_speed, stops = excluded.stops,
                 route_key = excluded.route_key, zone_set_version = excluded.zone_set_version,
                 engine_version = excluded.engine_version, operating_day = excluded.operating_day,
-                close_reason = excluded.close_reason, stale_close = false, updated_at = now();
+                close_reason = excluded.close_reason, reasons = excluded.reasons, stale_close = false,
+                updated_at = now()
+        returning id into v_trip;
+        perform trips.trip_details_apply(v_trip, v_t);
         v_n := v_n + 1;
         v_first := least(v_first, v_started);
         v_last := greatest(v_last, v_ended);
     end loop;
+    select * into v_x from trips.excursions_apply(p_vehicle, v_tenant, p_engine_version, p_excursions, 500);
+    if v_x.first_exit < v_span.from_at or v_x.last_end > v_span.until then
+        raise exception 'an excursion lies outside the vehicle''s history span'
+            using errcode = 'RD409', hint = 'outside_history';
+    end if;
 
     perform audit.record(p_actor, v_tenant, 'trips.history_applied',
-                         jsonb_build_object('vehicle', p_vehicle, 'trips', v_n, 'first', v_first, 'last', v_last));
+                         jsonb_build_object('vehicle', p_vehicle, 'trips', v_n, 'first', v_first, 'last', v_last,
+                                            'excursions', v_x.written));
     return v_n;
 end $$;
