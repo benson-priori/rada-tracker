@@ -27,10 +27,13 @@ export function createDeviceCommands(http: ApiTransport) {
         method: "POST",
         body: {},
       }),
-    clearQuarantine: (imei: string, acceptIccid: boolean) =>
+    clearQuarantine: (imei: string, acceptIccid: boolean, expectedIccid: string | null) =>
       http.request(operationPath("quarantineClear", { imei }), z.undefined(), {
         method: "POST",
-        body: QuarantineClearInSchema.parse({ accept_iccid: acceptIccid }),
+        body: QuarantineClearInSchema.parse({
+          accept_iccid: acceptIccid,
+          expected_iccid: expectedIccid,
+        }),
       }),
   };
 }

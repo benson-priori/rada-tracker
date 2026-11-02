@@ -111,7 +111,9 @@ async def driven(
     r = await world.client.get("/live/positions")
     assert r.status_code == 200, r.text
     [here] = [p for p in r.json()["items"] if p["vehicle_id"] == vehicle["id"]]
-    assert here["imei"] == imei
+    assert "imei" not in here
+    last_fix = datetime.fromisoformat(records[-1]["time"])
+    assert abs(datetime.fromisoformat(here["time"]) - last_fix) < timedelta(seconds=1)
     listed = []
     for day in sorted({t["operating_day"] for t in closed}):
         r = await world.client.get("/trips", params={"day": day.isoformat(), "vehicle_id": vehicle["id"]})
@@ -136,7 +138,7 @@ async def test_a_tracker_drive_reaches_the_live_map_and_the_trips_list(world, ad
     zones = [
         Zone("Alpha Stage", *ALPHA, 100, True),
         Zone("Mid", *MID, 100, False),
-        Zone("Bravo Terminus", *BRAVO, 100, False),
+        Zone("Bravo Terminus", *BRAVO, 100, True),
     ]
     track = Track(here=BRAVO).dwell(300).drive(east_m=-10000).dwell(300)
 

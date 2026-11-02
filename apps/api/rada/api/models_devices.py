@@ -3,19 +3,19 @@ tracker's status or quarantine through them, and its fleet only through the assi
 text and answer come back with the trackers' access secrets masked by the database."""
 
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from rada.api.security.models import Plate, ResponseModel, StrictModel
-from rada.devices.admin import Command, Device, Rejected
+from rada.devices.admin import ICCID_PATTERN, Command, Device, Rejected
 
 DeviceStatus = Literal["stock", "assigned", "online", "offline", "tamper", "retired"]
 CommandStatus = Literal["queued", "sent", "answered", "timeout", "expired", "cancelled"]
 IMEI_PATTERN = r"^[0-9]{15}$"
 Imei = Annotated[str, Field(pattern=IMEI_PATTERN)]
-Iccid = Annotated[str, Field(pattern=r"^[0-9]{18,22}$")]
+Iccid = Annotated[str, Field(pattern=ICCID_PATTERN)]
 
 
 class StockIn(StrictModel):
@@ -33,6 +33,17 @@ class QuarantineClearIn(StrictModel):
     accept_iccid: bool = Field(
         description="True makes the SIM the tracker last reported the inventory SIM; false keeps the inventory SIM."
     )
+    expected_iccid: Iccid | None = Field(
+        default=None,
+        description="The reported SIM the clerk saw, required with accept_iccid true. A tracker that has reported "
+        "another SIM since is refused with 409 attestation_changed.",
+    )
+
+    @model_validator(mode="after")
+    def names_the_sim_it_accepts(self) -> Self:
+        if self.accept_iccid and self.expected_iccid is None:
+            raise ValueError("expected_iccid_required")
+        return self
 
 
 class TrackerOut(ResponseModel):

@@ -60,9 +60,13 @@ async def test_ops_stock_a_tracker_find_it_commission_it_and_clear_its_quarantin
     d = (await world.client.get(f"{DEVICES}/{imei}")).json()
     assert (d["quarantined"], d["attested_iccid"], d["sim_matches"]) == (True, swapped, False)
     clear = f"{DEVICES}/{imei}/quarantine/clear"
-    refused(await world.client.post(clear, json={"accept_iccid": True}), 403, "step_up_required")
+    seen = {"accept_iccid": True, "expected_iccid": swapped}
+    refused(await world.client.post(clear, json=seen), 403, "step_up_required")
     world.act_as(staff(ops, "ops", step_up=True))
-    assert (await world.client.post(clear, json={"accept_iccid": True})).status_code == 204
+    stale = {"accept_iccid": True, "expected_iccid": sim}
+    refused(await world.client.post(clear, json=stale), 409, "attestation_changed")
+    assert (await world.client.get(f"{DEVICES}/{imei}")).json()["quarantined"] is True
+    assert (await world.client.post(clear, json=seen)).status_code == 204
     d = (await world.client.get(f"{DEVICES}/{imei}")).json()
     assert (d["quarantined"], d["sim_iccid"], d["sim_matches"]) == (False, swapped, True)
 
@@ -190,6 +194,12 @@ async def test_tracker_routes_refuse_bad_input_at_the_edge_and_answer_the_proced
     clear = f"{DEVICES}/{imei}/quarantine/clear"
     world.act_as(staff(BOOTSTRAP, "super", step_up=True))
     invalid(await world.client.post(clear, json={}), "body.accept_iccid", "missing")
+    invalid(await world.client.post(clear, json={"accept_iccid": True}), "body", "value_error")
+    invalid(
+        await world.client.post(clear, json={"accept_iccid": True, "expected_iccid": "8925"}),
+        "body.expected_iccid",
+        "string_pattern_mismatch",
+    )
 
     wrong_digit = imei[:-1] + str((int(imei[-1]) + 1) % 10)
     refused(await world.client.post(DEVICES, json={"imei": wrong_digit, "model": "FMB140"}), 400, "imei_check_digit")

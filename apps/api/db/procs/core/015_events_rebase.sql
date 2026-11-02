@@ -23,6 +23,8 @@
 --     rewrite only touches xids at or above it. Calls serialise on a transaction advisory lock; one that finds it
 --     held rewrites nothing. Until the last restored event is rewritten core.events_claim delivers nothing, since a
 --     delivery ordered across half-rewritten xids could pass an event that has yet to move below the cursor.
+--  4. A batch's ids are chosen first (events_by_xid) and rewritten through the primary key (`= any(array(...))`), so
+--     a call reads its batch, not the table: `id in (select ... limit)` hash-joins over a scan of every event.
 drop function if exists core.events_rebase();
 create or replace function core.events_rebase(p_limit integer default null) returns bigint
 language plpgsql volatile
@@ -50,10 +52,10 @@ begin
     get diagnostics v_cursors = row_count;
     update core.event_cursors c set claimed_xid = null, claimed_id = null where c.claimed_xid >= v_xmax;
     update core.events e set xid = '0'
-    where e.id in (select r.id from core.events r
-                   where r.xid >= v_xmax and r.xid is distinct from pg_current_xact_id_if_assigned()
-                   order by r.xid, r.id
-                   limit p_limit);
+    where e.id = any(array(select r.id from core.events r
+                           where r.xid >= v_xmax and r.xid is distinct from pg_current_xact_id_if_assigned()
+                           order by r.xid, r.id
+                           limit p_limit));
     get diagnostics v_events = row_count;
     raise warning 'core.events rebased after a restore into a new cluster: % events, % cursors', v_events, v_cursors;
     return v_events;

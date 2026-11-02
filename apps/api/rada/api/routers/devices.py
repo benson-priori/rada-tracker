@@ -101,6 +101,7 @@ async def quarantine_clear(
     imei: ImeiPath, body: QuarantineClearIn, adm: DeviceAdmin = Depends(device_admin)
 ) -> Response:
     """Behind a step-up: the tracker's positions count again from now. Positions stored while it was quarantined
-    stay flagged."""
-    await adm.clear_quarantine(imei, body.accept_iccid)
+    stay flagged. Accepting the reported SIM names it in `expected_iccid` (422 without it), and is refused with 409
+    `attestation_changed` when the tracker has reported another SIM since the clerk read it."""
+    await adm.clear_quarantine(imei, body.accept_iccid, body.expected_iccid)
     return Response(status_code=204)

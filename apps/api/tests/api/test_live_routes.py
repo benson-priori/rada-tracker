@@ -72,13 +72,9 @@ async def test_the_map_reads_each_vehicle_its_live_trip_and_the_style(world, adm
     assert tuple(got[stale["id"]][f] for f in flags) == (False, True, False, False, None)
     assert tuple(got[flagged["id"]][f] for f in flags) == (True, False, True, False, False)
     assert tuple(got[bare["id"]][f] for f in flags) == (False, False, False, False, None)
-    assert (got[moving["id"]]["lat"], got[moving["id"]]["angle"], got[moving["id"]]["imei"]) == (
-        -1.2864,
-        90,
-        moving["imei"],
-    )
-    assert {got[bare["id"]][f] for f in ("imei", "time", "received_at", "lat", "lon", "speed")} == {None}
-    assert "tenant_id" not in got[bare["id"]]
+    assert (got[moving["id"]]["lat"], got[moving["id"]]["angle"]) == (-1.2864, 90)
+    assert {got[bare["id"]][f] for f in ("time", "received_at", "lat", "lon", "speed")} == {None}
+    assert not {"tenant_id", "imei"} & got[moving["id"]].keys(), "the map draws vehicles, so it never sees a tracker"
 
     r = await world.client.get("/live/trips")
     assert r.status_code == 200, r.text

@@ -25,7 +25,7 @@ ACTIONS = {
     "add": [IMEI, "--model", "FMB140"],
     "rejected": [],
     "commissioned": [IMEI],
-    "clear-quarantine": [IMEI, "--accept-iccid"],
+    "clear-quarantine": [IMEI, "--accept-iccid", "--expected-iccid", "89254021234567890123"],
     "send": [IMEI, "getinfo", "--wait", "0"],
     "commands": [],
     "cancel": ["1"],
@@ -56,6 +56,16 @@ def test_an_actor_that_is_not_a_uuid_is_refused_before_any_call(capsys):
         cli.main(["devices", "list", "--actor", "bootstrap"])
     assert e.value.code == 2
     assert "invalid UUID value" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("sim", ["8925", "8925402123456789012345678", "89254021234567890x23", "8925402123456789012 "])
+def test_an_expected_sim_that_is_not_an_iccid_is_refused_before_any_call(sim, capsys):
+    with pytest.raises(SystemExit) as e:
+        cli.main(
+            ["devices", "clear-quarantine", IMEI, "--accept-iccid", "--expected-iccid", sim, "--actor", str(uuid4())]
+        )
+    assert e.value.code == 2
+    assert "an ICCID is 18 to 22 digits" in capsys.readouterr().err
 
 
 async def _users(dsn: str) -> dict[str, UUID]:
@@ -164,7 +174,15 @@ def test_ops_see_a_quarantine_clear_it_and_may_accept_the_sim_the_tracker_report
         "NO",
     )
 
-    assert radactl("clear-quarantine", imei, "--accept-iccid", "--actor", str(users["ops"])) == 0
+    assert radactl("clear-quarantine", imei, "--accept-iccid", "--actor", str(users["ops"])) == 2
+    assert "--accept-iccid needs --expected-iccid" in capsys.readouterr().err
+    assert asyncio.run(_device(owner, imei))["quarantined"] is True
+    stale = ("--accept-iccid", "--expected-iccid", inventory, "--actor", str(users["ops"]))
+    assert radactl("clear-quarantine", imei, *stale) == 1
+    assert "another SIM" in capsys.readouterr().err
+    assert asyncio.run(_device(owner, imei))["quarantined"] is True
+    seen = ("--accept-iccid", "--expected-iccid", attested, "--actor", str(users["ops"]))
+    assert radactl("clear-quarantine", imei, *seen) == 0
     assert capsys.readouterr().out.strip() == f"{imei} out of quarantine; the SIM it reports is now the inventory SIM"
     after = asyncio.run(_device(owner, imei))
     assert after["quarantined"] is False and after["sim_iccid"] == attested

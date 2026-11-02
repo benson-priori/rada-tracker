@@ -6,6 +6,8 @@ from uuid import UUID
 from rada.core.db import Db
 from rada.core.records import from_row, from_rows, jsonb
 
+ICCID_PATTERN = r"^[0-9]{18,22}$"
+
 
 @dataclass(frozen=True)
 class Device:
@@ -105,8 +107,8 @@ class DeviceAdmin:
     async def mark_commissioned(self, imei: str) -> None:
         await self.db.call_value("devices.mark_commissioned", self.actor, imei)
 
-    async def clear_quarantine(self, imei: str, accept_iccid: bool = False) -> None:
-        await self.db.call_value("devices.clear_quarantine", self.actor, imei, accept_iccid)
+    async def clear_quarantine(self, imei: str, accept_iccid: bool = False, expected_iccid: str | None = None) -> None:
+        await self.db.call_value("devices.clear_quarantine", self.actor, imei, accept_iccid, expected_iccid)
 
     async def list_devices(self, **filters) -> list[Device]:
         rows = await self.db.call("devices.list_devices", self.actor, jsonb(**filters))

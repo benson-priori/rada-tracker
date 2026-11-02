@@ -16,6 +16,8 @@ interface ActionProps {
 }
 
 const uncertain = (error: unknown) => error instanceof ApiError && error.outcome === "unknown";
+const simChanged = (error: unknown) =>
+  error instanceof ApiError && error.code === "attestation_changed";
 
 function Commission({ tracker, services, onDone }: ActionProps) {
   const [confirming, setConfirming] = useState(false);
@@ -203,8 +205,22 @@ function QuarantineClear({ tracker, services, onDone }: ActionProps) {
   const [accept, setAccept] = useState(false);
   const mutation = useMutation(
     useCallback(
-      (acceptIccid: boolean) => services.deviceCommands.clearQuarantine(tracker.imei, acceptIccid),
-      [services, tracker.imei],
+      async (acceptIccid: boolean) => {
+        try {
+          await services.deviceCommands.clearQuarantine(
+            tracker.imei,
+            acceptIccid,
+            tracker.attested_iccid,
+          );
+        } catch (error) {
+          if (simChanged(error)) {
+            setAccept(false);
+            onDone();
+          }
+          throw error;
+        }
+      },
+      [services, tracker.imei, tracker.attested_iccid, onDone],
     ),
   );
   const canAccept = tracker.attested_iccid !== null && tracker.attested_iccid !== tracker.sim_iccid;

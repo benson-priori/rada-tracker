@@ -17,7 +17,6 @@ class PositionOut(ResponseModel):
 
     vehicle_id: UUID
     plate: str
-    imei: str | None
     time: datetime | None = Field(description="When the tracker took the fix.")
     received_at: datetime | None
     lat: float | None
@@ -36,7 +35,6 @@ class PositionOut(ResponseModel):
         return cls(
             vehicle_id=p.vehicle_id,
             plate=p.plate,
-            imei=p.imei,
             time=p.time,
             received_at=p.received_at,
             lat=p.lat,

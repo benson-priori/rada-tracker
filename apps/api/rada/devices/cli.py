@@ -1,5 +1,6 @@
 import argparse
 import asyncio
+import re
 import sys
 import time
 from datetime import UTC, datetime, timedelta
@@ -8,7 +9,13 @@ from uuid import UUID
 from rada.core.db import Db
 from rada.core.errors import Forbidden
 from rada.core.settings import settings
-from rada.devices.admin import DeviceAdmin
+from rada.devices.admin import ICCID_PATTERN, DeviceAdmin
+
+
+def _iccid(value: str) -> str:
+    if not re.fullmatch(ICCID_PATTERN, value):
+        raise argparse.ArgumentTypeError("an ICCID is 18 to 22 digits")
+    return value
 
 
 def _fmt(t: datetime | None) -> str:
@@ -84,7 +91,10 @@ async def _commissioned(args, adm: DeviceAdmin):
 
 
 async def _clear_quarantine(args, adm: DeviceAdmin):
-    await adm.clear_quarantine(args.imei, args.accept_iccid)
+    if args.accept_iccid and args.expected_iccid is None:
+        print("error: --accept-iccid needs --expected-iccid, the reported SIM `show` gave you", file=sys.stderr)
+        return 2
+    await adm.clear_quarantine(args.imei, args.accept_iccid, args.expected_iccid)
     sim = "; the SIM it reports is now the inventory SIM" if args.accept_iccid else ""
     print(f"{args.imei} out of quarantine{sim}")
     return 0
@@ -183,6 +193,12 @@ def add_device_commands(sub, handlers: dict) -> None:
     cq.add_argument("imei")
     cq.add_argument(
         "--accept-iccid", action="store_true", help="make the SIM the tracker last reported the inventory SIM"
+    )
+    cq.add_argument(
+        "--expected-iccid",
+        type=_iccid,
+        help="required with --accept-iccid: the reported SIM `show` gave you; refused if the tracker has reported "
+        "another since",
     )
     snd = s.add_parser("send", parents=[actor], help="queue a command (getinfo, getgps, getver, getparam 2004, ...)")
     snd.add_argument("imei")

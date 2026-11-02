@@ -15,7 +15,7 @@ function first<T>(items: readonly T[]): T {
   return item;
 }
 
-test("office staff stock a tracker, mark it commissioned and clear quarantine after a step-up", async ({
+test("office staff stock a tracker, mark it commissioned and clear quarantine after a step-up and a SIM change", async ({
   page,
 }, info) => {
   const app = new Workspace(page, "office");
@@ -33,8 +33,10 @@ test("office staff stock a tracker, mark it commissioned and clear quarantine af
     sim_iccid: "89254021234567890123",
     attested_iccid: "89254029876543210987",
   };
+  const reported = "89254025555555555555";
   let current = added;
   let steppedUp = false;
+  let simChanged = false;
   const writes: { path: string; body: unknown }[] = [];
   await page.route(ACTIONS, async (route) => {
     const request = route.request();
@@ -59,6 +61,13 @@ test("office staff stock a tracker, mark it commissioned and clear quarantine af
       await route.fulfill({
         status: 403,
         json: { error: { code: "step_up_required", status: 403, request_id: "e2e-step-up" } },
+      });
+    } else if (path.endsWith("/quarantine/clear") && !simChanged) {
+      simChanged = true;
+      current = { ...current, attested_iccid: reported };
+      await route.fulfill({
+        status: 409,
+        json: { error: { code: "attestation_changed", status: 409, request_id: "e2e-sim" } },
       });
     } else if (path.endsWith("/quarantine/clear")) {
       current = { ...current, quarantined: false, sim_iccid: current.attested_iccid };
@@ -93,18 +102,28 @@ test("office staff stock a tracker, mark it commissioned and clear quarantine af
   await details.getByRole("button", { name: "Confirm clear quarantine", exact: true }).click();
   await details.getByLabel("Authenticator code").fill("123456");
   await details.getByRole("button", { name: "Verify and continue", exact: true }).click();
+  await expect(details.getByText(/reported another SIM while you were deciding/)).toBeVisible();
+  const newSim = details.getByLabel(`Use the SIM the tracker reported (${reported})`);
+  await expect(newSim).not.toBeChecked();
+  await newSim.check();
+  await expect(
+    details.getByText(`The inventory SIM becomes ${reported}.`, { exact: false }),
+  ).toBeVisible();
+  await details.getByRole("button", { name: "Confirm clear quarantine", exact: true }).click();
   await expect(details.getByText("Not quarantined", { exact: true })).toBeVisible();
   await expect(details.getByRole("button", { name: "Clear quarantine", exact: true })).toBeHidden();
 
+  const clear = `/staff/devices/${added.imei}/quarantine/clear`;
   expect(writes).toEqual([
     {
       path: "/staff/devices",
       body: { imei: added.imei, model: "FMB140", sim_iccid: added.sim_iccid, plate: null },
     },
     { path: `/staff/devices/${added.imei}/commissioned`, body: {} },
-    { path: `/staff/devices/${added.imei}/quarantine/clear`, body: { accept_iccid: true } },
+    { path: clear, body: { accept_iccid: true, expected_iccid: added.attested_iccid } },
     { path: "/auth/step-up", body: { method: "totp", code: "123456" } },
-    { path: `/staff/devices/${added.imei}/quarantine/clear`, body: { accept_iccid: true } },
+    { path: clear, body: { accept_iccid: true, expected_iccid: added.attested_iccid } },
+    { path: clear, body: { accept_iccid: true, expected_iccid: reported } },
   ]);
   await page.screenshot({ path: info.outputPath("tracker-actions.png"), fullPage: true });
   expect(app.errors).toEqual([]);

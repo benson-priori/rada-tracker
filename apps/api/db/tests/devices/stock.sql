@@ -1,5 +1,5 @@
 -- Inventory: Luhn, add_to_stock, commissioning, listing and filters, profiles, SIM attestation, quarantine, RLS.
-select plan(45);
+select plan(52);
 
 select tap.mk_tenant('A') as a \gset
 select tap.mk_tenant('B') as b \gset
@@ -48,6 +48,20 @@ select is((select count(*) from devices.list_devices(:'super', format('{"imei": 
 select is((select count(*) from devices.list_devices(:'super', '{"plate": "kd"}')), 3::bigint, 'plate prefix is case-insensitive');
 select is((select count(*) from devices.list_devices(:'super', '{"limit": 2}')), 2::bigint, 'limit applies');
 select is((select imei from devices.list_devices(:'super', '{"limit": 1}')), :'other', 'most recently seen first');
+create function pg_temp.walk(p_actor uuid, p_filter jsonb) returns text language sql as $$
+    select coalesce(string_agg(t.imei, ',' order by t.ordinality), '')
+    from devices.list_devices(p_actor, p_filter) with ordinality t
+$$;
+select is(pg_temp.walk(:'super', '{"after_imei": ""}'), format('%s,%s,%s', :'good', :'other', :'stocked'),
+          'after_imei pages in IMEI order, from the first with an empty cursor');
+select is(pg_temp.walk(:'super', format('{"after_imei": "%s"}', :'good')::jsonb), format('%s,%s', :'other', :'stocked'),
+          'and from just past the cursor');
+select is(pg_temp.walk(:'super', format('{"after_imei": "%s", "limit": 1}', :'good')::jsonb), :'other',
+          'a page keeps the limit');
+select is(pg_temp.walk(:'super', format('{"after_imei": "%s"}', :'stocked')::jsonb), '', 'past the last IMEI the walk ends');
+select is(pg_temp.walk(:'super', '{"after_imei": "", "status": "stock"}'), :'stocked', 'and keeps the other filters');
+select tap.throws_hint(format('select * from devices.list_devices(%L, %L)', :'super', '{"after_imei": "35a"}'), 'RD400', 'filter_invalid', 'a cursor that is not digits is refused');
+select tap.throws_hint(format('select * from devices.list_devices(%L, %L)', :'super', '{"after_imei": 354}'), 'RD400', 'filter_invalid', 'as is one that is not a string');
 select tap.throws_hint(format('select * from devices.list_devices(%L, %L)', :'super', '{"colour": "red"}'), 'RD400', 'filter_invalid', 'unknown filter key refused');
 select tap.throws_hint(format('select * from devices.list_devices(%L, %L)', :'super', '{"tenant_id": "nope"}'), 'RD400', 'filter_invalid', 'bad uuid refused');
 select tap.throws_hint(format('select * from devices.list_devices(%L, %L)', :'owner_a', '{}'), 'RD403', 'not_staff', 'wrong actor kind refused');
@@ -68,7 +82,7 @@ select tap.throws_hint(format('select devices.attest_sim(%L, %L)', :'stocked', '
 reset role;
 select is((select (quarantined, attested_iccid, sim_iccid) from devices.devices where imei = :'stocked'), (true, '89254000000000000003'::text, '89254000000000000002'::text), 'mismatch quarantines and records the reported ICCID');
 select is((select count(*) from core.events where type = 'device.attestation_failed' and aggregate = 'device:' || :'stocked'), 1::bigint, 'attestation failure emits an event');
-select devices.clear_quarantine(:'super', :'stocked', true);
+select devices.clear_quarantine(:'super', :'stocked', true, '89254000000000000003');
 select is((select (quarantined, sim_iccid) from devices.devices where imei = :'stocked'), (false, '89254000000000000003'::text), 'staff clear quarantine and accept the new SIM');
 
 set role rada_owner;
