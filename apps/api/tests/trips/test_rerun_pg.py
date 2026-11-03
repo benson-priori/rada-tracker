@@ -141,7 +141,7 @@ async def test_a_buffered_chunk_stored_late_is_rebuilt_into_its_trip_under_the_s
 
     second = replace(late[20], time=late[20].time + timedelta(seconds=2))
     await ingest(listener_db, fleet.imei, [second])
-    ran = await RerunJob(reruns, limit=1000, settle=NOW).run_once(asyncio.Event())
+    ran = await RerunJob(reruns, limit=1000, settle=NOW, budget=timedelta(minutes=1)).run_once(asyncio.Event())
     assert ran.rebuilt >= 1
     assert [r["id"] for r in await trips_of(admin, fleet)] == [cut["id"]]
     assert (fleet.vehicle, AT.date()) not in await reruns.work(1000, NOW)

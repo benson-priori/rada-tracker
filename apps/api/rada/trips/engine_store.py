@@ -1,5 +1,5 @@
 import json
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -7,7 +7,7 @@ from rada.core.db import Db
 from rada.core.records import from_row, from_row_or_none, from_rows
 from rada.trips.engine import Batch
 from rada.trips.machine import MachineConfig
-from rada.trips.models import Applied, EngineState, EngineWork, Refreshed
+from rada.trips.models import Applied, EngineState, EngineWork, LearningTrip, Refreshed
 
 
 class EngineStore:
@@ -52,6 +52,20 @@ class EngineStore:
 
     async def close_stale_trips(self, older_than: timedelta = timedelta(hours=6)) -> int:
         return await self.db.call_value("trips.job_close_stale_trips", older_than)
+
+    async def route_learning_trips(
+        self,
+        tenant: UUID,
+        from_: datetime,
+        to: datetime,
+        after_started: datetime | None = None,
+        after_id: UUID | None = None,
+        limit: int = 500,
+    ) -> list[LearningTrip]:
+        """The tenant's arrived version 2 trips started in [`from_`, `to`), by start then id after the keyset of the
+        page before (the last row's `started_at` and `id`); page while a full page comes back."""
+        rows = await self.db.call("trips.route_learning_trips", tenant, from_, to, after_started, after_id, limit)
+        return from_rows(LearningTrip, rows)
 
 
 def _json(value: Any) -> str:

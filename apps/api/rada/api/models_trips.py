@@ -2,16 +2,40 @@
 internals (route key, far point, versions) stay out. Money is the procedure's, null, never 0, when the caller may not
 see it."""
 
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
 from rada.api.security.models import ResponseModel
-from rada.trips.models import Trip, TripsPage
+from rada.trips.models import Trip, TripCheckpoint, TripsPage
 
 TripStatus = Literal["live", "done", "short"]
-CloseReason = Literal["arrived", "short_turn", "turned_back", "long_stop", "gap", "stale"]
-"""As `trips.trips` checks them, like the nullable counters below. A live trip has no reason."""
+CloseReason = Literal[
+    "arrived",
+    "short_turn",
+    "turned_back",
+    "long_stop",
+    "gap",
+    "returned_to_origin",
+    "off_route_end",
+    "timeout",
+    "stale",
+]
+"""Every reason either engine version closes a trip for, and the stale job's, as `trips.trips` checks them, like the
+nullable counters below. A live trip has no reason."""
+TripReason = Literal[
+    "low_checkpoints",
+    "missing_last_checkpoint",
+    "too_short",
+    "too_long",
+    "km_out_of_range",
+    "returned_to_origin",
+    "off_route_end",
+    "timeout",
+    "gap",
+]
+"""Each reason a version 2 trip is Partial for, as `trips.trips` checks them; a Completed trip has none."""
 
 
 class TripOut(ResponseModel):
@@ -53,6 +77,42 @@ class TripOut(ResponseModel):
             stale_close=t.stale_close,
             expected_cents=t.expected_cents,
             taken_cents=t.taken_cents,
+        )
+
+
+class CheckpointOut(ResponseModel):
+    """`idx` is the checkpoint's place on the route from 1; `passed_at` is null if the trip never passed it, and
+    `counted` says the passage is in the in-order run that `checkpoints_passed` counts."""
+
+    idx: int
+    lat: float
+    lon: float
+    passed_at: datetime | None
+    counted: bool
+
+    @classmethod
+    def of(cls, c: TripCheckpoint) -> "CheckpointOut":
+        return cls(idx=c.idx, lat=c.lat, lon=c.lon, passed_at=c.passed_at, counted=c.counted)
+
+
+class TripDetailOut(TripOut):
+    """One trip as its own page shows it: the list's fields and what judged it. `checkpoints` are the learned route's
+    as the trip was judged against them, in route order; a live trip, or one no learned route judged, has none and
+    null counts."""
+
+    checkpoints_passed: int | None
+    checkpoints_total: int | None
+    reasons: list[TripReason]
+    checkpoints: list[CheckpointOut]
+
+    @classmethod
+    def of_trip(cls, t: Trip, checkpoints: Sequence[TripCheckpoint]) -> "TripDetailOut":
+        return cls(
+            **TripOut.of(t).model_dump(),
+            checkpoints_passed=t.checkpoints_passed,
+            checkpoints_total=t.checkpoints_total,
+            reasons=t.reasons,
+            checkpoints=[CheckpointOut.of(c) for c in checkpoints],
         )
 
 

@@ -4,8 +4,9 @@ it, or the start of its operating day) to the next quiet point the live engine h
 trip, or its cursor), so no open trip crosses either end and the live engine's state stays as it is.
 
 The window is replayed through a fresh engine, as history is (`history.replay`), and its trips are replaced in one
-transaction. A rebuilt trip that starts when a stored one did keeps that trip's id, so payments, assignments and
-alerts stay joined, and the same positions always give the same trips with the same ids."""
+transaction. A rebuilt trip keeps the id of the stored trip that started when it did, else of the one it overlaps
+most, so payments, assignments and alerts stay joined when a late record moves a start, and the same positions always
+give the same trips with the same ids."""
 
 import asyncio
 import json
@@ -30,7 +31,8 @@ from rada.trips.zones import ZoneSet
 
 log = logging.getLogger("rada.trips.rerun")
 
-REBUILT, SKIPPED, FAILED = "rebuilt", "skipped", "failed"
+REBUILT, SKIPPED, FAILED, TIMEOUT = "rebuilt", "skipped", "failed", "timeout"
+OUTCOMES = (REBUILT, SKIPPED, FAILED, TIMEOUT)
 STAGE = timedelta(minutes=30)
 """How long before a departure a fare paid at the stage still belongs to it: `payments.job_process_inbox`'s default,
 so a gone trip's payments are placed again as the inbox placed them."""
@@ -43,6 +45,10 @@ serves it again or no longer lists it."""
 class Stored:
     id: UUID
     started_at: datetime
+    ended_at: datetime
+
+    def overlap(self, started_at: datetime, ended_at: datetime) -> timedelta:
+        return min(self.ended_at, ended_at) - max(self.started_at, started_at)
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,9 +111,24 @@ class RerunSide(Protocol):
 
 
 def reconcile(stored: Sequence[Stored], rebuilt: Sequence[dict[str, Any]]) -> Plan:
-    by_start = {s.started_at: s.id for s in stored}
-    trips = tuple({**t, "id": by_start.get(parse_time(t["started_at"]))} for t in rebuilt)
-    kept = {t["id"] for t in trips}
+    """Each rebuilt trip keeps the id of the stored trip that started at the same moment, else of the one it overlaps
+    most, one to one, a tie going to the nearer start: a late record or engine version 2's midpoint times move a start,
+    and the trip must stay joined. Spans that only touch at an end share nothing. The same start is matched first, so
+    no rebuilt trip is written onto a start that another stored trip still holds (trips_one_per_start)."""
+    pairs = []
+    for i, t in enumerate(rebuilt):
+        start, end = parse_time(t["started_at"]), parse_time(t["ended_at"])
+        for s in stored:
+            shared = s.overlap(start, end)
+            if start == s.started_at or shared > timedelta(0):
+                pairs.append((start != s.started_at, -shared, abs(start - s.started_at), s.started_at, i, s.id))
+    ids: dict[int, UUID] = {}
+    kept: set[UUID] = set()
+    for *_, i, stored_id in sorted(pairs):
+        if i not in ids and stored_id not in kept:
+            ids[i] = stored_id
+            kept.add(stored_id)
+    trips = tuple({**t, "id": ids.get(i)} for i, t in enumerate(rebuilt))
     return Plan(trips, tuple(s.id for s in sorted(stored, key=lambda s: s.started_at) if s.id not in kept))
 
 
@@ -158,14 +179,18 @@ class PgRerun:
 
     async def window(self, vehicle: UUID, day: date) -> Window:
         r = await self.db.call_one("trips.rerun_window", vehicle, day)
-        zones, trips = (json.loads(r[k]) if isinstance(r[k], str) else r[k] for k in ("zones", "trips"))
-        stored = tuple(Stored(UUID(t["id"]), parse_time(t["started_at"])) for t in trips or ())
+        zones, trips, routes = (
+            json.loads(r[k]) if isinstance(r[k], str) else r[k] for k in ("zones", "trips", "routes")
+        )
+        stored = tuple(
+            Stored(UUID(t["id"]), parse_time(t["started_at"]), parse_time(t["ended_at"])) for t in trips or ()
+        )
         return Window(
             r["imei"],
             day,
             r["from_at"],
             r["until"],
-            ZoneSet.from_engine_row(r["zone_set_version"], zones),
+            ZoneSet.from_engine_row(r["zone_set_version"], zones, routes),
             stored,
             r["late_from"],
             r["revision"],
@@ -204,8 +229,15 @@ class RerunRun:
     rebuilt: int = 0
     skipped: int = 0
     failed: int = 0
+    timed_out: int = 0
     applied: Applied = Applied()
     more: bool = False
+
+    @property
+    def outcomes(self) -> dict[str, int]:
+        """The call's days by outcome, keyed as `OUTCOMES`; each day tried has one."""
+        counts = (self.rebuilt, self.skipped, self.failed, self.timed_out)
+        return dict(zip(OUTCOMES, counts, strict=True))
 
 
 class RerunJob:
@@ -214,12 +246,28 @@ class RerunJob:
     A day the apply refuses as `outside_window` is logged as an error: the rebuild and the window disagree, which is a
     defect, not a race. Either way the day stays queued and is sent to the back of the work list
     (`trips.rerun_attempt_failed`), so days that fail every time cost one slot per pass over the queue and cannot
-    starve the rest. An outage raises, as the trip runner's does, so the loop backs off. A page in which no day was
-    rebuilt is not `more`, so days that cannot be rebuilt cannot keep the loop hot. The engine is chosen once per page
-    with work, as the trip runner's is."""
+    starve the rest. Each day has `budget` to rebuild in, and one over it is sent back the same way but counts as
+    timed out, not failed, so ops can alert on it: were it left to the caller's timeout, the cancel would skip the
+    set-aside and the day would head the list on every call. An outage raises, as the trip runner's does, so the loop
+    backs off. A page in which no day was rebuilt is not `more`, so days that cannot be rebuilt cannot keep the loop
+    hot. The engine is chosen once per page with work, as the trip runner's is."""
 
-    def __init__(self, store: PgRerun, *, limit: int, settle: timedelta, engines: EngineChoice | None = None):
-        self.store, self.limit, self.settle, self.engines = store, limit, settle, engines or fixed(V1())
+    def __init__(
+        self,
+        store: PgRerun,
+        *,
+        limit: int,
+        settle: timedelta,
+        budget: timedelta,
+        engines: EngineChoice | None = None,
+    ):
+        self.store, self.limit, self.settle, self.budget = store, limit, settle, budget
+        self.engines = engines or fixed(V1())
+
+    @property
+    def longest(self) -> float:
+        """Seconds the days of one call may take together: every listed day at its budget."""
+        return self.limit * self.budget.total_seconds()
 
     async def run_once(self, stop: asyncio.Event) -> RerunRun:
         work = await self.store.work(self.limit, self.settle)
@@ -233,12 +281,16 @@ class RerunJob:
                 break
             fields = {"vehicle_id": str(vehicle), "day": day.isoformat()}
             try:
-                done = await rerun(self.store, vehicle, day, engine)
+                async with asyncio.timeout(self.budget.total_seconds()) as within:
+                    done = await rerun(self.store, vehicle, day, engine)
             except Exception as e:
-                if outage(e):
+                if within.expired():
+                    outcome = _over_budget(self.budget, fields)
+                elif outage(e):
                     raise
-                outcome = _failed(e, fields)
-                if outcome == FAILED:
+                else:
+                    outcome = _failed(e, fields)
+                if outcome != SKIPPED:
                     await self._set_aside(vehicle, day, fields)
                 outcomes[outcome] += 1
                 continue
@@ -248,7 +300,7 @@ class RerunJob:
             _log(logging.INFO, "trips.rerun_applied", **fields, **counts, **asdict(done.applied))
         rebuilt = outcomes[REBUILT]
         more = len(work) >= self.limit and rebuilt > 0
-        return RerunRun(len(work), rebuilt, outcomes[SKIPPED], outcomes[FAILED], applied, more)
+        return RerunRun(len(work), *(outcomes[o] for o in OUTCOMES), applied=applied, more=more)
 
     async def _set_aside(self, vehicle: UUID, day: date, fields: dict[str, str]) -> None:
         try:
@@ -269,6 +321,11 @@ def _failed(e: Exception, fields: dict[str, str]) -> str:
     else:
         _log(logging.WARNING, "trips.rerun_failed", exc_info=not isinstance(e, RadaError), **fields, error=code)
     return FAILED
+
+
+def _over_budget(budget: timedelta, fields: dict[str, str]) -> str:
+    _log(logging.WARNING, "trips.rerun_failed", **fields, error="rerun_timeout", budget_s=budget.total_seconds())
+    return TIMEOUT
 
 
 def _log(level: int, event: str, *, exc_info: bool = False, **fields: object) -> None:

@@ -3,6 +3,7 @@ import logging
 from collections import Counter
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
+from datetime import timedelta
 from uuid import UUID
 
 from rada.core.errors import Conflict, RadaError, error_code
@@ -20,6 +21,11 @@ ZoneLookup = Callable[[UUID], Awaitable[ZoneSet]]
 APPLIED, RESET, EMPTY, BEHIND, FAILED = "applied", "state_reset", "nothing_new", "cursor_behind", "failed"
 OUTCOMES = (APPLIED, RESET, EMPTY, BEHIND, FAILED)
 PROGRESS = frozenset({APPLIED, RESET})
+OVER_BUDGET = "vehicle_budget_exceeded"
+CALLS_OUTSIDE_BUDGET = 4
+"""Database calls a vehicle of a call's first wave waits on outside its budget: the work list, the engine and its
+tenant's zones before it, and its set-aside after. The call's step timeout must outlast them and the budget, or a
+vehicle that always runs over is cancelled before it is set aside."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,7 +42,9 @@ class TripRunner:
 
     A vehicle whose batch fails for a reason of its own is counted as `failed`, logged, and sent to the back as well
     (`trips.engine_attempt_failed`), so vehicles that fail every time cost one slot per pass over the fleet and cannot
-    starve the rest. An outage is nobody's vehicle: it cancels the call's other batches and raises, as a failure to
+    starve the rest. A vehicle whose batch runs past its `budget` fails the same way (`vehicle_budget_exceeded`):
+    were it left to the call's step timeout, the cancel would skip the set-aside and the vehicle would head the work
+    list on every call. An outage is nobody's vehicle: it cancels the call's other batches and raises, as a failure to
     read the work list or to choose the engine does, so the loop backs off. A batch another worker already wrote is
     refused as `cursor_backwards` and counted as `cursor_behind`. A page in which no vehicle advanced is not `more`, so
     failing vehicles cannot keep the loop hot. Zones are read once per tenant per call, and the engine once per call
@@ -48,6 +56,7 @@ class TripRunner:
         positions: PositionReader,
         zones: ZoneLookup,
         *,
+        budget: timedelta,
         page: int = 500,
         engines: EngineChoice | None = None,
     ):
@@ -55,6 +64,7 @@ class TripRunner:
         self.positions = positions
         self.zones = zones
         self.page = page
+        self.budget = budget
         self.engines = engines or fixed(V1())
 
     async def run_once(self, limit: int, concurrency: int, stop: asyncio.Event) -> EngineRun:
@@ -73,7 +83,7 @@ class TripRunner:
                 try:
                     if w.tenant_id not in zones:
                         zones[w.tenant_id] = asyncio.ensure_future(self.zones(w.tenant_id))
-                    outcome = await self._serve(w, await zones[w.tenant_id], engine)
+                    outcome = await self._within_budget(w, await zones[w.tenant_id], engine)
                 except Exception as e:
                     if outage(e):
                         raise
@@ -99,6 +109,15 @@ class TripRunner:
         looked = sum(outcomes.values())
         advanced = sum(outcomes[o] for o in PROGRESS)
         return EngineRun(looked, dict(outcomes), more=len(work) >= limit and looked == len(work) and advanced > 0)
+
+    async def _within_budget(self, w: EngineWork, zones: ZoneSet, engine: TripEngine) -> str:
+        try:
+            async with asyncio.timeout(self.budget.total_seconds()) as within:
+                return await self._serve(w, zones, engine)
+        except TimeoutError:
+            if within.expired():
+                raise RadaError("vehicle over its budget", code=OVER_BUDGET) from None
+            raise
 
     async def _serve(self, w: EngineWork, zones: ZoneSet, engine: TripEngine) -> str:
         state = await self.store.state(w.vehicle_id)

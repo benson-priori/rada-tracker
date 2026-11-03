@@ -953,10 +953,12 @@ on the shortcode alone with `p_account_ref` null; a paybill matches on both, com
 case-insensitively after trimming. Zero rows when nothing matched, which is how a payment becomes `unmatched`
 rather than an error.
 
-### `fleet.zone_set_for_engine(p_tenant uuid) returns table(zone_set_id uuid, version integer, zones jsonb)`
+### `fleet.zone_set_for_engine(p_tenant uuid) returns table(zone_set_id uuid, version integer, zones jsonb, routes jsonb)`
 The published zone set of a tenant as one row, with `zones` a JSON array of
 `{"id", "name", "lat", "lon", "radius_m", "main"}`, so the engine reads a tenant's geometry in one call. Zero
-rows when the tenant has never published.
+rows when the tenant has never published. `routes` (0059) is the set's learned routes,
+`[{"id", "origin", "destination", "confidence", "checkpoints": [{"lat", "lon"}]}]`, where origin and destination
+are ids of the set's main zones; `[]` when nothing was learned.
 
 ### Roles `rada_api` and `rada_worker`: geocoder place cache (adapters' `PgPlaceStore`)
 
@@ -1300,6 +1302,16 @@ null>}`, kept in `trips.trip_events` in array order. An absent or null key clear
 replaced whole on every write, so a re-sent or rebuilt trip never doubles them. Any of these malformed is RD400
 `trips_invalid`. The keys are read by `trips.trip_details_apply` (not granted), which every writer calls.
 
+**Checkpoints (0061), the same in all three writers:** `checkpoints`, the learned route a judged trip was judged
+against, for its map: 2 to 8 objects in driving order, each with exactly the keys `{"lat": <number, -90..90>, "lon":
+<number, -180..180>, "passed_at": <time inside the trip> | null, "counted": <boolean, true only with passed_at>}`. Send
+it only with `checkpoints_total` equal to its length and `checkpoints_passed` equal to the number counted. It is kept
+in `trips.trip_checkpoints` (`idx` 1..8 is the array position, the tenant is the trip's), replaced whole on every
+write. Absent or null clears the trip's rows, so a trip that is no longer judged loses them, and the counts may still
+come without it. Each JSON type is checked before any cast: a string where a number or boolean belongs, an unknown or
+missing key, an off-map position, a `passed_at` outside the trip (`infinity` included, even on a live trip), a counted
+checkpoint not passed, or counts that disagree are RD400 `trips_invalid`.
+
 **Excursions (0056), the same in `trips.history_apply` and `trips.rerun_apply`:** `p_excursions` is an array of at
 most 100 objects (500 for the other two) `{"zone": <the terminus left, 1..60 characters>, "exited_at": <time>,
 "returned_at": <time after exited_at, or null for one that never came back>, "distance_m": <whole metres, 0 or
@@ -1414,7 +1426,7 @@ heading every page. `late_from`, `revision` and `touched_at` are kept, so the ne
 a late batch stored meanwhile still makes an older apply `rerun_stale`. A row already gone (another apply took it)
 stays gone. Raises nothing.
 
-#### `trips.rerun_window(p_vehicle uuid, p_day date) returns table(imei text, from_at timestamptz, until timestamptz, late_from timestamptz, revision integer, zone_set_version integer, zones jsonb, trips jsonb)`
+#### `trips.rerun_window(p_vehicle uuid, p_day date) returns table(imei text, from_at timestamptz, until timestamptz, late_from timestamptz, revision integer, zone_set_version integer, zones jsonb, trips jsonb, routes jsonb)`
 One row. `from_at` is a quiet point before `late_from`: the latest end of a closed trip the late record cannot
 continue (any `close_reason` but `gap` or `stale`), looked for from the operating day before `late_from`'s, or the
 start of `late_from`'s operating day when that is later and no stored trip spans it. A trip closed by `gap` or
@@ -1426,7 +1438,7 @@ closed trip running over the end of the row's operating day, and, when no trip d
 (`from_at`, `until`) with the engine started empty at `from_at`. `trips` is every stored closed trip starting
 inside the window, `[{id, started_at, ended_at}]` in start order, both times in the fixed-width UTC form; `rerun_apply`
 must account for each, as kept (`id` on a rebuilt trip with the same start) or gone. `imei` is the device linked at
-`late_from`; zones are as `trips.history_plan`'s. Pass `revision` back to `rerun_apply` unchanged. Errors in order:
+`late_from`; zones and routes are as `trips.history_plan`'s. Pass `revision` back to `rerun_apply` unchanged. Errors in order:
 `RD404 vehicle_not_found`, `RD404 rerun_none`, `RD409 rerun_not_ready`, `RD409 zones_unpublished`.
 
 #### `trips.rerun_positions(p_vehicle uuid, p_after timestamptz, p_until timestamptz, p_limit integer default 5000) returns setof telemetry.position_t`
@@ -1505,6 +1517,17 @@ departure one after a device swap or reset. A trip's events are not on `trip_t`.
 ### `trips.trip_get(p_actor uuid, p_tenant uuid, p_trip uuid) returns trips.trip_t`
 Member with `fleet_view`. `RD404 trip_not_found` for an unknown trip, one of another tenant, or one on a
 vehicle outside the actor's scope.
+
+### `trips.trip_checkpoints_get(p_actor uuid, p_tenant uuid, p_trip uuid) returns table(idx smallint, lat double precision, lon double precision, passed_at timestamptz, counted boolean)`
+Member with `fleet_view`, with the access and answers of `trips.trip_get` (one check, `trips.visible_trip`):
+`RD404 trip_not_found` for an unknown trip, one of another tenant, or one on a vehicle outside the actor's scope,
+with the same message and hint for all three. The route checkpoints the engine judged a closed trip against, the
+snapshot in `trips.trip_checkpoints` (migration 0061), one row per checkpoint ordered by `idx` (1 to 8, the route's
+order): `passed_at` is the trip's first passage, null when missed, and `counted` marks the checkpoints in the
+in-order run that `checkpoints_passed` counts, so a passage out of order has `passed_at` and is not counted. No rows
+for a trip that was not judged against a learned route (a live trip, a close other than a judged arrival, or a
+version 1 trip); that is not an error. Kept off `trip_t`, so the day list stays light. Granted to rada_api in step
+with app's service call.
 
 ### `trips.live_for_tenant(p_actor uuid, p_tenant uuid) returns setof trips.trip_t`
 Member with `fleet_view`. The open trips of the tenant, one per vehicle at most, for the "on a trip now" tile.
@@ -1591,9 +1614,13 @@ it earlier. Returns the link's id; audited (`fleet.link_backdated`, with `was_fr
   same tracker widens the span. The vehicle row and its engine state are locked, so two back-dates of one vehicle
   and a live engine batch serialize.
 
-### `trips.history_plan(p_actor uuid, p_vehicle uuid) returns table(tenant_id uuid, imei text, from_at timestamptz, until timestamptz, zone_set_version integer, zones jsonb)`
-What the replay of one vehicle needs: its span, the span's device and the zones the live engine reads (the
-tenant's newest published set, as `fleet.zone_set_for_engine`). `RD404 vehicle_not_found`, `RD404 history_none`,
+### `trips.history_plan(p_actor uuid, p_vehicle uuid) returns table(tenant_id uuid, imei text, from_at timestamptz, until timestamptz, zone_set_version integer, zones jsonb, routes jsonb)`
+What the replay of one vehicle needs: its span, the span's device and the zones and routes the live engine reads
+(the tenant's newest published set, as `fleet.zone_set_for_engine`). `routes` (0059) is that set's learned routes,
+`[{"id", "origin", "destination", "confidence", "checkpoints": [{"lat", "lon"}]}]` by origin, destination and id:
+`origin` and `destination` are ids of two different main zones in `zones`, `confidence` is 0..1 to 3 places, and the
+2 to 8 checkpoints are in driving order; `[]` when nothing has been learned. The version covers the routes as it
+covers the zones. `RD404 vehicle_not_found`, `RD404 history_none`,
 `RD409 zones_unpublished`. No audit row.
 
 ### `trips.history_positions(p_actor uuid, p_vehicle uuid, p_after timestamptz, p_limit integer default 5000) returns setof telemetry.position_t`
@@ -1660,11 +1687,47 @@ rada_worker. Records what the worker learned and publishes the result:
 
 The new set is the newest published set's manual zones, filled from the layer, at the next version, with origin
 `auto` and no creator. A set equal to the newest published one is not kept: the call returns that set with
-`published` false, so a quiet day publishes nothing and the engine recomputes nothing. `RD404 tenant_not_found`;
-`RD409 zone_set_empty` (nothing learned and nothing drawn) and `main_zone_required` (no terminus once the night
-spots are taken out), and then nothing of the call is kept. A kept set is audited and announced as
+`published` false, so a quiet day publishes nothing and the engine recomputes nothing. `RD404 tenant_not_found`
+(no such tenant, or one not active); `RD409 zone_set_empty` (nothing learned and nothing drawn) and
+`main_zone_required` (no terminus once the night spots are taken out), and then nothing of the call is kept. A kept set is audited and announced as
 `fleet.zone_set_published` with `origin` `auto`. `demoted` counts the learned termini published as ordinary zones
-because a vehicle sleeps there.
+because a vehicle sleeps there. The newest set's learned routes are carried onto a kept set as
+`fleet.zone_routes_auto_publish` says; the owner's `fleet.zone_set_publish` carries them the same way.
+
+### `fleet.route_learning_tenants(p_after uuid default null, p_limit integer default 200) returns table(tenant_id uuid, zone_set_version integer)`
+rada_worker. The active tenants with a published zone set, by tenant id after the keyset `p_after`, each with its
+newest published version, which goes back to `zone_routes_auto_publish`. `RD400 limit_invalid` outside 1..1000.
+
+### `trips.route_learning_trips(p_tenant uuid, p_from timestamptz, p_to timestamptz, p_after_started timestamptz default null, p_after_id uuid default null, p_limit integer default 500) returns table(id uuid, vehicle_id uuid, started_at timestamptz, ended_at timestamptz, start_zone text, end_zone text, zone_set_version integer)`
+rada_worker. The tenant's trips of engine version 2 closed as `arrived`, whatever their validation status, with
+`started_at` in [`p_from`, `p_to`), by (`started_at`, `id`) after the keyset (the last row of the page before; both
+null from the start). `start_zone` and `end_zone` are zone names, as the trip recorded them, and `zone_set_version` is
+the set it was judged under; match names to the zones of the version being learned. A trip's positions are
+`trips.rerun_positions(vehicle_id, started_at - 1 microsecond, ended_at + 1 microsecond, 5000)`, paged by the last
+position's time. `RD400 range_invalid` (a null bound, `p_from` not before `p_to`, a span over 92 days, or half a
+keyset); `RD400 limit_invalid` outside 1..1000. Served by `trips_by_tenant_start`.
+
+### `fleet.zone_routes_auto_publish(p_tenant uuid, p_zone_set_version integer, p_routes jsonb) returns table(zone_set_id uuid, version integer, published boolean, routes integer, requeued integer)`
+rada_worker. Publishes the routes the learning found for a tenant (0059):
+- `p_zone_set_version`: the published version the learning read its zones from. Not the newest published one is
+  `RD409 routes_stale`: learn again from the new version.
+- `p_routes`: at most 100 `{origin, destination, confidence 0..1, trips_seen, days_seen, vehicles_seen (whole,
+  0..1000000), checkpoints: 2..8 {lat, lon} in driving order}`. `origin` and `destination` are ids of two different
+  main zones of that version; two routes may share both ends. Anything else is `RD400 zone_routes_invalid`. `[]`
+  clears the routes.
+
+Routes equal to the newest set's (ends, confidence to 3 places, checkpoints in order) are not kept: the call returns
+that set with `published` false and `requeued` 0, so a quiet week recomputes nothing. A change of the counts alone is
+such a week, and the set keeps the counts of the learning that published it. Otherwise a new version is published
+with the same zones (new ids, same keys) and `p_routes` on them, learned now, with origin `routes` and no creator,
+audited as `fleet.zone_routes_published` and announced as `fleet.zone_set_published` with `origin` `routes`. The
+tenant's last 28 operating days are queued for the re-run (`requeued` vehicle-days, as `trips.thresholds_set`).
+`RD404 tenant_not_found` for no such tenant or one not active, so a tenant suspended after
+`fleet.route_learning_tenants` listed it gets nothing. Both zone publishes carry the newest set's routes onto their
+new set: each end goes to
+the zone of the new set with the same automatic key, else the only one with the same name (trimmed, any case), and
+a route whose ends do not both land on two different main zones is dropped until the learning finds it again. Their
+audit rows count `routes` carried and `routes_dropped`.
 
 ### `alerts.auto_zones_hold_set(p_actor uuid, p_days integer) returns void`
 rada_api, staff with `platform_settings`. How many days, 0 to 30 (default 3), a tenant's `no_payment` and
@@ -1718,15 +1781,26 @@ merged into it, because it answers a question rather than reporting a payment. I
 
 ### `payments.inbox_stuck_list(p_limit integer default 100) returns table(id bigint, source text, raw bytea, headers jsonb, peer text, received_at timestamptz)`
 For the stuck-inbox sweeper (DB-03): rows still `new` for longer than `payments.inbox_stuck_after()` (15 minutes),
-oldest first, with the bytes as they arrived. A younger row is left to the webhook that is judging it. `p_limit` is
+oldest first, with the bytes as they arrived. A row set aside by `payments.inbox_sweep_failed` counts from the moment
+it was set aside, so it lists after every row stuck before then, and the rows set aside go round in turn
+(`order by coalesce(swept_at, received_at), id`). A younger row is left to the webhook that is judging it. `p_limit` is
 1..500 (`RD400 limit_invalid`). Rows are locked `for update skip locked` for the caller's transaction: list and mark
 in one transaction and two sweepers never take one row. Called on its own (autocommit), the locks end with the
 statement, so `skip locked` guards the listing, not the work: two sweepers can list one row. The guard is the mark:
 a second mark is `RD409 inbox_state`, so a body is still judged once. Do not lean on `skip locked` for
-exclusivity. A row of a source nobody can judge yet is listed on every call; while `daraja_c2b` is the only source
-that writes to the inbox none exists, and a source filter comes with the first second source. The sweeper judges each body with `inbox_mark_parsed`,
+exclusivity. A row of a source nobody can judge yet is listed on every call until it is set aside; while
+`daraja_c2b` is the only source that writes to the inbox none exists, and a source filter comes with the first
+second source. The sweeper judges each body with `inbox_mark_parsed`,
 `inbox_mark_unparseable` or `inbox_mark_mismatch`, the same procedures as the API role (shapes above), so one
 parser decides whenever a body arrives. Rows stuck in `parsed` need no sweep: they wait for `job_process_inbox`.
+
+### `payments.inbox_sweep_failed(p_inbox bigint) returns void`
+For the stuck-inbox sweeper (0060): a row it listed but could not judge this time (its judging raised, or its source
+has no adapter) is set aside, `swept_at` = the moment of the call, so the next `inbox_stuck_list` lists it after the
+rows stuck before then and a run of rows that never get a verdict cannot hold newer stuck payments back. Raises
+nothing: an unknown row, or one judged since it was listed, is left as it is. Call it in a transaction that commits;
+a rolled-back set-aside is lost with it, and the row heads the list again. Only `swept_at` changes, never the
+evidence.
 
 ### `payments.job_process_inbox(p_limit integer default 200, p_settle interval default '45 minutes', p_stage interval default '30 minutes') returns table(pending integer, duplicates integer, rejected integer, matched integer, unmatched integer, collected integer, mismatched integer)`
 Turns parsed inbox rows into payments, then places each waiting payment on its trip once the trips around it are
@@ -2723,6 +2797,8 @@ the transfer row first), `tenancy.tenant_row`, `tenancy.transfer_row`, `identity
 `fleet.visible_learned_place(p_actor, p_tenant, p_place, p_perm) returns fleet.learned_places` (unscoped members only, row locked), `telemetry.retention_cut(p_months) returns date`,
 `fleet.zone_at` (nearest centre, then the smaller radius, then the name in code-point order, the engine's rule),
 `fleet.visible_vehicle(p_actor, p_tenant, p_vehicle, p_perm, p_lock)`,
+`trips.visible_trip(p_actor, p_tenant, p_trip) returns tenancy.membership_t` (the one trip access check of
+`trip_get` and `trip_checkpoints_get`),
 `fleet.link_device(p_tenant, p_vehicle, p_imei, p_by, p_effective_from)` (the link rules both the tenant path
 and `install.job_activate` go through), `install.request_row`, `install.job_row`, `install.technician_row`,
 `install.visible_job(p_actor, p_job, p_write, p_lock)`, `install.assert_checks_running(p_j install.jobs)` (the
@@ -3215,3 +3291,36 @@ transaction left behind (`db/REVIEW.md`, enforced by `db/tests/core/conventions.
   vehicle's cursor is `p_settle` past it; with no trip found only its reason changes, to "no trip around that time",
   uncounted, so it is never taken again. Migration 0058 adds the partial index `payments_expired_loose`. Body and index
   only, no signature, grant or return change.
+- 2026-11-02 night (db-owner-4; Stage B, trips-engineer-4's build item on the user's "go ahead with Stage B"):
+  migration 0059 adds `fleet.zone_routes` and `fleet.zone_route_checkpoints`, children of a published zone set, with
+  `zone_sets.origin` `routes`. New for rada_worker, granted when app wraps them: `fleet.zone_routes_auto_publish`,
+  `fleet.route_learning_tenants`, `trips.route_learning_trips`. `trips.rerun_window` and `trips.history_plan` return a
+  last column `routes`; `fleet.zone_set_for_engine` takes it when app's `EngineZones` does. Both zone publishes carry
+  the routes onto their new set. `trips.rerun_enqueue_days` (no grant) takes an optional tenant. New hints
+  `zone_routes_invalid`, `routes_stale`.
+- 2026-11-03 (db-owner-6; Stage B, trips-engineer-3's item, app side by trips-engineer-6): `fleet.zone_set_for_engine`
+  returns a last column `routes jsonb` (`fleet.zone_routes_json` of the set), so it is dropped and recreated; the
+  rada_worker grant is unchanged. `EngineZones.routes` reads it. `trips.history_plan` and `trips.rerun_window` take
+  their routes from that column; body only, same output. With db-owner-5's wrappers in `rada/fleet/jobs.py` and
+  `rada/trips/engine_store.py`, rada_worker is granted `fleet.route_learning_tenants`,
+  `fleet.zone_routes_auto_publish` and `trips.route_learning_trips`.
+- 2026-11-03 (db-owner-6; ops-and-security-5's Stage B review, two Lows): in 0059, a zone's and a route's tenant is
+  its zone set's and a checkpoint's is its route's, each by a composite foreign key (`fleet.zone_sets` and
+  `fleet.zone_routes` gain `unique (id, tenant_id)`), so row security can never show a row to another tenant.
+  `fleet.zone_set_auto_publish` and `fleet.zone_routes_auto_publish` refuse a tenant that is not active with
+  `RD404 tenant_not_found`. No signature, grant or return change.
+- 2026-11-03 (db-owner-6; worker-5's BOARD request "payments sweeper: no attempt count", trips-engineer-3's item, app
+  side by adapters-5): migration 0060 adds `payments.inbox.swept_at`. New for rada_worker, granted now:
+  `payments.inbox_sweep_failed(p_inbox bigint) returns void`. `payments.inbox_stuck_list` orders by
+  `coalesce(swept_at, received_at), id`; its filter, signature and return columns are unchanged.
+- 2026-11-03 (db-owner-6; the checkpoint map, adapters-6's design (A) approved by the user, P1 of status-app.md):
+  migration 0061 adds `trips.trip_checkpoints` (a judged trip's route checkpoints, a snapshot), whose tenant is its
+  trip's by a composite key (`trips.trips` gains `unique (id, tenant_id)`). The three writers accept the optional
+  key `checkpoints` through `trips.trip_details_apply`; absent or null clears the rows, so today's callers are
+  unchanged. Body only, no signature, grant or return change. `trips_invalid` covers a malformed checkpoint, and a
+  `passed_at` of `infinity`, which lies outside even a live trip.
+- 2026-11-03 (db-owner-5; the checkpoint map, adapters-6's design (A) approved by the user, P2 of status-app.md):
+  new for rada_api, `trips.trip_checkpoints_get(p_actor uuid, p_tenant uuid, p_trip uuid) returns table(idx
+  smallint, lat double precision, lon double precision, passed_at timestamptz, counted boolean)`, granted in step
+  with app's service call. `trips.trip_get`'s access check moves into the helper `trips.visible_trip`, which both
+  reads call; its signature, return and answers are unchanged.

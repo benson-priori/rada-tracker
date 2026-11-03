@@ -1,6 +1,6 @@
 """A fleet's trip history, from inside the fleet (`X-Rada-Tenant` picks which): one operating day's trips and one
-trip. The procedures decide membership, the vehicle scope and who sees money, so a trip of another fleet or on a
-vehicle outside the member's scope answers 404 `trip_not_found`, as if it did not exist."""
+trip with its checkpoints. The procedures decide membership, the vehicle scope and who sees money, so a trip of
+another fleet or on a vehicle outside the member's scope answers 404 `trip_not_found`, as if it did not exist."""
 
 from datetime import date
 from typing import Annotated
@@ -8,7 +8,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 
-from rada.api.models_trips import TripOut, TripsOut
+from rada.api.models_trips import TripDetailOut, TripsOut
 from rada.api.security.deps import current_actor, rate_limited, requires, tenant_scope
 from rada.api.services import Services, services
 from rada.identity.actor import Actor
@@ -36,11 +36,13 @@ async def trips_list(
     return TripsOut.of(await svc.trips.day_page(actor.user_id, tenant, day, vehicle_id, before, limit))
 
 
-@router.get("/{trip_id}", response_model=TripOut)
+@router.get("/{trip_id}", response_model=TripDetailOut)
 async def trip_get(
     trip_id: UUID,
     actor: Actor = Depends(current_actor),
     tenant: UUID = Depends(tenant_scope),
     svc: Services = Depends(services),
-) -> TripOut:
-    return TripOut.of(await svc.trips.trip_get(actor.user_id, tenant, trip_id))
+) -> TripDetailOut:
+    """The trip and the checkpoints it was judged against. The checkpoints are read only once the trip is."""
+    trip = await svc.trips.trip_get(actor.user_id, tenant, trip_id)
+    return TripDetailOut.of_trip(trip, await svc.trips.checkpoints(actor.user_id, tenant, trip_id))

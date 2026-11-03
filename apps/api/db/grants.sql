@@ -175,6 +175,7 @@ grant execute on function install.job_positions(uuid, uuid, timestamptz) to rada
 -- rada_api, trips: the owner's day screen and the live tile.
 grant execute on function trips.list_for_day(uuid, uuid, date, uuid, uuid, integer) to rada_api;
 grant execute on function trips.trip_get(uuid, uuid, uuid) to rada_api;
+grant execute on function trips.trip_checkpoints_get(uuid, uuid, uuid) to rada_api;
 grant execute on function trips.live_for_tenant(uuid, uuid) to rada_api;
 grant execute on function trips.expected_for_route(uuid, uuid, text, timestamptz) to rada_api;
 
@@ -244,6 +245,8 @@ grant execute on function fleet.zone_set_auto_publish(uuid, jsonb, text[], jsonb
 grant execute on function fleet.stage_catalogues_list() to rada_worker;
 grant execute on function fleet.stage_stops_list(text) to rada_worker;
 grant execute on function fleet.stage_routes_list(text) to rada_worker;
+grant execute on function fleet.route_learning_tenants(uuid, integer) to rada_worker;
+grant execute on function fleet.zone_routes_auto_publish(uuid, integer, jsonb) to rada_worker;
 grant execute on function fleet.place_cache_get(text, integer, integer, integer) to rada_worker;
 grant execute on function fleet.place_cache_put(text, integer, integer, integer, double precision, double precision, text, text, text, integer) to rada_worker;
 grant execute on function fleet.job_prune_place_cache(integer) to rada_worker;
@@ -261,9 +264,11 @@ grant execute on function trips.rerun_positions(uuid, timestamptz, timestamptz, 
 grant execute on function trips.rerun_apply(uuid, date, integer, timestamptz, timestamptz, integer, jsonb, uuid[], interval, jsonb) to rada_worker;
 grant execute on function trips.rerun_attempt_failed(uuid, date) to rada_worker;
 grant execute on function trips.thresholds_active() to rada_worker;
+grant execute on function trips.route_learning_trips(uuid, timestamptz, timestamptz, timestamptz, uuid, integer) to rada_worker;
 grant execute on function payments.job_process_inbox(integer, interval, interval) to rada_worker;
 grant execute on function payments.job_invariants(date) to rada_worker;
 grant execute on function payments.inbox_stuck_list(integer) to rada_worker;
+grant execute on function payments.inbox_sweep_failed(bigint) to rada_worker;
 grant execute on function payments.inbox_mark_parsed(bigint, text, jsonb) to rada_worker;
 grant execute on function payments.inbox_mark_unparseable(bigint, text) to rada_worker;
 grant execute on function payments.inbox_mark_mismatch(bigint, text) to rada_worker;

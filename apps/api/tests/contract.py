@@ -150,6 +150,7 @@ JSON_SHAPES: dict[tuple[str, str], tuple[str, ...]] = {
     ("trips.history_apply", "p_trips"): ("trips.history_apply", "trips.trip_reasons", "trips.trip_details_apply"),
     ("trips.rerun_apply", "p_trips"): ("trips.rerun_apply", "trips.trip_reasons", "trips.trip_details_apply"),
     ("trips.engine_apply", "p_excursions"): ("trips.excursions_apply",),
+    ("fleet.zone_routes_auto_publish", "p_routes"): ("fleet.zone_routes_auto_publish",),
     ("trips.history_apply", "p_excursions"): ("trips.excursions_apply",),
     ("trips.rerun_apply", "p_excursions"): ("trips.excursions_apply",),
     ("payments.inbox_mark_parsed", "p_parsed"): ("payments.inbox_mark_parsed", "payments.job_process_inbox"),

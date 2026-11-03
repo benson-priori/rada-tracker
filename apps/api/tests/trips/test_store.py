@@ -12,7 +12,18 @@ from rada.trips.engine import ENGINE_VERSION, run
 from rada.trips.engine_store import EngineStore
 from rada.trips.history import PgHistory
 from rada.trips.machine import MachineConfig, run as run_v2
-from rada.trips.models import Applied, EngineState, EngineWork, Expected, Refreshed, Thresholds, ThresholdsSet, Trip
+from rada.trips.models import (
+    Applied,
+    EngineState,
+    EngineWork,
+    Expected,
+    LearningTrip,
+    Refreshed,
+    Thresholds,
+    ThresholdsSet,
+    Trip,
+    TripCheckpoint,
+)
 from rada.trips.rerun import STAGE, Applied as RerunApplied, PgRerun, Plan, Window
 from rada.trips.store import TripsStore
 from tests.contract import RecordingDb, assert_matches_returns, assert_matches_type, grants, returns_columns, signatures
@@ -34,6 +45,7 @@ async def test_every_api_call_is_on_the_contract_and_every_api_procedure_is_wrap
     await s.day_page(ACTOR, TENANT, AT.date(), VEHICLE, TRIP, 50)
     assert db.args_of("trips.list_for_day") == (ACTOR, TENANT, AT.date(), VEHICLE, TRIP, 51)
     await s.trip_get(ACTOR, TENANT, TRIP)
+    await s.checkpoints(ACTOR, TENANT, TRIP)
     await s.live_for_tenant(ACTOR, TENANT)
     await s.expected_for_route(ACTOR, TENANT, "githurai-kencom")
     await s.expected_for_route(ACTOR, TENANT, "githurai-kencom", AT)
@@ -50,7 +62,7 @@ async def test_every_api_call_is_on_the_contract_and_every_api_procedure_is_wrap
 
 async def test_every_worker_call_is_on_the_contract_and_every_worker_procedure_is_wrapped():
     window = {"imei": "x", "from_at": AT, "until": AT, "late_from": AT, "revision": 1, "zone_set_version": 1}
-    db = RecordingDb("rada_worker", {"trips.rerun_window": {**window, "zones": "[]", "trips": "[]"}})
+    db = RecordingDb("rada_worker", {"trips.rerun_window": {**window, "zones": "[]", "trips": "[]", "routes": "[]"}})
     s = EngineStore(db)
     await s.work_list()
     await s.attempt_failed(VEHICLE)
@@ -60,6 +72,8 @@ async def test_every_worker_call_is_on_the_contract_and_every_worker_procedure_i
     await s.refresh_expected_takings()
     await s.close_stale_trips(timedelta(hours=2))
     await s.thresholds()
+    await s.route_learning_trips(TENANT, AT - timedelta(days=28), AT)
+    await s.route_learning_trips(TENANT, AT - timedelta(days=28), AT, AT - timedelta(days=3), TRIP, 100)
     r = PgRerun(db)
     await r.work(10)
     window = await r.window(VEHICLE, AT.date())
@@ -71,6 +85,7 @@ async def test_every_worker_call_is_on_the_contract_and_every_worker_procedure_i
 
 def test_models_match_the_composite_types():
     assert_matches_type(Trip, "trips.trip_t")
+    assert_matches_returns(TripCheckpoint, "trips.trip_checkpoints_get")
     assert_matches_returns(EngineWork, "trips.engine_work_list")
     assert_matches_returns(EngineState, "trips.engine_state_get")
     assert_matches_returns(Applied, "trips.engine_apply")
@@ -79,6 +94,7 @@ def test_models_match_the_composite_types():
     assert_matches_returns(Expected, "trips.expected_for_route")
     assert_matches_returns(Thresholds, "trips.thresholds_list")
     assert_matches_returns(ThresholdsSet, "trips.thresholds_set")
+    assert_matches_returns(LearningTrip, "trips.route_learning_trips")
 
 
 def test_every_machine_setting_is_a_column_of_the_thresholds_the_worker_reads():

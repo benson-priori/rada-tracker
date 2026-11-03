@@ -10,10 +10,16 @@
 -- trips.history_plan: what the replay of one vehicle needs: the span, its device and the zones to read it with.
 -- Parameters: p_actor, p_vehicle.
 -- Raises: RD404 vehicle_not_found, history_none; RD409 zones_unpublished.
--- Invariants: the zones are the tenant's newest published set, the one the live engine reads.
+-- Invariants: the zones are the tenant's newest published set, the one the live engine reads
+-- (fleet.zone_set_for_engine), and routes are that set's learned routes (fleet.zone_routes_json).
+do $$ begin
+    if pg_get_function_result(to_regprocedure('trips.history_plan(uuid, uuid)')) not like '%routes%' then
+        drop function trips.history_plan(uuid, uuid);
+    end if;
+end $$;
 create or replace function trips.history_plan(p_actor uuid, p_vehicle uuid)
 returns table(tenant_id uuid, imei text, from_at timestamptz, until timestamptz, zone_set_version integer,
-              zones jsonb)
+              zones jsonb, routes jsonb)
 language plpgsql volatile
 security definer set search_path = pg_catalog, trips
 as $$
@@ -22,6 +28,7 @@ declare
     v_span trips.history_spans;
     v_version integer;
     v_zones jsonb;
+    v_routes jsonb;
 begin
     perform identity.assert_staff(p_actor, 'legacy_import');
     perform set_config('app.bypass_rls', 'on', true);
@@ -33,11 +40,12 @@ begin
     if v_span.vehicle_id is null then
         raise exception 'the vehicle has no history span' using errcode = 'RD404', hint = 'history_none';
     end if;
-    select z.version, z.zones into v_version, v_zones from fleet.zone_set_for_engine(v_tenant) z;
+    select z.version, z.zones, z.routes into v_version, v_zones, v_routes
+    from fleet.zone_set_for_engine(v_tenant) z;
     if v_version is null then
         raise exception 'the owner has no published zones' using errcode = 'RD409', hint = 'zones_unpublished';
     end if;
-    return query select v_tenant, v_span.imei, v_span.from_at, v_span.until, v_version, v_zones;
+    return query select v_tenant, v_span.imei, v_span.from_at, v_span.until, v_version, v_zones, v_routes;
 end $$;
 
 -- trips.history_positions: the positions of a vehicle's history span after a time cursor, for the replay.

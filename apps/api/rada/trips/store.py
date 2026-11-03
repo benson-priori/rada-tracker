@@ -5,12 +5,13 @@ from uuid import UUID
 
 from rada.core.db import Db
 from rada.core.records import from_row, from_row_or_none, from_rows
-from rada.trips.models import Expected, Thresholds, ThresholdsSet, Trip, TripsPage
+from rada.trips.models import Expected, Thresholds, ThresholdsSet, Trip, TripCheckpoint, TripsPage
 
 
 class TripsStore:
-    """The `rada_api` side of trips: a day's trips, one trip, the trips open now, what a route usually takes, and the
-    state machine's thresholds, which a staff super lists and sets and whose past days they queue to be rebuilt."""
+    """The `rada_api` side of trips: a day's trips, one trip and its checkpoints, the trips open now, what a route
+    usually takes, and the state machine's thresholds, which a staff super lists and sets and whose past days they
+    queue to be rebuilt."""
 
     def __init__(self, db: Db):
         self.db = db
@@ -29,6 +30,11 @@ class TripsStore:
 
     async def trip_get(self, actor: UUID, tenant: UUID, trip: UUID) -> Trip:
         return from_row(Trip, await self.db.call_one("trips.trip_get", actor, tenant, trip))
+
+    async def checkpoints(self, actor: UUID, tenant: UUID, trip: UUID) -> list[TripCheckpoint]:
+        """The checkpoints `trip` was judged against, in route order; none for a trip no learned route judged. The
+        read lets in whom `trip_get` lets in, and refuses the rest as `trip_not_found`."""
+        return from_rows(TripCheckpoint, await self.db.call("trips.trip_checkpoints_get", actor, tenant, trip))
 
     async def live_for_tenant(self, actor: UUID, tenant: UUID) -> list[Trip]:
         return from_rows(Trip, await self.db.call("trips.live_for_tenant", actor, tenant))

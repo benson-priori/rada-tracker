@@ -1,17 +1,19 @@
 """Engine version 2: a vehicle moves between four states, and only a terminus zone changes them.
 
 UNKNOWN: outside every terminus with no trip. AT_TERMINUS(Z): inside terminus Z. CANDIDATE(Z): left Z, not yet shown
-to be on a run. EN_ROUTE: on a confirmed trip. A candidate becomes a trip once it has travelled `confirm_travel_m`
-within `first_checkpoint_window_s` of leaving; otherwise it is an excursion (a fuel run, a loop round the block). An
-open trip ends on entering a terminus: arrived at any other terminus, returned to its origin, or, with no terminus,
-on a timeout or a gap in the data.
+to be on a run. EN_ROUTE: on a confirmed trip. A candidate becomes a trip once, within `first_checkpoint_window_s` of
+leaving, it passes the first checkpoint of a route learned from Z or, when none is learned yet, has travelled
+`confirm_travel_m`; otherwise it is an excursion (a fuel run, a loop round the block). An open trip ends on entering a
+terminus, or, with no terminus, on a timeout or a gap in the data. Back at its origin it returned there. At another
+terminus it arrived, judged by the checkpoints it passed of the routes from its origin that end there (Partial when
+they fall short); when routes are learned from its origin but none ends there, it ended off its routes.
 
 A zone change counts once `zone_debounce_pings` consecutive pings agree, so one stray point is ignored. Its time is
 the midpoint between the last ping before the change and the first after it, and its odometer is the first one's. A
 vehicle standing still never leaves its terminus, so GPS noise round a parked bus is not an excursion."""
 
-from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, fields
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass, field, fields
 from datetime import datetime
 from enum import StrEnum
 from typing import Any
@@ -20,6 +22,7 @@ from rada.core.geo import distance_m
 from rada.trips.engine import Batch
 from rada.trips.events import CloseReason, StateReset
 from rada.trips.positions import Position
+from rada.trips.routes import Progress, Route
 from rada.trips.trip import Closed, OpenTrip, iso, parse_time
 from rada.trips.zones import Zone, ZoneSet
 
@@ -43,6 +46,8 @@ class MachineConfig:
     jump_min_m: float = 200
     max_gap_s: float = 1800
     stop_min_s: float = 20
+    checkpoint_radius_m: float = 100
+    checkpoint_ratio_completed: float = 0.8
 
     @classmethod
     def from_thresholds(cls, row: Mapping[str, Any]) -> "MachineConfig":
@@ -53,6 +58,39 @@ class MachineConfig:
             v = row[f.name]
             values[f.name] = None if v is None else (int if f.type is int else float)(v)
         return cls(**values)
+
+
+@dataclass(slots=True)
+class FixFilter:
+    """The fixes version 2 reads, in time order: none quarantined, missing, short of satellites or too uncertain, none
+    at or before the time of the last one read, and none further from it than a vehicle drives, unless such jumps go on,
+    when the last one was the wrong fix. Each fix read becomes `last`, and `previous` is the one it follows: None for
+    the first, and after a run of jumps."""
+
+    config: MachineConfig
+    last: Position | None = None
+    jumps: int = 0
+    previous: Position | None = field(default=None, init=False)
+
+    def accept(self, p: Position) -> bool:
+        c = self.config
+        if p.quarantined or not p.has_fix or p.sats < c.min_sats:
+            return False
+        if c.max_hdop is not None and p.hdop is not None and p.hdop > c.max_hdop:
+            return False
+        previous = self.last
+        if previous is not None:
+            dt = (p.time - previous.time).total_seconds()
+            if dt <= 0:
+                return False
+            d = distance_m(previous.lat, previous.lon, p.lat, p.lon)
+            if d > c.jump_min_m and d / dt * 3.6 > c.jump_kmh:
+                self.jumps += 1
+                if self.jumps < JUMP_STREAK_RESET:
+                    return False
+                previous = None
+        self.last, self.previous, self.jumps = p, previous, 0
+        return True
 
 
 class State(StrEnum):
@@ -128,9 +166,9 @@ class TripMachine:
         self.zone: Zone | None = None
         self.trip: OpenTrip | None = None
         self.exit: Change | None = None
+        self.progress = Progress()
         self.tracker = ZoneTracker(config.zone_debounce_pings)
-        self.last: Position | None = None
-        self.jumps = 0
+        self.fixes = FixFilter(config)
         self.still_since: datetime | None = None
         self.closed: list[Closed] = []
         self.excursions: list[dict[str, Any]] = []
@@ -138,9 +176,9 @@ class TripMachine:
     def observe(self, p: Position, zones: ZoneSet) -> None:
         if self.cursor is None or (p.time, p.seq) > self.cursor:
             self.cursor = (p.time, p.seq)
-        if not self._accept(p):
+        if not self.fixes.accept(p):
             return
-        last = self.last
+        last = self.fixes.previous
         if last and (p.time - last.time).total_seconds() > self.config.max_gap_s:
             self._lose_track(last)
         moving = self._moving(p)
@@ -149,6 +187,7 @@ class TripMachine:
             moved = last is not None and (moving or self._moving(last))
             segment = distance_m(last.lat, last.lon, p.lat, p.lon) if moved and last else 0.0
             self.trip.advance(p.time, p.lat, p.lon, p.speed, segment)
+            self._pass_checkpoints(p, zones)
         here = zones.locate(p.lat, p.lon)
         terminus = here if here and zones.is_terminus(here.name) else None
         if self.state is State.AT_TERMINUS and not moving:
@@ -161,18 +200,15 @@ class TripMachine:
             if change:
                 self._leave(change, p, zones) if change.zone is None else self._arrive_at(change.zone)
         elif self.state is State.CANDIDATE:
-            self._candidate(p, change)
+            self._candidate(p, change, zones)
         elif change and change.zone:
-            back = change.zone.name == self._trip.start_zone
-            reason = CloseReason.RETURNED_TO_ORIGIN if back else CloseReason.ARRIVED
-            self._close(reason, change.time, change.zone, change.odometer_m)
+            self._enter(change, change.zone, zones)
             self._arrive_at(change.zone)
         elif (p.time - self._trip.started_at).total_seconds() > self.config.timeout_fallback_s:
             self._close(CloseReason.TIMEOUT, p.time, None, p.can_odometer_m, (p.lat, p.lon))
             self.state = State.UNKNOWN
         elif here and terminus is None:
             self._trip.pass_zone(here.name)
-        self.last = p
 
     def take(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
         """The closed trips and the open one, the trip_closed events, and the excursions, all since the last take."""
@@ -189,8 +225,8 @@ class TripMachine:
 
     def cut(self) -> None:
         """Ends what is open at the last ping, as a gap does: the positions end there."""
-        if self.last is not None:
-            self._lose_track(self.last)
+        if self.fixes.last is not None:
+            self._lose_track(self.fixes.last)
 
     def to_state(self) -> dict[str, Any]:
         return {
@@ -199,9 +235,10 @@ class TripMachine:
             "zone": _zone_state(self.zone),
             "trip": None if self.trip is None else self.trip.to_state(),
             "exit": None if self.exit is None else _change_state(self.exit),
+            "progress": self.progress.to_state(),
             "tracker": self.tracker.to_state(),
-            "last": _position_state(self.last),
-            "jumps": self.jumps,
+            "last": _position_state(self.fixes.last),
+            "jumps": self.fixes.jumps,
             "still_since": None if self.still_since is None else iso(self.still_since),
         }
 
@@ -229,13 +266,15 @@ class TripMachine:
         self.zone = _zone(s["zone"])
         self.trip = None if s["trip"] is None else OpenTrip.from_state(s["trip"])
         self.exit = None if s["exit"] is None else _change(s["exit"])
+        self.progress = Progress.from_state(s.get("progress"))
         self.tracker.restore(s["tracker"])
-        self.last = _position(s["last"])
-        self.jumps = int(s["jumps"])
+        self.fixes = FixFilter(self.config, _position(s["last"]), int(s["jumps"]))
         self.still_since = None if s["still_since"] is None else parse_time(s["still_since"])
         travelling = self.state in (State.CANDIDATE, State.EN_ROUTE)
         if travelling != (self.trip is not None and self.exit is not None):
             raise ValueError("trip_invalid")
+        if not travelling and not self.progress.empty:
+            raise ValueError("progress_invalid")
         if self.state is State.AT_TERMINUS and self.zone is None:
             raise ValueError("zone_invalid")
 
@@ -243,27 +282,6 @@ class TripMachine:
     def _trip(self) -> OpenTrip:
         assert self.trip is not None
         return self.trip
-
-    def _accept(self, p: Position) -> bool:
-        c = self.config
-        if p.quarantined or not p.has_fix or p.sats < c.min_sats:
-            return False
-        if c.max_hdop is not None and p.hdop is not None and p.hdop > c.max_hdop:
-            return False
-        last = self.last
-        if last is None:
-            return True
-        dt = (p.time - last.time).total_seconds()
-        if dt <= 0:
-            return False
-        d = distance_m(last.lat, last.lon, p.lat, p.lon)
-        if d > c.jump_min_m and d / dt * 3.6 > c.jump_kmh:
-            self.jumps += 1
-            if self.jumps < JUMP_STREAK_RESET:
-                return False
-            self.last = None
-        self.jumps = 0
-        return True
 
     def _moving(self, p: Position) -> bool:
         """CAN speed first, then the tracker's movement input, then GPS speed."""
@@ -301,23 +319,46 @@ class TripMachine:
         assert z is not None
         self.trip = OpenTrip.depart(change.time, z.name, (z.lat, z.lon), (change.lat, change.lon), zones.version)
         self.trip.advance(p.time, p.lat, p.lon, p.speed, distance_m(change.lat, change.lon, p.lat, p.lon))
-        self.exit, self.state = change, State.CANDIDATE
+        self.exit, self.state, self.progress = change, State.CANDIDATE, Progress()
+        self._pass_checkpoints(p, zones)
 
-    def _candidate(self, p: Position, change: Change | None) -> None:
+    def _pass_checkpoints(self, p: Position, zones: ZoneSet) -> None:
+        routes = zones.routes_from(self._trip.start_zone)
+        self.progress.see(routes, p.lat, p.lon, p.time, self.config.checkpoint_radius_m)
+
+    def _candidate(self, p: Position, change: Change | None, zones: ZoneSet) -> None:
+        """Only a route's first checkpoint confirms: a vehicle that passes it is on a run its origin is known for."""
         exit_, c = self.exit, self.config
         assert exit_ is not None
         if change and change.zone:
             self._excursion(change.time)
             self._arrive_at(change.zone)
             return
-        within = (p.time - exit_.time).total_seconds() <= c.first_checkpoint_window_s
-        if within:
-            self._trip.confirm_if_travelled(c.confirm_travel_m)
-            if self._trip.confirmed:
-                self.state = State.EN_ROUTE
-        else:
+        if (p.time - exit_.time).total_seconds() > c.first_checkpoint_window_s:
             self._excursion(None)
             self.state = State.UNKNOWN
+            return
+        if routes := zones.routes_from(self._trip.start_zone):
+            confirmed = self.progress.reached_first(routes)
+        else:
+            self._trip.confirm_if_travelled(c.confirm_travel_m)
+            confirmed = self._trip.confirmed
+        if confirmed:
+            self.state = State.EN_ROUTE
+
+    def _enter(self, change: Change, zone: Zone, zones: ZoneSet) -> None:
+        """The open trip enters terminus `zone`. The routes from its origin that end there judge an arrival; with none
+        learned from its origin, any other terminus is an arrival, as before routes were learned."""
+        origin = self._trip.start_zone
+        routes = zones.routes_from(origin)
+        ending = tuple(r for r in routes if r.destination == zone.name)
+        if zone.name == origin:
+            reason = CloseReason.RETURNED_TO_ORIGIN
+        elif routes and not ending:
+            reason = CloseReason.OFF_ROUTE_END
+        else:
+            reason = CloseReason.ARRIVED
+        self._close(reason, change.time, zone, change.odometer_m, judged_by=ending)
 
     def _excursion(self, returned_at: datetime | None) -> None:
         exit_, t = self.exit, self._trip
@@ -330,7 +371,7 @@ class TripMachine:
                 "distance_m": round(t.distance_m),
             }
         )
-        self.trip = self.exit = None
+        self._drop_trip()
 
     def _close(
         self,
@@ -339,23 +380,40 @@ class TripMachine:
         zone: Zone | None,
         odometer_m: int | None,
         end: tuple[float, float] | None = None,
+        judged_by: Sequence[Route] = (),
     ) -> None:
-        t, departure = self._trip, self._departure()
-        self.trip = self.exit = None
+        """An arrival with `judged_by`, the routes ending where it arrived, is Partial when its checkpoints fall short,
+        and records how many it passed, each checkpoint of the route as judged, and the passages as checkpoint
+        events."""
+        t, departure, progress = self._trip, self._departure(), self.progress
+        self._drop_trip()
         if at <= t.started_at:
             at = t.last_time
         if at <= t.started_at:
             return
         arrived = reason is CloseReason.ARRIVED
+        verdict = progress.judge(judged_by, at, self.config.checkpoint_ratio_completed) if judged_by else None
         name = zone.name if zone else None
         here = end or ((zone.lat, zone.lon) if zone else (t.far.lat, t.far.lon))
-        closed = t.close(reason, at, name, here, arrived)
+        closed = t.close(reason, at, name, here, arrived, partial=bool(verdict and verdict.reasons))
         events = [
             {"type": "departed", "at": closed.trip["started_at"], "zone": t.start_zone},
+            *(verdict.events if verdict else ()),
             {"type": "arrived" if arrived else "closed", "at": iso(at), "zone": name},
         ]
-        extra = {"reasons": [] if arrived else [reason.value], "arrival_odometer_m": odometer_m, "events": events}
+        reasons = list(verdict.reasons) if verdict else ([] if arrived else [reason.value])
+        extra: dict[str, Any] = {"reasons": reasons, "arrival_odometer_m": odometer_m, "events": events}
+        if verdict:
+            extra |= {
+                "checkpoints_passed": verdict.passed,
+                "checkpoints_total": verdict.total,
+                "checkpoints": list(verdict.checkpoints),
+            }
         self.closed.append(Closed(closed.trip | departure | extra, closed.event))
+
+    def _drop_trip(self) -> None:
+        self.trip = self.exit = None
+        self.progress = Progress()
 
     def _departure(self) -> dict[str, Any]:
         return {"departure_odometer_m": self.exit.odometer_m if self.exit else None}

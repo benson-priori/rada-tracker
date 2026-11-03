@@ -53,11 +53,16 @@ end $$;
 -- end. until lies after late_from (rerun_not_ready otherwise, which rerun_work_list never lists). trips is every
 -- stored closed trip starting inside
 -- (from_at, until), as [{id, started_at, ended_at}] in start order, times in trips.iso_utc's form; rerun_apply must
--- account for each one. imei is the device linked at late_from. The zones are the tenant's newest published set, as
--- trips.history_plan. revision goes back to rerun_apply unchanged.
+-- account for each one. imei is the device linked at late_from. The zones and routes are the tenant's newest
+-- published set, as trips.history_plan. revision goes back to rerun_apply unchanged.
+do $$ begin
+    if pg_get_function_result(to_regprocedure('trips.rerun_window(uuid, date)')) not like '%routes%' then
+        drop function trips.rerun_window(uuid, date);
+    end if;
+end $$;
 create or replace function trips.rerun_window(p_vehicle uuid, p_day date)
 returns table(imei text, from_at timestamptz, until timestamptz, late_from timestamptz, revision integer,
-              zone_set_version integer, zones jsonb, trips jsonb)
+              zone_set_version integer, zones jsonb, trips jsonb, routes jsonb)
 language plpgsql stable
 security definer set search_path = pg_catalog, trips
 as $$
@@ -69,6 +74,7 @@ declare
     v_imei text;
     v_version integer;
     v_zones jsonb;
+    v_routes jsonb;
     v_day timestamptz;
     v_spanned boolean;
     v_end timestamptz;
@@ -122,7 +128,8 @@ begin
     select d.imei into v_imei from fleet.vehicle_devices d
     where d.vehicle_id = p_vehicle and d.effective_from <= v_q.late_from
       and (d.effective_to is null or d.effective_to > v_q.late_from);
-    select z.version, z.zones into v_version, v_zones from fleet.zone_set_for_engine(v_tenant) z;
+    select z.version, z.zones, z.routes into v_version, v_zones, v_routes
+    from fleet.zone_set_for_engine(v_tenant) z;
     if v_version is null then
         raise exception 'the owner has no published zones' using errcode = 'RD409', hint = 'zones_unpublished';
     end if;
@@ -133,7 +140,8 @@ begin
                                           order by t.started_at)
                          from trips.trips t
                          where t.vehicle_id = p_vehicle and t.status <> 'live'
-                           and t.started_at > v_from and t.started_at < v_until), '[]'::jsonb);
+                           and t.started_at > v_from and t.started_at < v_until), '[]'::jsonb),
+               v_routes;
 end $$;
 
 -- trips.rerun_positions: a re-run window's positions after a time cursor.

@@ -6,10 +6,11 @@ from decimal import Decimal
 import pytest
 
 from rada.trips import machine as engine
-from rada.trips.machine import MachineConfig, State, TripMachine, ZoneTracker, cut, run
+from rada.trips.machine import FixFilter, MachineConfig, State, TripMachine, ZoneTracker, cut, run
+from rada.trips.positions import Position
 from rada.trips.trip import parse_time
 from rada.trips.zones import Zone
-from tests.trips.tracks import ALPHA, Track, offset, zones
+from tests.trips.tracks import ALPHA, T0, Track, offset, zones
 
 
 def machine(track: Track, config: MachineConfig | None = None) -> TripMachine:
@@ -218,13 +219,97 @@ def test_the_active_thresholds_row_sets_every_setting_with_its_type():
         "jump_min_m": 250,
         "max_gap_s": 1200,
         "stop_min_s": 30,
-        "checkpoint_radius_m": 100,
+        "checkpoint_radius_m": 150,
+        "checkpoint_ratio_completed": Decimal("0.75"),
     }
     config = MachineConfig.from_thresholds(row)
-    assert config == MachineConfig(3, 4, 900, 1500, 7200, 5, 2.5, 160, 250, 1200, 30)
+    assert config == MachineConfig(3, 4, 900, 1500, 7200, 5, 2.5, 160, 250, 1200, 30, 150, 0.75)
     assert isinstance(config.max_hdop, float) and isinstance(config.zone_debounce_pings, int)
+    assert isinstance(config.checkpoint_ratio_completed, float)
     assert MachineConfig.from_thresholds(row | {"max_hdop": None}).max_hdop is None
     fractions = MachineConfig.from_thresholds(row | {"confirm_travel_m": Decimal("1500.5"), "jump_min_m": 0.5})
     assert (fractions.confirm_travel_m, fractions.jump_min_m) == (1500.5, 0.5)
     with pytest.raises(KeyError):
         MachineConfig.from_thresholds({k: v for k, v in row.items() if k != "stop_min_s"})
+
+
+def fix(seq: int, seconds: float, east_m: float = 0.0, **kw) -> Position:
+    return Position(seq, T0 + timedelta(seconds=seconds), *offset(ALPHA, east_m=east_m), 40, 9, **kw)
+
+
+@pytest.mark.parametrize(
+    ("config", "second", "read"),
+    [
+        (MachineConfig(), {"quarantined": True}, False),
+        (MachineConfig(), {"lat": 0.0, "lon": 0.0}, False),
+        (MachineConfig(), {"lat": 91.0}, False),
+        (MachineConfig(min_sats=5), {"sats": 4}, False),
+        (MachineConfig(min_sats=5), {"sats": 5}, True),
+        (MachineConfig(max_hdop=2.5), {"hdop": 2.6}, False),
+        (MachineConfig(max_hdop=2.5), {"hdop": 2.5}, True),
+        (MachineConfig(max_hdop=2.5), {"hdop": None}, True),
+        (MachineConfig(max_hdop=None), {"hdop": 99.0}, True),
+        (MachineConfig(), {"time": T0}, False),
+        (MachineConfig(), {"time": T0 - timedelta(seconds=1)}, False),
+    ],
+)
+def test_the_fix_filter_reads_a_fix_only_with_its_satellites_and_certainty_and_after_the_last_one(config, second, read):
+    first = fix(1, 0)
+    f = FixFilter(config)
+    assert f.accept(first)
+    p = replace(fix(2, 5, east_m=50), **second)
+    assert f.accept(p) is read
+    assert (f.last, f.previous, f.jumps) == ((p, first, 0) if read else (first, None, 0))
+
+
+@pytest.mark.parametrize(
+    ("east_m", "seconds", "read"), [(199, 1, True), (201, 1, False), (245, 5, True), (255, 5, False)]
+)
+def test_a_jump_is_a_move_beyond_jump_min_m_faster_than_jump_kmh(east_m, seconds, read):
+    f = FixFilter(MachineConfig(jump_kmh=180, jump_min_m=200))
+    assert f.accept(fix(1, 0))
+    assert f.accept(fix(2, seconds, east_m=east_m)) is read
+
+
+def test_three_jumps_in_a_row_show_the_last_fix_was_wrong_and_the_third_is_read_with_nothing_before_it():
+    f = FixFilter(MachineConfig())
+    start = fix(1, 0)
+    assert f.accept(start)
+    assert [f.accept(fix(2, 5, east_m=5000)), f.accept(fix(3, 10, east_m=5000))] == [False, False]
+    assert (f.last, f.jumps) == (start, 2)
+    moved = fix(4, 15, east_m=5000)
+    assert f.accept(moved)
+    assert (f.last, f.previous, f.jumps) == (moved, None, 0)
+    on = fix(5, 20, east_m=5056)
+    assert f.accept(on) and (f.last, f.previous) == (on, moved)
+
+
+def test_jumps_apart_never_make_a_run_and_a_fix_refused_for_another_reason_is_not_a_jump():
+    f = FixFilter(MachineConfig())
+    pings = [
+        fix(1, 0),
+        fix(2, 5, east_m=5000),
+        fix(3, 10, east_m=5000),
+        fix(4, 15, east_m=168),
+        fix(5, 20, east_m=5000),
+        fix(6, 25, east_m=5000, quarantined=True),
+        replace(fix(7, 30, east_m=5000), sats=0),
+        fix(8, 35, east_m=5000),
+        fix(9, 40, east_m=448),
+    ]
+    assert [f.accept(p) for p in pings] == [True, False, False, True, False, False, False, False, True]
+    assert (f.previous, f.jumps) == (pings[3], 0)
+
+
+def test_a_machine_stopped_inside_a_run_of_jumps_and_restored_ends_the_day_as_one_pass_does():
+    track = at_alpha().drive(east_m=3000).glitch(north_m=5000).glitch(north_m=5000).drive(east_m=3000)
+    positions = (
+        track.glitch(north_m=5000).glitch(north_m=5000).glitch(north_m=5000).drive(east_m=4000).dwell(60).positions
+    )
+    whole = run(None, positions, zones())
+    assert [x["reason"] for x in whole.trips] == ["arrived"]
+    for k in range(1, len(positions)):
+        first = run(None, positions[:k], zones())
+        rest = run(stored(first.state), positions[k:], zones(), cursor=(first.cursor_time, first.cursor_seq))
+        assert [t for t in first.trips if t["status"] != "live"] + rest.trips == whole.trips, k
+        assert rest.state == whole.state, k

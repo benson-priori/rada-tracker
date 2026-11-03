@@ -12,7 +12,7 @@ from rada.trips.runner import TripRunner
 from rada.trips.telemetry import PositionReader
 from tests.trips.test_history import FakeHistory
 from tests.trips.test_rerun import FakeSide, FakeStore, job
-from tests.trips.test_runner import IMEI_1, IMEI_2, TENANT_A, TENANT_B, Fake, rows_of, work
+from tests.trips.test_runner import BUDGET, IMEI_1, IMEI_2, TENANT_A, TENANT_B, Fake, rows_of, work
 from tests.trips.tracks import T0, Track, zones
 
 VEHICLE = uuid4()
@@ -47,7 +47,7 @@ def test_only_version_2_records_excursions_and_its_cut_ends_an_open_one():
 async def test_the_runner_writes_each_batch_under_its_engines_version(engine, version):
     fake = Fake([work(VEHICLE, TENANT_A, IMEI_1)], {IMEI_1: rows_of(IMEI_1, a_run())})
     engines = None if engine is None else fixed(engine)
-    runner = TripRunner(EngineStore(fake.db), PositionReader(fake.db), fake.zones, engines=engines)
+    runner = TripRunner(EngineStore(fake.db), PositionReader(fake.db), fake.zones, budget=BUDGET, engines=engines)
     await runner.run_once(limit=10, concurrency=1, stop=asyncio.Event())
     assert fake.db.args_of("trips.engine_apply")[4] == version
 
@@ -68,10 +68,10 @@ async def test_the_runner_chooses_its_engine_once_per_pass_and_not_at_all_for_an
     listed = [work(VEHICLE, TENANT_A, IMEI_1), work(uuid4(), TENANT_B, IMEI_2)]
     fake = Fake(listed, {imei: rows_of(imei, a_run()) for imei in (IMEI_1, IMEI_2)})
     choice = Counted(V1(), V1())
-    runner = TripRunner(EngineStore(fake.db), PositionReader(fake.db), fake.zones, engines=choice)
+    runner = TripRunner(EngineStore(fake.db), PositionReader(fake.db), fake.zones, budget=BUDGET, engines=choice)
     ran = await runner.run_once(limit=10, concurrency=2, stop=asyncio.Event())
     assert choice.asked == 1 and ran.outcomes == {"applied": 2}
-    idle = TripRunner(EngineStore(Fake([], {}).db), PositionReader(fake.db), fake.zones, engines=choice)
+    idle = TripRunner(EngineStore(Fake([], {}).db), PositionReader(fake.db), fake.zones, budget=BUDGET, engines=choice)
     await idle.run_once(limit=10, concurrency=2, stop=asyncio.Event())
     assert choice.asked == 1
 

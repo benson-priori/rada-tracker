@@ -66,7 +66,8 @@ end $$;
 -- Raises: RD403 actor_unknown, actor_disabled, not_a_member, tenant_inactive, permission_denied;
 -- RD404 trip_not_found.
 -- Invariants: an unknown trip, one of another tenant and one on a vehicle outside the actor's scope are the
--- same answer, so a trip id cannot be probed. The money columns are gated as in trips.list_for_day.
+-- same answer (trips.visible_trip), so a trip id cannot be probed. The money columns are gated as in
+-- trips.list_for_day.
 create or replace function trips.trip_get(p_actor uuid, p_tenant uuid, p_trip uuid)
 returns trips.trip_t
 language plpgsql volatile
@@ -74,22 +75,38 @@ security definer set search_path = pg_catalog, trips
 as $$
 declare
     v_m tenancy.membership_t;
-    v_plate text;
     v_t trips.trip_t;
 begin
-    v_m := tenancy.assert_member(p_actor, p_tenant, 'fleet_view');
-    select v.plate into v_plate
-    from trips.trips t join fleet.vehicles v on v.id = t.vehicle_id
-    where t.id = p_trip and t.tenant_id = p_tenant;
-    if v_plate is null or (v_m.vehicle_scope is not null and not (v_plate = any(v_m.vehicle_scope))) then
-        raise exception 'no such trip' using errcode = 'RD404', hint = 'trip_not_found';
-    end if;
+    v_m := trips.visible_trip(p_actor, p_tenant, p_trip);
     v_t := trips.trip_row(p_trip);
     if not payments.sees_money(v_m) then
         v_t.expected_cents := null;
         v_t.taken_cents := null;
     end if;
     return v_t;
+end $$;
+
+-- trips.trip_checkpoints_get: the route checkpoints one trip was judged against, for its map.
+-- Callers: rada_api.
+-- Parameters: p_actor (member with fleet_view), p_tenant, p_trip.
+-- Raises: RD403 actor_unknown, actor_disabled, not_a_member, tenant_inactive, permission_denied;
+-- RD404 trip_not_found.
+-- Invariants: the access and the answers of trips.trip_get (trips.visible_trip), so a trip id cannot be probed.
+-- Rows by idx, the route's order; none for a trip that was not judged against a learned route. The rows are the
+-- snapshot the engine wrote at the close, so a later publish, zone delete or set prune never moves them. Kept off
+-- trip_t, so the day list stays light.
+create or replace function trips.trip_checkpoints_get(p_actor uuid, p_tenant uuid, p_trip uuid)
+returns table(idx smallint, lat double precision, lon double precision, passed_at timestamptz, counted boolean)
+language plpgsql volatile
+security definer set search_path = pg_catalog, trips
+as $$
+begin
+    perform trips.visible_trip(p_actor, p_tenant, p_trip);
+    return query
+        select c.idx, c.lat, c.lon, c.passed_at, c.counted
+        from trips.trip_checkpoints c
+        where c.trip_id = p_trip and c.tenant_id = p_tenant
+        order by c.idx;
 end $$;
 
 -- trips.live_for_tenant: the trips happening now, for the "on a trip" tile.

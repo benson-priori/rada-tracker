@@ -1,5 +1,9 @@
+import random
+
 import pytest
 
+from rada.core import geo
+from rada.core.geo import distance_m
 from rada.trips.zones import Zone, ZoneSet
 from tests.trips.tracks import ALPHA, offset, zones
 
@@ -32,7 +36,9 @@ def test_the_engine_row_shape_from_the_database_parses():
     assert ZoneSet.from_engine_row(3, row) == ZoneSet(3, (Zone("Kencom", -1.2858, 36.8253, 120, True),))
 
 
-@pytest.mark.parametrize("bad", [("", 0, 0, 10), ("x", 91, 0, 10), ("x", 0, 181, 10), ("x", 0, 0, 0)])
+@pytest.mark.parametrize(
+    "bad", [("", 0, 0, 10), ("x", 91, 0, 10), ("x", 0, 181, 10), ("x", float("nan"), 0, 10), ("x", 0, 0, 0)]
+)
 def test_an_invalid_zone_is_refused(bad):
     with pytest.raises(ValueError, match="zone_invalid"):
         Zone(*bad, main=True)
@@ -42,3 +48,60 @@ def test_terminus_is_a_main_zone_or_any_zone_when_none_is_main():
     assert zones().is_terminus("Bravo Terminus")
     assert not zones().is_terminus("Mid")
     assert zones(main=False).is_terminus("Mid")
+
+
+def test_a_learned_route_names_its_ends_by_zone_id_and_the_engine_reads_them_as_zone_names():
+    rows = [
+        {"id": "z1", "name": "Kencom", "lat": -1.2858, "lon": 36.8253, "radius_m": 120, "main": True},
+        {"id": "z2", "name": "Ngong", "lat": -1.3612, "lon": 36.6551, "radius_m": 150, "main": True},
+    ]
+    route = {
+        "id": "r1",
+        "origin": "z1",
+        "destination": "z2",
+        "confidence": 0.75,
+        "checkpoints": [{"lat": -1.30, "lon": 36.78}, {"lat": -1.33, "lon": 36.72}],
+    }
+
+    z = ZoneSet.from_engine_row(4, rows, [route])
+
+    (learned,) = z.routes
+    assert (learned.origin, learned.destination, learned.confidence) == ("Kencom", "Ngong", 0.75)
+    assert [(c.lat, c.lon) for c in learned.checkpoints] == [(-1.30, 36.78), (-1.33, 36.72)]
+    assert z.routes_from("Kencom") == (learned,) and z.routes_from("Ngong") == ()
+
+
+def test_a_route_whose_end_is_not_a_zone_of_the_set_is_refused():
+    rows = [{"id": "z1", "name": "Kencom", "lat": -1.2858, "lon": 36.8253, "radius_m": 120, "main": True}]
+    route = {"id": "r1", "origin": "z1", "destination": "gone", "confidence": 0.5, "checkpoints": []}
+
+    with pytest.raises(KeyError):
+        ZoneSet.from_engine_row(4, rows, [route])
+
+
+def test_a_point_belongs_to_what_measuring_every_zone_would_give_it():
+    rng = random.Random(20261103)
+    for _ in range(200):
+        zs = ZoneSet(
+            1,
+            tuple(
+                Zone(f"z{i}", rng.uniform(-1.30, -1.27), rng.uniform(36.80, 36.84), rng.choice((50, 120, 600)), True)
+                for i in range(12)
+            ),
+        )
+        lat, lon = rng.uniform(-1.31, -1.26), rng.uniform(36.79, 36.85)
+        held = [(d, z.radius_m, z.name, z) for z in zs.zones if (d := distance_m(z.lat, z.lon, lat, lon)) <= z.radius_m]
+        assert zs.locate(lat, lon) == (min(held)[3] if held else None)
+
+
+def test_a_position_measures_only_the_zones_near_it(monkeypatch):
+    row = ZoneSet(1, tuple(Zone(f"Stage {i}", ALPHA[0], ALPHA[1] + i * 0.01, 100, True) for i in range(50)))
+    measured = []
+
+    def counted(*args: float) -> float:
+        measured.append(args)
+        return distance_m(*args)
+
+    monkeypatch.setattr(geo, "distance_m", counted)
+    assert row.locate(*offset(ALPHA, east_m=30)).name == "Stage 0"
+    assert len(measured) == 1

@@ -57,6 +57,19 @@ class TripsPage:
 
 
 @dataclass(frozen=True, slots=True)
+class TripCheckpoint:
+    """One checkpoint of the learned route a closed trip was judged against, as the trip keeps it: `idx` is its place
+    on the route from 1, `passed_at` when the trip first passed it (None if it never did), and `counted` whether that
+    passage is in the in-order run behind the trip's `checkpoints_passed`."""
+
+    idx: int
+    lat: float
+    lon: float
+    passed_at: datetime | None
+    counted: bool
+
+
+@dataclass(frozen=True, slots=True)
 class Expected:
     median_cents: int
     n: int
@@ -98,6 +111,19 @@ class EngineWork:
     imei: str
     after: datetime
     until: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class LearningTrip:
+    """A version 2 trip closed as arrived, as the route learning reads it; its ends are zone names."""
+
+    id: UUID
+    vehicle_id: UUID
+    started_at: datetime
+    ended_at: datetime
+    start_zone: str | None
+    end_zone: str | None
+    zone_set_version: int | None
 
 
 @dataclass(frozen=True, slots=True)

@@ -1,7 +1,7 @@
 -- The late-records re-run (0051): telemetry.ingest_batch queueing a vehicle-day when it stores a record the live
 -- engine's cursor has passed, and trips.rerun_work_list, rerun_window, rerun_positions and rerun_apply rebuilding that
 -- window's closed trips with every fare, hand assignment and alert kept joined and the takings recomputed.
-select plan(79);
+select plan(80);
 
 select tap.mk_tenant('Rerun A') as a \gset
 select tap.mk_tenant('Rerun B') as b \gset
@@ -293,6 +293,8 @@ select is((select row((select revision from trips.rerun_queue where vehicle_id =
 insert into trips.excursions(vehicle_id, tenant_id, zone, exited_at, returned_at, distance_m, engine_version)
 values (:'v1', :'a', 'Town', pg_temp.at('1 hour'), pg_temp.at('1 hour 10 minutes'), 500, 1),
        (:'v1', :'a', 'Town', pg_temp.at('2 hours'), pg_temp.at('2 hours 5 minutes'), 600, 1);
+insert into trips.trip_checkpoints(trip_id, tenant_id, idx, lat, lon, passed_at, counted)
+values (:'tc', :'a', 1, -1.28, 36.81, pg_temp.at('2 hours 20 minutes'), true), (:'tc', :'a', 2, -1.29, 36.82, null, false);
 select pg_temp.loose(:'v1', 'RRU1', 400, '3 hours 40 minutes', 'no trip data for that time') as u1 \gset
 select pg_temp.loose(:'v1', 'RRU2', 250, '3 hours', 'no trip around that time') as u2 \gset
 select pg_temp.loose(:'v1', 'RRU3', 300, '1 hour 30 minutes', 'no trip around that time') as u3 \gset
@@ -315,6 +317,8 @@ select is((select array_agg(row(t.id, t.arrival_odometer_m, t.km_source,
            from trips.trips t where t.id in (:'tc', :'tn')),
           array[row(:'tc'::uuid, 7000, null::text, 1)::text, row(:'tn'::uuid, null::bigint, 'gps', 0)::text],
           'kept and new trips both get their details and events');
+select is((select count(*) from trips.trip_checkpoints where trip_id = :'tc'), 0::bigint,
+          'a re-run clears the checkpoints a rebuilt trip no longer carries');
 select is((select array_agg(row(e.exited_at, e.returned_at, e.distance_m, e.engine_version)::text order by e.exited_at)
            from trips.excursions e where e.vehicle_id = :'v1'),
           array[row(pg_temp.at('1 hour'), pg_temp.at('1 hour 10 minutes'), 500, 1)::text,

@@ -126,8 +126,10 @@ class PgHistory:
 
     async def plan(self, vehicle: UUID) -> HistoryPlan:
         r = await self.db.call_one("trips.history_plan", self.actor, vehicle)
-        zones = json.loads(r["zones"]) if isinstance(r["zones"], str) else r["zones"]
-        return HistoryPlan(r["imei"], r["from_at"], r["until"], ZoneSet.from_engine_row(r["zone_set_version"], zones))
+        zones, routes = (json.loads(r[k]) if isinstance(r[k], str) else r[k] for k in ("zones", "routes"))
+        return HistoryPlan(
+            r["imei"], r["from_at"], r["until"], ZoneSet.from_engine_row(r["zone_set_version"], zones, routes)
+        )
 
     async def thresholds(self) -> MachineConfig:
         """The state machine's thresholds in force, the newest version, read as the super: the replay runs on the

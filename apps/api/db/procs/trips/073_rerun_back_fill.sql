@@ -2,14 +2,15 @@
 -- operating day at a time, so the worker rebuilds them under the engine and thresholds now in force.
 
 -- trips.rerun_enqueue_days: queue the last p_days operating days, today included, each bounded to its day.
--- Callers: trips.rerun_back_fill and trips.thresholds_set; no role.
--- Parameters: p_days, checked by the callers.
+-- Callers: trips.rerun_back_fill, trips.thresholds_set and fleet.zone_routes_auto_publish; no role.
+-- Parameters: p_days, checked by the callers; p_tenant, one tenant's vehicles only (null for every tenant).
 -- Returns: the rows inserted or updated.
 -- Invariants: active vehicles of active tenants with an engine state, the ones trips.rerun_work_list serves; a day is
 -- queued only where a device link overlaps it, from the later of the day's start and the link's start. A row already
 -- queued keeps its queued_at and the earlier late_from, and its revision grows, so an apply built from an older read
 -- is refused and the day is served again; a row a late record queued stays unbounded, so it still runs to now.
-create or replace function trips.rerun_enqueue_days(p_days integer)
+drop function if exists trips.rerun_enqueue_days(integer);
+create or replace function trips.rerun_enqueue_days(p_days integer, p_tenant uuid default null)
 returns integer
 language plpgsql volatile
 set search_path = pg_catalog
@@ -24,6 +25,7 @@ begin
     from trips.engine_states s
     join fleet.vehicles v on v.id = s.vehicle_id and v.status = 'active'
     join tenancy.tenants t on t.id = v.tenant_id and t.status = 'active'
+                           and (p_tenant is null or t.id = p_tenant)
     cross join lateral (select v_today - k as day from generate_series(0, p_days - 1) k) d
     cross join lateral core.operating_day_bounds(d.day) b
     join fleet.vehicle_devices l on l.vehicle_id = s.vehicle_id and l.effective_from < b.end_at
