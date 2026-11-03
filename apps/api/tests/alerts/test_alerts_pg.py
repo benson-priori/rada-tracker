@@ -14,7 +14,7 @@ from tests.fleet.test_fleet_pg import digits, owner_and_tenant
 
 async def test_an_alert_is_one_incident_its_owner_is_told_of_once_and_can_close(api_db, worker_db):
     owner, tenant = await owner_and_tenant(api_db)
-    vehicle = await FleetStore(api_db).vehicle_create(owner, tenant, f"kd{digits(3)}a")
+    vehicle = await FleetStore(api_db).vehicle_create(owner, tenant, f"kd{digits(6)}a")
     notices, store = Notices(worker_db), AlertsStore(api_db)
     key = f"no_payment:test:{uuid4().hex[:8]}"
 
@@ -54,7 +54,7 @@ async def test_an_alert_is_one_incident_its_owner_is_told_of_once_and_can_close(
 
 async def test_a_resolved_alert_sends_nothing_and_an_acknowledged_critical_one_still_goes_out(api_db, worker_db):
     owner, tenant = await owner_and_tenant(api_db)
-    vehicle = await FleetStore(api_db).vehicle_create(owner, tenant, f"kd{digits(3)}a")
+    vehicle = await FleetStore(api_db).vehicle_create(owner, tenant, f"kd{digits(6)}a")
     notices, store = Notices(worker_db), AlertsStore(api_db)
     acked, closed = [
         await notices.raise_alert(
@@ -74,7 +74,7 @@ async def test_a_resolved_alert_sends_nothing_and_an_acknowledged_critical_one_s
 
 async def test_a_notice_released_before_its_send_goes_back_to_the_queue_unattempted(api_db, worker_db):
     owner, tenant = await owner_and_tenant(api_db)
-    vehicle = await FleetStore(api_db).vehicle_create(owner, tenant, f"kd{digits(3)}a")
+    vehicle = await FleetStore(api_db).vehicle_create(owner, tenant, f"kd{digits(6)}a")
     notices, store = Notices(worker_db), AlertsStore(api_db)
     await notices.raise_alert(
         tenant, "no_payment", "critical", f"no_payment:test:{uuid4().hex[:8]}", "No payment", "t", vehicle=vehicle.id

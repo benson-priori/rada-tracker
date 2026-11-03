@@ -21,7 +21,7 @@ DAY = date(2026, 10, 20)
 
 async def a_vehicle(api_db):
     owner, tenant = await owner_and_tenant(api_db)
-    vehicle = await FleetStore(api_db).vehicle_create(owner, tenant, f"kd{digits(3)}t")
+    vehicle = await FleetStore(api_db).vehicle_create(owner, tenant, f"kd{digits(6)}t")
     return owner, tenant, vehicle.id
 
 

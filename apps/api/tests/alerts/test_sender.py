@@ -469,7 +469,7 @@ def test_a_sender_refuses_settings_that_cannot_work(kw):
 
 async def raise_alerts(api_db, notices: Notices, n: int) -> tuple[UUID, UUID, str]:
     owner, tenant = await owner_and_tenant(api_db)
-    vehicle = await FleetStore(api_db).vehicle_create(owner, tenant, f"kd{digits(3)}s")
+    vehicle = await FleetStore(api_db).vehicle_create(owner, tenant, f"kd{digits(6)}s")
     for _ in range(n):
         await notices.raise_alert(
             tenant,

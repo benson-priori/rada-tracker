@@ -33,7 +33,7 @@ NAIROBI = timezone(timedelta(hours=3))
 async def fitted_vehicle_with_a_till(admin, api_db, since) -> tuple:
     owner, tenant = await owner_and_tenant(api_db)
     fleet = FleetStore(api_db)
-    vehicle = await fleet.vehicle_create(owner, tenant, f"ke{digits(3)}w")
+    vehicle = await fleet.vehicle_create(owner, tenant, f"ke{digits(6)}w")
     for z in zones().zones:
         await fleet.zone_upsert(owner, tenant, None, z.name, z.lat, z.lon, z.radius_m, main=z.main)
     await fleet.zone_set_publish(owner, tenant)

@@ -32,7 +32,7 @@ async def owner_and_tenant(api_db) -> tuple[UUID, UUID]:
 async def test_vehicle_target_and_zones_round_trip(api_db, worker_db):
     owner, tenant = await owner_and_tenant(api_db)
     fleet = FleetStore(api_db)
-    plate = f"kd{digits(3)}x"
+    plate = f"kd{digits(6)}x"
 
     v = await fleet.vehicle_create(owner, tenant, plate, "Toyota Hiace")
     assert v.plate == plate.upper() and v.status == "active" and v.current_imei is None

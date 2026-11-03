@@ -28,7 +28,7 @@ async def tracker(
     """A vehicle with a tracker linked five days ago that last connected `silent` before `now`, its last fix with
     `ignition` (1 running, 0 or None parked). `unlinked` closes the link an hour ago; `reported=False` leaves the
     tracker with a connection but no record."""
-    vehicle = await FleetStore(api_db).vehicle_create(owner, tenant, f"ke{digits(3)}{plate}")
+    vehicle = await FleetStore(api_db).vehicle_create(owner, tenant, f"ke{digits(6)}{plate}")
     imei = luhn_imei(f"35209309{digits(6)}")
     seen = now - silent
     await admin.execute(

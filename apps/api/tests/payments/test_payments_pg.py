@@ -34,7 +34,7 @@ def message(trans_id: str, shortcode: str, cents: int = 10000) -> PaymentMessage
 async def test_inbox_to_payment_round_trip(api_db, worker_db, admin):
     owner, tenant = await owner_and_tenant(api_db)
     fleet = FleetStore(api_db)
-    vehicle = await fleet.vehicle_create(owner, tenant, f"kd{digits(3)}p")
+    vehicle = await fleet.vehicle_create(owner, tenant, f"kd{digits(6)}p")
     till = digits(7)
     await fleet.vehicle_set_payment_target(owner, tenant, vehicle.id, Till(till))
 

@@ -338,7 +338,7 @@ async def test_a_stop_ends_the_call_before_the_next_vehicle():
 
 async def test_the_runner_turns_a_fitted_vehicles_positions_into_trips_and_then_rests(admin, api_db, worker_db):
     owner, tenant = await owner_and_tenant(api_db)
-    vehicle = (await FleetStore(api_db).vehicle_create(owner, tenant, f"kr{digits(3)}t")).id
+    vehicle = (await FleetStore(api_db).vehicle_create(owner, tenant, f"kr{digits(6)}t")).id
     imei = luhn_imei(f"35209308{digits(6)}")
     start = T0 - timedelta(days=1)
     await admin.execute(

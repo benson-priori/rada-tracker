@@ -27,7 +27,7 @@ async def fleet(api_db):
     return PaymentsStore(api_db), owner, tenant
 
 
-@pytest.mark.parametrize("scope", [[f"KD{digits(3)}A"], [f"KD{digits(3)}B", f"KD{digits(3)}C"]])
+@pytest.mark.parametrize("scope", [[f"KD{digits(6)}A"], [f"KD{digits(6)}B", f"KD{digits(6)}C"]])
 async def test_a_scoped_manager_is_refused_the_same_way_whatever_the_payment(api_db, fleet, scope):
     store, owner, tenant = fleet
     scoped = await manager(api_db, owner, tenant, scope)
@@ -43,7 +43,7 @@ async def test_an_empty_scope_is_refused_rather_than_read_as_every_vehicle(api_d
     store, owner, tenant = fleet
     with pytest.raises(Invalid) as invited:
         await manager(api_db, owner, tenant, scope)
-    scoped = await manager(api_db, owner, tenant, [f"KD{digits(3)}D"])
+    scoped = await manager(api_db, owner, tenant, [f"KD{digits(6)}D"])
     with pytest.raises(Invalid) as changed:
         await api_db.call("tenancy.member_set_role", owner, tenant, scoped, "manager", scope)
     assert invited.value.code == changed.value.code == "vehicle_scope_empty"
