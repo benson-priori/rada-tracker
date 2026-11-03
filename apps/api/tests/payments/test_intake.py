@@ -117,6 +117,48 @@ async def test_a_stop_ends_the_sweep_between_rows_and_a_short_page_is_not_more()
     assert (calls, run.looked, run.more) == ([1], 1, False)
 
 
+async def test_only_a_row_that_gets_no_verdict_goes_to_the_back_of_the_list():
+    def mark(inbox_id, *_):
+        if inbox_id == 2:
+            raise RuntimeError("connection reset")
+        if inbox_id == 6:
+            raise Conflict("judged", code="inbox_state")
+        return "parsed"
+
+    rows = [
+        stored(1),
+        stored(2),
+        stored(3, source="sms"),
+        stored(4, b"\xff not json"),
+        stored(5, peer="203.0.113.9"),
+        stored(6),
+    ]
+    db = RecordingDb(
+        "rada_worker",
+        {"payments.inbox_stuck_list": [_row(r) for r in rows], "payments.inbox_mark_parsed": mark},
+    )
+    run = await InboxSweeper(db, intake(db)).run_once(6, asyncio.Event())
+    expected = {"parsed": 1, "failed": 1, "source_unsupported": 1, "unparseable": 1, "mismatch": 1, "already_judged": 1}
+    assert run.outcomes == expected
+    assert [args for fn, args in db.calls if fn == "payments.inbox_sweep_failed"] == [(2,), (3,)]
+
+
+async def test_a_row_that_cannot_be_set_aside_is_logged_and_the_sweep_goes_on(caplog):
+    def set_aside(*_):
+        raise RuntimeError("connection reset")
+
+    rows = [stored(1, source="sms"), stored(2, source="sms"), stored(3)]
+    db = RecordingDb(
+        "rada_worker",
+        {"payments.inbox_stuck_list": [_row(r) for r in rows], "payments.inbox_sweep_failed": set_aside} | PARSES,
+    )
+    with caplog.at_level("WARNING", logger="rada.payments.intake"):
+        run = await InboxSweeper(db, intake(db)).run_once(3, asyncio.Event())
+    assert (run.looked, run.outcomes, run.more) == (3, {"source_unsupported": 2, "parsed": 1}, True)
+    failed = [r for r in caplog.records if r.message == "payments.sweep_set_aside_failed"]
+    assert [(r.inbox_id, r.error) for r in failed] == [(1, "runtime_error"), (2, "runtime_error")]
+
+
 def _row(s: Stored) -> dict:
     return {
         "id": s.id,
@@ -145,6 +187,33 @@ async def test_a_body_stored_with_another_door_is_a_mismatch_when_the_sweeper_ju
     assert await sweeper_judge(row) == "mismatch"
     found = await admin.fetchrow("select status, error, door_shortcode from payments.inbox where id = $1", inbox_id)
     assert tuple(found) == ("mismatch", "shortcode_mismatch", "5123457")
+
+
+async def test_rows_no_adapter_reads_go_behind_newer_stuck_rows_on_the_real_procedures(worker_db, admin):
+    async def stuck(source: str, raw: bytes, ago: timedelta) -> int:
+        return await admin.fetchval(
+            "insert into payments.inbox (source, raw, peer, received_at)"
+            " values ($1, $2, '127.0.0.1', now() - $3::interval) returning id",
+            source,
+            raw,
+            ago,
+        )
+
+    sms = [await stuck("sms", b"sms body", timedelta(hours=1)) for _ in range(2)]
+    when = (datetime.now(UTC) - timedelta(minutes=30)).isoformat()
+    c2b = await stuck("daraja_c2b", body(f"TX{digits(8)}", when), timedelta(minutes=30))
+    sweeper = InboxSweeper(worker_db, PaymentIntake(PaymentsInbox(worker_db), {"daraja_c2b": FakePaymentSource()}))
+    await sweeper.run_once(500, asyncio.Event())
+    rows = await admin.fetch(
+        "select id, status, swept_at is not null as aside from payments.inbox where id = any($1) order by id",
+        [*sms, c2b],
+    )
+    assert [tuple(r) for r in rows] == [(sms[0], "new", True), (sms[1], "new", True), (c2b, "parsed", False)]
+    newer = await stuck("sms", b"sms body", timedelta(minutes=20))
+    listed = [r["id"] for r in await worker_db.call("payments.inbox_stuck_list", 500)]
+    assert [i for i in listed if i in {*sms, newer}] == [newer, *sms]
+    for i in (*sms, newer):
+        await PaymentsInbox(worker_db).mark_unparseable(i, "bad_json")
 
 
 async def test_a_full_page_nobody_can_judge_is_not_more_so_the_loop_cannot_spin(caplog):
