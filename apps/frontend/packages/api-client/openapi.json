@@ -507,6 +507,49 @@
         "title": "CheckRunOut",
         "type": "object"
       },
+      "CheckpointOut": {
+        "additionalProperties": false,
+        "description": "`idx` is the checkpoint's place on the route from 1; `passed_at` is null if the trip never passed it, and\n`counted` says the passage is in the in-order run that `checkpoints_passed` counts.",
+        "properties": {
+          "counted": {
+            "title": "Counted",
+            "type": "boolean"
+          },
+          "idx": {
+            "title": "Idx",
+            "type": "integer"
+          },
+          "lat": {
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "title": "Lon",
+            "type": "number"
+          },
+          "passed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passed At"
+          }
+        },
+        "required": [
+          "idx",
+          "lat",
+          "lon",
+          "passed_at",
+          "counted"
+        ],
+        "title": "CheckpointOut",
+        "type": "object"
+      },
       "CommandOut": {
         "additionalProperties": false,
         "properties": {
@@ -3809,6 +3852,245 @@
         "title": "TrackersOut",
         "type": "object"
       },
+      "TripDetailOut": {
+        "additionalProperties": false,
+        "description": "One trip as its own page shows it: the list's fields and what judged it. `checkpoints` are the learned route's\nas the trip was judged against them, in route order; a live trip, or one no learned route judged, has none and\nnull counts.",
+        "properties": {
+          "checkpoints": {
+            "items": {
+              "$ref": "#/components/schemas/CheckpointOut"
+            },
+            "title": "Checkpoints",
+            "type": "array"
+          },
+          "checkpoints_passed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkpoints Passed"
+          },
+          "checkpoints_total": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Checkpoints Total"
+          },
+          "close_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "arrived",
+                  "short_turn",
+                  "turned_back",
+                  "long_stop",
+                  "gap",
+                  "returned_to_origin",
+                  "off_route_end",
+                  "timeout",
+                  "stale"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Close Reason"
+          },
+          "distance_m": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distance M"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "end_zone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Zone"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "expected_cents": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Cents"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "max_speed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Speed"
+          },
+          "plate": {
+            "title": "Plate",
+            "type": "string"
+          },
+          "reasons": {
+            "items": {
+              "enum": [
+                "low_checkpoints",
+                "missing_last_checkpoint",
+                "too_short",
+                "too_long",
+                "km_out_of_range",
+                "returned_to_origin",
+                "off_route_end",
+                "timeout",
+                "gap"
+              ],
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "stale_close": {
+            "title": "Stale Close",
+            "type": "boolean"
+          },
+          "start_zone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Zone"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "live",
+              "done",
+              "short"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "stops": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stops"
+          },
+          "taken_cents": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taken Cents"
+          },
+          "vehicle_id": {
+            "format": "uuid",
+            "title": "Vehicle Id",
+            "type": "string"
+          },
+          "via": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Via",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "vehicle_id",
+          "plate",
+          "status",
+          "started_at",
+          "ended_at",
+          "start_zone",
+          "end_zone",
+          "via",
+          "distance_m",
+          "duration_s",
+          "max_speed",
+          "stops",
+          "close_reason",
+          "stale_close",
+          "expected_cents",
+          "taken_cents",
+          "checkpoints_passed",
+          "checkpoints_total",
+          "reasons",
+          "checkpoints"
+        ],
+        "title": "TripDetailOut",
+        "type": "object"
+      },
       "TripOut": {
         "additionalProperties": false,
         "properties": {
@@ -3821,6 +4103,9 @@
                   "turned_back",
                   "long_stop",
                   "gap",
+                  "returned_to_origin",
+                  "off_route_end",
+                  "timeout",
                   "stale"
                 ],
                 "type": "string"
@@ -10239,6 +10524,7 @@
     },
     "/trips/{trip_id}": {
       "get": {
+        "description": "The trip and the checkpoints it was judged against. The checkpoints are read only once the trip is.",
         "operationId": "trip_get_trips__trip_id__get",
         "parameters": [
           {
@@ -10257,7 +10543,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/TripOut"
+                  "$ref": "#/components/schemas/TripDetailOut"
                 }
               }
             },

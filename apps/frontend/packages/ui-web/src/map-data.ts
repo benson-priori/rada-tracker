@@ -50,6 +50,65 @@ export const ZONE_STYLE = {
   selected: "#c2410c",
 } as const;
 
+export interface MapCheckpoint {
+  idx: number;
+  lat: number;
+  lon: number;
+  passed_at: string | null;
+  counted: boolean;
+}
+
+export type CheckpointState = "counted" | "unordered" | "missed";
+
+export interface CheckpointProperties {
+  number: string;
+  state: CheckpointState;
+}
+
+export const CHECKPOINT_STYLE: Record<
+  CheckpointState,
+  { label: string; fill: string; stroke: string; text: string }
+> = {
+  counted: { label: "Checkpoint passed", fill: "#16794a", stroke: "#ffffff", text: "#ffffff" },
+  unordered: { label: "Passed out of order", fill: "#ffffff", stroke: "#16794a", text: "#0e1a24" },
+  missed: { label: "Checkpoint missed", fill: "#ffffff", stroke: "#b91c1c", text: "#b91c1c" },
+};
+
+export function checkpointState(checkpoint: MapCheckpoint): CheckpointState {
+  if (checkpoint.counted) {
+    return "counted";
+  }
+
+  return checkpoint.passed_at === null ? "missed" : "unordered";
+}
+
+export function checkpointFeatures(
+  checkpoints: readonly MapCheckpoint[],
+): FeatureCollection<{ type: "Point"; coordinates: [number, number] }, CheckpointProperties> {
+  return {
+    type: "FeatureCollection",
+    features: [...checkpoints]
+      .sort((a, b) => a.idx - b.idx)
+      .flatMap((checkpoint) =>
+        onEarth(checkpoint.lat, checkpoint.lon)
+          ? [
+              {
+                type: "Feature" as const,
+                geometry: {
+                  type: "Point" as const,
+                  coordinates: [checkpoint.lon, checkpoint.lat] as [number, number],
+                },
+                properties: {
+                  number: String(checkpoint.idx),
+                  state: checkpointState(checkpoint),
+                },
+              },
+            ]
+          : [],
+      ),
+  };
+}
+
 const EARTH_RADIUS_M = 6_371_008.8;
 const RING_STEPS = 64;
 
@@ -161,9 +220,11 @@ export function zoneFeatures(
 export function mapBounds(
   markers: ReturnType<typeof markerFeatures>,
   zones: ReturnType<typeof zoneFeatures>,
+  checkpoints: ReturnType<typeof checkpointFeatures> = { type: "FeatureCollection", features: [] },
 ): [[number, number], [number, number]] | null {
   const points = [
     ...markers.features.map((item) => item.geometry.coordinates),
+    ...checkpoints.features.map((item) => item.geometry.coordinates),
     ...zones.features.flatMap((item) => item.geometry.coordinates[0] ?? []),
   ];
   if (!points.length) {

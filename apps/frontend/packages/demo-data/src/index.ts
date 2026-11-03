@@ -49,10 +49,17 @@ export function createDemoTransport(role: DemoRole): ApiTransport {
       } else if (operation.key === "cashGet") {
         value = cashRecords.get(`${path}:${String(request.query?.day)}`) ?? null;
       } else if (operation.key === "trip") {
-        value = data.trips?.find((trip) => trip.id === path.split("/")[2]);
-        if (!value) {
+        const trip = data.trips?.find((item) => item.id === path.split("/")[2]);
+        if (!trip) {
           throw new ApiError(404, "trip_not_found");
         }
+        value = {
+          checkpoints_passed: null,
+          checkpoints_total: null,
+          reasons: [],
+          checkpoints: [],
+          ...trip,
+        };
       } else if (operation.key === "vehicle") {
         value = data.vehicles?.find((vehicle) => vehicle.id === path.split("/")[3]);
         if (!value) {

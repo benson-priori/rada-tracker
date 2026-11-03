@@ -3,6 +3,9 @@ import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from "react";
 
 export * from "./charts";
 export {
+  type CheckpointState,
+  checkpointState,
+  type MapCheckpoint,
   type MapZone,
   MARKER_STYLE,
   type MarkerState,

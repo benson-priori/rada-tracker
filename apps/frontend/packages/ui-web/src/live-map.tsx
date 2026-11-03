@@ -12,7 +12,11 @@ import type {
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import {
+  CHECKPOINT_STYLE,
+  checkpointFeatures,
+  type CheckpointState,
   mapBounds,
+  type MapCheckpoint,
   type MapZone,
   MARKER_STYLE,
   markerFeatures,
@@ -23,13 +27,14 @@ import {
   zoneFeatures,
 } from "./map-data";
 
-export type { MapZone } from "./map-data";
+export type { MapCheckpoint, MapZone } from "./map-data";
 
 /** Each web app serves MapLibre's worker from its own origin (`tooling/copy-map-worker.mjs`), so `worker-src 'self'` holds. */
 export const MAP_WORKER_PATH = "/maplibre-gl-worker.mjs";
 
 const MARKERS = "rada-markers";
 const ZONES = "rada-zones";
+const CHECKPOINTS = "rada-checkpoints";
 const MARKER_LAYER = "rada-marker";
 const ZONE_FILL = "rada-zone-fill";
 const NONE: readonly never[] = [];
@@ -41,6 +46,7 @@ export interface LiveMapProps {
   positions?: readonly PositionOut[] | undefined;
   zones?: readonly MapZone[] | undefined;
   draftZones?: readonly MapZone[] | undefined;
+  checkpoints?: readonly MapCheckpoint[] | undefined;
   selectedZoneId?: string | null | undefined;
   onPick?: ((point: { lat: number; lon: number }) => void) | undefined;
   onSelectZone?: ((zoneId: string) => void) | undefined;
@@ -54,11 +60,19 @@ const byState = (key: "fill" | "stroke") =>
     ...Object.entries(MARKER_STYLE).flatMap(([state, style]) => [state, style[key]]),
     MARKER_STYLE.stale[key],
   ] as unknown as ExpressionSpecification;
+const byCheckpoint = (key: "fill" | "stroke" | "text") =>
+  [
+    "match",
+    ["get", "state"],
+    ...Object.entries(CHECKPOINT_STYLE).flatMap(([state, style]) => [state, style[key]]),
+    CHECKPOINT_STYLE.missed[key],
+  ] as unknown as ExpressionSpecification;
 const isDraft: ExpressionSpecification = ["==", ["get", "kind"], "draft"];
 
 function addLayers(map: MapLibreMap) {
   map.addSource(ZONES, { type: "geojson", data: EMPTY });
   map.addSource(MARKERS, { type: "geojson", data: EMPTY });
+  map.addSource(CHECKPOINTS, { type: "geojson", data: EMPTY });
   map.addLayer({
     id: ZONE_FILL,
     type: "fill",
@@ -87,6 +101,17 @@ function addLayers(map: MapLibreMap) {
     });
   }
   map.addLayer({
+    id: "rada-checkpoint",
+    type: "circle",
+    source: CHECKPOINTS,
+    paint: {
+      "circle-radius": 9,
+      "circle-color": byCheckpoint("fill"),
+      "circle-stroke-color": byCheckpoint("stroke"),
+      "circle-stroke-width": ["case", ["==", ["get", "state"], "counted"], 2, 3],
+    },
+  });
+  map.addLayer({
     id: MARKER_LAYER,
     type: "circle",
     source: MARKERS,
@@ -99,6 +124,18 @@ function addLayers(map: MapLibreMap) {
   });
   const font = styleFont(map.getStyle().layers);
   if (font) {
+    map.addLayer({
+      id: "rada-checkpoint-number",
+      type: "symbol",
+      source: CHECKPOINTS,
+      layout: {
+        "text-field": ["get", "number"],
+        "text-font": font,
+        "text-size": 11,
+        "text-allow-overlap": true,
+      },
+      paint: { "text-color": byCheckpoint("text") },
+    });
     map.addLayer({
       id: "rada-marker-label",
       type: "symbol",
@@ -141,6 +178,7 @@ export function LiveMap({
   positions = NONE,
   zones = NONE,
   draftZones = NONE,
+  checkpoints = NONE,
   selectedZoneId = null,
   onPick,
   onSelectZone,
@@ -248,6 +286,7 @@ export function LiveMap({
     () => zoneFeatures(zones, draftZones, selectedZoneId),
     [zones, draftZones, selectedZoneId],
   );
+  const marks = useMemo(() => checkpointFeatures(checkpoints), [checkpoints]);
   useEffect(() => {
     const instance = map.current;
     if (!ready || !instance) {
@@ -255,13 +294,14 @@ export function LiveMap({
     }
     void instance.getSource<GeoJSONSource>(MARKERS)?.setData(markers);
     void instance.getSource<GeoJSONSource>(ZONES)?.setData(circles);
+    void instance.getSource<GeoJSONSource>(CHECKPOINTS)?.setData(marks);
     instance.getCanvas().style.cursor = onPick ? "crosshair" : "";
-    const bounds = framed.current ? null : mapBounds(markers, circles);
+    const bounds = framed.current ? null : mapBounds(markers, circles, marks);
     if (bounds) {
       instance.fitBounds(bounds, { padding: 48, maxZoom: 15, duration: 0 });
       framed.current = true;
     }
-  }, [ready, markers, circles, onPick]);
+  }, [ready, markers, circles, marks, onPick]);
 
   if (failed) {
     return <>{fallback}</>;
@@ -270,24 +310,50 @@ export function LiveMap({
   return (
     <>
       <div className="live-map" ref={container} role="region" aria-label={label} />
-      <MapLegend />
+      <MapLegend checkpoints={marks.features.length > 0} vehicles={markers.features.length > 0} />
     </>
   );
 }
 
-function MapLegend() {
+function MapLegend({ checkpoints, vehicles }: { checkpoints: boolean; vehicles: boolean }) {
+  if (!checkpoints && !vehicles) {
+    return null;
+  }
+
   return (
     <ul className="live-map-legend" aria-label="Map key">
-      {(Object.entries(MARKER_STYLE) as [MarkerState, (typeof MARKER_STYLE)[MarkerState]][]).map(
-        ([state, style]) => (
+      {checkpoints &&
+        (
+          Object.entries(CHECKPOINT_STYLE) as [
+            CheckpointState,
+            (typeof CHECKPOINT_STYLE)[CheckpointState],
+          ][]
+        ).map(([state, style]) => (
           <li key={state}>
             <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
               <circle cx="7" cy="7" r="5" fill={style.fill} stroke={style.stroke} strokeWidth="2" />
             </svg>
             {style.label}
           </li>
-        ),
-      )}
+        ))}
+      {vehicles &&
+        (Object.entries(MARKER_STYLE) as [MarkerState, (typeof MARKER_STYLE)[MarkerState]][]).map(
+          ([state, style]) => (
+            <li key={state}>
+              <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+                <circle
+                  cx="7"
+                  cy="7"
+                  r="5"
+                  fill={style.fill}
+                  stroke={style.stroke}
+                  strokeWidth="2"
+                />
+              </svg>
+              {style.label}
+            </li>
+          ),
+        )}
     </ul>
   );
 }

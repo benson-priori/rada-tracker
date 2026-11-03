@@ -17,10 +17,19 @@ import {
   paymentTargetLabel,
   tripStatus,
 } from "@rada/format";
-import { tripEnd } from "@rada/trips";
-import { Button, PageTitle, Panel, Spinner, StatusPill } from "@rada/ui-web";
-import { DataTable, ErrorNotice, Modal, Records, useResource } from "@rada/ui-web/client";
-import { useCallback, useState } from "react";
+import { type TripDetailOut, tripEnd } from "@rada/trips";
+import {
+  Button,
+  type CheckpointState,
+  checkpointState,
+  Notice,
+  PageTitle,
+  Panel,
+  Spinner,
+  StatusPill,
+} from "@rada/ui-web";
+import { DataTable, ErrorNotice, LiveMap, Modal, Records, useResource } from "@rada/ui-web/client";
+import { useCallback, useMemo, useState } from "react";
 
 import type { OwnerServices } from "../services";
 import { AddVehicle, TrackerLink } from "./vehicle-actions";
@@ -169,7 +178,13 @@ function formatDuration(seconds: number | null): string {
   return seconds === null ? "Not available" : `${Math.round(seconds / 60)} min`;
 }
 
-export function TripsScreen({ services }: { services: OwnerServices }) {
+export function TripsScreen({
+  services,
+  demo = false,
+}: {
+  services: OwnerServices;
+  demo?: boolean;
+}) {
   const [today] = useState(() => operatingDay(new Date()));
   const [day, setDay] = useState(today);
   const [selected, setSelected] = useState<TripOut | null>(null);
@@ -249,7 +264,12 @@ export function TripsScreen({ services }: { services: OwnerServices }) {
         ]}
       />
       {selected ? (
-        <TripDetails trip={selected} services={services} onClose={() => setSelected(null)} />
+        <TripDetails
+          trip={selected}
+          services={services}
+          demo={demo}
+          onClose={() => setSelected(null)}
+        />
       ) : null}
     </>
   );
@@ -258,10 +278,12 @@ export function TripsScreen({ services }: { services: OwnerServices }) {
 function TripDetails({
   trip,
   services,
+  demo,
   onClose,
 }: {
   trip: TripOut;
   services: OwnerServices;
+  demo: boolean;
   onClose: () => void;
 }) {
   const latest = useResource(
@@ -277,6 +299,9 @@ function TripDetails({
       ) : null}
       {latest.loading ? <Spinner label="Fetching the latest trip details" /> : null}
       {gone ? null : <TripFacts trip={shown} />}
+      {latest.data && latest.data.status !== "live" ? (
+        <TripCheckpoints trip={latest.data} services={services} demo={demo} />
+      ) : null}
       <div className="form-actions">
         <Button onClick={onClose}>Done</Button>
       </div>
@@ -344,6 +369,80 @@ function TripFacts({ trip }: { trip: TripOut }) {
         </div>
       ) : null}
     </dl>
+  );
+}
+
+const CHECKPOINT_WORDS: Record<CheckpointState, string> = {
+  counted: "passed",
+  unordered: "passed out of order",
+  missed: "missed",
+};
+
+/** The learned route a closed trip was judged against, as the trip keeps it: a map of the checkpoints and their termini, and the same checkpoints as text. */
+function TripCheckpoints({
+  trip,
+  services,
+  demo,
+}: {
+  trip: TripDetailOut;
+  services: OwnerServices;
+  demo: boolean;
+}) {
+  const { checkpoints } = trip;
+  const judged = checkpoints.length > 0;
+  const mapAvailable = judged && (demo || isOperationAvailable("liveMap"));
+  const zonesAvailable = judged && (demo || isOperationAvailable("zones"));
+  const mapStyle = useResource(
+    useCallback(
+      (signal: AbortSignal) =>
+        mapAvailable ? services.positions.mapStyle(signal) : Promise.resolve(null),
+      [services, mapAvailable],
+    ),
+  );
+  const zones = useResource(
+    useCallback(
+      (signal: AbortSignal) =>
+        zonesAvailable ? services.positions.zones(signal) : Promise.resolve(null),
+      [services, zonesAvailable],
+    ),
+  );
+  const termini = useMemo(
+    () =>
+      (zones.data?.items ?? []).filter(
+        (zone) => zone.name === trip.start_zone || zone.name === trip.end_zone,
+      ),
+    [zones.data, trip.start_zone, trip.end_zone],
+  );
+  if (!judged) {
+    return <p>Not judged against a learned route</p>;
+  }
+
+  return (
+    <section className="stack" aria-label="Route checkpoints">
+      <h4>
+        Checkpoints · {trip.checkpoints_passed} of {trip.checkpoints_total} passed in order
+      </h4>
+      {mapStyle.data ? (
+        <LiveMap
+          styleUrl={mapStyle.data.style_url}
+          label="Map of this trip's route checkpoints"
+          zones={termini}
+          checkpoints={checkpoints}
+          fallback={<Notice>The map could not be shown. The checkpoints are listed below.</Notice>}
+        />
+      ) : mapStyle.loading ? (
+        <div className="live-map" aria-busy="true" />
+      ) : null}
+      <ol className="checkpoint-list">
+        {checkpoints.map((checkpoint) => (
+          <li key={checkpoint.idx}>
+            {checkpoint.idx} of {trip.checkpoints_total} ·{" "}
+            {CHECKPOINT_WORDS[checkpointState(checkpoint)]}
+            {checkpoint.passed_at ? ` ${formatTime(checkpoint.passed_at)}` : ""}
+          </li>
+        ))}
+      </ol>
+    </section>
   );
 }
 

@@ -103,8 +103,18 @@ const { createTelemetryGateway } = await load("features/telemetry/src/index.ts")
 const { nativeScopeKey } = await load("packages/native-runtime/src/scope.ts");
 const { canRestoreNativeSession } = await load("packages/native-runtime/src/restore.ts");
 const { takingsGeometry } = await load("packages/ui-web/src/chart-data.ts");
-const { mapBounds, markerFeatures, markerState, popupLines, styleFont, zoneFeatures, zoneRing } =
-  await load("packages/ui-web/src/map-data.ts");
+const {
+  CHECKPOINT_STYLE,
+  checkpointFeatures,
+  checkpointState,
+  mapBounds,
+  markerFeatures,
+  markerState,
+  popupLines,
+  styleFont,
+  zoneFeatures,
+  zoneRing,
+} = await load("packages/ui-web/src/map-data.ts");
 const { POLL_MAX_MS, pollDelay, pollRetryable } = await load("packages/ui-web/src/polling.ts");
 const { createUiRecorder } = await load("packages/observability/src/index.ts");
 const root = process.env.RADA_SOURCE_ROOT;
@@ -1041,6 +1051,88 @@ test("the live map frames every marker and circle, or nothing when empty", () =>
   const circles = zoneFeatures([{ name: "CBD", lat: -1.3, lon: 36.8, radius_m: 1000, main: true }]);
   const [[west, south], [east, north]] = mapBounds(markerFeatures([position()]), circles);
   assert.ok(west < 36.8 - 0.008 && east >= 36.817 && south < -1.3 - 0.008 && north >= -1.286);
+});
+
+test("a trip's own read keeps its checkpoints and refuses any shape the API never sends", async () => {
+  const owner = createOwnerServices(createDemoTransport("owner"));
+  const [judged, plain] = fixtures.data.trips;
+  const detail = await owner.trips.get(judged.id);
+  assert.equal(detail.checkpoints.length, 8);
+  assert.equal(detail.checkpoints.filter((checkpoint) => checkpoint.counted).length, 6);
+  assert.equal(detail.checkpoints_passed, 6);
+  const unjudged = await owner.trips.get(plain.id);
+  assert.deepEqual(
+    [unjudged.checkpoints, unjudged.checkpoints_total, unjudged.reasons],
+    [[], null, []],
+  );
+  const listed = await owner.trips.list("2026-10-27", {});
+  assert.ok(listed.items.every((trip) => !("checkpoints" in trip)));
+
+  const { TripDetailOutSchema } = contracts;
+  const point = judged.checkpoints[0];
+  const extra = TripDetailOutSchema.parse({
+    ...judged,
+    tenant_id: "other",
+    checkpoints: [{ ...point, tenant_id: "other" }],
+  });
+  assert.ok(!("tenant_id" in extra) && !("tenant_id" in extra.checkpoints[0]));
+  const bad = [
+    { counted: "yes" },
+    { lat: "-1.28" },
+    { lat: Infinity },
+    { idx: 1.5 },
+    { passed_at: "infinity" },
+    { passed_at: "2026-10-27" },
+  ];
+  for (const change of bad) {
+    assert.throws(
+      () => TripDetailOutSchema.parse({ ...judged, checkpoints: [{ ...point, ...change }] }),
+      undefined,
+      JSON.stringify(change),
+    );
+  }
+  for (const checkpoints of [undefined, null]) {
+    assert.throws(() => TripDetailOutSchema.parse({ ...judged, checkpoints }));
+  }
+  assert.throws(() => TripDetailOutSchema.parse({ ...judged, reasons: ["unheard_of"] }));
+});
+
+test("checkpoints: counted beats passed, a missed one has no time, numbered by place and framed", () => {
+  const checkpoint = (idx, overrides = {}) => ({
+    idx,
+    lat: -1 - idx,
+    lon: 36 + idx,
+    passed_at: "2026-10-27T07:42:00Z",
+    counted: true,
+    ...overrides,
+  });
+  assert.equal(checkpointState(checkpoint(1)), "counted");
+  assert.equal(checkpointState(checkpoint(1, { counted: false })), "unordered");
+  assert.equal(checkpointState(checkpoint(1, { counted: false, passed_at: null })), "missed");
+  const marks = checkpointFeatures([
+    checkpoint(3, { counted: false, passed_at: null }),
+    checkpoint(1),
+    checkpoint(2, { counted: false }),
+    checkpoint(4, { lat: 91 }),
+    checkpoint(5, { lon: Number.NaN }),
+  ]);
+  assert.deepEqual(
+    marks.features.map((item) => item.properties),
+    [
+      { number: "1", state: "counted" },
+      { number: "2", state: "unordered" },
+      { number: "3", state: "missed" },
+    ],
+  );
+  assert.deepEqual(marks.features[0].geometry.coordinates, [37, -2]);
+  for (const state of ["counted", "unordered", "missed"]) {
+    assert.ok(CHECKPOINT_STYLE[state].label, state);
+  }
+  const empty = { type: "FeatureCollection", features: [] };
+  assert.deepEqual(mapBounds(empty, empty, marks), [
+    [37, -4],
+    [39, -2],
+  ]);
 });
 
 test("plate labels reuse the style's own font stack, or are left out", () => {

@@ -105,6 +105,15 @@ export const CheckRunOutSchema = z.object({
 });
 export type CheckRunOut = z.infer<typeof CheckRunOutSchema>;
 
+export const CheckpointOutSchema = z.object({
+  counted: z.boolean(),
+  idx: z.int(),
+  lat: z.number(),
+  lon: z.number(),
+  passed_at: z.iso.datetime({ offset: true }).nullable(),
+});
+export type CheckpointOut = z.infer<typeof CheckpointOutSchema>;
+
 export const CommandOutSchema = z.object({
   answered_at: z.iso.datetime({ offset: true }).nullable(),
   command: z.string(),
@@ -704,8 +713,33 @@ export const TrackersOutSchema = z.object({
 });
 export type TrackersOut = z.infer<typeof TrackersOutSchema>;
 
+export const TripDetailOutSchema = z.object({
+  checkpoints: z.array(CheckpointOutSchema),
+  checkpoints_passed: z.int().nullable(),
+  checkpoints_total: z.int().nullable(),
+  close_reason: z.enum(["arrived", "short_turn", "turned_back", "long_stop", "gap", "returned_to_origin", "off_route_end", "timeout", "stale"]).nullable(),
+  distance_m: z.int().nullable(),
+  duration_s: z.int().nullable(),
+  end_zone: z.string().nullable(),
+  ended_at: z.iso.datetime({ offset: true }).nullable(),
+  expected_cents: z.int().nullable(),
+  id: z.guid(),
+  max_speed: z.int().nullable(),
+  plate: z.string(),
+  reasons: z.array(z.enum(["low_checkpoints", "missing_last_checkpoint", "too_short", "too_long", "km_out_of_range", "returned_to_origin", "off_route_end", "timeout", "gap"])),
+  stale_close: z.boolean(),
+  start_zone: z.string().nullable(),
+  started_at: z.iso.datetime({ offset: true }),
+  status: z.enum(["live", "done", "short"]),
+  stops: z.int().nullable(),
+  taken_cents: z.int().nullable(),
+  vehicle_id: z.guid(),
+  via: z.array(z.string()),
+});
+export type TripDetailOut = z.infer<typeof TripDetailOutSchema>;
+
 export const TripOutSchema = z.object({
-  close_reason: z.enum(["arrived", "short_turn", "turned_back", "long_stop", "gap", "stale"]).nullable(),
+  close_reason: z.enum(["arrived", "short_turn", "turned_back", "long_stop", "gap", "returned_to_origin", "off_route_end", "timeout", "stale"]).nullable(),
   distance_m: z.int().nullable(),
   duration_s: z.int().nullable(),
   end_zone: z.string().nullable(),
@@ -2304,7 +2338,7 @@ export const apiRoutes = [
     "query": [],
     "body": null,
     "responses": {
-      "200": "TripOut",
+      "200": "TripDetailOut",
       "400": "ErrorEnvelope",
       "default": "ErrorEnvelope"
     }

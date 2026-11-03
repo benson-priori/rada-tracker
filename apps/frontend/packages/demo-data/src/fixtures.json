@@ -266,6 +266,66 @@
     ],
     "trips": [
       {
+        "checkpoints": [
+          {
+            "counted": true,
+            "idx": 1,
+            "lat": -1.27762,
+            "lon": 36.79922,
+            "passed_at": "2026-10-27T04:06:00Z"
+          },
+          {
+            "counted": true,
+            "idx": 2,
+            "lat": -1.27919,
+            "lon": 36.80144,
+            "passed_at": "2026-10-27T04:12:00Z"
+          },
+          {
+            "counted": false,
+            "idx": 3,
+            "lat": -1.28063,
+            "lon": 36.80367,
+            "passed_at": "2026-10-27T04:24:00Z"
+          },
+          {
+            "counted": true,
+            "idx": 4,
+            "lat": -1.28192,
+            "lon": 36.80589,
+            "passed_at": "2026-10-27T04:19:00Z"
+          },
+          {
+            "counted": true,
+            "idx": 5,
+            "lat": -1.28303,
+            "lon": 36.80811,
+            "passed_at": "2026-10-27T04:31:00Z"
+          },
+          {
+            "counted": false,
+            "idx": 6,
+            "lat": -1.28397,
+            "lon": 36.81033,
+            "passed_at": null
+          },
+          {
+            "counted": true,
+            "idx": 7,
+            "lat": -1.28474,
+            "lon": 36.81256,
+            "passed_at": "2026-10-27T04:41:00Z"
+          },
+          {
+            "counted": true,
+            "idx": 8,
+            "lat": -1.2854,
+            "lon": 36.81478,
+            "passed_at": "2026-10-27T04:50:00Z"
+          }
+        ],
+        "checkpoints_passed": 6,
+        "checkpoints_total": 8,
         "close_reason": "arrived",
         "distance_m": 18600,
         "duration_s": 2400,
@@ -275,6 +335,7 @@
         "id": "00000000-0000-4000-8000-000000000100",
         "max_speed": 62,
         "plate": "KDA 482Q",
+        "reasons": ["low_checkpoints"],
         "stale_close": false,
         "start_zone": "Kawangware",
         "started_at": "2026-10-27T04:00:00Z",
