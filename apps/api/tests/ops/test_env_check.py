@@ -356,6 +356,7 @@ def test_adapter_selection_is_checked_only_when_a_unit_composes_adapters():
     [
         ({"RADA_WORKER_STEP_TIMEOUT_SECONDS": "10"}, "places_lookup_exceeds_step_timeout"),
         ({"RADA_WORKER_SENDER_BATCH": "500"}, "sender_claim_exceeds_lease"),
+        ({"RADA_WORKER_ENGINE_VEHICLE_BUDGET_SECONDS": "60"}, "engine_vehicle_budget_exceeds_step_timeout"),
     ],
 )
 def test_the_workers_own_start_up_rules_are_checked_by_code_without_the_values(setting, code):

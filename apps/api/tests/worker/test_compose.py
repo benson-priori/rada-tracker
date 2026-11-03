@@ -93,6 +93,7 @@ THRESHOLDS = {
     "max_gap_s": 1800,
     "stop_min_s": 20,
     "checkpoint_radius_m": 100,
+    "checkpoint_ratio_completed": 0.8,
 }
 """The starting thresholds migration 0054 seeds."""
 
@@ -143,6 +144,7 @@ def test_the_defaults_compose_a_sender_loop_an_engine_loop_the_three_consumers_a
         "billing.job_invariants",
         "billing.verify_pull",
         "telemetry.job_ensure_partitions",
+        "trips.learn_routes",
         "trips.job_refresh_expected_takings",
         "alerts.job_prune",
         "core.job_prune_events",
@@ -495,7 +497,7 @@ def test_every_engine_outcome_has_its_series_at_zero_from_start():
 
 async def test_the_engine_reads_a_tenants_published_zones_and_an_empty_set_when_it_has_none():
     stage = {"id": str(uuid4()), "name": "Kencom", "lat": -1.28, "lon": 36.82, "radius_m": 80, "main": True}
-    row = {"zone_set_id": uuid4(), "version": 3, "zones": json.dumps([stage])}
+    row = {"zone_set_id": uuid4(), "version": 3, "zones": json.dumps([stage]), "routes": "[]"}
     published = await engine_zones(FleetLookups(RecordingDb("rada_worker", {"fleet.zone_set_for_engine": [row]})))(
         TENANT_A
     )
@@ -529,9 +531,17 @@ def test_a_worker_name_outside_the_claim_grammar_is_refused_at_start_up():
             "tracker_parked_shorter_than_silent",
         ),
         ({"worker_tracker_silent_minutes": 60, "worker_tracker_parked_minutes": 60}, None),
+        ({"worker_engine_vehicle_budget_seconds": 55}, None),
+        ({"worker_engine_vehicle_budget_seconds": 56}, "engine_vehicle_budget_exceeds_step_timeout"),
+        ({"db_worker_statement_timeout_ms": 62_000}, "engine_vehicle_budget_exceeds_step_timeout"),
+        (
+            {"worker_engine_vehicle_budget_seconds": 600, "worker_step_timeout_seconds": 844},
+            "engine_vehicle_budget_exceeds_step_timeout",
+        ),
+        ({"worker_engine_vehicle_budget_seconds": 600, "worker_step_timeout_seconds": 844.5}, None),
     ],
 )
-def test_unsafe_sender_or_places_settings_are_refused_with_their_code_first(kw, code):
+def test_unsafe_worker_settings_are_refused_with_their_code_first(kw, code):
     s = Settings(**kw)
     if code is None:
         check(s)

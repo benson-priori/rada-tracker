@@ -4,6 +4,7 @@ import random
 import re
 from datetime import timedelta
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
@@ -14,7 +15,11 @@ from rada.core.settings import Settings
 from rada.worker.jobs import (
     BILLING_CHECKS,
     BILLING_PAGE,
+    LEARNING_LOOP,
+    LEARNING_OUTCOMES,
     PRUNE_PAGE,
+    RERUN_LOOP,
+    RERUN_OUTCOMES,
     SILENT_PAGE,
     STAMP_PAGE,
     STAMP_REPEATS,
@@ -24,7 +29,7 @@ from rada.worker.jobs import (
     reminders_full,
     sweep_full,
 )
-from rada.worker.scheduler import JobRunner
+from rada.worker.scheduler import JOB_TIMEOUT_S, JobRunner
 from rada.worker.timing import Daily, Every
 from tests.contract import RecordingDb
 from tests.worker.support import AT, metrics, records, sample, table
@@ -33,7 +38,7 @@ ADR = Path(__file__).parents[4] / "docs" / "adr" / "0034-worker-process.md"
 
 
 async def test_every_job_calls_its_procedure_as_the_worker_with_the_configured_windows():
-    db = RecordingDb("rada_worker", {"trips.rerun_work_list": []})
+    db = RecordingDb("rada_worker", {"trips.rerun_work_list": [], "fleet.route_learning_tenants": []})
     jobs, _ = table(db)
     seen = {}
     for name, job in jobs.items():
@@ -64,6 +69,7 @@ async def test_every_job_calls_its_procedure_as_the_worker_with_the_configured_w
         "billing.job_invariants": ("billing.job_invariants", ()),
         "billing.verify_pull": ("billing.pull_window", ()),
         "telemetry.job_ensure_partitions": ("telemetry.job_ensure_partitions", (3,)),
+        "trips.learn_routes": ("fleet.route_learning_tenants", (None, 1)),
         "trips.job_refresh_expected_takings": ("trips.job_refresh_expected_takings", (28, 5, 1_000)),
         "alerts.job_prune": ("alerts.job_prune", (timedelta(days=90), 10_000)),
         "core.job_prune_events": ("core.job_prune_events", (timedelta(days=7), 10_000)),
@@ -97,6 +103,7 @@ async def test_the_windows_come_from_settings():
         worker_login_events_keep_days=400,
         worker_rerun_batch=20,
         worker_rerun_settle_seconds=600,
+        worker_rerun_day_budget_seconds=30,
     )
     db = RecordingDb("rada_worker", {"trips.rerun_work_list": []})
     jobs, _ = table(db, s)
@@ -125,12 +132,51 @@ async def test_the_windows_come_from_settings():
         (timedelta(days=400), 10_000),
         (20, timedelta(minutes=10)),
     ]
+    assert jobs["trips.rerun_late_records"].timeout == JOB_TIMEOUT_S + 20 * 30
+
+
+class Hangs(RecordingDb):
+    """A `RecordingDb` that never answers the procedures in `hung`."""
+
+    def __init__(self, hung: set[str], script: dict):
+        super().__init__("rada_worker", script)
+        self.hung = hung
+
+    async def call_one(self, fn, *args):
+        if fn in self.hung:
+            await asyncio.Event().wait()
+        return await super().call_one(fn, *args)
+
+
+async def test_a_rerun_day_and_a_tenant_over_their_budgets_count_as_timeouts_on_series_created_at_zero():
+    script = {
+        "trips.rerun_work_list": [{"vehicle_id": uuid4(), "day": AT.date()}],
+        "fleet.route_learning_tenants": [{"tenant_id": uuid4(), "zone_set_version": 3}],
+    }
+    db = Hangs({"trips.rerun_window", "fleet.zone_set_for_engine"}, script)
+    s = Settings(worker_rerun_day_budget_seconds=0.01, worker_route_learning_budget_seconds=0.01)
+    jobs, ops = table(db, s)
+    loops = ((RERUN_LOOP, RERUN_OUTCOMES), (LEARNING_LOOP, LEARNING_OUTCOMES))
+
+    def counted() -> dict:
+        return {
+            (loop, o): sample(ops, "rada_worker_items_total", loop=loop, outcome=o)
+            for loop, outcomes in loops
+            for o in outcomes
+        }
+
+    assert set(counted().values()) == {0}
+    async with asyncio.timeout(5):
+        await jobs["trips.rerun_late_records"].run(asyncio.Event())
+        await jobs["trips.learn_routes"].run(asyncio.Event())
+    assert {k: n for k, n in counted().items() if n} == {(RERUN_LOOP, "timeout"): 1, (LEARNING_LOOP, "timeout"): 1}
+    assert db.args_of("trips.rerun_attempt_failed")
 
 
 def test_daily_jobs_run_in_the_small_hours_one_at_a_time_and_frequent_ones_on_their_settings():
     jobs, _ = table(RecordingDb("rada_worker"), Settings(worker_inbox_interval_seconds=30))
     daily = sorted((j.schedule.hour, j.schedule.minute) for j in jobs.values() if isinstance(j.schedule, Daily))
-    assert daily == [(0, 10), (0, 30), (0, 40), (0, 50), (1, 0), (1, 10), (1, 20), (1, 30), (1, 40), (1, 50), (2, 0)]
+    assert daily == [(0, m) for m in range(10, 60, 10)] + [(1, m) for m in range(0, 60, 10)] + [(2, 0)]
     assert jobs["payments.job_process_inbox"].schedule == Every(30)
     assert jobs["payments.job_process_inbox"].jitter == 3
     assert jobs["trips.job_close_stale_trips"].jitter == 30

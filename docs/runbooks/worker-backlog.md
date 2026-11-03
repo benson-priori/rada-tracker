@@ -1,6 +1,6 @@
 # Worker stalled or outbox backlog growing
 
-Covers alerts 7, 8, 12, 35 to 40 and 45. The worker consumes `core.events` in order per aggregate and runs the scheduled
+Covers alerts 7, 8, 12, 35 to 40, 45, 52 and 53. The worker consumes `core.events` in order per aggregate and runs the scheduled
 jobs. While it is behind, trips do not close, payments are not matched and alerts are not sent, but nothing is
 lost: the outbox is durable and delivery is at least once with idempotent handlers.
 
@@ -137,6 +137,45 @@ journalctl -u rada-worker --since -1h --no-pager -o cat | jq -c 'select(.event =
   pending fares settle behind the cursor.
 - **Never** move the engine's cursor, edit or delete a `trips.engine_states` row, or delete positions to get past
   the batch. Each of these loses trips and fares for good.
+
+## G. Re-runs or route learning keep timing out (alerts 52, 53)
+
+```
+journalctl -u rada-worker --since -24h --no-pager -o cat | jq -c 'select(.error == "rerun_timeout") | {vehicle_id, day}' | sort | uniq -c
+journalctl -u rada-worker --since -7d --no-pager -o cat | jq -c 'select(.error == "learning_timeout") | {tenant_id}' | sort | uniq -c
+grep -E 'RADA_WORKER_(RERUN_DAY|ROUTE_LEARNING)_BUDGET_SECONDS' /etc/rada/env
+```
+- **What it costs.** Both are daytime work, because neither loses data or money overnight.
+  - A vehicle-day over `RADA_WORKER_RERUN_DAY_BUDGET_SECONDS` (60 s) logs `trips.rerun_failed` with
+    `error=rerun_timeout`. It stays as it was and goes to the back of the queue, so the trips and takings in its late
+    records stay missing until it rebuilds. The rest of the queue keeps moving.
+  - A tenant over `RADA_WORKER_ROUTE_LEARNING_BUDGET_SECONDS` (600 s) logs `trips.routes_failed` with
+    `error=learning_timeout`. It keeps its last published routes, and the pass moves on to the next tenant.
+  - A vehicle over `RADA_WORKER_ENGINE_VEHICLE_BUDGET_SECONDS` (50 s) logs `trips.engine_failed` with
+    `error=vehicle_budget_exceeded`. It goes to the back of the engine's work list, so its new trips wait while
+    the rest of the fleet keeps moving. Start-up refuses an engine budget above 55 s unless
+    `RADA_WORKER_STEP_TIMEOUT_SECONDS` (300 s) rises with it: the budget plus 4 calls at 61 s must end inside a
+    step.
+- **The same day or tenant every time.** Its work is larger than the budget, for example a tracker that sent a long
+  backlog for one day, or a tenant with many vehicles and runs.
+  - Raise that budget in `/etc/rada/env`, then run `systemctl restart rada-worker`. The re-run budget goes up to
+    600 and the learning budget up to 3600; start-up refuses a value above the cap. Each job's own timeout follows
+    its budget.
+  - If it still times out at the cap, it is a defect. Send app (`rada/trips`) a request on the board with the
+    vehicle id and day, or the tenant id, and the line's `budget_s`.
+- **Many days or tenants at once.** The database or the host is slow, not the work. A higher budget only makes each
+  pass longer, so check sections C and D first.
+- **The learning budget and the night.** No tenant starts after 02:00 UTC, but one that started just before then
+  runs for its whole budget. A budget above 600 s can therefore keep the plan's CPU busy into operating hours,
+  beside the trip engine. Keep it no higher than the largest tenant needs.
+- **A timed-out tenant is not retried every night.** It comes round on the next pass over the list.
+  - A night that stops at 02:00 UTC or at 500 calls carries on from that point the next night.
+  - A worker restart starts the list again from the first tenant.
+  - So with a deploy every day and a list longer than one night covers, the tenants at the tail are never reached.
+    Look at a tenant's last `trips.routes_published` line before you assume it was learned last night.
+- **Last resort.** While the fix ships, switch the job off as section E says (`trips.rerun_late_records` or
+  `trips.learn_routes` in `RADA_WORKER_JOBS_OFF`), and tell the user. While `trips.rerun_late_records` is off, no
+  vehicle's late records are folded in.
 
 ## Verification
 

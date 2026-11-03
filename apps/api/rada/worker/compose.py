@@ -25,7 +25,7 @@ from rada.alerts.models import Outcome
 from rada.alerts.notices import Notices
 from rada.alerts.sender import FaultStep, NoticeSender, SendRun, max_claim
 from rada.billing.jobs import BillingJobs
-from rada.core.db import Db
+from rada.core.db import Db, command_timeout_s
 from rada.core.maintenance import CoreJobs
 from rada.core.outbox import HANDLER_TIMEOUT_S, Outbox
 from rada.core.settings import Settings
@@ -38,7 +38,13 @@ from rada.payments.intake import InboxSweeper, PaymentIntake
 from rada.payments.jobs import PaymentsJobs
 from rada.trips.engine_store import EngineStore
 from rada.trips.engines import tuned
-from rada.trips.runner import OUTCOMES as ENGINE_OUTCOMES, EngineRun, TripRunner, ZoneLookup
+from rada.trips.runner import (
+    CALLS_OUTSIDE_BUDGET,
+    OUTCOMES as ENGINE_OUTCOMES,
+    EngineRun,
+    TripRunner,
+    ZoneLookup,
+)
 from rada.trips.telemetry import PositionReader
 from rada.trips.zones import ZoneSet
 from rada.worker.consumer import CONSUMER_OUTCOMES, Consumer, consumer_counts
@@ -137,7 +143,10 @@ def compose(
         return await sender.run_once(name, s.worker_sender_batch, s.worker_sender_lease_seconds, stop)
 
     zones = engine_zones(FleetLookups(db))
-    runner = TripRunner(svc.engine, PositionReader(db), zones, page=s.worker_engine_page, engines=svc.engines)
+    budget = timedelta(seconds=s.worker_engine_vehicle_budget_seconds)
+    runner = TripRunner(
+        svc.engine, PositionReader(db), zones, budget=budget, page=s.worker_engine_page, engines=svc.engines
+    )
 
     async def engine(stop):
         return await runner.run_once(s.worker_engine_batch, s.worker_engine_concurrency, stop)
@@ -222,7 +231,11 @@ def check(s: Settings) -> None:
     row `unknown` while it is still being sent. A pass must end inside the loop's step timeout, and a reservation
     must outlive a send, or the stale-reservation job releases budget a send still holds. A place lookup must fit
     twice in a step, or no places batch could end inside it. A parked tracker's silence is never shorter than a
-    running one's.
+    running one's. An engine call's step must outlast a vehicle's budget and the calls the runner makes outside it,
+    each at the worker's command timeout, or a vehicle that always runs over is cancelled before it is set aside
+    and heads every work list. The pool's waits are left out: up to `ACQUIRE_TIMEOUT_S` to take a connection and as
+    long to hand it back, on each of those calls and on the batch the budget cancels. They add up only while every
+    such call nears the statement limit, and the vehicle is set aside once the database answers quickly again.
 
     `radactl ops env-check` calls this before a deploy and prints only the text before the first colon, so each
     refusal is a `ValueError` of "code" or "code: detail"."""
@@ -241,6 +254,9 @@ def check(s: Settings) -> None:
         raise ValueError("sms_reservation_window_shorter_than_send")
     if s.worker_tracker_parked_minutes < s.worker_tracker_silent_minutes:
         raise ValueError("tracker_parked_shorter_than_silent")
+    outside = CALLS_OUTSIDE_BUDGET * command_timeout_s(s.db_worker_statement_timeout_ms)
+    if s.worker_engine_vehicle_budget_seconds + outside >= s.worker_step_timeout_seconds:
+        raise ValueError("engine_vehicle_budget_exceeds_step_timeout")
 
 
 def places_batch(s: Settings) -> int:
@@ -270,7 +286,7 @@ def engine_zones(lookups: FleetLookups) -> ZoneLookup:
 
     async def zones(tenant: UUID) -> ZoneSet:
         z = await lookups.zone_set_for_engine(tenant)
-        return ZoneSet.empty() if z is None else ZoneSet.from_engine_row(z.version, z.zones)
+        return ZoneSet.empty() if z is None else ZoneSet.from_engine_row(z.version, z.zones, z.routes)
 
     return zones
 

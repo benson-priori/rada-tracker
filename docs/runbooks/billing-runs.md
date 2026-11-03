@@ -434,8 +434,14 @@ mark is more than 30 minutes old, never counting from earlier than verification 
    Each event carries the paybill's `shortcode`:
    - `billing.pull_failed`: a pull raised; its error code says which of the cases below. WARNING when transient,
      ERROR otherwise.
-   - `billing.pull_truncated` (WARNING): no page came within 30 s of a run. The range is pulled again on the
-     next run, so only a run of these is a stall.
+   - `billing.pull_truncated` (WARNING): a run's 30 s ran out before the range was pulled whole, or one of its
+     pages went 15 s unanswered. The range is pulled again on the next run, after the paybills that were quicker,
+     and a paybill this run never reached goes first, so the paybills take turns and one slow paybill cannot starve
+     the rest. A paybill whose page went unanswered, or whose pull failed, goes after all the others on the next run,
+     unless that run never asked it, so a hung paybill cannot take the first seconds of every run, and one that
+     needs the whole 30 s cannot keep it from being asked again. Only a run of these for one
+     paybill is a stall: its backlog needs more than 30 s on its own, or its pages keep going unanswered, which is
+     Safaricom's side.
    - `billing.pull_lines` (WARNING): Rada refused or found conflicting lines on a page.
    - The `worker.job` line of `billing.verify_pull` counts each run: ranges, pulled, cut_short, pull_failed,
      pages, stored, seen, conflicting, refused, verified, failed, set_aside.
