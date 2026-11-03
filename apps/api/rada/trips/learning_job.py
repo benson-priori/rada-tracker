@@ -1,0 +1,187 @@
+"""The route learning pass: each tenant with a published zone set learns its routes again from the zones the engine
+runs on and publishes the plan through `fleet.zone_routes_auto_publish`, which publishes nothing while the routes are
+unchanged and re-runs the tenant's last 28 days when they change."""
+
+import asyncio
+import logging
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from datetime import timedelta
+from typing import Any, Protocol
+from uuid import UUID
+
+from rada.adapters.clock.port import Clock
+from rada.core.errors import RadaError, error_code
+from rada.trips.machine import MachineConfig
+from rada.trips.route_learning import WINDOW, Layout, LearningSide, gather, plan
+from rada.trips.runner import outage
+
+log = logging.getLogger("rada.trips.learning")
+
+PUBLISHED, UNCHANGED, STALE, FAILED, TIMEOUT = "published", "unchanged", "stale", "failed", "timeout"
+OUTCOMES = (PUBLISHED, UNCHANGED, STALE, FAILED, TIMEOUT)
+
+
+class Listed(Protocol):
+    @property
+    def tenant_id(self) -> UUID: ...
+
+
+class PublishedZones(Protocol):
+    @property
+    def version(self) -> int: ...
+
+    @property
+    def zones(self) -> Sequence[Mapping[str, Any]]: ...
+
+    @property
+    def routes(self) -> Sequence[Mapping[str, Any]]: ...
+
+
+class PublishResult(Protocol):
+    @property
+    def version(self) -> int: ...
+
+    @property
+    def published(self) -> bool: ...
+
+    @property
+    def requeued(self) -> int: ...
+
+
+class LearningStore(LearningSide, Protocol):
+    """`FleetJobs.route_learning_tenants`, `FleetLookups.zone_set_for_engine`, `EngineStore.thresholds`,
+    `EngineStore.route_learning_trips`, the re-run's positions read and `FleetJobs.zone_routes_auto_publish`, joined
+    by the worker, since trips does not import fleet."""
+
+    async def tenants(self, after: UUID | None, limit: int) -> Sequence[Listed]: ...
+
+    async def zones(self, tenant: UUID) -> PublishedZones | None: ...
+
+    async def thresholds(self) -> MachineConfig: ...
+
+    async def publish(self, tenant: UUID, version: int, routes: Sequence[Mapping[str, Any]]) -> PublishResult: ...
+
+
+@dataclass(frozen=True, slots=True)
+class LearningRun:
+    listed: int
+    published: int = 0
+    unchanged: int = 0
+    stale: int = 0
+    failed: int = 0
+    timed_out: int = 0
+    requeued: int = 0
+    more: bool = False
+
+    @property
+    def outcomes(self) -> dict[str, int]:
+        """The call's tenants by outcome, keyed as `OUTCOMES`; each tenant learned has one."""
+        counts = (self.published, self.unchanged, self.stale, self.failed, self.timed_out)
+        return dict(zip(OUTCOMES, counts, strict=True))
+
+
+class RouteLearningJob:
+    """Learns one page of tenants, by id and one at a time, checking `stop` between them. The job remembers the last
+    tenant done, so the next call takes the page after it and a pass ends with a page it finishes short; a pass cut
+    off by `stop` or an outage carries on from that tenant.
+
+    A tenant learns from the newest published version as the engine reads it, so a version published since the
+    listing is the one learned. A version published while it learns makes the publish `routes_stale`, and a set gone
+    since the listing is skipped too: either way the next pass learns it. A plan the database refuses as
+    `zone_routes_invalid` is logged as an error, since the learning and the database disagree, which is a defect. An
+    outage raises, as the trip runner's does, so the loop backs off. The thresholds are read once per page, and the
+    plan is worked out on the job's own thread, as it costs seconds of CPU per pair of termini.
+
+    Each tenant has `budget` to learn in. One over it counts as timed out, not failed, so ops can alert on it, and
+    the pass moves on to the next: were it left to the scheduler's timeout on the whole call, the job would stay on
+    that tenant and time out on it every pass. The budget stops the wait, not a plan already running, which runs on
+    to its end and is discarded. While it does, the plans after it wait for the thread inside their own budgets, and
+    one whose budget ends first never starts: at most one plan computes at a time, and none takes up the event loop's
+    shared pool, which the heartbeat pings from."""
+
+    def __init__(
+        self, store: LearningStore, clock: Clock, *, limit: int, budget: timedelta, window: timedelta = WINDOW
+    ):
+        self.store, self.clock, self.limit, self.budget, self.window = store, clock, limit, budget, window
+        self._after: UUID | None = None
+        self._planner = ThreadPoolExecutor(max_workers=1, thread_name_prefix="route-learning")
+
+    async def run_once(self, stop: asyncio.Event) -> LearningRun:
+        page = await self.store.tenants(self._after, self.limit)
+        if not page:
+            self._after = None
+            return LearningRun(0)
+        config = await self.store.thresholds()
+        outcomes: Counter[str] = Counter()
+        requeued = 0
+        for listed in page:
+            if stop.is_set():
+                break
+            tenant = listed.tenant_id
+            try:
+                async with asyncio.timeout(self.budget.total_seconds()) as within:
+                    outcome, queued = await self._learn(tenant, config)
+            except Exception as e:
+                fields = {"tenant_id": str(tenant)}
+                if within.expired():
+                    outcome, queued = _over_budget(self.budget, fields), 0
+                elif outage(e):
+                    raise
+                else:
+                    outcome, queued = _failed(e, fields), 0
+            outcomes[outcome] += 1
+            requeued += queued
+            self._after = tenant
+        done = sum(outcomes.values()) == len(page)
+        more = done and len(page) >= self.limit
+        if done and not more:
+            self._after = None
+        return LearningRun(len(page), *(outcomes[o] for o in OUTCOMES), requeued=requeued, more=more)
+
+    async def _learn(self, tenant: UUID, config: MachineConfig) -> tuple[str, int]:
+        fields: dict[str, object] = {"tenant_id": str(tenant)}
+        zones = await self.store.zones(tenant)
+        if zones is None:
+            _log(logging.INFO, "trips.routes_stale", **fields, error="zones_unpublished")
+            return STALE, 0
+        layout = Layout.from_engine(zones.version, zones.zones, zones.routes)
+        found, tracks = await gather(self.store, tenant, layout, self.clock.now(), config, self.window)
+        learned = await asyncio.get_running_loop().run_in_executor(self._planner, plan, layout, found, tracks)
+        fields |= {"version": layout.version, "runs": len(found), "routes": len(learned.routes)}
+        result = await self.store.publish(tenant, learned.version, learned.payload())
+        if not result.published:
+            _log(logging.INFO, "trips.routes_unchanged", **fields, skipped=learned.skipped)
+            return UNCHANGED, 0
+        _log(
+            logging.INFO,
+            "trips.routes_published",
+            **fields,
+            skipped=learned.skipped,
+            published_version=result.version,
+            requeued=result.requeued,
+        )
+        return PUBLISHED, result.requeued
+
+
+def _failed(e: Exception, fields: dict[str, str]) -> str:
+    code = error_code(e)
+    if code == "routes_stale":
+        _log(logging.INFO, "trips.routes_stale", **fields, error=code)
+        return STALE
+    if code == "zone_routes_invalid":
+        _log(logging.ERROR, "trips.routes_invalid", **fields, error=code)
+    else:
+        _log(logging.WARNING, "trips.routes_failed", exc_info=not isinstance(e, RadaError), **fields, error=code)
+    return FAILED
+
+
+def _over_budget(budget: timedelta, fields: dict[str, str]) -> str:
+    _log(logging.WARNING, "trips.routes_failed", **fields, error="learning_timeout", budget_s=budget.total_seconds())
+    return TIMEOUT
+
+
+def _log(level: int, event: str, *, exc_info: bool = False, **fields: object) -> None:
+    log.log(level, event, extra={"event": event, **fields}, exc_info=exc_info)

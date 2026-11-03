@@ -1,0 +1,289 @@
+import asyncio
+import logging
+import threading
+from datetime import timedelta
+from uuid import UUID, uuid4
+
+import pytest
+
+from rada.adapters.clock.fake import FakeClock
+from rada.core.errors import Conflict, DbUnavailable
+from rada.fleet.models import EngineZones, LearningTenant, RoutesPublished
+from rada.trips import learning_job
+from rada.trips.learning_job import LearningRun, RouteLearningJob
+from rada.trips.machine import MachineConfig
+from rada.trips.models import LearningTrip
+from rada.trips.positions import Position
+from rada.trips.route_learning import WINDOW, plan
+from tests.trips.tracks import ALPHA, BRAVO, T0, Track
+
+A, B = str(uuid4()), str(uuid4())
+NOW = T0 + timedelta(days=5)
+ZONES = [
+    {"id": A, "name": "Alpha Stage", "lat": ALPHA[0], "lon": ALPHA[1], "radius_m": 100, "main": True},
+    {"id": B, "name": "Bravo Terminus", "lat": BRAVO[0], "lon": BRAVO[1], "radius_m": 100, "main": True},
+]
+LOGGER = "rada.trips.learning"
+BUDGET = timedelta(minutes=1)
+
+
+def three_days() -> list[tuple[LearningTrip, list[Position]]]:
+    vehicle, out = uuid4(), []
+    for day in range(3):
+        track = Track(at=T0 + timedelta(days=day), here=ALPHA)
+        track.drive(east_m=10000)
+        p = track.positions
+        out.append((LearningTrip(uuid4(), vehicle, p[0].time, p[-1].time, "Alpha Stage", "Bravo Terminus", 3), p))
+    return out
+
+
+class Store:
+    """The learning's reads and publish over tenants whose sets are published as version 3. A publish of the routes
+    in force publishes nothing, as the procedure does; one that changes them publishes the next version. A tenant in
+    `gone` has no published set by the time it is learned, one in `fail` raises at its publish, and the zones read of
+    one in `hang` never returns."""
+
+    def __init__(self, tenants: list[UUID], config: MachineConfig | None = None):
+        runs = {t: three_days() for t in tenants}
+        self.rows = {t: sorted((trip for trip, _ in r), key=lambda t: (t.started_at, t.id)) for t, r in runs.items()}
+        self.by_vehicle = {trip.vehicle_id: p for r in runs.values() for trip, p in r}
+        self.version = dict.fromkeys(tenants, 3)
+        self.routes: dict[UUID, list] = {t: [] for t in tenants}
+        self.config = config or MachineConfig()
+        self.gone: set[UUID] = set()
+        self.fail: dict[UUID, Exception] = {}
+        self.hang: set[UUID] = set()
+        self.listings: list[UUID | None] = []
+        self.reads: list[tuple] = []
+        self.published: list[tuple] = []
+        self.thresholds_read = 0
+
+    async def tenants(self, after, limit):
+        self.listings.append(after)
+        ids = sorted(t for t in self.rows if after is None or t > after)[:limit]
+        return [LearningTenant(t, self.version[t]) for t in ids]
+
+    async def zones(self, tenant):
+        if tenant in self.hang:
+            await asyncio.Event().wait()
+        return None if tenant in self.gone else EngineZones(uuid4(), self.version[tenant], ZONES, self.routes[tenant])
+
+    async def thresholds(self):
+        self.thresholds_read += 1
+        return self.config
+
+    async def trips(self, tenant, from_, to, after_started, after_id, limit):
+        self.reads.append((tenant, from_, to))
+        rows = [t for t in self.rows[tenant] if from_ <= t.started_at < to]
+        if after_started is not None:
+            rows = [t for t in rows if (t.started_at, t.id) > (after_started, after_id)]
+        return rows[:limit]
+
+    async def positions(self, vehicle, after, until, limit):
+        return [p for p in self.by_vehicle[vehicle] if after < p.time < until][:limit]
+
+    async def publish(self, tenant, version, routes):
+        if tenant in self.fail:
+            raise self.fail[tenant]
+        if routes == self.routes[tenant]:
+            return RoutesPublished(uuid4(), version, False, len(routes), 0)
+        self.routes[tenant] = routes
+        self.version[tenant] = version + 1
+        self.published.append((tenant, version, [(r["origin"], r["destination"]) for r in routes]))
+        return RoutesPublished(uuid4(), version + 1, True, len(routes), 4)
+
+
+def job(store: Store, limit: int = 10, budget: timedelta = BUDGET) -> RouteLearningJob:
+    return RouteLearningJob(store, FakeClock(NOW), limit=limit, budget=budget)
+
+
+def tenants(n: int) -> list[UUID]:
+    return sorted(uuid4() for _ in range(n))
+
+
+async def test_a_tenant_learns_over_the_window_from_the_engines_zones_and_a_second_pass_publishes_nothing(caplog):
+    caplog.set_level(logging.INFO, logger=LOGGER)
+    [tenant] = tenants(1)
+    store = Store([tenant])
+    learning = job(store)
+
+    first = await learning.run_once(asyncio.Event())
+    second = await learning.run_once(asyncio.Event())
+
+    assert first == LearningRun(1, published=1, requeued=4)
+    assert second == LearningRun(1, unchanged=1)
+    assert store.published == [(tenant, 3, [(A, B)])]
+    assert store.reads == [(tenant, NOW - WINDOW, NOW)] * 2
+    logged = [(r.levelname, r.event, r.version, r.routes) for r in caplog.records if r.name == LOGGER]
+    assert logged == [("INFO", "trips.routes_published", 3, 1), ("INFO", "trips.routes_unchanged", 4, 1)]
+
+
+async def test_the_thresholds_in_force_decide_which_fixes_shape_a_track():
+    [tenant] = tenants(1)
+    store = Store([tenant], MachineConfig(min_sats=10))
+
+    got = await job(store).run_once(asyncio.Event())
+
+    assert got == LearningRun(1, unchanged=1)
+    assert store.published == []
+
+
+async def test_a_pass_takes_a_page_of_tenants_at_a_time_by_id_and_starts_over_after_a_short_page():
+    ids = tenants(3)
+    store = Store(ids)
+    learning = job(store, limit=2)
+
+    runs = [await learning.run_once(asyncio.Event()) for _ in range(3)]
+
+    assert [(r.listed, r.published, r.unchanged, r.more) for r in runs] == [
+        (2, 2, 0, True),
+        (1, 1, 0, False),
+        (2, 0, 2, True),
+    ]
+    assert store.listings == [None, ids[1], None]
+    assert store.thresholds_read == 3
+
+
+async def test_an_empty_page_ends_a_pass_that_ended_on_a_full_one_without_reading_the_thresholds():
+    ids = tenants(2)
+    store = Store(ids)
+    learning = job(store, limit=2)
+
+    runs = [await learning.run_once(asyncio.Event()) for _ in range(3)]
+
+    assert [(r.listed, r.more) for r in runs] == [(2, True), (0, False), (2, True)]
+    assert store.listings == [None, ids[1], None]
+    assert store.thresholds_read == 2
+
+
+async def test_a_race_is_stale_a_refused_plan_is_an_error_and_any_other_failure_a_warning(caplog):
+    caplog.set_level(logging.INFO, logger=LOGGER)
+    ok, raced, gone, refused, broken = ids = tenants(5)
+    store = Store(ids)
+    store.gone = {gone}
+    store.fail = {
+        raced: Conflict(code="routes_stale"),
+        refused: Conflict(code="zone_routes_invalid"),
+        broken: RuntimeError("boom"),
+    }
+
+    got = await job(store).run_once(asyncio.Event())
+
+    assert got == LearningRun(5, published=1, stale=2, failed=2, requeued=4)
+    logged = [
+        (r.levelname, r.event, r.tenant_id, getattr(r, "error", None), bool(r.exc_info))
+        for r in caplog.records
+        if r.name == LOGGER
+    ]
+    assert logged == [
+        ("INFO", "trips.routes_published", str(ok), None, False),
+        ("INFO", "trips.routes_stale", str(raced), "routes_stale", False),
+        ("INFO", "trips.routes_stale", str(gone), "zones_unpublished", False),
+        ("ERROR", "trips.routes_invalid", str(refused), "zone_routes_invalid", False),
+        ("WARNING", "trips.routes_failed", str(broken), "runtime_error", True),
+    ]
+
+
+async def test_a_tenant_over_its_budget_times_out_not_fails_and_the_next_is_learned_in_the_same_call(caplog):
+    caplog.set_level(logging.INFO, logger=LOGGER)
+    slow, timed, ok = ids = tenants(3)
+    store = Store(ids)
+    store.hang = {slow}
+    store.fail = {timed: TimeoutError()}
+
+    async with asyncio.timeout(10):
+        got = await job(store, budget=timedelta(seconds=0.5)).run_once(asyncio.Event())
+
+    assert got == LearningRun(3, published=1, failed=1, timed_out=1, requeued=4)
+    assert [p[0] for p in store.published] == [ok]
+    logged = [
+        (r.levelname, r.event, r.tenant_id, r.error, getattr(r, "budget_s", None), bool(r.exc_info))
+        for r in caplog.records
+        if r.name == LOGGER and r.levelno >= logging.WARNING
+    ]
+    assert logged == [
+        ("WARNING", "trips.routes_failed", str(slow), "learning_timeout", 0.5, False),
+        ("WARNING", "trips.routes_failed", str(timed), "timeout_error", None, True),
+    ]
+
+
+def test_a_runs_outcomes_are_keyed_by_the_names_the_worker_counts_them_under():
+    run = LearningRun(15, published=1, unchanged=2, stale=3, failed=4, timed_out=5, requeued=6, more=True)
+
+    assert run.outcomes == {"published": 1, "unchanged": 2, "stale": 3, "failed": 4, "timeout": 5}
+    assert tuple(run.outcomes) == learning_job.OUTCOMES
+
+
+async def test_the_callers_cancel_is_not_taken_for_a_tenant_over_its_budget(caplog):
+    caplog.set_level(logging.INFO, logger=LOGGER)
+    [slow] = tenants(1)
+    store = Store([slow])
+    store.hang = {slow}
+
+    with pytest.raises(TimeoutError):
+        async with asyncio.timeout(0.5):
+            await job(store).run_once(asyncio.Event())
+
+    assert [r.event for r in caplog.records if r.name == LOGGER] == []
+
+
+async def test_plans_run_one_at_a_time_on_the_jobs_thread_and_one_that_waits_out_its_budget_never_starts(monkeypatch):
+    release, started = threading.Event(), []
+
+    def held(*args):
+        started.append(threading.current_thread().name)
+        release.wait(10)
+        return plan(*args)
+
+    monkeypatch.setattr(learning_job, "plan", held)
+    first, second = ids = tenants(2)
+    store = Store(ids)
+    learning = job(store, budget=timedelta(seconds=0.5))
+
+    async with asyncio.timeout(10):
+        held_back = await learning.run_once(asyncio.Event())
+        release.set()
+        again = await learning.run_once(asyncio.Event())
+
+    assert (held_back, again) == (LearningRun(2, timed_out=2), LearningRun(2, published=2, requeued=8))
+    assert [p[0] for p in store.published] == [first, second]
+    assert len(started) == 3
+    assert all(name.startswith("route-learning") for name in started)
+
+
+async def test_an_outage_is_raised_and_the_next_call_carries_on_from_the_last_tenant_done():
+    first, second = ids = tenants(2)
+    store = Store(ids)
+    store.fail = {second: DbUnavailable()}
+    learning = job(store)
+
+    with pytest.raises(DbUnavailable):
+        await learning.run_once(asyncio.Event())
+    store.fail = {}
+    got = await learning.run_once(asyncio.Event())
+
+    assert got == LearningRun(1, published=1, requeued=4)
+    assert store.listings == [None, first]
+    assert [p[0] for p in store.published] == [first, second]
+
+
+async def test_the_job_stops_between_tenants_and_the_next_call_carries_on_from_there():
+    stop = asyncio.Event()
+    first, second = ids = tenants(2)
+    store = Store(ids)
+    publish = store.publish
+
+    async def publish_then_stop(*args):
+        stop.set()
+        return await publish(*args)
+
+    store.publish = publish_then_stop
+    learning = job(store)
+
+    got = await learning.run_once(stop)
+    stop.clear()
+    rest = await learning.run_once(stop)
+
+    assert (got, rest) == (LearningRun(2, published=1, requeued=4), LearningRun(1, published=1, requeued=4))
+    assert store.listings == [None, first]
+    assert [p[0] for p in store.published] == [first, second]

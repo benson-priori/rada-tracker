@@ -1,6 +1,6 @@
 -- Automatic zones: the stage catalogue staff load, the worker's publish of what it learned, the owner's removals and
 -- edits that the next automatic publish never undoes, the night spot that is never a terminus, and the SMS hold.
-select plan(48);
+select plan(49);
 
 select tap.mk_tenant('A') as a \gset
 select tap.mk_tenant('B') as b \gset
@@ -69,6 +69,10 @@ select tap.throws_hint(format('select * from fleet.zone_set_auto_publish(%L, %L,
                        'RD404', 'vehicle_not_found', 'night spots for another tenant''s vehicle are refused');
 select tap.throws_hint(format('select * from fleet.zone_set_auto_publish(%L, %L, %L, %L)', gen_random_uuid(), :'three', '{}', '[]'),
                        'RD404', 'tenant_not_found', 'an unknown tenant is refused');
+update tenancy.tenants set status = 'suspended' where id = :'b';
+select tap.throws_hint(format('select * from fleet.zone_set_auto_publish(%L, %L, %L, %L)', :'b', :'three', '{}', '[]'),
+                       'RD404', 'tenant_not_found', 'and so is a suspended one');
+update tenancy.tenants set status = 'active' where id = :'b';
 select tap.throws_hint(format('select * from fleet.zone_set_auto_publish(%L, %L, %L, %L)', :'a', format('[%s, %s]', :'odeon', :'depot'),
                               '{}', :'night'),
                        'RD409', 'main_zone_required', 'a set whose only terminus is the night spot is not published');

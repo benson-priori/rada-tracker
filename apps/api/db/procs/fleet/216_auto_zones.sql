@@ -146,6 +146,8 @@ end $$;
 --  3. A set equal to the newest published one, zone for zone, is not kept: the call returns that set with published
 --     false, keeping only the layer's stamps, so a quiet day publishes nothing and the engine recomputes nothing.
 --  4. A set that is kept is audited and announced on the outbox as fleet.zone_set_published with origin auto.
+--  5. The newest published set's learned routes are carried onto the new set where both ends still stand for two
+--     termini (fleet.zone_routes_carry), so the zones changing does not lose them; a set not kept takes its copies away.
 create or replace function fleet.zone_set_auto_publish(p_tenant uuid, p_zones jsonb, p_retire text[], p_night jsonb)
 returns table(zone_set_id uuid, version integer, published boolean, zones integer, main integer, demoted integer)
 language plpgsql volatile
@@ -160,6 +162,7 @@ declare
     v_version integer;
     v_fill record;
     v_retired integer;
+    v_carry record;
 begin
     if jsonb_typeof(p_zones) is distinct from 'array' or jsonb_array_length(p_zones) > 200
        or exists (select 1 from jsonb_array_elements(p_zones) e
@@ -209,8 +212,8 @@ begin
     end if;
     perform set_config('app.bypass_rls', 'on', true);
     perform set_config('app.tenant_id', '', true);
-    if not exists (select 1 from tenancy.tenants t where t.id = p_tenant) then
-        raise exception 'no such tenant' using errcode = 'RD404', hint = 'tenant_not_found';
+    if not exists (select 1 from tenancy.tenants t where t.id = p_tenant and t.status = 'active') then
+        raise exception 'no such active tenant' using errcode = 'RD404', hint = 'tenant_not_found';
     end if;
     if exists (select 1 from jsonb_array_elements(p_night) e
                where not exists (select 1 from fleet.vehicles v
@@ -254,6 +257,7 @@ begin
     if v_fill.main = 0 then
         raise exception 'no terminus was learned or drawn' using errcode = 'RD409', hint = 'main_zone_required';
     end if;
+    select * into v_carry from fleet.zone_routes_carry(v_prev, v_set);
 
     if v_prev is not null and not exists (
            (select z.auto_key, z.name, z.lat, z.lon, z.radius_m, z.main from fleet.zones z where z.zone_set_id = v_set
@@ -273,7 +277,8 @@ begin
         perform audit.record(null, p_tenant, 'fleet.zone_set_auto_published',
                              jsonb_build_object('zone_set_id', v_set, 'version', v_version, 'zones', v_fill.zones,
                                                 'main', v_fill.main, 'demoted', v_fill.demoted,
-                                                'capped', v_fill.capped, 'retired', v_retired));
+                                                'capped', v_fill.capped, 'retired', v_retired,
+                                                'routes', v_carry.carried, 'routes_dropped', v_carry.dropped));
         perform core.events_append('tenant:' || p_tenant::text, 'fleet.zone_set_published',
                                    jsonb_build_object('tenant_id', p_tenant, 'zone_set_id', v_set,
                                                       'version', v_version, 'zones', v_fill.zones, 'origin', 'auto'));

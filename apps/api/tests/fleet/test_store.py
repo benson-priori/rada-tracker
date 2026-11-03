@@ -1,8 +1,11 @@
 """Fleet wrappers against the published SQL surface, offline: every call is checked by `tests.contract`."""
 
 import json
+import math
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
+
+import pytest
 
 from rada.adapters.geocoder.port import cell_for
 from rada.fleet.jobs import FleetJobs
@@ -12,9 +15,11 @@ from rada.fleet.models import (
     EngineZones,
     LearnedPlace,
     LearnedPlaceFilter,
+    LearningTenant,
     Observed,
     Paybill,
     PaymentTarget,
+    RoutesPublished,
     Till,
     Vehicle,
     VehicleFilter,
@@ -34,6 +39,15 @@ from tests.trips.test_stages import doc
 ACTOR, TENANT, VEHICLE, ZONE, PLACE, TRIP = uuid4(), uuid4(), uuid4(), uuid4(), uuid4(), uuid4()
 AT = datetime(2026, 10, 24, 6, tzinfo=UTC)
 IMEI = "352093081452991"
+ROUTE = {
+    "origin": str(uuid4()),
+    "destination": str(uuid4()),
+    "confidence": 0.875,
+    "trips_seen": 40,
+    "days_seen": 6,
+    "vehicles_seen": 2,
+    "checkpoints": [{"lat": -1.25, "lon": 36.85}, {"lat": -1.22, "lon": 36.88}],
+}
 
 
 async def exercise_store(db: RecordingDb) -> None:
@@ -94,6 +108,10 @@ async def exercise_lookups(db: RecordingDb) -> None:
     )
     await j.prune_learned_visits(keep=timedelta(days=180))
     await j.prune_learned_visits(keep=timedelta(days=30), limit=500)
+    await j.route_learning_tenants()
+    await j.route_learning_tenants(TENANT, 50)
+    await j.zone_routes_auto_publish(TENANT, 3, [ROUTE])
+    await j.zone_routes_auto_publish(TENANT, 3, [])
 
 
 PLACE_CACHE = {
@@ -143,6 +161,16 @@ def test_models_match_the_composite_types():
     assert_matches_type(LearnedPlace, "fleet.learned_place_t")
     assert_matches_returns(Observed, "fleet.learned_place_observe")
     assert_matches_returns(StoredCatalogue, "fleet.stage_catalogues_list")
+    assert_matches_returns(LearningTenant, "fleet.route_learning_tenants")
+    assert_matches_returns(RoutesPublished, "fleet.zone_routes_auto_publish")
+
+
+async def test_learned_routes_are_sent_as_json_numbers_and_a_non_finite_one_never_leaves():
+    db = RecordingDb("rada_worker")
+    await FleetJobs(db).zone_routes_auto_publish(TENANT, 3, [ROUTE])
+    assert db.args_of("fleet.zone_routes_auto_publish") == (TENANT, 3, json.dumps([ROUTE], separators=(",", ":")))
+    with pytest.raises(ValueError, match="JSON"):
+        await FleetJobs(db).zone_routes_auto_publish(TENANT, 3, [{**ROUTE, "confidence": math.nan}])
 
 
 async def test_the_filter_sends_only_what_was_set():
@@ -178,7 +206,7 @@ async def test_no_target_in_force_reads_as_none():
 
 async def test_engine_zones_decode_and_absence():
     zones = [{"id": str(ZONE), "name": "Kencom", "lat": -1.28, "lon": 36.82, "radius_m": 80, "main": True}]
-    row = {"zone_set_id": uuid4(), "version": 3, "zones": json.dumps(zones)}
+    row = {"zone_set_id": uuid4(), "version": 3, "zones": json.dumps(zones), "routes": "[]"}
     found = await FleetLookups(RecordingDb("rada_worker", {"fleet.zone_set_for_engine": [row]})).zone_set_for_engine(
         TENANT
     )

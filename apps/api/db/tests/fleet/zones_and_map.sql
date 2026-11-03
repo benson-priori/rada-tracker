@@ -1,6 +1,6 @@
 -- fleet zone sets: the draft, the termini (one or more main zones), versioning on publish, and what the engine
 -- reads. Then the live map and the two worker reads that resolve a device or a payment to the vehicle of the moment.
-select plan(44);
+select plan(45);
 
 select tap.mk_tenant('A') as a \gset
 select tap.mk_user('owner_user') as owner_a \gset
@@ -42,6 +42,7 @@ select ok(fleet.zone_delete(:'owner_a', :'a', (select z.id from fleet.zones z
 select is((fleet.zone_set_publish(:'owner_a', :'a')).version, 2, 'publishing again takes the next version');
 select is((select version from fleet.zone_set_for_engine(:'a')), 2, 'the engine reads the newest published version');
 select is((select jsonb_array_length(zones) from fleet.zone_set_for_engine(:'a')), 1, 'with its zones as one array');
+select is((select routes from fleet.zone_set_for_engine(:'a')), '[]'::jsonb, 'and no routes until some are learned');
 select is((select zones -> 0 ->> 'name' from fleet.zone_set_for_engine(:'a')), 'Githurai Stage',
           'the main stage comes first in the engine payload');
 
