@@ -8,9 +8,14 @@
 --     never take the same payment, and no path locks an account and then a payment row. Only payments in flight
 --     are read: a collection with no receipted_at, or a reversed one with receipted_at and no unwound_at
 --     (payments_to_receipt, payments_to_unwind), so a pass costs the same after years of history.
---  2. Each payment is its own subtransaction. One that raises is rolled back alone and set aside in
---     billing.intake_errors with its SQLSTATE and hint, and retried after an hour, doubling to a day; the rest of the
---     page goes on. Nothing it calls has an exception handler, so a page opens at most 50 subtransactions.
+--  2. Each payment is its own subtransaction, and counts only once it ends. A lock waits at most 1s (the function's
+--     lock_timeout, restored when it returns), so a staff command or a sibling job holding an account delays a pass
+--     by at most a second a payment. One that meets a held lock or a deadlock is rolled back alone and skipped: no
+--     error row and not counted, so the page comes back short, the repeat stops, and the next run takes it again.
+--     One that raises anything else is rolled back alone and set aside in billing.intake_errors with its SQLSTATE
+--     and hint, and retried after an hour, doubling to a day; the rest of the page goes on. That write waits under
+--     the same cap, so a staff set_aside_clear holding the row past it fails the pass. A cancel is never caught.
+--     Nothing it calls has an exception handler, so a page opens at most 50 subtransactions.
 --  3. A payment gets at most one receipt (billing.receipt_take, on conflict). receipted counts every receipt made,
 --     held and unverified ones included; an active one settles its account at once.
 --  4. A reversed payment's receipt gives back what it paid (billing.receipt_release: negative allocations, its
@@ -23,12 +28,15 @@ create or replace function billing.job_apply_receipts(p_limit integer default 50
 returns table(receipted integer, unwound integer, set_aside integer)
 language plpgsql volatile
 security definer set search_path = pg_catalog, billing
+set lock_timeout = '1s'
 as $$
 declare
     v_pay record;
     v_receipt uuid;
     v_row billing.receipts;
     v_hint text;
+    v_made integer;
+    v_undone integer;
     v_receipted integer := 0;
     v_unwound integer := 0;
     v_set_aside integer := 0;
@@ -50,10 +58,12 @@ begin
         for update of p skip locked
     loop
         begin
+            v_made := 0;
+            v_undone := 0;
             if v_pay.state = 'collection' then
                 v_receipt := billing.receipt_take(v_pay.id);
                 if v_receipt is not null then
-                    v_receipted := v_receipted + 1;
+                    v_made := 1;
                     select * into v_row from billing.receipts r where r.id = v_receipt;
                     if v_row.state = 'active' then
                         perform billing.account_settle(v_row.tenant_id);
@@ -78,12 +88,16 @@ begin
                     perform core.events_append('receipt:' || v_receipt::text, 'billing.receipt_reversed',
                                                jsonb_build_object('receipt_id', v_receipt,
                                                                   'tenant_id', v_row.tenant_id));
-                    v_unwound := v_unwound + 1;
+                    v_undone := 1;
                 end if;
                 update payments.payments p set unwound_at = now() where p.id = v_pay.id;
             end if;
             delete from billing.intake_errors e where e.payment_id = v_pay.id;
-        exception when others then
+            v_receipted := v_receipted + v_made;
+            v_unwound := v_unwound + v_undone;
+        exception when lock_not_available or deadlock_detected then
+            null;
+        when others then
             get stacked diagnostics v_hint = pg_exception_hint;
             insert into billing.intake_errors as e (payment_id, sqlstate, hint, retry_at)
             values (v_pay.id, SQLSTATE, left(nullif(v_hint, ''), 200), now() + interval '1 hour')
