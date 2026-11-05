@@ -12,6 +12,10 @@ export function POST(request: Request) {
   return handleApi(request, "office");
 }
 
+export function PATCH(request: Request) {
+  return handleApi(request, "office");
+}
+
 export function PUT(request: Request) {
   return handleApi(request, "office");
 }

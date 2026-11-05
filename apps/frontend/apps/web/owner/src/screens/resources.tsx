@@ -32,6 +32,7 @@ import { DataTable, ErrorNotice, LiveMap, Modal, Records, useResource } from "@r
 import { useCallback, useMemo, useState } from "react";
 
 import type { OwnerServices } from "../services";
+import { NoiseRuns } from "./noise";
 import { AddVehicle, TrackerLink } from "./vehicle-actions";
 
 export function FleetScreen({
@@ -70,7 +71,9 @@ export function FleetScreen({
       <Records
         key={listed}
         title="Vehicles"
+        paging="numbered"
         searchMaxLength={16}
+        searchPlaceholder="Part of a plate"
         load={load}
         rowKey={(row) => row.id}
         columns={[
@@ -180,9 +183,11 @@ function formatDuration(seconds: number | null): string {
 
 export function TripsScreen({
   services,
+  actor,
   demo = false,
 }: {
   services: OwnerServices;
+  actor: Me;
   demo?: boolean;
 }) {
   const [today] = useState(() => operatingDay(new Date()));
@@ -203,6 +208,7 @@ export function TripsScreen({
       <Records
         key={day}
         title="Trips"
+        paging="keyset"
         search={false}
         load={load}
         rowKey={(row) => row.id}
@@ -263,6 +269,7 @@ export function TripsScreen({
           },
         ]}
       />
+      <NoiseRuns services={services} actor={actor} day={day} />
       {selected ? (
         <TripDetails
           trip={selected}

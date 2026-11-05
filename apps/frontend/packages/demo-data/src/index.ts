@@ -2,6 +2,7 @@ import { ApiError, type ApiRequest, type ApiTransport, type Decoder } from "@rad
 import { matchOperation, type Me, MeSchema, validateMutationBody } from "@rada/contracts";
 
 import fixtures from "./fixtures.json";
+import { createDemoNoise } from "./noise";
 import { createDemoZones } from "./zones";
 
 export type DemoRole = "owner" | "office" | "technician";
@@ -19,6 +20,7 @@ export function createDemoTransport(role: DemoRole): ApiTransport {
   const cashVersions = new Map<string, number>();
   const cashRecords = new Map<string, unknown>();
   const zones = createDemoZones(data.zones ?? []);
+  const noise = createDemoNoise();
 
   return {
     async request<T>(path: string, decoder: Decoder<T>, request: ApiRequest = {}): Promise<T> {
@@ -31,6 +33,10 @@ export function createDemoTransport(role: DemoRole): ApiTransport {
       if (!operation) {
         throw new ApiError(404, "not_found", "demo-reference");
       }
+      const mutationBody = () =>
+        (request.method ?? "GET") === "GET"
+          ? {}
+          : (validateMutationBody(operation, request.body) as Record<string, unknown>);
       let value: unknown;
       if (operation.key === "me") {
         value = demoActor(role);
@@ -86,12 +92,9 @@ export function createDemoTransport(role: DemoRole): ApiTransport {
       } else if (operation.key === "liveMap") {
         value = fixtures.liveMap;
       } else if (zones.handles(operation.key)) {
-        const method = request.method ?? "GET";
-        const body =
-          method === "GET"
-            ? {}
-            : (validateMutationBody(operation, request.body) as Record<string, unknown>);
-        value = zones.respond(operation.key, path, body);
+        value = zones.respond(operation.key, path, mutationBody());
+      } else if (noise.handles(operation.key)) {
+        value = noise.respond(operation.key, path, mutationBody(), request.query ?? {});
       } else if ((request.method ?? "GET") === "GET") {
         let records = data[operation.key] ?? [];
         if (operation.key === "staff" && request.query?.kind === "technician") {
@@ -134,11 +137,12 @@ export function createDemoTransport(role: DemoRole): ApiTransport {
         if (request.query?.status) {
           records = records.filter((row) => row.status === request.query?.status);
         }
-        const offset = Number(request.query?.cursor ?? 0);
+        const offset = Number(request.query?.offset ?? request.query?.cursor ?? 0);
         const limit = Math.min(100, Math.max(1, Number(request.query?.limit ?? 50)));
         value = {
           items: records.slice(offset, offset + limit),
           next_cursor: offset + limit < records.length ? String(offset + limit) : null,
+          ...(operation.key === "vehicles" ? { total: records.length } : {}),
         };
         if (operation.key === "vehicleDays") {
           const after = request.query?.after_plate;

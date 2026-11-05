@@ -8,6 +8,7 @@ import { ErrorNotice, Modal, StepUpForm, useMutation, useResource } from "@rada/
 import { useCallback, useState } from "react";
 
 import type { OfficeServices } from "../services";
+import { FleetNoise } from "./noise-visibility";
 import { fleetKindLabel } from "./onboarding";
 
 const uncertain = (error: unknown) => error instanceof ApiError && error.outcome === "unknown";
@@ -17,11 +18,13 @@ export function CustomerDetails({
   customer,
   services,
   canEdit,
+  canSetNoise,
   onClose,
 }: {
   customer: FleetOut;
   services: OfficeServices;
   canEdit: boolean;
+  canSetNoise: boolean;
   onClose: (changed: boolean) => void;
 }) {
   const [changed, setChanged] = useState(false);
@@ -44,7 +47,7 @@ export function CustomerDetails({
   };
 
   return (
-    <Modal title={shown.name} onClose={() => onClose(changed)}>
+    <Modal title={shown.name} wide onClose={() => onClose(changed)}>
       {fleet.error ? <ErrorNotice error={fleet.error} retry={fleet.reload} /> : null}
       <DetailList
         items={[
@@ -63,6 +66,7 @@ export function CustomerDetails({
       {canEdit && fleet.data && shown.status !== "closed" ? (
         <FleetStatus fleet={shown} services={services} onDone={done} />
       ) : null}
+      {canSetNoise ? <FleetNoise tenantId={customer.id} services={services} /> : null}
     </Modal>
   );
 }

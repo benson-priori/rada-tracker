@@ -6,10 +6,12 @@ import { createDeviceCommands, createDevicesGateway } from "@rada/devices";
 import { createIdentityGateway, createUserCommands } from "@rada/identity";
 import { createInstallOperations, createOfficeJobsGateway } from "@rada/install";
 import { createFleetCommands, createTenancyGateway } from "@rada/tenancy";
+import { createOfficeNoiseGateway } from "@rada/trips";
 
 export function createOfficeServices(http: ApiTransport) {
   return {
     customers: createTenancyGateway(http),
+    noise: createOfficeNoiseGateway(http),
     fleetCommands: createFleetCommands(http),
     packages: createBillingGateway(http),
     devices: createDevicesGateway(http),

@@ -1,5 +1,17 @@
 export type { TripListParams, TripsGateway } from "./application/ports/gateway";
+export type { FleetNoiseGateway, OfficeNoiseGateway } from "./application/ports/noise";
 export { tripCovering } from "./domain/cover";
 export { tripEnd } from "./domain/journey";
 export type { LiveTripOut, TripDetailOut, TripOut } from "./domain/models";
+export type {
+  KindShownOut,
+  LayerOut,
+  LayersOut,
+  NoiseChoice,
+  NoiseKind,
+  NoiseRunOut,
+  VisibilityOut,
+} from "./domain/noise";
+export { noiseChoice, noiseKindLabel, noiseRunLine, noiseShown, shownWord } from "./domain/noise";
 export { createTripsGateway } from "./infrastructure/http-gateway";
+export { createFleetNoiseGateway, createOfficeNoiseGateway } from "./infrastructure/noise-gateway";

@@ -17,6 +17,7 @@ const {
   readJsonBody,
 } = await load("guards");
 const { tripCovering } = await load("tripCover");
+const { noiseChoice, noiseKindLabel, noiseRunLine, noiseShown, shownWord } = await load("noise");
 const { tripEnd } = await load("tripJourney");
 const { auditActionFilter, auditDetails } = await load("audit");
 const { reportEndDate } = await load("reports");
@@ -1131,4 +1132,39 @@ test("a report ends on a real day no later than today's operating day", () => {
     "at 02:59 Nairobi on the 2nd the operating day is still the 1st",
   );
   assert.match(new ApiError(400, "range_invalid").message, /1 to 31 days/);
+});
+
+test("a noise choice holds the three states and comes back the same", () => {
+  assert.equal(noiseChoice(null), "follow");
+  assert.equal(noiseChoice(true), "show");
+  assert.equal(noiseChoice(false), "hide");
+  for (const shown of [null, true, false]) {
+    assert.equal(noiseShown(noiseChoice(shown)), shown);
+  }
+  assert.equal(shownWord(true), "Shown");
+  assert.equal(shownWord(false), "Hidden");
+});
+
+test("a noise run reads in plain words, and one still out has no length yet", () => {
+  const from = "2026-11-05T10:00:00+03:00";
+  assert.equal(
+    noiseRunLine({
+      kind: "car_wash",
+      loops: 0,
+      started_at: from,
+      ended_at: "2026-11-05T10:40:00+03:00",
+    }),
+    "Car wash, 40 min",
+  );
+  assert.equal(
+    noiseRunLine({
+      kind: "loop",
+      loops: 3,
+      started_at: from,
+      ended_at: "2026-11-05T10:25:00+03:00",
+    }),
+    "Stage loops: 3, 25 min",
+  );
+  assert.equal(noiseRunLine({ kind: "fuel", loops: 0, started_at: from, ended_at: null }), "Fuel");
+  assert.equal(noiseKindLabel("garage"), "Garage");
 });

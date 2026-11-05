@@ -39,7 +39,7 @@ export function createReportsGateway(http: ApiTransport): ReportsGateway {
         query: {
           to: params.to,
           days: params.days,
-          limit: 25,
+          limit: params.limit ?? 25,
           ...(params.afterPlate ? { after_plate: params.afterPlate } : {}),
         },
         ...(signal ? { signal } : {}),

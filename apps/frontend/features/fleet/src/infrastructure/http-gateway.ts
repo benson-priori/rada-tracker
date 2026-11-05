@@ -1,5 +1,5 @@
 import type { ApiTransport } from "@rada/api-client";
-import { boundedPage, operationPath, VehiclesOutSchema } from "@rada/contracts";
+import { numberedPage, operationPath, VehiclesOutSchema } from "@rada/contracts";
 
 import type { FleetGateway } from "../application/ports/gateway";
 
@@ -10,13 +10,14 @@ export function createFleetGateway(http: ApiTransport): FleetGateway {
       const response = await http.request(operationPath("vehicles"), VehiclesOutSchema, {
         query: {
           limit,
+          ...(params.offset ? { offset: params.offset } : {}),
           ...(params.q ? { q: params.q } : {}),
           ...(params.status ? { status: params.status } : {}),
         },
         ...(signal ? { signal } : {}),
       });
 
-      return boundedPage(response.items, limit);
+      return numberedPage(response.items, response.total);
     },
   };
 }

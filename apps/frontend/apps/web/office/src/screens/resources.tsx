@@ -184,6 +184,7 @@ export function Customers({ services, actor }: { services: OfficeServices; actor
           customer={selected}
           services={services}
           canEdit={canEdit}
+          canSetNoise={actor.permissions.includes("platform_settings")}
           onClose={closed}
         />
       ) : null}
@@ -558,6 +559,7 @@ export function Audit({ services }: { services: OfficeServices }) {
       />
       <Records
         title="Audit log"
+        paging="keyset"
         load={load}
         rowKey={(row) => String(row.id)}
         searchMaxLength={64}

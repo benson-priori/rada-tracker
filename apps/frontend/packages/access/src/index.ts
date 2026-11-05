@@ -101,6 +101,11 @@ export const OFFICE_NAV: ReadonlyArray<{
     href: "/sms-wordings",
     permission: "platform_settings",
   },
+  {
+    label: "Other movements",
+    href: "/noise-visibility",
+    permission: "platform_settings",
+  },
   { label: "Account", href: "/account", permission: null },
 ];
 

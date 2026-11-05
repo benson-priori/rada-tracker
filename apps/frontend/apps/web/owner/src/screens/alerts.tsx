@@ -68,6 +68,7 @@ export default function Alerts({ services, actor }: { services: OwnerServices; a
       />
       <Records
         title="Fleet alerts"
+        paging="keyset"
         key={status}
         search={false}
         toolbar={

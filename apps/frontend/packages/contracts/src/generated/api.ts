@@ -346,6 +346,27 @@ export const JobsOutSchema = z.object({
 });
 export type JobsOut = z.infer<typeof JobsOutSchema>;
 
+export const KindShownOutSchema = z.object({
+  kind: z.enum(["loop", "garage", "car_wash", "fuel"]),
+  owner: z.boolean().nullable(),
+  shown: z.boolean(),
+});
+export type KindShownOut = z.infer<typeof KindShownOutSchema>;
+
+export const LayerOutSchema = z.object({
+  fleet: z.boolean().nullable(),
+  kind: z.enum(["loop", "garage", "car_wash", "fuel"]),
+  owner: z.boolean().nullable(),
+  platform: z.boolean().nullable(),
+  shown: z.boolean(),
+});
+export type LayerOut = z.infer<typeof LayerOutSchema>;
+
+export const LayersOutSchema = z.object({
+  items: z.array(LayerOutSchema).max(4),
+});
+export type LayersOut = z.infer<typeof LayersOutSchema>;
+
 export const LiveTripOutSchema = z.object({
   distance_m: z.int().nullable(),
   duration_s: z.int().nullable(),
@@ -410,6 +431,22 @@ export const MembersOutSchema = z.object({
   items: z.array(MemberOutSchema),
 });
 export type MembersOut = z.infer<typeof MembersOutSchema>;
+
+export const NoiseRunOutSchema = z.object({
+  distance_m: z.int().nullable(),
+  ended_at: z.iso.datetime({ offset: true }).nullable(),
+  kind: z.enum(["loop", "garage", "car_wash", "fuel"]),
+  loops: z.int(),
+  place: z.string(),
+  started_at: z.iso.datetime({ offset: true }),
+});
+export type NoiseRunOut = z.infer<typeof NoiseRunOutSchema>;
+
+export const NoiseRunsOutSchema = z.object({
+  items: z.array(NoiseRunOutSchema).max(200),
+  vehicle_id: z.guid(),
+});
+export type NoiseRunsOut = z.infer<typeof NoiseRunsOutSchema>;
 
 export const OtpSendInSchema = z.strictObject({
   phone: z.string().min(9).max(20),
@@ -481,6 +518,12 @@ export const PinLockoutInSchema = z.strictObject({
   device_secret: z.string().max(2000).regex(new RegExp("^rada_ds_[A-Za-z0-9_-]{43}$")),
 });
 export type PinLockoutIn = z.infer<typeof PinLockoutInSchema>;
+
+export const PlatformVisibilityInSchema = z.strictObject({
+  kind: z.enum(["loop", "garage", "car_wash", "fuel"]),
+  shown: z.boolean(),
+});
+export type PlatformVisibilityIn = z.infer<typeof PlatformVisibilityInSchema>;
 
 export const PositionOutSchema = z.object({
   angle: z.int().nullable(),
@@ -633,6 +676,8 @@ export const ThresholdsOutSchema = z.object({
   jump_kmh: z.number(),
   jump_min_m: z.number(),
   km_range_fraction: z.number(),
+  loop_max_m: z.number().nullable().optional(),
+  loop_merge_s: z.int().nullable().optional(),
   max_gap_s: z.int(),
   max_hdop: z.number().nullable(),
   min_sats: z.int(),
@@ -852,8 +897,20 @@ export type VehicleUpdateIn = z.infer<typeof VehicleUpdateInSchema>;
 
 export const VehiclesOutSchema = z.object({
   items: z.array(VehicleOutSchema),
+  total: z.int(),
 });
 export type VehiclesOut = z.infer<typeof VehiclesOutSchema>;
+
+export const VisibilityInSchema = z.strictObject({
+  kind: z.enum(["loop", "garage", "car_wash", "fuel"]),
+  shown: z.boolean().nullable(),
+});
+export type VisibilityIn = z.infer<typeof VisibilityInSchema>;
+
+export const VisibilityOutSchema = z.object({
+  items: z.array(KindShownOutSchema).max(4),
+});
+export type VisibilityOut = z.infer<typeof VisibilityOutSchema>;
 
 export const WindowOutSchema = z.object({
   ends_at: z.iso.datetime({ offset: true }),
@@ -961,11 +1018,16 @@ export const apiQueries = {
     vehicle: z.guid().optional(),
     since: z.iso.datetime({ offset: true }).optional(),
   }),
+  runs_list_fleet_noise_runs_get: z.strictObject({
+    day: z.iso.date(),
+    vehicle_id: z.guid(),
+  }),
   vehicles_list_fleet_vehicles_get: z.strictObject({
     status: z.enum(["active", "sold", "retired"]).optional(),
     q: z.string().min(1).max(16).optional(),
     with_device: z.stringbool().optional(),
     limit: z.coerce.number().int().min(1).max(1000).optional(),
+    offset: z.coerce.number().int().min(0).max(999999999).optional(),
   }),
   jobs_list_jobs_get: z.strictObject({
     status: z.enum(["scheduled", "checks_running", "live", "returned", "cancelled"]).optional(),
@@ -1209,6 +1271,47 @@ export const apiRoutes = [
     }
   },
   {
+    "operationId": "runs_list_fleet_noise_runs_get",
+    "method": "GET",
+    "path": "/fleet/noise-runs",
+    "pathParams": [],
+    "query": [
+      "day",
+      "vehicle_id"
+    ],
+    "body": null,
+    "responses": {
+      "200": "NoiseRunsOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "visibility_get_fleet_noise_runs_visibility_get",
+    "method": "GET",
+    "path": "/fleet/noise-runs/visibility",
+    "pathParams": [],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": "VisibilityOut",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "visibility_set_fleet_noise_runs_visibility_put",
+    "method": "PUT",
+    "path": "/fleet/noise-runs/visibility",
+    "pathParams": [],
+    "query": [],
+    "body": "VisibilityIn",
+    "responses": {
+      "200": "VisibilityOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
     "operationId": "vehicles_list_fleet_vehicles_get",
     "method": "GET",
     "path": "/fleet/vehicles",
@@ -1217,7 +1320,8 @@ export const apiRoutes = [
       "status",
       "q",
       "with_device",
-      "limit"
+      "limit",
+      "offset"
     ],
     "body": null,
     "responses": {
@@ -2079,6 +2183,61 @@ export const apiRoutes = [
     "body": null,
     "responses": {
       "200": "JobsOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "platform_get_staff_noise_visibility_get",
+    "method": "GET",
+    "path": "/staff/noise-visibility",
+    "pathParams": [],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": "LayersOut",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "platform_set_staff_noise_visibility_patch",
+    "method": "PATCH",
+    "path": "/staff/noise-visibility",
+    "pathParams": [],
+    "query": [],
+    "body": "PlatformVisibilityIn",
+    "responses": {
+      "200": "LayersOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "fleet_get_staff_noise_visibility_fleets__tenant_id__get",
+    "method": "GET",
+    "path": "/staff/noise-visibility/fleets/{tenant_id}",
+    "pathParams": [
+      "tenant_id"
+    ],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": "LayersOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "fleet_set_staff_noise_visibility_fleets__tenant_id__patch",
+    "method": "PATCH",
+    "path": "/staff/noise-visibility/fleets/{tenant_id}",
+    "pathParams": [
+      "tenant_id"
+    ],
+    "query": [],
+    "body": "VisibilityIn",
+    "responses": {
+      "200": "LayersOut",
       "400": "ErrorEnvelope",
       "default": "ErrorEnvelope"
     }

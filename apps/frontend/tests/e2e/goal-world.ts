@@ -442,7 +442,7 @@ export class GoalWorld {
       return { status: 201, json: vehicle };
     }
     if (path === "/fleet/vehicles") {
-      return { json: { items: this.vehicles } };
+      return { json: { items: this.vehicles, total: this.vehicles.length } };
     }
     if (root === "fleet" && resource === "vehicles" && id) {
       const vehicle = this.vehicles.find((row) => row.id === id);
@@ -491,6 +491,17 @@ export class GoalWorld {
     }
     if (path === "/live/trips") {
       return { json: { items: this.liveTrips } };
+    }
+    if (path === "/fleet/noise-runs/visibility") {
+      return {
+        json: {
+          items: ["loop", "garage", "car_wash", "fuel"].map((kind) => ({
+            kind,
+            shown: false,
+            owner: null,
+          })),
+        },
+      };
     }
     if (path === "/reports/fleet-days") {
       return { json: { items: [] } };

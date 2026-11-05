@@ -1799,6 +1799,124 @@
         "title": "JobsOut",
         "type": "object"
       },
+      "KindShownOut": {
+        "additionalProperties": false,
+        "description": "`shown` is what is in force. `owner` is the fleet's own choice, null while the fleet follows the office, and\nwhich office layer it follows stays inside.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "loop",
+              "garage",
+              "car_wash",
+              "fuel"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner"
+          },
+          "shown": {
+            "title": "Shown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "shown",
+          "owner"
+        ],
+        "title": "KindShownOut",
+        "type": "object"
+      },
+      "LayerOut": {
+        "additionalProperties": false,
+        "description": "One kind across the three layers, for the office panel. `fleet` and `owner` are null where that layer has set\nnothing; `shown` is what is in force, as the database resolved it.",
+        "properties": {
+          "fleet": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fleet"
+          },
+          "kind": {
+            "enum": [
+              "loop",
+              "garage",
+              "car_wash",
+              "fuel"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "owner": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner"
+          },
+          "platform": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platform"
+          },
+          "shown": {
+            "title": "Shown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "platform",
+          "fleet",
+          "owner",
+          "shown"
+        ],
+        "title": "LayerOut",
+        "type": "object"
+      },
+      "LayersOut": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/LayerOut"
+            },
+            "maxItems": 4,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "LayersOut",
+        "type": "object"
+      },
       "LiveTripOut": {
         "additionalProperties": false,
         "properties": {
@@ -2190,6 +2308,93 @@
         "title": "MembershipOut",
         "type": "object"
       },
+      "NoiseRunOut": {
+        "additionalProperties": false,
+        "description": "One run shown on a vehicle's day beside its trips, never among them. `loops` is 1 for anything but a stage\nloop, and the count of turns for one. `distance_m` is null where neither the odometer nor the track could say.",
+        "properties": {
+          "distance_m": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Distance M"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "kind": {
+            "enum": [
+              "loop",
+              "garage",
+              "car_wash",
+              "fuel"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "loops": {
+            "title": "Loops",
+            "type": "integer"
+          },
+          "place": {
+            "title": "Place",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "place",
+          "started_at",
+          "ended_at",
+          "distance_m",
+          "loops"
+        ],
+        "title": "NoiseRunOut",
+        "type": "object"
+      },
+      "NoiseRunsOut": {
+        "additionalProperties": false,
+        "description": "Newest first. A kind this fleet hides has no rows here, so a screen that shows the list shows only what the\nfleet asked for; the vehicle's trips are read as they always were.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NoiseRunOut"
+            },
+            "maxItems": 200,
+            "title": "Items",
+            "type": "array"
+          },
+          "vehicle_id": {
+            "format": "uuid",
+            "title": "Vehicle Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vehicle_id",
+          "items"
+        ],
+        "title": "NoiseRunsOut",
+        "type": "object"
+      },
       "OtpSendIn": {
         "additionalProperties": false,
         "properties": {
@@ -2569,6 +2774,32 @@
           "device_secret"
         ],
         "title": "PinLockoutIn",
+        "type": "object"
+      },
+      "PlatformVisibilityIn": {
+        "additionalProperties": false,
+        "description": "The platform default always has a value: there is no layer below it to fall back to.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "loop",
+              "garage",
+              "car_wash",
+              "fuel"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "shown": {
+            "title": "Shown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "shown"
+        ],
+        "title": "PlatformVisibilityIn",
         "type": "object"
       },
       "PositionOut": {
@@ -3364,7 +3595,9 @@
                 "duration_low_factor",
                 "duration_high_factor",
                 "km_range_fraction",
-                "timeout_factor"
+                "timeout_factor",
+                "loop_max_m",
+                "loop_merge_s"
               ]
             },
             "title": "Changes",
@@ -3452,6 +3685,28 @@
           "km_range_fraction": {
             "title": "Km Range Fraction",
             "type": "number"
+          },
+          "loop_max_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Loop Max M"
+          },
+          "loop_merge_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Loop Merge S"
           },
           "max_gap_s": {
             "title": "Max Gap S",
@@ -4848,7 +5103,7 @@
       },
       "VehiclesOut": {
         "additionalProperties": false,
-        "description": "By plate.",
+        "description": "One page, by plate. `total` counts every vehicle the filter reaches, across all pages.",
         "properties": {
           "items": {
             "items": {
@@ -4856,12 +5111,69 @@
             },
             "title": "Items",
             "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "VehiclesOut",
+        "type": "object"
+      },
+      "VisibilityIn": {
+        "additionalProperties": false,
+        "description": "One kind at a time, so a half-written form can never turn a kind on by omission. `shown` null, on the owner's\nand the per-fleet write, drops that layer's value and falls back to the layer below.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "loop",
+              "garage",
+              "car_wash",
+              "fuel"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "shown": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shown"
+          }
+        },
+        "required": [
+          "kind",
+          "shown"
+        ],
+        "title": "VisibilityIn",
+        "type": "object"
+      },
+      "VisibilityOut": {
+        "additionalProperties": false,
+        "description": "Every kind, always all four, in the order loop, garage, car_wash, fuel: what this fleet shows right now.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/KindShownOut"
+            },
+            "maxItems": 4,
+            "title": "Items",
+            "type": "array"
           }
         },
         "required": [
           "items"
         ],
-        "title": "VehiclesOut",
+        "title": "VisibilityOut",
         "type": "object"
       },
       "WindowOut": {
@@ -5947,9 +6259,157 @@
         ]
       }
     },
+    "/fleet/noise-runs": {
+      "get": {
+        "description": "Newest first, of the shown kinds only, so a hidden kind has no rows. A vehicle the member may not see is 404\n`vehicle_not_found`, which tells them nothing about whose it is.",
+        "operationId": "runs_list_fleet_noise_runs_get",
+        "parameters": [
+          {
+            "description": "An operating day, 03:00 to 03:00 Nairobi, so a 02:00 run is the night's.",
+            "in": "query",
+            "name": "day",
+            "required": true,
+            "schema": {
+              "description": "An operating day, 03:00 to 03:00 Nairobi, so a 02:00 run is the night's.",
+              "format": "date",
+              "title": "Day",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "vehicle_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Vehicle Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoiseRunsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Runs List",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/fleet/noise-runs/visibility": {
+      "get": {
+        "description": "All four kinds with what this fleet shows, whoever set it. Hidden is the answer for a kind nobody has set.",
+        "operationId": "visibility_get_fleet_noise_runs_visibility_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisibilityOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Visibility Get",
+        "tags": [
+          "fleet"
+        ]
+      },
+      "put": {
+        "description": "Shows or hides one kind for this fleet; `shown` null clears the fleet's own choice and follows the office's\nvalue again. The answer is every kind as it now stands, read back from the database.",
+        "operationId": "visibility_set_fleet_noise_runs_visibility_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VisibilityIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisibilityOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Visibility Set",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/fleet/vehicles": {
       "get": {
-        "description": "By plate. A member with a vehicle scope sees only those plates.",
+        "description": "One page by plate, with how many there are in all. A member with a vehicle scope sees only those plates.",
         "operationId": "vehicles_list_fleet_vehicles_get",
         "parameters": [
           {
@@ -5974,7 +6434,7 @@
             }
           },
           {
-            "description": "A plate prefix, any case.",
+            "description": "Any part of the plate, any case, spaces ignored.",
             "in": "query",
             "name": "q",
             "required": false,
@@ -5989,7 +6449,7 @@
                   "type": "null"
                 }
               ],
-              "description": "A plate prefix, any case.",
+              "description": "Any part of the plate, any case, spaces ignored.",
               "title": "Q"
             }
           },
@@ -6027,6 +6487,20 @@
               ],
               "description": "200 when left out.",
               "title": "Limit"
+            }
+          },
+          {
+            "description": "Vehicles to skip, for a later page.",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Vehicles to skip, for a later page.",
+              "maximum": 999999999,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
             }
           }
         ],
@@ -9568,6 +10042,204 @@
         "summary": "Staff Jobs List",
         "tags": [
           "install"
+        ]
+      }
+    },
+    "/staff/noise-visibility": {
+      "get": {
+        "description": "The platform default per kind. `fleet` and `owner` are null here: no fleet is named.",
+        "operationId": "platform_get_staff_noise_visibility_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LayersOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Platform Get",
+        "tags": [
+          "staff"
+        ]
+      },
+      "patch": {
+        "description": "Sets the platform default for one kind. It always has a value, so there is nothing to clear.",
+        "operationId": "platform_set_staff_noise_visibility_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlatformVisibilityIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LayersOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Platform Set",
+        "tags": [
+          "staff"
+        ]
+      }
+    },
+    "/staff/noise-visibility/fleets/{tenant_id}": {
+      "get": {
+        "description": "One fleet across the three layers: the platform default, the value the office set for this fleet, the owner's\nown choice, and which of them is in force.",
+        "operationId": "fleet_get_staff_noise_visibility_fleets__tenant_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LayersOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Fleet Get",
+        "tags": [
+          "staff"
+        ]
+      },
+      "patch": {
+        "description": "Sets this fleet's value for one kind; `shown` null clears it and the fleet follows the platform default again.\nAn owner who has chosen for themselves keeps their choice, which the answer shows.",
+        "operationId": "fleet_set_staff_noise_visibility_fleets__tenant_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VisibilityIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LayersOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Fleet Set",
+        "tags": [
+          "staff"
         ]
       }
     },

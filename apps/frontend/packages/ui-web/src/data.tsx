@@ -13,6 +13,7 @@ import {
 
 import { readableError, useResource } from "./hooks";
 import { Button, EmptyState, Notice, Panel, Spinner } from "./index";
+import { Pager, type Paging, usePager } from "./pager";
 
 export interface Column<T> {
   key: string;
@@ -102,6 +103,9 @@ export function Records<T>({
   searchMaxLength = 100,
   searchPlaceholder = "Search…",
   toolbar,
+  paging = "window",
+  pageSize,
+  note,
 }: {
   title: string;
   load: (params: ListParams, signal: AbortSignal) => Promise<Page<T>>;
@@ -112,18 +116,26 @@ export function Records<T>({
   searchMaxLength?: number;
   searchPlaceholder?: string;
   toolbar?: ReactNode;
+  paging?: Paging;
+  pageSize?: number;
+  note?: string;
 }) {
   const [query, setQuery] = useState("");
   const [draft, setDraft] = useState("");
-  const [cursors, setCursors] = useState<string[]>([]);
-  const cursor = cursors.at(-1);
+  const pager = usePager(paging, pageSize);
+  const { limit, offset, cursor } = pager;
   const loader = useCallback(
     (signal: AbortSignal) => {
       void revision;
 
       return load(
         {
-          limit: 100,
+          limit,
+          ...(offset
+            ? {
+                offset,
+              }
+            : {}),
           ...(cursor
             ? {
                 cursor,
@@ -138,15 +150,15 @@ export function Records<T>({
         signal,
       );
     },
-    [load, cursor, query, revision],
+    [load, limit, offset, cursor, query, revision],
   );
   const resource = useResource(loader);
+  const view = pager.settle(resource.data);
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    setCursors([]);
+    pager.restart();
     setQuery(draft.trim());
   };
-  const next = resource.data?.next_cursor;
 
   return (
     <Panel>
@@ -154,9 +166,10 @@ export function Records<T>({
         <div>
           <h2>{title}</h2>
           <span>
-            {resource.data?.bounded
-              ? `Up to ${resource.data.limit} results · refine your search for more`
-              : "Showing one page at a time"}
+            {note ??
+              (resource.data?.bounded
+                ? `Up to ${resource.data.limit} results · refine your search for more`
+                : "Showing one page at a time")}
           </span>
         </div>
         <div className="panel-tools">
@@ -188,34 +201,19 @@ export function Records<T>({
       ) : resource.error ? (
         <ErrorNotice error={resource.error} retry={resource.reload} />
       ) : (
-        <DataTable rows={resource.data?.items ?? []} columns={columns} rowKey={rowKey} />
+        <DataTable rows={view.rows} columns={columns} rowKey={rowKey} />
       )}
       <footer className="table-footer">
-        <span>
-          {resource.data?.bounded
-            ? `${resource.data.items.length} ${resource.data.items.length === 1 ? "result" : "results"} shown`
-            : `Page ${cursors.length + 1}`}
-        </span>
-        <div>
-          <Button
-            className="ghost"
-            disabled={!cursors.length || resource.loading}
-            onClick={() => setCursors((value) => value.slice(0, -1))}
-          >
-            ← Previous
-          </Button>
-          <Button
-            className="ghost"
-            disabled={!next || resource.loading}
-            onClick={() => {
-              if (next) {
-                setCursors((value) => [...value, next]);
-              }
-            }}
-          >
-            Next →
-          </Button>
-        </div>
+        <span>{view.summary}</span>
+        <Pager
+          label={title}
+          page={pager.page}
+          last={view.last}
+          size={pager.size}
+          busy={resource.loading}
+          onPage={view.goTo}
+          onSize={pager.resize}
+        />
       </footer>
     </Panel>
   );

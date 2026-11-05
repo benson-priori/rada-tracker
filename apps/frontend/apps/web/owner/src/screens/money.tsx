@@ -237,6 +237,8 @@ function AssignToTrip({
       </p>
       <Records
         title={payment.plate ? `Trips of ${payment.plate}` : "Trips that day"}
+        paging="keyset"
+        pageSize={100}
         search={false}
         load={loadTrips}
         rowKey={(row) => row.id}

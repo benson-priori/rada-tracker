@@ -225,7 +225,9 @@ test("untrusted API text remains text rather than executable markup", async ({ p
   await app.open("/fleet");
   const attack = '<img src=x onerror="window.radaXss=true">';
   await page.route("**/api/rada/fleet/vehicles**", (route) =>
-    route.fulfill({ json: { items: [{ ...first(fixtures.data.vehicles), model: attack }] } }),
+    route.fulfill({
+      json: { items: [{ ...first(fixtures.data.vehicles), model: attack }], total: 1 },
+    }),
   );
   await page.reload();
   await expect(page.getByRole("cell", { name: attack, exact: true })).toBeVisible();
@@ -247,7 +249,9 @@ test("a service failure clears private rows and a deliberate retry recovers", as
           headers: { "x-request-id": "fixture-outage" },
           json: { error: { code: "unavailable", status: 503, request_id: "fixture-outage" } },
         })
-      : route.fulfill({ json: { items: fixtures.data.vehicles } });
+      : route.fulfill({
+          json: { items: fixtures.data.vehicles, total: fixtures.data.vehicles.length },
+        });
   });
   await page.reload();
   await expect(page.getByText("Reference: fixture-outage", { exact: true })).toBeVisible();

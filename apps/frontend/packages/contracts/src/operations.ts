@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import * as generated from "./generated/api";
 import { ListParamsSchema } from "./pagination";
-type Method = "GET" | "POST" | "PUT" | "DELETE";
+type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 
 export interface OperationDefinition {
   key: string;
@@ -403,6 +403,48 @@ export const operations: readonly OperationDefinition[] = (
       key: "smsWordingSet",
       method: "PUT",
       path: "/staff/sms-wordings/{wordingKey}",
+      confirmed: true,
+    },
+    {
+      key: "noiseRuns",
+      method: "GET",
+      path: "/fleet/noise-runs",
+      confirmed: true,
+    },
+    {
+      key: "noiseVisibility",
+      method: "GET",
+      path: "/fleet/noise-runs/visibility",
+      confirmed: true,
+    },
+    {
+      key: "noiseVisibilitySet",
+      method: "PUT",
+      path: "/fleet/noise-runs/visibility",
+      confirmed: true,
+    },
+    {
+      key: "noisePlatform",
+      method: "GET",
+      path: "/staff/noise-visibility",
+      confirmed: true,
+    },
+    {
+      key: "noisePlatformSet",
+      method: "PATCH",
+      path: "/staff/noise-visibility",
+      confirmed: true,
+    },
+    {
+      key: "noiseFleet",
+      method: "GET",
+      path: "/staff/noise-visibility/fleets/{tenantId}",
+      confirmed: true,
+    },
+    {
+      key: "noiseFleetSet",
+      method: "PATCH",
+      path: "/staff/noise-visibility/fleets/{tenantId}",
       confirmed: true,
     },
     {

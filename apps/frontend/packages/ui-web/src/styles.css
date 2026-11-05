@@ -816,6 +816,8 @@ legend {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
   color: var(--rada-muted);
   font-size: 11px;
 }
@@ -827,6 +829,38 @@ legend {
   min-height: 32px;
   font-size: 10px;
   padding: 6px 10px;
+}
+.pager {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+.pager-size {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  white-space: nowrap;
+}
+.pager-size select {
+  width: auto;
+  min-height: 32px;
+  padding: 4px 8px;
+  font-size: 11px;
+}
+.pager-pages {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.table-footer .pager-page {
+  min-width: 32px;
+  padding: 6px;
+}
+.pager-gap {
+  padding: 0 2px;
 }
 .fleet-map {
   width: 100%;

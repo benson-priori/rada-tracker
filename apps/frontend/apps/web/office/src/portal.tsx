@@ -63,6 +63,10 @@ const screens: Record<
     permission: "platform_settings",
     view: lazy(() => import("./screens/sms-wordings")),
   },
+  "noise-visibility": {
+    permission: "platform_settings",
+    view: lazy(() => import("./screens/noise-visibility")),
+  },
 };
 
 export default function Portal({ section }: { section: string }) {
@@ -110,6 +114,7 @@ export default function Portal({ section }: { section: string }) {
     staff: "staff",
     audit: "audit",
     "sms-wordings": "smsWordings",
+    "noise-visibility": "noisePlatform",
   };
   const available = (target: string) =>
     demo || isOperationAvailable(sectionOperations[target] ?? "");

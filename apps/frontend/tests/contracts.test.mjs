@@ -206,6 +206,36 @@ test("hidden money remains null and unsafe numeric amounts are rejected", () => 
   );
   assert.equal(contracts.MinorUnits.safeParse(-1).success, false);
 });
+test("the pager offers the ends and the neighbours and never hides a single page", () => {
+  assert.deepEqual(contracts.pageLinks(1, 1), [1]);
+  assert.deepEqual(contracts.pageLinks(1, 3), [1, 2, 3]);
+  assert.deepEqual(contracts.pageLinks(1, 10), [1, 2, "gap", 10]);
+  assert.deepEqual(contracts.pageLinks(5, 10), [1, "gap", 4, 5, 6, "gap", 10]);
+  assert.deepEqual(contracts.pageLinks(10, 10), [1, "gap", 9, 10]);
+  assert.deepEqual(contracts.pageLinks(4, 7), [1, 2, 3, 4, 5, 6, 7]);
+});
+test("the pager counts pages and says which rows are showing", () => {
+  assert.equal(contracts.pageCount(0, 25), 1);
+  assert.equal(contracts.pageCount(25, 25), 1);
+  assert.equal(contracts.pageCount(26, 25), 2);
+  assert.equal(contracts.pageRange(1, 25, 0), "No results");
+  assert.equal(contracts.pageRange(2, 25, 60), "Showing 26–50 of 60");
+  assert.equal(contracts.pageRange(3, 25, 60), "Showing 51–60 of 60");
+  assert.deepEqual([...contracts.PAGE_SIZES], [10, 25, 50, 100]);
+  assert.ok(contracts.PAGE_SIZES.includes(contracts.DEFAULT_PAGE_SIZE));
+});
+test("the vehicle read takes a page and a search, and refuses a bad offset", () => {
+  const operation = contracts.matchOperation("GET", "/fleet/vehicles");
+  assert.deepEqual(
+    contracts.validateOperationQuery(operation, { limit: "25", offset: "50", q: "295" }),
+    { limit: 25, offset: 50, q: "295" },
+  );
+  assert.throws(() => contracts.validateOperationQuery(operation, { offset: "-1" }));
+  assert.throws(() => contracts.validateOperationQuery(operation, { offset: "1000000000" }));
+  assert.equal(contracts.ListParamsSchema.safeParse({ offset: -1 }).success, false);
+  assert.equal(contracts.ListParamsSchema.safeParse({ offset: 1.5 }).success, false);
+  assert.equal(contracts.pageQuery({ offset: 50 }).offset, 50);
+});
 test("list contracts bound pages and reject unexpected input", () => {
   assert.equal(contracts.pageQuery({}).limit, 50);
   assert.equal(
@@ -771,7 +801,7 @@ test("confirmed list adapters consume real HTTP projections and do not invent pa
     async request(path, decoder, options = {}) {
       calls.push({ path, options });
       const bodies = {
-        "/fleet/vehicles": { items: [vehicle] },
+        "/fleet/vehicles": { items: [vehicle], total: 31 },
         "/reports/fleet-days": { items: fixtures.data.reports.slice(-7).reverse() },
         "/team/members": { items: fixtures.data.members },
         "/staff/fleets": { items: fixtures.data.customers },
@@ -786,9 +816,12 @@ test("confirmed list adapters consume real HTTP projections and do not invent pa
   const office = createOfficeServices(transport);
   const fleet = await owner.fleet.list({ limit: 25, q: vehicle.plate });
   assert.equal(fleet.next_cursor, null);
-  assert.equal(fleet.bounded, true);
+  assert.equal(fleet.total, 31);
   assert.equal(Object.hasOwn(fleet.items[0], "tenant_id"), false);
   assert.deepEqual(calls[0].options.query, { limit: 25, q: vehicle.plate });
+  await owner.fleet.list({ limit: 25, offset: 25 });
+  assert.deepEqual(calls[1].options.query, { limit: 25, offset: 25 });
+  calls.splice(1, 1);
   const reports = await owner.reports.list({ days: 7 });
   assert.deepEqual(calls[1].options.query, { days: 7 });
   assert.deepEqual(
@@ -1336,4 +1369,61 @@ test("an invitation is read from the link's fragment and accepted with a well-fo
     assert.throws(() => owner.members.acceptInvite(bad));
   }
   assert.equal(calls.length, 1);
+});
+
+test("the noise writes take only a kind and a value, and the platform default takes no null", () => {
+  const FLEET = "00000000-0000-4000-8000-000000000001";
+  const platform = contracts.matchOperation("PATCH", "/staff/noise-visibility");
+  const fleet = contracts.matchOperation("PATCH", `/staff/noise-visibility/fleets/${FLEET}`);
+  const owner = contracts.matchOperation("PUT", "/fleet/noise-runs/visibility");
+  assert.equal(platform?.key, "noisePlatformSet");
+  assert.equal(fleet?.key, "noiseFleetSet");
+  assert.equal(owner?.key, "noiseVisibilitySet");
+  assert.ok(!contracts.matchOperation("PATCH", "/fleet/noise-runs/visibility"));
+  for (const key of ["noisePlatform", "noisePlatformSet", "noiseFleet", "noiseFleetSet"]) {
+    assert.ok(contracts.isOperationAvailable(key), key);
+  }
+
+  const show = { kind: "fuel", shown: true };
+  const clear = { kind: "fuel", shown: null };
+  assert.deepEqual(contracts.validateMutationBody(platform, show), show);
+  assert.throws(() => contracts.validateMutationBody(platform, clear));
+  assert.deepEqual(contracts.validateMutationBody(fleet, clear), clear);
+  assert.deepEqual(contracts.validateMutationBody(owner, clear), clear);
+  for (const operation of [platform, fleet, owner]) {
+    assert.throws(() => contracts.validateMutationBody(operation, { ...show, tenant_id: FLEET }));
+    assert.throws(() => contracts.validateMutationBody(operation, { kind: "trip", shown: true }));
+  }
+});
+
+test("the demo keeps the owner's choice over the fleet's value and the fleet's over the default", async () => {
+  const FLEET = "00000000-0000-4000-8000-000000000001";
+  const VEHICLE = "00000000-0000-4000-8000-000000000002";
+  const owner = createOwnerServices(createDemoTransport("owner"));
+  const office = createOfficeServices(createDemoTransport("office"));
+  const fuel = ({ items }) => items.find((item) => item.kind === "fuel");
+
+  assert.deepEqual(fuel(await office.noise.platform()), {
+    kind: "fuel",
+    platform: false,
+    fleet: null,
+    owner: null,
+    shown: false,
+  });
+  assert.equal(fuel(await office.noise.setPlatform("fuel", true)).shown, true);
+  assert.equal(fuel(await office.noise.setFleet(FLEET, "fuel", false)).shown, false);
+  const cleared = fuel(await office.noise.setFleet(FLEET, "fuel", null));
+  assert.equal(cleared.fleet, null);
+  assert.equal(cleared.shown, true);
+
+  assert.deepEqual((await owner.noise.runs(VEHICLE, "2026-11-05")).items, []);
+  assert.equal(fuel(await owner.noise.setVisibility("fuel", true)).owner, true);
+  const { items } = await owner.noise.runs(VEHICLE, "2026-11-05");
+  assert.deepEqual(
+    items.map((run) => run.kind),
+    ["fuel"],
+  );
+  const followed = fuel(await owner.noise.setVisibility("fuel", null));
+  assert.equal(followed.owner, null);
+  assert.equal(followed.shown, false);
 });

@@ -54,6 +54,7 @@ export class Workspace {
 
             return vehicle;
           }),
+          total: fixtures.data.vehicles.length,
         };
       } else if (resource === "/reports/fleet-days") {
         body = { items: fixtures.data.reports.slice(-Number(url.searchParams.get("days") ?? 7)) };

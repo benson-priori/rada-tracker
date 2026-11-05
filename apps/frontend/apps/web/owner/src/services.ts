@@ -15,7 +15,7 @@ import {
 } from "@rada/payments";
 import { createReportsGateway } from "@rada/reports";
 import { createMembersGateway } from "@rada/tenancy";
-import { createTripsGateway } from "@rada/trips";
+import { createFleetNoiseGateway, createTripsGateway } from "@rada/trips";
 
 export function createOwnerServices(http: ApiTransport) {
   return {
@@ -24,6 +24,7 @@ export function createOwnerServices(http: ApiTransport) {
     zoneEditor: createZoneEditor(http),
     vehicleEditor: createVehicleEditor(http),
     trips: createTripsGateway(http),
+    noise: createFleetNoiseGateway(http),
     alerts: createAlertsGateway(http),
     alertCommands: createAlertCommands(http),
     reports: createReportsGateway(http),
