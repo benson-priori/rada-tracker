@@ -3,7 +3,7 @@
 -- platform_settings sets the platform and per-fleet layers, only an unscoped member of the fleet sets the owner's
 -- override, and a hidden kind is simply not listed. Engine version 3 is off for every tenant until a staff super
 -- switches one, which is what keeps a deploy from turning it on.
-select plan(44);
+select plan(45);
 
 select tap.mk_user('staff', 'super') as sup \gset
 select tap.mk_user('staff', 'ops') as ops \gset
@@ -26,6 +26,8 @@ $$;
 select is(pg_temp.shown(:'owner_a', :'a'),
           'loop=false/platform garage=false/platform car_wash=false/platform fuel=false/platform',
           'the seed hides every kind for every fleet, in the order the screens list them');
+select is((select count(*)::integer from trips.noise_visibility where scope <> 'platform'), 0,
+          'the migrations give no fleet and no owner a value of their own');
 
 select lives_ok($$delete from trips.noise_visibility where scope = 'platform' and kind = 'fuel'$$,
                 'with no row at any layer');

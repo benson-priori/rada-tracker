@@ -67,4 +67,3 @@ async def test_the_seed_hides_every_kind_of_noise_run_from_every_fleet(admin):
     rows = await admin.fetch("select kind, visible from trips.noise_visibility where scope = 'platform'")
     assert {r["kind"] for r in rows} == NOISE_KINDS
     assert [r["kind"] for r in rows if r["visible"]] == []
-    assert await admin.fetchval("select count(*) from trips.noise_visibility where scope <> 'platform'") == 0
