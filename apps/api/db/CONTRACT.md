@@ -835,9 +835,15 @@ Member with `fleet_view`. `RD404 vehicle_not_found` for an unknown vehicle, one 
 outside the actor's vehicle scope.
 
 ### `fleet.vehicles_list(p_actor uuid, p_tenant uuid, p_filter jsonb default '{}') returns setof fleet.vehicle_t`
-Member with `fleet_view`. Filter keys, all optional: `status` (text), `q` (plate prefix, case-insensitive),
-`with_device` (bool), `limit` (1..1000, default 200). Unknown or mistyped keys raise `RD400 filter_invalid`.
-Ordered by plate. A scoped member sees only their plates.
+Member with `fleet_view`. Filter keys, all optional: `status` (text), `q` (any part of the plate, any case, spaces
+ignored, matched as literal text), `with_device` (bool), `limit` (1..1000, default 200), `offset` (a whole number
+from 0, default 0). Unknown or mistyped keys raise `RD400 filter_invalid`. Ordered by plate. A scoped member sees
+only their plates.
+
+### `fleet.vehicles_count(p_actor uuid, p_tenant uuid, p_filter jsonb default '{}') returns bigint`
+Member with `fleet_view`. How many vehicles the filter of `fleet.vehicles_list` reaches, so a screen can offer every
+page of it. `limit` and `offset` are checked and then ignored. A scoped member counts only their plates. Same errors
+as the list.
 
 ### `fleet.vehicle_update(p_actor uuid, p_tenant uuid, p_vehicle uuid, p_model text default null, p_seats integer default null, p_clear text[] default '{}') returns fleet.vehicle_t`
 Member with `vehicles_edit`. A PATCH: null leaves a field unchanged, and a field is emptied only by naming it in
@@ -955,10 +961,41 @@ rather than an error.
 
 ### `fleet.zone_set_for_engine(p_tenant uuid) returns table(zone_set_id uuid, version integer, zones jsonb, routes jsonb)`
 The published zone set of a tenant as one row, with `zones` a JSON array of
-`{"id", "name", "lat", "lon", "radius_m", "main"}`, so the engine reads a tenant's geometry in one call. Zero
-rows when the tenant has never published. `routes` (0059) is the set's learned routes,
+`{"id", "name", "lat", "lon", "radius_m", "main", "kind"}`, so the engine reads a tenant's geometry in one call.
+`kind` (0062) is `terminus`, `stage`, `night`, `garage`, `car_wash` or `fuel`; the engine ends a run that enters a
+service place as that kind of noise. Zero rows when the tenant has never published. `routes` (0059) is the set's learned routes,
 `[{"id", "origin", "destination", "confidence", "checkpoints": [{"lat", "lon"}]}]`, where origin and destination
 are ids of the set's main zones; `[]` when nothing was learned.
+
+### Which engine builds a tenant's trips (0062)
+
+`trips.engine_version_for(p_tenant uuid) returns integer`, granted to `rada_worker`: 2 or 3, never null. A tenant
+with no row in `trips.tenant_engine`, and an unknown tenant, answers 2, so the table starting empty keeps version 3
+off after a deploy. Raises nothing.
+
+`trips.engine_version_set(p_actor uuid, p_tenant uuid, p_version integer) returns integer`, granted to `rada_api`,
+called by `radactl trips engine`: moves one tenant and returns the version now in force. It needs staff permission
+`engine_thresholds` (RD403), is audited, applies from the worker's next pass and rebuilds nothing. RD400
+`engine_version_invalid`, RD404 `tenant_not_found`.
+
+### Runs that are not trips, and who sees them (0062)
+
+Noise runs (`loop`, `garage`, `car_wash`, `fuel`) are never trips and are never paid, judged or learned from. They
+are recorded in `trips.excursions` and hidden by default. Visibility resolves owner, then fleet, then platform, then
+hidden, in `trips.noise_shown` alone, and is display only. All granted to `rada_api`; `p_changes` is one or more
+kinds as `{"<kind>": <boolean>}`, and null clears a layer where a layer can be cleared.
+
+- `trips.noise_visibility_get(p_actor, p_tenant) returns table(kind text, shown boolean, source text)`: what a
+  member sees. `source` is owner, fleet, platform or seed, and never reaches a response.
+- `trips.noise_visibility_set(p_actor, p_tenant, p_changes jsonb) returns integer`: the owner's layer.
+- `trips.noise_visibility_detail(p_actor, p_tenant default null) returns table(kind text, platform_shown boolean,
+  fleet_shown boolean, owner_shown boolean, shown boolean)`: every layer, for the office.
+- `trips.noise_visibility_platform_set(p_actor, p_changes jsonb) returns integer` and
+  `trips.noise_visibility_fleet_set(p_actor, p_tenant, p_changes jsonb) returns integer`: staff writes.
+- `trips.noise_runs_for_day(p_actor, p_tenant, p_vehicle, p_day date) returns table(kind text, zone text, exited_at
+  timestamptz, returned_at timestamptz, distance_m integer, loops integer)`: one vehicle's shown runs that day, newest
+  first, at most 500. RD404
+  `vehicle_not_found` for a vehicle that is missing, in another fleet or outside the actor's scope, all alike.
 
 ### Roles `rada_api` and `rada_worker`: geocoder place cache (adapters' `PgPlaceStore`)
 
@@ -1315,7 +1352,8 @@ checkpoint not passed, or counts that disagree are RD400 `trips_invalid`.
 **Excursions (0056), the same in `trips.history_apply` and `trips.rerun_apply`:** `p_excursions` is an array of at
 most 100 objects (500 for the other two) `{"zone": <the terminus left, 1..60 characters>, "exited_at": <time>,
 "returned_at": <time after exited_at, or null for one that never came back>, "distance_m": <whole metres, 0 or
-more>}`: a vehicle that left a terminus and came back, or was lost, before it confirmed a trip. Kept in
+more>, "kind": <loop, garage, car_wash or fuel; absent means loop>, "loops": <1..500; absent means 1>}`: a vehicle
+that left a terminus and came back, or was lost, before it confirmed a trip. Kept in
 `trips.excursions`, upserted on `(vehicle_id, exited_at)`, so a re-sent batch rewrites the same ones; one call may not
 name one exit time twice. Malformed is RD400 `excursions_invalid`. Version 1 sends none; the default `[]` keeps
 callers that do not pass it working. The keys are read by `trips.excursions_apply` (not granted), which every writer
@@ -3324,3 +3362,6 @@ transaction left behind (`db/REVIEW.md`, enforced by `db/tests/core/conventions.
   smallint, lat double precision, lon double precision, passed_at timestamptz, counted boolean)`, granted in step
   with app's service call. `trips.trip_get`'s access check moves into the helper `trips.visible_trip`, which both
   reads call; its signature, return and answers are unchanged.
+- 2026-11-05 (learning sprint, migration 0062): `fleet.zone_set_for_engine` zones carry `kind`; excursions take
+  `kind` and `loops`; `fleet.zones.kind` and `fleet.place_cache` hold the service kinds. New: procs 088
+  (`trips.engine_version_for`, `trips.engine_version_set`) and 090 (noise visibility and `trips.noise_runs_for_day`).

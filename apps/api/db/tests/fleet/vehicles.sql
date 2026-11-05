@@ -1,6 +1,6 @@
 -- fleet vehicles: plate normalisation and uniqueness, who may see which vehicle, the effective-dated payment
 -- target with its cooling period, and the effective-dated device link.
-select plan(36);
+select plan(53);
 
 select tap.mk_tenant('A') as a \gset
 select tap.mk_tenant('B') as b \gset
@@ -35,9 +35,39 @@ select tap.throws_hint(format('select fleet.vehicle_get(%L, %L, %L)', :'owner_b'
 select is((select count(*) from fleet.vehicles_list(:'owner_a', :'a')), 2::bigint, 'the owner sees both vehicles');
 select is((select count(*) from fleet.vehicles_list(:'member_a', :'a')), 1::bigint, 'the scoped member sees one');
 select is((select count(*) from fleet.vehicles_list(:'owner_a', :'a', '{"q": "kda 002"}')), 1::bigint,
-          'the q filter normalises the plate prefix');
+          'the q filter normalises the plate');
+select is((select count(*) from fleet.vehicles_list(:'owner_a', :'a', '{"q": "002"}')), 1::bigint,
+          'q finds any part of the plate, not only its start');
+select is((select count(*) from fleet.vehicles_list(:'owner_a', :'a', '{"q": "kda002a"}')), 1::bigint,
+          'q ignores the spaces in a plate');
+select is((select count(*) from fleet.vehicles_list(:'owner_a', :'a', '{"q": "%"}')), 0::bigint,
+          'a percent sign in q is literal text, not a wildcard');
+select is((select plate from fleet.vehicles_list(:'owner_a', :'a', '{"limit": 1, "offset": 1}')), 'KDA 002A',
+          'the second page holds the next plate');
+select is((select count(*) from fleet.vehicles_list(:'owner_a', :'a', '{"offset": 2}')), 0::bigint,
+          'a page past the end is empty');
+select is((select count(*) from fleet.vehicles_list(:'member_a', :'a', '{"offset": 1}')), 0::bigint,
+          'paging never reaches past a member''s scope');
 select tap.throws_hint(format('select * from fleet.vehicles_list(%L, %L, %L)', :'owner_a', :'a', '{"nope": 1}'),
                        'RD400', 'filter_invalid', 'an unknown filter key is refused');
+select tap.throws_hint(format('select * from fleet.vehicles_list(%L, %L, %L)', :'owner_a', :'a', '{"limit": "x"}'),
+                       'RD400', 'filter_invalid', 'a mistyped limit is refused, not cast');
+select tap.throws_hint(format('select * from fleet.vehicles_list(%L, %L, %L)', :'owner_a', :'a', '{"offset": -1}'),
+                       'RD400', 'filter_invalid', 'a negative offset is refused');
+select tap.throws_hint(format('select * from fleet.vehicles_list(%L, %L, %L)', :'owner_a', :'a', '{"offset": 1.5}'),
+                       'RD400', 'filter_invalid', 'a fractional offset is refused');
+select tap.throws_hint(format('select * from fleet.vehicles_list(%L, %L, %L)', :'owner_a', :'a', '{"offset": "1"}'),
+                       'RD400', 'filter_invalid', 'a text offset is refused');
+select is(fleet.vehicles_count(:'owner_a', :'a'), 2::bigint, 'the owner counts both vehicles');
+select is(fleet.vehicles_count(:'owner_a', :'a'), 2::bigint, 'counting again changes nothing');
+select is(fleet.vehicles_count(:'member_a', :'a'), 1::bigint, 'a scoped member counts only the plates in scope');
+select is(fleet.vehicles_count(:'owner_a', :'a', '{"q": "002"}'), 1::bigint, 'the count follows the search');
+select is(fleet.vehicles_count(:'owner_a', :'a', '{"limit": 1, "offset": 1}'), 2::bigint,
+          'the count ignores which page was asked for');
+select tap.throws_hint(format('select fleet.vehicles_count(%L, %L)', :'owner_b', :'a'),
+                       'RD403', 'not_a_member', 'another fleet cannot count these vehicles');
+select tap.throws_hint(format('select fleet.vehicles_count(%L, %L, %L)', :'owner_a', :'a', '{"nope": 1}'),
+                       'RD400', 'filter_invalid', 'the count refuses a filter the list would refuse');
 
 select is((fleet.vehicle_update(:'owner_a', :'a', :'v2', 'Nissan Caravan', 14)).seats, 14, 'the model and seats are updated');
 select tap.throws_hint(format('select fleet.vehicle_update(%L, %L, %L, null, 200)', :'owner_a', :'a', :'v2'),

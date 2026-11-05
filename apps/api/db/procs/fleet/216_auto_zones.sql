@@ -14,8 +14,11 @@
 --     never refused room because of the layer.
 --  3. A layer name already in the set, in any case, takes " 2", " 3" and so on, cut to fit 60 characters. An owner's
 --     name is never changed.
---  4. A layer terminus whose circle meets one of the tenant's night spots goes in as an ordinary zone: a trip must
---     never end as done where the vehicle parks for the night. A terminus the owner set is never demoted.
+--  4. A layer terminus whose circle meets one of the tenant's night spots goes in as an ordinary zone of kind
+--     night: a trip must never end as done where the vehicle parks for the night. A terminus the owner set is never
+--     demoted.
+--  5. A zone's kind (0062) comes from the layer; a zone the owner edited takes the kind of the key it overrides,
+--     because the owner names and moves a zone but does not say what it is (Rada classifies places itself).
 create or replace function fleet.auto_zones_fill(p_tenant uuid, p_set uuid)
 returns table(zones integer, main integer, demoted integer, capped integer)
 language plpgsql volatile
@@ -31,14 +34,17 @@ declare
 begin
     demoted := 0;
     capped := 0;
-    insert into fleet.zones(tenant_id, zone_set_id, name, lat, lon, radius_m, main, auto_key)
-    select p_tenant, p_set, o.name, o.lat, o.lon, o.radius_m, o.main, o.auto_key
+    insert into fleet.zones(tenant_id, zone_set_id, name, lat, lon, radius_m, main, auto_key, kind)
+    select p_tenant, p_set, o.name, o.lat, o.lon, o.radius_m, o.main, o.auto_key,
+           coalesce((select a.kind from fleet.auto_zones a
+                     where a.tenant_id = o.tenant_id and a.auto_key = o.auto_key),
+                    case when o.main then 'terminus' else 'stage' end)
     from fleet.zone_overrides o
     where o.tenant_id = p_tenant and o.kind = 'edited';
     select 200 - count(*)::integer into v_room from fleet.zones z where z.zone_set_id = p_set;
 
     for v_r in
-        select a.auto_key, a.name, a.lat, a.lon, a.radius_m, a.main
+        select a.auto_key, a.name, a.lat, a.lon, a.radius_m, a.main, a.kind
         from fleet.auto_zones a
         where a.tenant_id = p_tenant and a.retired_at is null
           and not exists (select 1 from fleet.zone_overrides o
@@ -68,8 +74,9 @@ begin
         if v_r.main and not v_main then
             demoted := demoted + 1;
         end if;
-        insert into fleet.zones(tenant_id, zone_set_id, name, lat, lon, radius_m, main, auto_key)
-        values (p_tenant, p_set, v_name, v_r.lat, v_r.lon, v_r.radius_m, v_main, v_r.auto_key);
+        insert into fleet.zones(tenant_id, zone_set_id, name, lat, lon, radius_m, main, auto_key, kind)
+        values (p_tenant, p_set, v_name, v_r.lat, v_r.lon, v_r.radius_m, v_main, v_r.auto_key,
+                case when v_r.main and not v_main then 'night' else v_r.kind end);
         v_room := v_room - 1;
     end loop;
 
@@ -129,7 +136,9 @@ end $$;
 
 -- fleet.zone_set_auto_publish: the worker records what it learned of a tenant's zones and publishes the result.
 -- Callers: rada_worker.
--- Parameters: p_tenant; p_zones (at most 200 {key, name 1..60, lat, lon, radius_m 20..20000, main}, unique keys;
+-- Parameters: p_tenant; p_zones (at most 200 {key, name 1..60, lat, lon, radius_m 20..20000, main, kind: one of
+-- terminus, stage, night, garage, car_wash and fuel, absent means terminus for a main zone and stage otherwise},
+-- unique keys;
 -- a key is stop:<catalogue>:<stop id>, naming an active stage of an active catalogue, or cell:<n>:<lat>:<lon>);
 -- p_retire (at most 1,000 keys no longer seen, none of them in p_zones); p_night (at most 500 {vehicle_id, spots:
 -- at most 5 {lat, lon, radius_m 20..2000}}, unique vehicles of p_tenant).
@@ -143,7 +152,8 @@ end $$;
 --     is retired, and each p_night vehicle's spots are replaced (an empty list clears them).
 --  2. The new set is the newest published set's manual zones, filled by fleet.auto_zones_fill; it is published at
 --     the tenant's previous maximum version plus one, with origin auto and no creator.
---  3. A set equal to the newest published one, zone for zone, is not kept: the call returns that set with published
+--  3. A set equal to the newest published one, zone for zone (its kinds included, so a place learned to be a
+--     garage republishes), is not kept: the call returns that set with published
 --     false, keeping only the layer's stamps, so a quiet day publishes nothing and the engine recomputes nothing.
 --  4. A set that is kept is audited and announced on the outbox as fleet.zone_set_published with origin auto.
 --  5. The newest published set's learned routes are carried onto the new set where both ends still stand for two
@@ -172,12 +182,15 @@ begin
                      or not fleet.json_number_between(e -> 'lat', -90, 90)
                      or not fleet.json_number_between(e -> 'lon', -180, 180)
                      or not fleet.json_number_between(e -> 'radius_m', 20, 20000, true)
-                     or jsonb_typeof(e -> 'main') is distinct from 'boolean')
+                     or jsonb_typeof(e -> 'main') is distinct from 'boolean'
+                     or (e ? 'kind' and (e ->> 'kind') not in ('terminus', 'stage', 'night', 'garage',
+                                                               'car_wash', 'fuel')))
        or (select count(distinct e ->> 'key') from jsonb_array_elements(p_zones) e) <> jsonb_array_length(p_zones)
        or cardinality(v_retire) > 1000
        or exists (select 1 from unnest(v_retire) k where k is null or k !~ v_key)
        or exists (select 1 from jsonb_array_elements(p_zones) e where (e ->> 'key') = any(v_retire)) then
-        raise exception 'zones are at most 200 {key, name, lat, lon, radius_m, main} with unique keys, none retired'
+        raise exception 'zones are at most 200 {key, name, lat, lon, radius_m, main, kind} with unique keys, '
+                        'a known kind and none retired'
             using errcode = 'RD400', hint = 'zones_invalid';
     end if;
     if exists (select 1 from jsonb_array_elements(p_zones) e
@@ -223,13 +236,15 @@ begin
     end if;
 
     perform pg_advisory_xact_lock(hashtextextended('fleet.zone_set:' || p_tenant::text, 0));
-    insert into fleet.auto_zones as a(tenant_id, auto_key, name, lat, lon, radius_m, main, first_seen, last_seen)
+    insert into fleet.auto_zones as a(tenant_id, auto_key, name, lat, lon, radius_m, main, kind, first_seen,
+                                      last_seen)
     select p_tenant, e ->> 'key', btrim(e ->> 'name'), (e ->> 'lat')::double precision,
-           (e ->> 'lon')::double precision, (e ->> 'radius_m')::numeric::integer, (e ->> 'main')::boolean, now(), now()
+           (e ->> 'lon')::double precision, (e ->> 'radius_m')::numeric::integer, (e ->> 'main')::boolean,
+           coalesce(e ->> 'kind', case when (e ->> 'main')::boolean then 'terminus' else 'stage' end), now(), now()
     from jsonb_array_elements(p_zones) e
     on conflict (tenant_id, auto_key) do update
         set name = excluded.name, lat = excluded.lat, lon = excluded.lon, radius_m = excluded.radius_m,
-            main = excluded.main, last_seen = now(),
+            main = excluded.main, kind = excluded.kind, last_seen = now(),
             first_seen = case when a.retired_at is null then a.first_seen else now() end, retired_at = null;
     update fleet.auto_zones a set retired_at = now()
     where a.tenant_id = p_tenant and a.auto_key = any(v_retire) and a.retired_at is null;
@@ -247,8 +262,8 @@ begin
     insert into fleet.zone_sets(tenant_id, version, status, origin, based_on, created_by, published_at)
     values (p_tenant, v_version, 'published', 'auto', v_prev, null, now())
     returning id into v_set;
-    insert into fleet.zones(tenant_id, zone_set_id, name, lat, lon, radius_m, main)
-    select p_tenant, v_set, z.name, z.lat, z.lon, z.radius_m, z.main
+    insert into fleet.zones(tenant_id, zone_set_id, name, lat, lon, radius_m, main, kind)
+    select p_tenant, v_set, z.name, z.lat, z.lon, z.radius_m, z.main, z.kind
     from fleet.zones z where z.zone_set_id = v_prev and z.auto_key is null;
     select * into v_fill from fleet.auto_zones_fill(p_tenant, v_set);
     if v_fill.zones = 0 then
@@ -260,13 +275,17 @@ begin
     select * into v_carry from fleet.zone_routes_carry(v_prev, v_set);
 
     if v_prev is not null and not exists (
-           (select z.auto_key, z.name, z.lat, z.lon, z.radius_m, z.main from fleet.zones z where z.zone_set_id = v_set
+           (select z.auto_key, z.name, z.lat, z.lon, z.radius_m, z.main, z.kind
+            from fleet.zones z where z.zone_set_id = v_set
             except all
-            select z.auto_key, z.name, z.lat, z.lon, z.radius_m, z.main from fleet.zones z where z.zone_set_id = v_prev)
+            select z.auto_key, z.name, z.lat, z.lon, z.radius_m, z.main, z.kind
+            from fleet.zones z where z.zone_set_id = v_prev)
            union all
-           (select z.auto_key, z.name, z.lat, z.lon, z.radius_m, z.main from fleet.zones z where z.zone_set_id = v_prev
+           (select z.auto_key, z.name, z.lat, z.lon, z.radius_m, z.main, z.kind
+            from fleet.zones z where z.zone_set_id = v_prev
             except all
-            select z.auto_key, z.name, z.lat, z.lon, z.radius_m, z.main from fleet.zones z where z.zone_set_id = v_set)) then
+            select z.auto_key, z.name, z.lat, z.lon, z.radius_m, z.main, z.kind
+            from fleet.zones z where z.zone_set_id = v_set)) then
         delete from fleet.zone_sets s where s.id = v_set;
         select s.id, s.version into zone_set_id, version from fleet.zone_sets s where s.id = v_prev;
         published := false;

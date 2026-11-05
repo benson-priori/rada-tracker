@@ -1,7 +1,8 @@
 -- Engine version 2's excursions: engine_apply upserts them on the vehicle and its exit time, so a re-sent one replaces
 -- the stored one and a call without them still works, a malformed one is refused as excursions_invalid before the
--- table's checks would name a constraint, and a tenant reads only its own.
-select plan(25);
+-- table's checks would name a constraint, and a tenant reads only its own. Since 0062 each one also carries what kind
+-- of noise run it was and how many loops it made, with the engine version 2 meaning (a loop, once) as the default.
+select plan(31);
 
 select tap.mk_tenant('A') as a \gset
 select tap.mk_tenant('B') as b \gset
@@ -83,6 +84,26 @@ select tap.throws_hint(pg_temp.refused_x(jsonb_build_array(pg_temp.x('10 minutes
                        'RD400', 'excursions_invalid', 'a batch names an exit time once');
 select is((select count(*) from trips.excursions where vehicle_id = :'v1'), 2::bigint,
           'a refused batch writes nothing');
+
+select is((select trips_written from trips.engine_apply(:'v1', '{}', pg_temp.at('4 hours'), 1, 3, '[]', '[]',
+                   jsonb_build_array(pg_temp.x('30 minutes', '45 minutes', 1500) || '{"kind": "garage", "loops": 1}',
+                                     pg_temp.x('2 hours', null, 300, 'Bravo') || '{"kind": "loop", "loops": 4}'))),
+          0, 'engine version 3 sends the kind of noise run and the loop count');
+select is((select array_agg(row(kind, loops)::text order by exited_at) from trips.excursions where vehicle_id = :'v1'),
+          array[row('garage', 1)::text, row('loop', 4)::text], 'and both are stored on the vehicle''s own rows');
+select is((select trips_written from trips.engine_apply(:'v1', '{}', pg_temp.at('4 hours 15 minutes'), 1, 2, '[]',
+                   '[]', jsonb_build_array(pg_temp.x('30 minutes', '45 minutes', 1500)))),
+          0, 'version 2 sends neither');
+select is((select row(kind, loops)::text from trips.excursions
+           where vehicle_id = :'v1' and exited_at = pg_temp.at('30 minutes')),
+          row('loop', 1)::text, 'so an excursion without them is one loop, which is what version 2 recorded');
+
+select tap.throws_hint(pg_temp.refused_x(jsonb_build_array(pg_temp.x('10 minutes', '20 minutes', 100)
+                                                           || '{"kind": "shopping"}')),
+                       'RD400', 'excursions_invalid', 'a kind is one of the four');
+select tap.throws_hint(pg_temp.refused_x(jsonb_build_array(pg_temp.x('10 minutes', '20 minutes', 100)
+                                                           || '{"loops": 0}')),
+                       'RD400', 'excursions_invalid', 'a run made at least one loop');
 
 select throws_ok(format('update trips.excursions set returned_at = exited_at where vehicle_id = %L', :'v1'),
                  '23514', null, 'the table refuses a return at the exit');

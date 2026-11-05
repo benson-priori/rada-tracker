@@ -127,6 +127,7 @@ grant execute on function tenancy.ownership_transfers_list(uuid, uuid) to rada_a
 grant execute on function fleet.vehicle_create(uuid, uuid, text, text) to rada_api;
 grant execute on function fleet.vehicle_get(uuid, uuid, uuid) to rada_api;
 grant execute on function fleet.vehicles_list(uuid, uuid, jsonb) to rada_api;
+grant execute on function fleet.vehicles_count(uuid, uuid, jsonb) to rada_api;
 grant execute on function fleet.vehicle_update(uuid, uuid, uuid, text, integer, text[]) to rada_api;
 grant execute on function fleet.vehicle_set_status(uuid, uuid, uuid, text) to rada_api;
 grant execute on function fleet.vehicle_set_payment_target(uuid, uuid, uuid, text, text, text, text, timestamptz) to rada_api;
@@ -178,6 +179,13 @@ grant execute on function trips.trip_get(uuid, uuid, uuid) to rada_api;
 grant execute on function trips.trip_checkpoints_get(uuid, uuid, uuid) to rada_api;
 grant execute on function trips.live_for_tenant(uuid, uuid) to rada_api;
 grant execute on function trips.expected_for_route(uuid, uuid, text, timestamptz) to rada_api;
+grant execute on function trips.noise_visibility_get(uuid, uuid) to rada_api;
+grant execute on function trips.noise_visibility_set(uuid, uuid, jsonb) to rada_api;
+grant execute on function trips.noise_visibility_detail(uuid, uuid) to rada_api;
+grant execute on function trips.noise_visibility_platform_set(uuid, jsonb) to rada_api;
+grant execute on function trips.noise_visibility_fleet_set(uuid, uuid, jsonb) to rada_api;
+grant execute on function trips.noise_runs_for_day(uuid, uuid, uuid, date) to rada_api;
+grant execute on function trips.engine_version_set(uuid, uuid, integer) to rada_api;
 
 -- rada_api, payments: the webhook inbox, the owner's money screens and the manual corrections.
 grant execute on function payments.inbox_append(text, bytea, jsonb, text, text) to rada_api;
@@ -264,6 +272,7 @@ grant execute on function trips.rerun_positions(uuid, timestamptz, timestamptz, 
 grant execute on function trips.rerun_apply(uuid, date, integer, timestamptz, timestamptz, integer, jsonb, uuid[], interval, jsonb) to rada_worker;
 grant execute on function trips.rerun_attempt_failed(uuid, date) to rada_worker;
 grant execute on function trips.thresholds_active() to rada_worker;
+grant execute on function trips.engine_version_for(uuid) to rada_worker;
 grant execute on function trips.route_learning_trips(uuid, timestamptz, timestamptz, timestamptz, uuid, integer) to rada_worker;
 grant execute on function payments.job_process_inbox(integer, interval, interval) to rada_worker;
 grant execute on function payments.job_invariants(date) to rada_worker;

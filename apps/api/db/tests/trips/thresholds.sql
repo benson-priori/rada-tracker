@@ -1,6 +1,6 @@
 -- The state machine's thresholds: one row per version, the newest in force, only a staff super changes them, a
 -- change against an old version is refused, and no version is ever edited.
-select plan(24);
+select plan(25);
 
 select tap.mk_user('staff', 'super') as sup \gset
 select tap.mk_user('staff', 'ops') as ops \gset
@@ -18,8 +18,12 @@ select is(array(select a.attname::text from pg_attribute a
           array['version', 'zone_debounce_pings', 'stopped_below_kmh', 'first_checkpoint_window_s', 'confirm_travel_m',
                 'timeout_fallback_s', 'min_sats', 'max_hdop', 'jump_kmh', 'jump_min_m', 'max_gap_s', 'stop_min_s',
                 'checkpoint_radius_m', 'checkpoint_ratio_completed', 'duration_low_factor', 'duration_high_factor',
-                'km_range_fraction', 'timeout_factor', 'note', 'created_by', 'created_at'],
+                'km_range_fraction', 'timeout_factor', 'note', 'created_by', 'created_at',
+                'loop_max_m', 'loop_merge_s'],
           'the worker reads exactly the columns it was told');
+select is(row((trips.thresholds_active()).loop_max_m, (trips.thresholds_active()).loop_merge_s)::text,
+          row(1500::numeric, 900)::text,
+          'and engine version 3''s loop thresholds start at 1500 m and 900 s (0062)');
 
 select tap.throws_hint(format($$select * from trips.thresholds_set(%L, 1, '{"min_sats": 5}')$$, :'ops'),
                        'RD403', 'permission_denied', 'ops staff cannot set thresholds');
