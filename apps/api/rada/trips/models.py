@@ -151,6 +151,8 @@ class Thresholds:
     note: str | None
     created_by: UUID | None
     created_at: datetime
+    loop_max_m: Decimal
+    loop_merge_s: int
 
 
 THRESHOLD_NAMES = tuple(

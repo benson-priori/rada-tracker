@@ -276,6 +276,10 @@ def connections(monkeypatch) -> Connections:
             db_api_statement_timeout_ms=1,
             db_worker_dsn="worker",
             db_worker_statement_timeout_ms=1,
+            environment="test",
+            geocoder="none",
+            geocoder_rate_per_second=1.0,
+            geocoder_cache_ttl_seconds=60,
         ),
     )
     return conns

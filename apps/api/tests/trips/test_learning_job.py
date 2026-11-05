@@ -8,11 +8,13 @@ import pytest
 
 from rada.adapters.clock.fake import FakeClock
 from rada.core.errors import Conflict, DbUnavailable
+from rada.core.geo import distance_m
 from rada.fleet.models import EngineZones, LearningTenant, RoutesPublished
 from rada.trips import learning_job
 from rada.trips.learning_job import LearningRun, RouteLearningJob
 from rada.trips.machine import MachineConfig
 from rada.trips.models import LearningTrip
+from rada.trips.outings import NoiseConfig
 from rada.trips.positions import Position
 from rada.trips.route_learning import WINDOW, plan
 from tests.trips.tracks import ALPHA, BRAVO, T0, Track
@@ -25,6 +27,11 @@ ZONES = [
 ]
 LOGGER = "rada.trips.learning"
 BUDGET = timedelta(minutes=1)
+
+
+def along(c: dict) -> float:
+    """How far a published checkpoint lies from the Alpha Stage terminus, the origin of every learned run."""
+    return distance_m(ALPHA[0], ALPHA[1], c["lat"], c["lon"])
 
 
 def three_days() -> list[tuple[LearningTrip, list[Position]]]:
@@ -48,6 +55,8 @@ class Store:
         self.rows = {t: sorted((trip for trip, _ in r), key=lambda t: (t.started_at, t.id)) for t, r in runs.items()}
         self.by_vehicle = {trip.vehicle_id: p for r in runs.values() for trip, p in r}
         self.version = dict.fromkeys(tenants, 3)
+        self.engines = dict.fromkeys(tenants, 2)
+        """Which engine builds each tenant's trips, as `trips.engine_version_for` answers: 2 until one is switched."""
         self.routes: dict[UUID, list] = {t: [] for t in tenants}
         self.config = config or MachineConfig()
         self.gone: set[UUID] = set()
@@ -71,6 +80,9 @@ class Store:
     async def thresholds(self):
         self.thresholds_read += 1
         return self.config
+
+    async def engine_version(self, tenant):
+        return self.engines[tenant]
 
     async def trips(self, tenant, from_, to, after_started, after_id, limit):
         self.reads.append((tenant, from_, to))
@@ -287,3 +299,30 @@ async def test_the_job_stops_between_tenants_and_the_next_call_carries_on_from_t
     assert (got, rest) == (LearningRun(2, published=1, requeued=4), LearningRun(1, published=1, requeued=4))
     assert store.listings == [None, first]
     assert [p[0] for p in store.published] == [first, second]
+
+
+async def test_a_version_3_tenant_learns_clear_of_its_loops_while_a_version_2_tenant_in_the_same_page_does_not():
+    two, three = tenants(2)
+    store = Store([two, three])
+    store.engines[three] = 3
+
+    run = await job(store).run_once(asyncio.Event())
+
+    assert run.published == 2
+    learned = {t: routes for t, _, routes in store.published}
+    assert set(learned) == {two, three}
+    near = {t: min(along(c) for c in store.routes[t][0]["checkpoints"]) for t in (two, three)}
+    assert near[two] <= NoiseConfig().loop_max_m < near[three]
+
+
+async def test_a_tenant_switched_to_version_3_relearns_the_routes_it_published_under_version_2():
+    [tenant] = tenants(1)
+    store = Store([tenant])
+
+    await job(store).run_once(asyncio.Event())
+    under_v2 = store.routes[tenant]
+    store.engines[tenant] = 3
+    await job(store).run_once(asyncio.Event())
+
+    assert store.routes[tenant] != under_v2
+    assert all(along(c) > NoiseConfig().loop_max_m for c in store.routes[tenant][0]["checkpoints"])

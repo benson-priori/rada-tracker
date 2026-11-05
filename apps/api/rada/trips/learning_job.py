@@ -14,7 +14,9 @@ from uuid import UUID
 
 from rada.adapters.clock.port import Clock
 from rada.core.errors import RadaError, error_code
+from rada.trips import outings
 from rada.trips.machine import MachineConfig
+from rada.trips.outings import NoiseConfig
 from rada.trips.route_learning import WINDOW, Layout, LearningSide, gather, plan
 from rada.trips.runner import outage
 
@@ -53,14 +55,16 @@ class PublishResult(Protocol):
 
 class LearningStore(LearningSide, Protocol):
     """`FleetJobs.route_learning_tenants`, `FleetLookups.zone_set_for_engine`, `EngineStore.thresholds`,
-    `EngineStore.route_learning_trips`, the re-run's positions read and `FleetJobs.zone_routes_auto_publish`, joined
-    by the worker, since trips does not import fleet."""
+    `EngineStore.engine_version`, `EngineStore.route_learning_trips`, the re-run's positions read and
+    `FleetJobs.zone_routes_auto_publish`, joined by the worker, since trips does not import fleet."""
 
     async def tenants(self, after: UUID | None, limit: int) -> Sequence[Listed]: ...
 
     async def zones(self, tenant: UUID) -> PublishedZones | None: ...
 
     async def thresholds(self) -> MachineConfig: ...
+
+    async def engine_version(self, tenant: UUID) -> int: ...
 
     async def publish(self, tenant: UUID, version: int, routes: Sequence[Mapping[str, Any]]) -> PublishResult: ...
 
@@ -87,6 +91,11 @@ class RouteLearningJob:
     """Learns one page of tenants, by id and one at a time, checking `stop` between them. The job remembers the last
     tenant done, so the next call takes the page after it and a pass ends with a page it finishes short; a pass cut
     off by `stop` or an outage carries on from that tenant.
+
+    The input is the engine's arrived trips alone (`trips.route_learning_trips`), so a holding loop, a garage, car
+    wash or fuel visit and a positioning run, which the engine records as excursions and never as trips, cannot feed a
+    route. The thresholds' `loop_max_m` keeps the checkpoints beyond the reach of the origin's loops as well, so even
+    a loop that an older engine closed as a trip confirms nothing.
 
     A tenant learns from the newest published version as the engine reads it, so a version published since the
     listing is the one learned. A version published while it learns makes the publish `routes_stale`, and a set gone
@@ -148,8 +157,11 @@ class RouteLearningJob:
             _log(logging.INFO, "trips.routes_stale", **fields, error="zones_unpublished")
             return STALE, 0
         layout = Layout.from_engine(zones.version, zones.zones, zones.routes)
+        clearance = await self._clearance(tenant, config)
         found, tracks = await gather(self.store, tenant, layout, self.clock.now(), config, self.window)
-        learned = await asyncio.get_running_loop().run_in_executor(self._planner, plan, layout, found, tracks)
+        learned = await asyncio.get_running_loop().run_in_executor(
+            self._planner, plan, layout, found, tracks, clearance
+        )
         fields |= {"version": layout.version, "runs": len(found), "routes": len(learned.routes)}
         result = await self.store.publish(tenant, learned.version, learned.payload())
         if not result.published:
@@ -164,6 +176,15 @@ class RouteLearningJob:
             requeued=result.requeued,
         )
         return PUBLISHED, result.requeued
+
+    async def _clearance(self, tenant: UUID, config: MachineConfig) -> float:
+        """How far from a route's origin terminus this tenant's checkpoints must stay. A tenant on version 3 keeps
+        them beyond the reach of its holding loops, so no loop can confirm a run. One on version 2 records no loops
+        and clears nothing, so its published routes still fit and a deploy republishes none of them. Version 3's
+        radius is the engine's seed until the thresholds carry a column for it; nothing else of `config` differs."""
+        if await self.store.engine_version(tenant) < outings.OUTING_VERSION:
+            return config.loop_max_m
+        return NoiseConfig().loop_max_m
 
 
 def _failed(e: Exception, fields: dict[str, str]) -> str:

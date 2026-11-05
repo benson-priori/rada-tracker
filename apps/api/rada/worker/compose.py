@@ -37,7 +37,7 @@ from rada.payments.inbox import PaymentsInbox
 from rada.payments.intake import InboxSweeper, PaymentIntake
 from rada.payments.jobs import PaymentsJobs
 from rada.trips.engine_store import EngineStore
-from rada.trips.engines import tuned
+from rada.trips.engines import per_tenant, tuned
 from rada.trips.runner import (
     CALLS_OUTSIDE_BUDGET,
     OUTCOMES as ENGINE_OUTCOMES,
@@ -118,7 +118,8 @@ def compose(
         billing=BillingJobs(db),
         statements=statements,
         identity=IdentityJobs(db),
-        engines=tuned(engine_store.thresholds),
+        engines=per_tenant(engine_store.engine_version, engine_store.thresholds),
+        rerun_engine=tuned(engine_store.thresholds),
     )
     geocoder = geocoder or geocoders.select(s, clock=clock, store=svc.places)
     jobs = scheduled(s, svc, db, wm, clock)

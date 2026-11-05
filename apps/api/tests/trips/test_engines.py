@@ -6,7 +6,7 @@ import pytest
 from rada.trips import history, rerun
 from rada.trips.engine import EngineConfig
 from rada.trips.engine_store import EngineStore
-from rada.trips.engines import V1, V2, fixed, tuned
+from rada.trips.engines import V1, V2, fixed, per_tenant, tuned
 from rada.trips.machine import MachineConfig
 from rada.trips.runner import TripRunner
 from rada.trips.telemetry import PositionReader
@@ -59,13 +59,13 @@ class Counted:
         self.engines = iter(engines)
         self.asked = 0
 
-    async def __call__(self):
+    async def __call__(self, tenant=None):
         self.asked += 1
         return next(self.engines)
 
 
-async def test_the_runner_chooses_its_engine_once_per_pass_and_not_at_all_for_an_empty_one():
-    listed = [work(VEHICLE, TENANT_A, IMEI_1), work(uuid4(), TENANT_B, IMEI_2)]
+async def test_the_runner_chooses_an_engine_once_per_tenant_per_pass_and_not_at_all_for_an_empty_one():
+    listed = [work(VEHICLE, TENANT_A, IMEI_1), work(uuid4(), TENANT_A, IMEI_2)]
     fake = Fake(listed, {imei: rows_of(imei, a_run()) for imei in (IMEI_1, IMEI_2)})
     choice = Counted(V1(), V1())
     runner = TripRunner(EngineStore(fake.db), PositionReader(fake.db), fake.zones, budget=BUDGET, engines=choice)
@@ -74,6 +74,67 @@ async def test_the_runner_chooses_its_engine_once_per_pass_and_not_at_all_for_an
     idle = TripRunner(EngineStore(Fake([], {}).db), PositionReader(fake.db), fake.zones, budget=BUDGET, engines=choice)
     await idle.run_once(limit=10, concurrency=2, stop=asyncio.Event())
     assert choice.asked == 1
+
+
+async def test_two_tenants_of_one_pass_are_written_under_their_own_engines():
+    listed = [work(VEHICLE, TENANT_A, IMEI_1), work(uuid4(), TENANT_B, IMEI_2)]
+    fake = Fake(listed, {imei: rows_of(imei, a_run()) for imei in (IMEI_1, IMEI_2)})
+    switched = {TENANT_A: 3, TENANT_B: 2}
+
+    async def version(tenant):
+        return switched[tenant]
+
+    async def thresholds():
+        return MachineConfig()
+
+    engines = per_tenant(version, thresholds)
+    runner = TripRunner(EngineStore(fake.db), PositionReader(fake.db), fake.zones, budget=BUDGET, engines=engines)
+    await runner.run_once(limit=10, concurrency=1, stop=asyncio.Event())
+    assert sorted(args[4] for fn, args in fake.db.calls if fn == "trips.engine_apply") == [2, 3]
+
+
+async def test_the_thresholds_and_the_switch_are_one_wait_so_the_worker_can_still_start():
+    in_flight: list[str] = []
+    both = asyncio.Event()
+
+    async def arrive(read):
+        in_flight.append(read)
+        if len(in_flight) == 2:
+            both.set()
+        await both.wait()
+
+    async def version(tenant):
+        await arrive("switch")
+        return 2
+
+    async def thresholds():
+        await arrive("thresholds")
+        return MachineConfig()
+
+    async with asyncio.timeout(1):
+        await per_tenant(version, thresholds)(TENANT_A)
+
+
+async def test_a_tenant_nobody_switched_is_on_version_2_and_keeps_the_thresholds_in_force():
+    async def version(tenant):
+        return 2
+
+    async def thresholds():
+        return MachineConfig(min_sats=7)
+
+    chosen = await per_tenant(version, thresholds)(TENANT_A)
+    assert chosen.version == 2 and chosen.config.min_sats == 7
+
+
+async def test_a_switched_tenant_is_on_version_3_with_version_2s_thresholds_and_the_noise_seeds():
+    async def version(tenant):
+        return 3
+
+    async def thresholds():
+        return MachineConfig(min_sats=7)
+
+    chosen = await per_tenant(version, thresholds)(TENANT_A)
+    assert chosen.version == 3 and chosen.config.min_sats == 7 and chosen.config.loop_max_m == 1500
 
 
 async def test_tuned_runs_version_2_on_the_thresholds_read_for_each_pass():

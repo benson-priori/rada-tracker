@@ -44,6 +44,11 @@ class EngineStore:
         """The state machine's thresholds in force. Read once per pass, so a staff change applies from the next."""
         return MachineConfig.from_thresholds(await self.db.call_one("trips.thresholds_active"))
 
+    async def engine_version(self, tenant: UUID) -> int:
+        """Which engine builds this tenant's trips. A tenant nobody has switched is on version 2, so a deploy changes
+        no tenant's engine."""
+        return await self.db.call_value("trips.engine_version_for", tenant)
+
     async def refresh_expected_takings(self, days: int = 28, min_n: int = 5, limit: int = 10_000) -> Refreshed:
         """Republishes what each route usually takes and stamps at most `limit` trips with it, so call it again
         while `stamped` equals `limit`."""

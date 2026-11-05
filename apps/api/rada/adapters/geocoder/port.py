@@ -6,8 +6,14 @@ from rada.adapters.errors import AdapterError, HealthResult, Indeterminate, Perm
 from rada.adapters.http import ErrorFamily
 from rada.adapters.validation import lure, one_line
 
-PlaceKind = Literal["stage", "road", "suburb", "town", "poi", "area", "unknown"]
-PLACE_KINDS: frozenset[str] = frozenset({"stage", "road", "suburb", "town", "poi", "area", "unknown"})
+PlaceKind = Literal["stage", "road", "suburb", "town", "poi", "area", "fuel", "car_wash", "garage", "unknown"]
+PLACE_KINDS: frozenset[str] = frozenset(
+    {"stage", "road", "suburb", "town", "poi", "area", "fuel", "car_wash", "garage", "unknown"}
+)
+SERVICE_KINDS: frozenset[str] = frozenset({"fuel", "car_wash", "garage"})
+"""Where a vehicle goes to be served rather than to carry anyone: a run that ends in one is noise, not a trip."""
+LANDMARK_KINDS: frozenset[str] = frozenset({"stage", "poi"}) | SERVICE_KINDS
+"""Kinds whose name is the place itself ("Shell Westlands"), not the road or area around it."""
 
 
 class GeocoderError(AdapterError):

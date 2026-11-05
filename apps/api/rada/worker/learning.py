@@ -35,6 +35,9 @@ class LearningSources:
     async def thresholds(self) -> MachineConfig:
         return await self.engine.thresholds()
 
+    async def engine_version(self, tenant: UUID) -> int:
+        return await self.engine.engine_version(tenant)
+
     async def trips(
         self,
         tenant: UUID,

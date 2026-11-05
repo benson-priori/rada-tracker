@@ -50,12 +50,40 @@ def test_cassettes_are_labelled_with_provenance():
         (["neighborhood", "political"], "suburb"),
         (["locality", "political"], "town"),
         (["establishment", "point_of_interest"], "poi"),
+        (["gas_station", "point_of_interest", "establishment"], "fuel"),
+        (["car_wash", "point_of_interest", "establishment"], "car_wash"),
+        (["car_repair", "point_of_interest", "establishment"], "garage"),
         (["administrative_area_level_2", "political"], "area"),
         (["plus_code"], "unknown"),
     ],
 )
 def test_google_types_map_to_the_closed_vocabulary(types, expected):
     assert gg.classify(types) == expected
+
+
+def test_a_service_place_is_named_by_its_own_address_line_not_the_street_number_beside_it():
+    """Reverse geocoding lists a landmark's components street number first, so reading them in order would call a
+    petrol station "87". The filter Google accepts is address types only, so a station arrives as a
+    point_of_interest whose own `types` still say gas_station."""
+    result = {
+        "types": ["gas_station", "point_of_interest", "establishment"],
+        "address_components": [
+            {"long_name": "87", "short_name": "87", "types": ["street_number"]},
+            {"long_name": "Waiyaki Way", "short_name": "Waiyaki Way", "types": ["route"]},
+        ],
+        "formatted_address": "Shell Westlands, Waiyaki Way, Nairobi, Kenya",
+    }
+    kind = gg.classify(result["types"])
+
+    assert kind == "fuel"
+    assert gg.pick_name(result, kind) == "Shell Westlands"
+
+
+def test_the_result_type_filter_stays_within_the_geocoding_address_types():
+    """A value the Geocoding API does not know comes back INVALID_REQUEST, which this adapter treats as permanent,
+    so every reverse geocode would fail. The Places API types (gas_station and the rest) are read from a result's
+    own `types` instead, never sent as a filter."""
+    assert not {"gas_station", "car_wash", "car_repair"} & set(gg.RESULT_TYPES.split("|"))
 
 
 async def test_the_key_travels_only_in_the_query_to_the_allowlisted_host_and_results_are_normalised():

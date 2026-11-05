@@ -18,6 +18,13 @@ STAGE_TYPES = frozenset({"bus_stop", "bus_station", "platform", "stop_position",
 TOWN_TYPES = frozenset({"city", "town", "village", "hamlet", "municipality"})
 SUBURB_TYPES = frozenset({"suburb", "neighbourhood", "quarter", "residential", "city_block", "borough", "locality"})
 POI_CATEGORIES = frozenset({"amenity", "shop", "building", "office", "tourism", "leisure", "healthcare", "education"})
+SERVICE_TYPES: dict[tuple[str, str], PlaceKind] = {
+    ("amenity", "fuel"): "fuel",
+    ("amenity", "car_wash"): "car_wash",
+    ("shop", "car_repair"): "garage",
+}
+"""The OSM tags for the places a matatu visits to be served. Matched before the general POI categories, which
+would otherwise flatten all three into `poi` and lose the one thing the engine needs to call a run noise."""
 ADDRESS_NAME_KEYS = (
     "road",
     "pedestrian",
@@ -34,6 +41,9 @@ ADDRESS_NAME_KEYS = (
 
 def classify(category: str, kind: str) -> PlaceKind:
     category, kind = category.lower(), kind.lower()
+    service = SERVICE_TYPES.get((category, kind))
+    if service is not None:
+        return service
     if category == "public_transport" or kind in STAGE_TYPES:
         return "stage"
     if category == "highway":

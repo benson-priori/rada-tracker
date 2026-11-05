@@ -16,11 +16,11 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, fields
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, ClassVar
 
 from rada.core.geo import distance_m
 from rada.trips.engine import Batch
-from rada.trips.events import CloseReason, StateReset
+from rada.trips.events import CloseReason, NoiseKind, StateReset
 from rada.trips.positions import Position
 from rada.trips.routes import Progress, Route
 from rada.trips.trip import Closed, OpenTrip, iso, parse_time
@@ -31,6 +31,10 @@ STATE_SCHEMA = 2
 JUMP_STREAK_RESET = 3
 MAX_CLOSES = 100
 """The most closes and excursions one batch holds: `trips.engine_apply` takes at most 100 of each."""
+LOOP_MAX_M = 1500.0
+"""The seed loop radius: a run back to its origin that never went farther than this from it is a holding loop."""
+LOOP_MERGE_S = 900.0
+"""The seed merge window: the next loop from the same zone within this of the return is the same holding loop."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,6 +52,12 @@ class MachineConfig:
     stop_min_s: float = 20
     checkpoint_radius_m: float = 100
     checkpoint_ratio_completed: float = 0.8
+
+    loop_max_m: ClassVar[float] = 0.0
+    """The loop radius every reader can count on, so route learning can read it off any config. Version 2 decides
+    nothing by it and keeps it at zero: a version 2 tenant's checkpoints are the same after this release as before it.
+    Version 3 makes it a setting of its own (`outings.NoiseConfig`, seeded `LOOP_MAX_M`), which shadows this zero, so
+    the clearance applies to a tenant only once that tenant is on version 3."""
 
     @classmethod
     def from_thresholds(cls, row: Mapping[str, Any]) -> "MachineConfig":
@@ -134,6 +144,11 @@ class ZoneTracker:
         at = first.time if before is None else before.time + (first.time - before.time) / 2
         return Change(zone, at, first.can_odometer_m, first.lat, first.lon)
 
+    def settle(self, zone: Zone) -> None:
+        """Takes `zone` as settled without waiting for agreeing pings: a caller that has decided the vehicle is
+        there by another measure than the discs, such as how long it has stood still."""
+        self.zone, self.pending = zone, None
+
     def forget_last(self) -> None:
         """After a gap the last ping is too old to time a change by."""
         self.prev = None
@@ -158,6 +173,10 @@ class ZoneTracker:
 
 
 class TripMachine:
+    schema: ClassVar[int] = STATE_SCHEMA
+    """The state shape this machine writes and reads. A version that holds more than version 2 gives itself its own
+    number, so switching a tenant's engine starts the machine fresh instead of reading a state it misreads."""
+
     def __init__(self, config: MachineConfig, cursor: tuple[datetime, int] | None = None) -> None:
         self.config = config
         self.cursor = cursor if cursor and cursor[0] is not None else None
@@ -189,7 +208,7 @@ class TripMachine:
             self.trip.advance(p.time, p.lat, p.lon, p.speed, segment)
             self._pass_checkpoints(p, zones)
         here = zones.locate(p.lat, p.lon)
-        terminus = here if here and zones.is_terminus(here.name) else None
+        terminus = self._settled(here, zones)
         if self.state is State.AT_TERMINUS and not moving:
             terminus = self.zone
         change = self.tracker.see(p, terminus)
@@ -230,7 +249,7 @@ class TripMachine:
 
     def to_state(self) -> dict[str, Any]:
         return {
-            "schema": STATE_SCHEMA,
+            "schema": self.schema,
             "state": self.state.value,
             "zone": _zone_state(self.zone),
             "trip": None if self.trip is None else self.trip.to_state(),
@@ -251,7 +270,7 @@ class TripMachine:
         machine = cls(config, cursor)
         if not state:
             return machine
-        if state.get("schema") != STATE_SCHEMA:
+        if state.get("schema") != cls.schema:
             machine.reset = StateReset.UNKNOWN_SCHEMA
             return machine
         try:
@@ -282,6 +301,19 @@ class TripMachine:
     def _trip(self) -> OpenTrip:
         assert self.trip is not None
         return self.trip
+
+    def _settled(self, here: Zone | None, zones: ZoneSet) -> Zone | None:
+        """The zone the tracker follows. Version 2 follows termini alone, so a zone of another kind is open road to
+        it; a version that acts on service places follows those too."""
+        return here if here and zones.is_terminus(here.name) else None
+
+    def _excursion_kind(self, zone: Zone | None) -> str:
+        """What a run that ended at `zone` was. Version 2 knows one kind of noise."""
+        return NoiseKind.LOOP.value
+
+    def _confirm_travel_m(self) -> float:
+        """How far a departure must travel to be a trip where no route is learned from its origin."""
+        return self.config.confirm_travel_m
 
     def _moving(self, p: Position) -> bool:
         """CAN speed first, then the tracker's movement input, then GPS speed."""
@@ -331,7 +363,7 @@ class TripMachine:
         exit_, c = self.exit, self.config
         assert exit_ is not None
         if change and change.zone:
-            self._excursion(change.time)
+            self._excursion(change.time, self._excursion_kind(change.zone))
             self._arrive_at(change.zone)
             return
         if (p.time - exit_.time).total_seconds() > c.first_checkpoint_window_s:
@@ -341,7 +373,7 @@ class TripMachine:
         if routes := zones.routes_from(self._trip.start_zone):
             confirmed = self.progress.reached_first(routes)
         else:
-            self._trip.confirm_if_travelled(c.confirm_travel_m)
+            self._trip.confirm_if_travelled(self._confirm_travel_m())
             confirmed = self._trip.confirmed
         if confirmed:
             self.state = State.EN_ROUTE
@@ -360,18 +392,25 @@ class TripMachine:
             reason = CloseReason.ARRIVED
         self._close(reason, change.time, zone, change.odometer_m, judged_by=ending)
 
-    def _excursion(self, returned_at: datetime | None) -> None:
+    def _excursion(self, returned_at: datetime | None, kind: str | None = None) -> None:
         exit_, t = self.exit, self._trip
         assert exit_ is not None
-        self.excursions.append(
+        kind = kind or self._excursion_kind(None)
+        self._record_excursion(
             {
                 "zone": t.start_zone,
                 "exited_at": iso(exit_.time),
                 "returned_at": None if returned_at is None else iso(returned_at),
                 "distance_m": round(t.distance_m),
+                "kind": kind,
+                "loops": 1,
             }
         )
         self._drop_trip()
+
+    def _record_excursion(self, record: dict[str, Any]) -> None:
+        """The noise run this batch reports. A version that merges repeated loops holds one back instead."""
+        self.excursions.append(record)
 
     def _close(
         self,
@@ -454,11 +493,15 @@ def cut(
 
 
 def _zone_state(z: Zone | None) -> dict[str, Any] | None:
-    return None if z is None else {"name": z.name, "lat": z.lat, "lon": z.lon, "radius_m": z.radius_m, "main": z.main}
+    if z is None:
+        return None
+    return {"name": z.name, "lat": z.lat, "lon": z.lon, "radius_m": z.radius_m, "main": z.main, "kind": z.kind}
 
 
 def _zone(s: dict[str, Any] | None) -> Zone | None:
-    return None if s is None else Zone(s["name"], s["lat"], s["lon"], s["radius_m"], s["main"])
+    if s is None:
+        return None
+    return Zone(s["name"], s["lat"], s["lon"], s["radius_m"], s["main"], str(s.get("kind") or ""))
 
 
 def _position_state(p: Position | None) -> dict[str, Any] | None:

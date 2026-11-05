@@ -2,9 +2,20 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
-from rada.adapters.geocoder.port import cell_for
+from rada.adapters.geocoder.fake import FakeGeocoder
+from rada.adapters.geocoder.port import Place as GeoPlace, cache_key, cell_for
 from rada.trips import autozones
-from rada.trips.autozones import NAME_MAX, RADIUS_M, Evidence, Known, PgAutoZones, Source, gather, plan
+from rada.trips.autozones import (
+    NAME_MAX,
+    RADIUS_M,
+    Evidence,
+    Known,
+    PgAutoZones,
+    Source,
+    gather,
+    plan,
+    resolve,
+)
 from rada.trips.dwell import Place, dwell_places
 from rada.trips.positions import Position
 from rada.trips.route_match import Fit
@@ -25,9 +36,21 @@ CAT = Catalogue.parse(
 R1, R2 = CAT.routes
 
 
-def day(east_m: float, still_s: float = 3600, north_m: float = 0) -> Place:
+def day(east_m: float, still_s: float = 3600, north_m: float = 0, days: int = 1, operating: int = 0) -> Place:
     lat, lon = offset(BASE, east_m=east_m, north_m=north_m)
-    return Place(lat, lon, still_s, 0, 1)
+    return Place(lat, lon, still_s, 0, days, operating)
+
+
+def service(east_m: float, visits: int = 4, operating: int = 40, hours: float = 3.0) -> Place:
+    """A place stood at for hours a visit on few of the vehicle's days: what a garage looks like from outside."""
+    return day(east_m, still_s=hours * 3600 * visits, days=visits, operating=operating)
+
+
+def geocoded(places: dict[Place, GeoPlace]) -> FakeGeocoder:
+    g = FakeGeocoder()
+    for place, found in places.items():
+        g.known[cache_key(place.lat, place.lon)] = found
+    return g
 
 
 def night(east_m: float, still_s: float = 3600, north_m: float = 0) -> Place:
@@ -140,16 +163,119 @@ def test_stage_names_are_deduped_case_insensitively_and_cut_to_60_with_the_suffi
     assert [z.key for z in p.zones] == ["stop:test:K1", "stop:test:K2", "stop:test:L1", "stop:test:L2"]
 
 
-def test_a_place_with_no_stage_within_150_m_is_named_by_kind_and_keyed_by_its_cell():
+def test_a_place_with_no_stage_within_150_m_is_keyed_by_its_cell_and_never_named_place_n():
     day_place, night_place, near_stage = day(40000, 900), night(50000, 600), day(140, 300)
 
     p = plan([evidence(day_place, night_place, near_stage)], CAT, [], NOW)
 
     keyed = {z.key: z for z in p.zones}
-    assert keyed[cell_key(day_place)].name == "Place 1"
-    assert keyed[cell_key(night_place)].name == "Night parking 1"
     assert keyed["stop:test:A"].name == "Stage A"
+    assert keyed[cell_key(day_place)].name == f"{day_place.lat:.4f}, {day_place.lon:.4f}"
+    for z in p.zones:
+        assert z.name and not z.name.startswith(("Place ", "Night parking "))
     assert len({z.name for z in p.zones}) == 3
+
+
+def test_an_unnamed_place_falls_back_to_the_named_one_beside_it_then_to_its_coordinates():
+    beside_stage, far_away = day(1000, 900), day(40000, 800)
+
+    p = plan([evidence(beside_stage, far_away, day(140, 300))], CAT, [], NOW)
+    keyed = {z.key: z for z in p.zones}
+
+    assert keyed[cell_key(beside_stage)].name == "Near Stage A"
+    assert keyed[cell_key(far_away)].name == f"{far_away.lat:.4f}, {far_away.lon:.4f}"
+
+
+def test_the_kind_of_every_zone_comes_from_the_fleet_s_own_standing_before_a_provider_is_asked():
+    places = (day(0), day(3000), day(9000), night(50000))
+    p = plan([evidence(*places, fits=(Fit(R1, 4, 4),))], CAT, [], NOW)
+    kinds = {z.key: z.kind for z in p.zones}
+
+    assert kinds["stop:test:A"] == "terminus" and kinds["stop:test:D"] == "terminus"
+    assert kinds["stop:test:B"] == "stage", "a stage on the way is not a place a trip turns round at"
+    assert kinds[cell_key(night(50000))] == "night"
+    assert sum(z.main for z in p.zones) == 2
+
+
+async def test_the_geocoder_names_a_place_the_catalogue_does_not_know():
+    unknown = day(40000, 900)
+    g = geocoded({unknown: GeoPlace("Globe Roundabout", "poi", "fake")})
+
+    p = await resolve(plan([evidence(unknown, day(140, 300))], CAT, [], NOW), g)
+
+    assert {z.key: z.name for z in p.zones}[cell_key(unknown)] == "Globe Roundabout"
+
+
+async def test_a_petrol_station_car_wash_or_garage_is_a_zone_of_that_kind_and_never_a_terminus():
+    fuel, wash, garage = day(10000, 900), day(20000, 800), day(30000, 700)
+    g = geocoded(
+        {
+            fuel: GeoPlace("Shell Westlands", "fuel", "fake"),
+            wash: GeoPlace("Sparkle Car Wash", "car_wash", "fake"),
+            garage: GeoPlace("Toyota Kenya Service", "garage", "fake"),
+        }
+    )
+
+    p = await resolve(plan([evidence(fuel, wash, garage)], None, [], NOW), g)
+    by_key = {z.key: z for z in p.zones}
+
+    assert by_key[cell_key(fuel)].kind == "fuel" and by_key[cell_key(fuel)].name == "Shell Westlands"
+    assert by_key[cell_key(wash)].kind == "car_wash"
+    assert by_key[cell_key(garage)].kind == "garage"
+    assert not any(z.main for z in p.zones) and all(z.noise for z in p.zones)
+
+
+async def test_long_seldom_daytime_stands_with_no_landmark_are_a_garage():
+    workshop, stage_all_day = service(10000), day(20000, 3600 * 8, days=38, operating=40)
+    g = geocoded({workshop: GeoPlace("Enterprise Road", "road", "fake")})
+
+    p = await resolve(plan([evidence(workshop, stage_all_day)], None, [], NOW), g)
+    by_key = {z.key: z for z in p.zones}
+
+    assert by_key[cell_key(workshop)].kind == "garage" and by_key[cell_key(workshop)].name == "Enterprise Road"
+    assert by_key[cell_key(stage_all_day)].kind == "terminus"
+
+
+async def test_a_night_spot_and_a_catalogue_stop_keep_their_kind_whatever_the_provider_says():
+    spot = night(40000, 900)
+    g = geocoded({spot: GeoPlace("Shell Westlands", "fuel", "fake")})
+
+    p = await resolve(plan([evidence(spot, service(140))], CAT, [], NOW), g)
+    by_key = {z.key: z for z in p.zones}
+
+    assert by_key[cell_key(spot)].kind == "night" and by_key[cell_key(spot)].name == "Shell Westlands"
+    assert by_key["stop:test:A"].kind == "terminus" and by_key["stop:test:A"].name == "Stage A"
+    assert g.calls == [(spot.lat, spot.lon)]
+
+
+async def test_a_provider_that_fails_costs_one_lookup_and_the_plan_still_names_every_zone():
+    g = geocoded({})
+    g.fail_next("temporary", times=5)
+    drafted = plan([evidence(day(10000, 900), day(20000, 800))], None, [], NOW)
+
+    p = await resolve(drafted, g)
+
+    assert len(g.calls) == 0
+    assert [z.kind for z in p.zones] == [z.kind for z in drafted.zones]
+    assert all(z.name for z in p.zones)
+
+
+async def test_no_provider_leaves_the_plan_exactly_as_the_fleet_s_evidence_made_it():
+    drafted = plan([evidence(day(10000, 900), day(140, 300))], CAT, [], NOW)
+
+    assert await resolve(drafted, None) == drafted
+
+
+async def test_the_published_payload_carries_the_kind_beside_main():
+    fuel = day(10000, 900)
+    p = await resolve(
+        plan([evidence(fuel, day(140, 300))], CAT, [], NOW), geocoded({fuel: GeoPlace("Shell", "fuel", "fake")})
+    )
+    zones, _, _ = p.payload()
+
+    by_key = {z["key"]: z for z in zones}
+    assert by_key[cell_key(fuel)]["kind"] == "fuel" and by_key[cell_key(fuel)]["main"] is False
+    assert by_key["stop:test:A"]["kind"] == "terminus" and by_key["stop:test:A"]["main"] is True
 
 
 def test_the_payload_lists_every_vehicle_s_night_spots_and_zones_at_150_m():

@@ -21,7 +21,7 @@ from uuid import UUID
 from rada.core.db import Db
 from rada.core.errors import RadaError, error_code
 from rada.core.records import from_row
-from rada.trips.engines import V1, EngineChoice, TripEngine, fixed
+from rada.trips.engines import V1, OneEngine, TripEngine, one
 from rada.trips.history import HistoryPlan, replay
 from rada.trips.positions import Position
 from rada.trips.runner import outage
@@ -250,7 +250,8 @@ class RerunJob:
     timed out, not failed, so ops can alert on it: were it left to the caller's timeout, the cancel would skip the
     set-aside and the day would head the list on every call. An outage raises, as the trip runner's does, so the loop
     backs off. A page in which no day was rebuilt is not `more`, so days that cannot be rebuilt cannot keep the loop
-    hot. The engine is chosen once per page with work, as the trip runner's is."""
+    hot. The engine is chosen once per page with work. The work list names no tenant, so a re-run is version 2
+    for everyone: it must learn the tenant before the first tenant moves to version 3."""
 
     def __init__(
         self,
@@ -259,10 +260,10 @@ class RerunJob:
         limit: int,
         settle: timedelta,
         budget: timedelta,
-        engines: EngineChoice | None = None,
+        engines: OneEngine | None = None,
     ):
         self.store, self.limit, self.settle, self.budget = store, limit, settle, budget
-        self.engines = engines or fixed(V1())
+        self.engines = engines or one(V1())
 
     @property
     def longest(self) -> float:

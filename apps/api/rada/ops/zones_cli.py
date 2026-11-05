@@ -10,6 +10,9 @@ from pathlib import Path
 from typing import TextIO
 from uuid import UUID
 
+from rada.adapters import geocoder as geocoders
+from rada.adapters.geocoder import PgPlaceStore
+from rada.adapters.geocoder.port import Geocoder
 from rada.core.db import Db
 from rada.core.settings import Settings
 from rada.ops.staff_cli import run
@@ -82,8 +85,7 @@ def render_plan(
         )
     out.write(f"{'kind':8} {'lat':>9} {'lon':>9} {'still h':>7} {'vehicles':>8} name\n")
     for z in plan.zones:
-        kind = "terminus" if z.main else "zone"
-        out.write(f"{kind:8} {z.lat:9.5f} {z.lon:9.5f} {z.still_s / 3600:7.1f} {z.vehicles:8} {z.name}\n")
+        out.write(f"{z.kind:8} {z.lat:9.5f} {z.lon:9.5f} {z.still_s / 3600:7.1f} {z.vehicles:8} {z.name}\n")
     termini = sum(z.main for z in plan.zones)
     spots = sum(len(s) for s in plan.night.values())
     parked = sum(1 for s in plan.night.values() if s)
@@ -120,7 +122,14 @@ def _n(n: int, word: str) -> str:
     return f"{n} {word}{'' if n == 1 else 's'}"
 
 
-async def auto(args: argparse.Namespace, side: az.AutoZoneSide, out: TextIO, err: TextIO, now: datetime) -> int:
+async def auto(
+    args: argparse.Namespace,
+    side: az.AutoZoneSide,
+    out: TextIO,
+    err: TextIO,
+    now: datetime,
+    geocoder: Geocoder | None = None,
+) -> int:
     catalogue = await side.catalogue()
     evidence = await az.gather(
         side, args.tenant, catalogue, now, progress=lambda v, n: err.write(f"read {_n(n, 'position')} of vehicle {v}\n")
@@ -128,7 +137,7 @@ async def auto(args: argparse.Namespace, side: az.AutoZoneSide, out: TextIO, err
     if not evidence:
         out.write(f"tenant {args.tenant} has no active vehicle with a tracker linked; nothing to build\n")
         return 1
-    plan = az.plan(evidence, catalogue, await side.known(args.tenant), now)
+    plan = await az.resolve(az.plan(evidence, catalogue, await side.known(args.tenant), now), geocoder)
     render_plan(args.tenant, catalogue, evidence, plan, out)
     if not args.yes:
         out.write("preview only, nothing was written: --yes publishes these as the system\n")
@@ -157,7 +166,14 @@ def cmd_load(args: argparse.Namespace) -> int:
 
 def cmd_auto(args: argparse.Namespace) -> int:
     async def connected(a: argparse.Namespace, db: Db, s: Settings) -> int:
-        return await auto(a, az.PgAutoZones(db), sys.stdout, sys.stderr, datetime.now(UTC))
+        return await auto(
+            a,
+            az.PgAutoZones(db),
+            sys.stdout,
+            sys.stderr,
+            datetime.now(UTC),
+            geocoders.select(s, store=PgPlaceStore(db)),
+        )
 
     return run(connected, REFUSALS, worker=True)(args)
 

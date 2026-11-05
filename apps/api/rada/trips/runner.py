@@ -23,9 +23,10 @@ OUTCOMES = (APPLIED, RESET, EMPTY, BEHIND, FAILED)
 PROGRESS = frozenset({APPLIED, RESET})
 OVER_BUDGET = "vehicle_budget_exceeded"
 CALLS_OUTSIDE_BUDGET = 4
-"""Database calls a vehicle of a call's first wave waits on outside its budget: the work list, the engine and its
-tenant's zones before it, and its set-aside after. The call's step timeout must outlast them and the budget, or a
-vehicle that always runs over is cancelled before it is set aside."""
+"""Waits on the database a vehicle of a call's first wave sits through outside its budget: the work list, its tenant's
+zones, its thresholds and engine switch, which are read together (`engines.per_tenant`), and its set-aside. The
+call's step timeout must outlast them and the budget, or a vehicle that always runs over is cancelled before it is
+set aside."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,10 +46,11 @@ class TripRunner:
     starve the rest. A vehicle whose batch runs past its `budget` fails the same way (`vehicle_budget_exceeded`):
     were it left to the call's step timeout, the cancel would skip the set-aside and the vehicle would head the work
     list on every call. An outage is nobody's vehicle: it cancels the call's other batches and raises, as a failure to
-    read the work list or to choose the engine does, so the loop backs off. A batch another worker already wrote is
-    refused as `cursor_backwards` and counted as `cursor_behind`. A page in which no vehicle advanced is not `more`, so
-    failing vehicles cannot keep the loop hot. Zones are read once per tenant per call, and the engine once per call
-    with work, so every batch in a call runs under the same engine and settings."""
+    read the work list does, so the loop backs off. A batch another worker already wrote is refused as
+    `cursor_backwards` and counted as `cursor_behind`. A page in which no vehicle advanced is not `more`, so failing
+    vehicles cannot keep the loop hot. Zones and the engine are read once per tenant per call, so every batch of a
+    tenant in a call runs under the same engine and settings, and two tenants of one call can be on different
+    engines."""
 
     def __init__(
         self,
@@ -71,9 +73,8 @@ class TripRunner:
         work = await self.store.work_list(limit)
         if not work:
             return EngineRun(0)
-        engine = await self.engines()
         bulkhead = asyncio.Semaphore(concurrency)
-        zones: dict[UUID, asyncio.Task[ZoneSet]] = {}
+        tenants: dict[UUID, asyncio.Task[tuple[ZoneSet, TripEngine]]] = {}
         outcomes: Counter[str] = Counter()
 
         async def serve(w: EngineWork) -> None:
@@ -81,9 +82,9 @@ class TripRunner:
                 if stop.is_set():
                     return
                 try:
-                    if w.tenant_id not in zones:
-                        zones[w.tenant_id] = asyncio.ensure_future(self.zones(w.tenant_id))
-                    outcome = await self._within_budget(w, await zones[w.tenant_id], engine)
+                    if w.tenant_id not in tenants:
+                        tenants[w.tenant_id] = asyncio.ensure_future(self._for_tenant(w.tenant_id))
+                    outcome = await self._within_budget(w, *await tenants[w.tenant_id])
                 except Exception as e:
                     if outage(e):
                         raise
@@ -104,11 +105,14 @@ class TripRunner:
         except ExceptionGroup as group:
             raise group.exceptions[0] from None
         finally:
-            for lookup in zones.values():
+            for lookup in tenants.values():
                 lookup.cancel()
         looked = sum(outcomes.values())
         advanced = sum(outcomes[o] for o in PROGRESS)
         return EngineRun(looked, dict(outcomes), more=len(work) >= limit and looked == len(work) and advanced > 0)
+
+    async def _for_tenant(self, tenant: UUID) -> tuple[ZoneSet, TripEngine]:
+        return await self.zones(tenant), await self.engines(tenant)
 
     async def _within_budget(self, w: EngineWork, zones: ZoneSet, engine: TripEngine) -> str:
         try:

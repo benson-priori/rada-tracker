@@ -14,6 +14,16 @@ class CloseReason(StrEnum):
     TIMEOUT = "timeout"
 
 
+class NoiseKind(StrEnum):
+    """What an excursion was, so the owner's day can show it apart from trips. A noise run is never a trip, never
+    paid or judged, and never feeds route learning, whatever its kind."""
+
+    LOOP = "loop"
+    GARAGE = "garage"
+    CAR_WASH = "car_wash"
+    FUEL = "fuel"
+
+
 class StateReset(StrEnum):
     UNKNOWN_SCHEMA = "unknown_schema"
     STATE_INVALID = "state_invalid"

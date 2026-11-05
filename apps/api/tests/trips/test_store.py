@@ -24,6 +24,7 @@ from rada.trips.models import (
     Trip,
     TripCheckpoint,
 )
+from rada.trips.noise import KindLayers, KindShown, NoiseRun, NoiseStore
 from rada.trips.rerun import STAGE, Applied as RerunApplied, PgRerun, Plan, Window
 from rada.trips.store import TripsStore
 from tests.contract import RecordingDb, assert_matches_returns, assert_matches_type, grants, returns_columns, signatures
@@ -53,10 +54,19 @@ async def test_every_api_call_is_on_the_contract_and_every_api_procedure_is_wrap
     await s.thresholds_list(ACTOR, 3, 20)
     await s.thresholds_set(ACTOR, 1, {"confirm_travel_m": 1500, "max_hdop": None}, "longer runs")
     await s.rerun_back_fill(ACTOR, 28)
+    await s.engine_version_set(ACTOR, TENANT, 3)
     h = PgHistory(db, ACTOR)
     await h.plan(VEHICLE)
     await h.positions(VEHICLE, AT, 5000)
     await h.apply(VEHICLE, [], 2)
+    n = NoiseStore(db)
+    await n.visible_kinds(ACTOR, TENANT)
+    await n.layers(ACTOR)
+    await n.layers(ACTOR, TENANT)
+    await n.set_platform(ACTOR, "fuel", True)
+    await n.set_for_fleet(ACTOR, TENANT, "fuel", None)
+    await n.set_by_owner(ACTOR, TENANT, "fuel", False)
+    await n.runs_for_day(ACTOR, TENANT, VEHICLE, AT.date())
     assert {fn for fn, _ in db.calls} == granted("rada_api")
 
 
@@ -72,6 +82,7 @@ async def test_every_worker_call_is_on_the_contract_and_every_worker_procedure_i
     await s.refresh_expected_takings()
     await s.close_stale_trips(timedelta(hours=2))
     await s.thresholds()
+    await s.engine_version(TENANT)
     await s.route_learning_trips(TENANT, AT - timedelta(days=28), AT)
     await s.route_learning_trips(TENANT, AT - timedelta(days=28), AT, AT - timedelta(days=3), TRIP, 100)
     r = PgRerun(db)
@@ -95,12 +106,23 @@ def test_models_match_the_composite_types():
     assert_matches_returns(Thresholds, "trips.thresholds_list")
     assert_matches_returns(ThresholdsSet, "trips.thresholds_set")
     assert_matches_returns(LearningTrip, "trips.route_learning_trips")
+    assert_matches_returns(KindShown, "trips.noise_visibility_get")
+    assert_matches_returns(KindLayers, "trips.noise_visibility_detail")
+    assert_matches_returns(NoiseRun, "trips.noise_runs_for_day")
 
 
 def test_every_machine_setting_is_a_column_of_the_thresholds_the_worker_reads():
     (sig,) = signatures()["trips.thresholds_active"]
     columns = {name for name, _ in returns_columns(sig) or []}
     assert {f.name for f in fields(MachineConfig)} <= columns
+
+
+async def test_a_visibility_change_is_one_kind_as_compact_json_and_null_clears_a_layer():
+    db = RecordingDb("rada_api")
+    await NoiseStore(db).set_by_owner(ACTOR, TENANT, "car_wash", True)
+    assert db.args_of("trips.noise_visibility_set") == (ACTOR, TENANT, '{"car_wash":true}')
+    await NoiseStore(db).set_for_fleet(ACTOR, TENANT, "loop", None)
+    assert db.args_of("trips.noise_visibility_fleet_set") == (ACTOR, TENANT, '{"loop":null}')
 
 
 async def test_a_thresholds_change_is_sent_as_json_numbers_and_a_non_finite_one_never_leaves():

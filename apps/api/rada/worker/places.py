@@ -1,5 +1,9 @@
 """Learned places: each trip that closed by turning back or by a long stop is counted at its end point's grid cell,
-named by the geocoder when it can be (ADR-0034 section 4)."""
+named by the one rule in `rada.trips.naming` (ADR-0034 section 4).
+
+Here that rule has only the geocoder to go on: there is no catalogue stop for a turn-back point and no neighbouring
+zone to be near. A place it cannot name is counted unnamed and the screens show its coordinates, so this path never
+invents "Place 1" either."""
 
 import asyncio
 import logging
@@ -15,6 +19,7 @@ from rada.core.outbox import Event, Handler
 from rada.fleet.jobs import FleetJobs
 from rada.fleet.models import LearnedPlaceKind
 from rada.trips.events import TRIP_CLOSED, CloseReason
+from rada.trips.naming import name_for
 
 log = logging.getLogger("rada.worker.places")
 
@@ -97,7 +102,7 @@ class PlaceLearner:
             )
             return None
         self._quiet_until = None
-        return place.name or None
+        return name_for(place=place) or None
 
 
 def instant(value: Any) -> datetime:

@@ -13,6 +13,8 @@ MAX_GAP_S = 300
 MIN_SPACING_M = 1500
 NIGHT_FROM, NIGHT_UNTIL = 20, 5
 """Night is 20:00 to 05:00 Nairobi time, when a vehicle that stands still is parked rather than at a stage."""
+SELDOM_SHARE = 0.34
+"""A place visited on no more than a third of a vehicle's days is one it goes to now and then, not one it works."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,10 +24,26 @@ class Place:
     still_s: float
     night_s: float
     days: int
+    operating_days: int = 0
+    """Every day the vehicle stood still anywhere, so `days` can be read as often or seldom rather than as a count.
+    A terminus is visited on nearly all of them; a garage on a few."""
 
     @property
     def mostly_nights(self) -> bool:
         return self.night_s * 2 > self.still_s
+
+    @property
+    def day_s(self) -> float:
+        return max(self.still_s - self.night_s, 0.0)
+
+    @property
+    def day_s_per_visit(self) -> float:
+        return self.day_s / self.days if self.days else 0.0
+
+    @property
+    def seldom(self) -> bool:
+        """Visited on few of the vehicle's days: a service visit comes round now and then, a stage every day."""
+        return self.operating_days > 0 and self.days <= SELDOM_SHARE * self.operating_days
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,7 +98,8 @@ class StillLog:
                     night[i] += a.s if local.hour >= NIGHT_FROM or local.hour < NIGHT_UNTIL else 0
                     days[i].add(local.date())
                     break
-        places = [Place(lat, lon, still[i], night[i], len(days[i])) for i, (lat, lon) in enumerate(chosen)]
+        operating = len({a.time.astimezone(NAIROBI).date() for a in self.stills})
+        places = [Place(lat, lon, still[i], night[i], len(days[i]), operating) for i, (lat, lon) in enumerate(chosen)]
         return sorted(places, key=lambda p: -p.still_s)
 
 

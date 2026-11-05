@@ -136,6 +136,11 @@ class OpenTrip:
             self.far = Mark(at, lat, lon, m, self.distance_m, self.stops, self.max_speed, len(self.via))
             self.max_speed_since_far = 0
 
+    def began_at(self, at: datetime, covered_m: float) -> None:
+        """The run really began at `at` and had covered `covered_m` by the time this trip started reading it."""
+        self.started_at = at
+        self.distance_m += covered_m
+
     def confirm_if_travelled(self, min_trip_m: float) -> None:
         if self.distance_m >= min_trip_m and self.far.m >= min_trip_m / 2:
             self.confirmed = True

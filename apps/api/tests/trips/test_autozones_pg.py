@@ -177,7 +177,8 @@ async def test_a_vehicle_s_history_becomes_a_published_set_and_the_same_set_agai
 
 def zone(main: bool = True, key: str | None = None, lat: float = ALPHA[0]) -> az.Candidate:
     c = cell_for(*ALPHA)
-    return az.Candidate(key or f"cell:{c.size}:{c.lat}:{c.lon}", "Alpha Stage", lat, ALPHA[1], main, 3600, 1)
+    kind = "terminus" if main else "stage"
+    return az.Candidate(key or f"cell:{c.size}:{c.lat}:{c.lon}", "Alpha Stage", lat, ALPHA[1], kind, 3600, 1)
 
 
 SPOT = (ALPHA[0], ALPHA[1])

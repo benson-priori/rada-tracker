@@ -62,3 +62,8 @@ class TripsStore:
         """Queues the last `days` operating days, today's included, of every vehicle that had a tracker on them, for
         the re-run job to rebuild under the thresholds in force; returns the vehicle-days queued."""
         return await self.db.call_value("trips.rerun_back_fill", actor, days)
+
+    async def engine_version_set(self, actor: UUID, tenant: UUID, version: int) -> int:
+        """Moves one tenant between engine versions 2 and 3, or back; returns the version now in force. It
+        applies from the worker's next pass and rebuilds nothing, so a switch can be watched first."""
+        return await self.db.call_value("trips.engine_version_set", actor, tenant, version)

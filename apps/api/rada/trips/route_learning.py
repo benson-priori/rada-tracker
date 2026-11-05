@@ -2,8 +2,10 @@
 over a rolling window, and the checkpoints the engine judges each run by. Each direction is its own route, and a pair
 run on fewer than three operating days is not one yet. The path is the most common driven track: of the newest trips'
 tracks, the one with the most others close to it along their whole length. The checkpoints are fixes of that path, or
-stage zones beside it, clear of every terminus and in driving order: the first stop after the origin, the last before
-the destination, and three to six spread between. The worker publishes the plan through
+stage zones beside it, clear of every terminus, farther from the origin terminus than a holding loop ever goes, and in
+driving order: the first stop after the origin, the last before the destination, and three to six spread between. That
+loop clearance is why a run out of a terminus and back to it can never pass a first checkpoint and be taken for a real
+run, however many loops it makes. The worker publishes the plan through
 `fleet.zone_routes_auto_publish`, which re-runs the tenant's last 28 days whenever the routes change. So a route already
 published keeps its checkpoints while the new path still passes them all in order, and its confidence while the new one
 is within a step of it: a week that drove the same roads sends the routes the database has, and nothing is published."""
@@ -130,6 +132,14 @@ def _key(name: str) -> str:
     return name.strip(" ").lower()
 
 
+def _beyond_loops(origin: Area, lat: float, lon: float, loop_max_m: float) -> bool:
+    """Farther from the origin terminus than a holding loop ever goes. A loop is a run back to its origin that never
+    went farther than `loop_max_m` from it, so no loop, however many times it is driven, reaches such a point. A
+    radius of zero is an engine that records no loops, version 2's seed: it refuses nothing, so such a tenant learns
+    the checkpoints it learns today and no published route of its moves."""
+    return loop_max_m <= 0 or distance_m(origin.lat, origin.lon, lat, lon) > loop_max_m
+
+
 @dataclass(frozen=True, slots=True)
 class Run:
     """The trips from one terminus to another, newest first."""
@@ -243,12 +253,16 @@ class _Mark(NamedTuple):
     at: Fix
 
 
-def _checkpoints(layout: Layout, path: _Path) -> tuple[Fix, ...] | None:
+def _checkpoints(layout: Layout, path: _Path, origin: Area, loop_max_m: float) -> tuple[Fix, ...] | None:
     """Two to eight points of `path` in driving order, at least `MIN_GAP_M` apart along it where it is long enough, so
-    one fix never passes two. A path never clear of the termini has none."""
+    one fix never passes two. Every one is clear of the termini and beyond the origin's loops; the terminus margin
+    relaxes where the path keeps too few fixes, the loop clearance never does, since a checkpoint inside it would let a
+    holding loop confirm a run. A path that leaves fewer than `CHECKPOINTS[0]` such points has none, and its run is
+    left unlearned rather than published with a checkpoint a loop could pass."""
+    beyond = [i for i, (lat, lon) in enumerate(path.fixes) if _beyond_loops(origin, lat, lon, loop_max_m)]
     for margin in (CLEAR_M, 0):
-        clear = [i for i, (lat, lon) in enumerate(path.fixes) if layout.clear(lat, lon, margin)]
-        if len(clear) >= 2:
+        clear = [i for i in beyond if layout.clear(*path.fixes[i], margin)]
+        if len(clear) >= CHECKPOINTS[0]:
             break
     else:
         return None
@@ -258,7 +272,11 @@ def _checkpoints(layout: Layout, path: _Path) -> tuple[Fix, ...] | None:
     stops = []
     for a in layout.stops:
         i = min(clear, key=lambda i: distance_m(a.lat, a.lon, *path.fixes[i]))
-        if distance_m(a.lat, a.lon, *path.fixes[i]) <= NEAR_PATH_M and layout.clear(a.lat, a.lon, margin):
+        if (
+            distance_m(a.lat, a.lon, *path.fixes[i]) <= NEAR_PATH_M
+            and layout.clear(a.lat, a.lon, margin)
+            and _beyond_loops(origin, a.lat, a.lon, loop_max_m)
+        ):
             stops.append(_Mark(path.s[i], (a.lat, a.lon)))
     first = min((m for m in stops if m.s <= lo.s + END_REACH_M), default=lo)
     last = max((m for m in stops if m.s >= hi.s - END_REACH_M and m.s - first.s >= MIN_GAP_M), default=hi)
@@ -281,12 +299,14 @@ def _checkpoints(layout: Layout, path: _Path) -> tuple[Fix, ...] | None:
     return tuple((round(m.at[0], 6), round(m.at[1], 6)) for m in marks)
 
 
-def _passes(layout: Layout, path: _Path, checkpoints: Sequence[Fix]) -> bool:
-    """Whether a vehicle on `path` passes each of `checkpoints` within `KEEP_M`, in order, and none lies on a terminus,
-    so a route published before still fits the runs as driven now."""
+def _passes(layout: Layout, path: _Path, checkpoints: Sequence[Fix], origin: Area, loop_max_m: float) -> bool:
+    """Whether a vehicle on `path` passes each of `checkpoints` within `KEEP_M`, in order, and none lies on a terminus
+    or inside the origin's loops, so a route published before still fits the runs as driven now. A route learned under
+    an older rule, with a checkpoint a loop could pass, fails here and is relearned rather than kept."""
     prev = -1.0
     for c in checkpoints:
-        s = path.first_within(c, KEEP_M) if layout.clear(*c, 0) else None
+        keep = layout.clear(*c, 0) and _beyond_loops(origin, *c, loop_max_m)
+        s = path.first_within(c, KEEP_M) if keep else None
         if s is None or s <= prev:
             return False
         prev = s
@@ -324,11 +344,12 @@ class LearnedRoute:
         }
 
 
-def learn(layout: Layout, run: Run, tracks: Mapping[UUID, Sequence[Fix]]) -> LearnedRoute | None:
-    """The run's route from its sampled trips' fixes. Its confidence is the share of tracks that follow the path,
-    scaled down while the run has been seen on fewer than `FULL_DAYS` days. The first route the layout already has
-    between the same ends whose checkpoints the path passes keeps them, and keeps its confidence when the new one is
-    within `CONFIDENCE_STEP`. None when no track has length or the path never clears the termini."""
+def learn(layout: Layout, run: Run, tracks: Mapping[UUID, Sequence[Fix]], loop_max_m: float) -> LearnedRoute | None:
+    """The run's route from its sampled trips' fixes, with no checkpoint within `loop_max_m` of the origin terminus.
+    Its confidence is the share of tracks that follow the path, scaled down while the run has been seen on fewer than
+    `FULL_DAYS` days. The first route the layout already has between the same ends whose checkpoints the path passes
+    keeps them, and keeps its confidence when the new one is within `CONFIDENCE_STEP`. None when no track has length,
+    or the path never clears the termini, or it leaves too few points beyond the origin's loops."""
     origin = layout.area(run.origin)
     paths = [
         (str(t.id), _Path(tracks[t.id], (origin.lat, origin.lon))) for t in run.sample if len(tracks.get(t.id, ())) >= 2
@@ -340,11 +361,11 @@ def learn(layout: Layout, run: Run, tracks: Mapping[UUID, Sequence[Fix]]) -> Lea
     path = paths[best][1]
     confidence = round(support / len(paths) * min(1.0, run.days / FULL_DAYS), 3)
     before = layout.published(run.origin, run.destination)
-    if kept := next((r for r in before if _passes(layout, path, r.checkpoints)), None):
+    if kept := next((r for r in before if _passes(layout, path, r.checkpoints, origin, loop_max_m)), None):
         checkpoints = kept.checkpoints
         if abs(round(confidence - kept.confidence, 3)) <= CONFIDENCE_STEP:
             confidence = kept.confidence
-    elif (fresh := _checkpoints(layout, path)) is not None:
+    elif (fresh := _checkpoints(layout, path, origin, loop_max_m)) is not None:
         checkpoints = fresh
     else:
         return None
@@ -362,10 +383,11 @@ class RoutePlan:
         return [r.payload() for r in self.routes]
 
 
-def plan(layout: Layout, found: Sequence[Run], tracks: Mapping[UUID, Sequence[Fix]]) -> RoutePlan:
+def plan(layout: Layout, found: Sequence[Run], tracks: Mapping[UUID, Sequence[Fix]], loop_max_m: float) -> RoutePlan:
     """Every run's route, at most `MAX_ROUTES` (those seen on the most days, then in the most trips), by ends. A run
-    with no route counts as skipped."""
-    learned = [r for r in (learn(layout, run, tracks) for run in found) if r is not None]
+    with no route counts as skipped, so a pair whose path leaves no checkpoint beyond the origin's loops publishes
+    nothing and keeps whatever the database already has."""
+    learned = [r for r in (learn(layout, run, tracks, loop_max_m) for run in found) if r is not None]
     kept = sorted(learned, key=lambda r: (-r.days_seen, -r.trips_seen, r.origin, r.destination))[:MAX_ROUTES]
     return RoutePlan(
         layout.version, tuple(sorted(kept, key=lambda r: (r.origin, r.destination))), len(found) - len(kept)

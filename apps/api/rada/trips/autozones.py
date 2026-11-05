@@ -1,25 +1,43 @@
-"""Automatic zones: where a tenant's vehicles stand still longest, named after the catalogue stage within 150 m, and
+"""Automatic zones: where a tenant's vehicles stand still longest, each named and classified by Rada itself and
 published by the system through `fleet.zone_set_auto_publish`. A place where a vehicle mostly stands at night is
-where it parks: a zone, a night spot, never a terminus. Where the vehicle's stage order fits catalogue routes, only
-places at those routes' ends are termini; otherwise every daytime place is. The database keeps the owner's renames
-and removals, demotes a terminus over a night spot, and suffixes a name an owner already uses."""
+where it parks: a zone of kind `night`, never a terminus. Where the vehicle's stage order fits catalogue routes,
+only places at those routes' ends are termini; otherwise every daytime place is. A daytime place the geocoder calls
+a petrol station, a car wash or a garage is a zone of that kind and never a terminus, because a run that ends there
+is a service visit, not a trip; so is a place with no landmark at all whose daytime stands are long and seldom. The
+database keeps the owner's renames and removals, demotes a terminus over a night spot, and suffixes a name an owner
+already uses.
 
+Naming runs in `resolve`, after the clustering, because it asks a provider: `plan` stays pure and testable, and the
+provider is asked once per place rather than once per still fix. A place the provider cannot name still gets one
+(`rada.trips.naming`): the zone a name is required for never falls back to "Place 1"."""
+
+import asyncio
 import json
+import logging
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 from uuid import UUID
 
-from rada.adapters.geocoder.port import cell_for
+from rada.adapters.geocoder.port import SERVICE_KINDS, Geocoder, GeocoderError, Place as GeoPlace, cell_for
 from rada.core.db import Db
+from rada.core.errors import error_code
 from rada.core.geo import distance_m
 from rada.trips import route_match
 from rada.trips.dwell import Place, StillLog
+from rada.trips.naming import landmark, name_for
 from rada.trips.positions import Position
 from rada.trips.route_match import Fit, Passages
 from rada.trips.stages import Catalogue
 from rada.trips.telemetry import to_position
+
+log = logging.getLogger("rada.trips.autozones")
+
+ZoneKind = Literal["terminus", "stage", "night", "garage", "car_wash", "fuel"]
+ZONE_KINDS: frozenset[str] = frozenset({"terminus", "stage", "night", "garage", "car_wash", "fuel"})
+NOISE_ZONE_KINDS: frozenset[str] = frozenset({"garage", "car_wash", "fuel"})
+"""The kinds a run may end in without being a trip. Kept beside the geocoder's `SERVICE_KINDS`, which they mirror."""
 
 RADIUS_M = 150
 NAME_WITHIN_M = 150
@@ -31,6 +49,14 @@ NAME_MAX = 60
 LOOKBACK = timedelta(days=60)
 RETIRE_AFTER = timedelta(days=60)
 PAGE = 5000
+NAME_TIMEOUT_S = 10.0
+"""The most one name lookup may take. The whole job is bounded by this times the places it has to ask about, and a
+provider that fails once is not asked again in the run, so an outage costs one timeout, not two hundred."""
+NEAR_WITHIN_M = 2000
+"""How far "Near <place>" may reach. Beyond this the named place says nothing useful about where the vehicle stood,
+so the coordinates are the honest answer."""
+GARAGE_DAY_S = 3600.0
+"""An hour or more of daytime standing per visit, at a place with no landmark and few visits, is a garage."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,9 +101,26 @@ class Candidate:
     name: str
     lat: float
     lon: float
-    main: bool
+    kind: ZoneKind
     still_s: float
     vehicles: int
+    stage: str = ""
+    """The catalogue stop this place sits on, kept apart from `name` so a later naming pass can still prefer it."""
+    day_s_per_visit: float = 0.0
+    seldom: bool = False
+
+    @property
+    def main(self) -> bool:
+        """A terminus is the one kind a trip may start and end at; every other kind is a plain zone."""
+        return self.kind == "terminus"
+
+    @property
+    def noise(self) -> bool:
+        return self.kind in NOISE_ZONE_KINDS
+
+    @property
+    def from_catalogue(self) -> bool:
+        return self.key.startswith("stop:")
 
     def payload(self) -> dict[str, Any]:
         return {
@@ -87,6 +130,7 @@ class Candidate:
             "lon": self.lon,
             "radius_m": RADIUS_M,
             "main": self.main,
+            "kind": self.kind,
         }
 
 
@@ -120,19 +164,105 @@ class _Cluster:
     def __init__(self, p: Place, main: bool, vehicle: UUID):
         self.lat, self.lon, self.still_s = p.lat, p.lon, p.still_s
         self.main, self.night, self.vehicles = main, p.mostly_nights, {vehicle}
+        self.day_s_per_visit, self.seldom = p.day_s_per_visit, p.seldom
 
     def take(self, p: Place, main: bool, vehicle: UUID) -> None:
         self.still_s += p.still_s
         self.main, self.night = self.main or main, self.night or p.mostly_nights
         self.vehicles.add(vehicle)
+        self.day_s_per_visit = max(self.day_s_per_visit, p.day_s_per_visit)
+        self.seldom = self.seldom and p.seldom
+
+    @property
+    def kind(self) -> ZoneKind:
+        """What the fleet's own standing says, before a provider is asked: where it parks, where it turns trips
+        round, or a stage it waits at on the way."""
+        if self.night:
+            return "night"
+        return "terminus" if self.main else "stage"
 
 
-def _key_and_name(lat: float, lon: float, night: bool, catalogue: Catalogue | None, n: int) -> tuple[str, str]:
+def _key_and_stage(lat: float, lon: float, catalogue: Catalogue | None) -> tuple[str, str]:
+    """A place is keyed by the catalogue stop it sits on, so the same stop is one zone for every vehicle, and
+    otherwise by its grid cell. The stop's name is the first hint for naming it; a cell has none of its own."""
     stage = catalogue.nearest(lat, lon, NAME_WITHIN_M) if catalogue else None
     if stage is not None:
         return f"stop:{catalogue.key}:{stage.id}", stage.name[:NAME_MAX].strip()
     cell = cell_for(lat, lon)
-    return f"cell:{cell.size}:{cell.lat}:{cell.lon}", f"{'Night parking' if night else 'Place'} {n}"
+    return f"cell:{cell.size}:{cell.lat}:{cell.lon}", ""
+
+
+def named(zones: Sequence[Candidate], places: Mapping[str, GeoPlace]) -> tuple[Candidate, ...]:
+    """Every candidate's final name, by the one rule in `rada.trips.naming`.
+
+    Two passes, because "Near <place>" needs the places that could be named outright: the first takes the catalogue
+    stop or what the provider calls the point, the second falls back to the nearest place the first pass named and
+    then to the coordinates. A zone must carry a name the database will accept, so the chain never ends empty.
+    """
+    direct = [name_for(stage=z.stage or None, place=places.get(z.key)) for z in zones]
+    filled = [
+        name or name_for(near=_nearest_named(zones, direct, i), point=(zones[i].lat, zones[i].lon))
+        for i, name in enumerate(direct)
+    ]
+    return tuple(replace(z, name=name) for z, name in zip(zones, _unique(filled), strict=True))
+
+
+def _nearest_named(zones: Sequence[Candidate], names: Sequence[str], i: int) -> str | None:
+    at = min(
+        ((distance_m(zones[i].lat, zones[i].lon, z.lat, z.lon), j) for j, z in enumerate(zones) if j != i and names[j]),
+        default=None,
+    )
+    return None if at is None or at[0] > NEAR_WITHIN_M else names[at[1]]
+
+
+def _kind(z: Candidate, place: GeoPlace | None) -> ZoneKind:
+    """What the provider knows about a place, over what the fleet's standing alone could say.
+
+    A night spot and a catalogue stop keep the kind the fleet's own evidence gave them: a vehicle parked at a stage
+    overnight is still a stage, and the catalogue is better evidence than a reverse geocode. Elsewhere a petrol
+    station, car wash or garage is taken as read. A place with no landmark at all that is stood at for an hour or
+    more a visit and visited seldom is a garage: that is what a garage looks like from the outside, and calling it
+    a terminus would turn every repair into a day's trips.
+    """
+    if z.kind == "night" or z.from_catalogue:
+        return z.kind
+    if place is not None and place.kind in SERVICE_KINDS:
+        return place.kind  # type: ignore[return-value]
+    if not landmark(place) and z.day_s_per_visit >= GARAGE_DAY_S and z.seldom:
+        return "garage"
+    return z.kind
+
+
+async def resolve(plan: AutoPlan, geocoder: Geocoder | None, *, timeout: float = NAME_TIMEOUT_S) -> AutoPlan:
+    """The plan with every place named and classified by what a provider can add, asked once per place.
+
+    A provider that fails or is not configured costs nothing: the kinds the fleet's own standing gave stand, and
+    the names fall back through the same rule. Nothing here writes, so a run can always be repeated.
+    """
+    places = await _ask(plan.zones, geocoder, timeout)
+    classified = tuple(replace(z, kind=_kind(z, places.get(z.key))) for z in plan.zones)
+    return replace(plan, zones=named(classified, places))
+
+
+async def _ask(zones: Sequence[Candidate], geocoder: Geocoder | None, timeout: float) -> dict[str, GeoPlace]:
+    out: dict[str, GeoPlace] = {}
+    if geocoder is None:
+        return out
+    for z in zones:
+        if z.from_catalogue:
+            continue
+        try:
+            async with asyncio.timeout(timeout):
+                place = await geocoder.reverse(z.lat, z.lon)
+        except (GeocoderError, TimeoutError) as e:
+            log.warning(
+                "the geocoder failed; the rest of this run's places are named from the fleet's own evidence",
+                extra={"event": "autozones.geocoder_failed", "code": error_code(e), "named": len(out)},
+            )
+            break
+        if place.found:
+            out[z.key] = place
+    return out
 
 
 def _unique(names: list[str]) -> list[str]:
@@ -160,18 +290,18 @@ def plan(evidence: Sequence[Evidence], catalogue: Catalogue | None, known: Seque
             near.take(p, main, vehicle)
     removed = {k.key for k in known if k.override == "removed"}
     keyed: dict[str, tuple[str, _Cluster]] = {}
-    unnamed = {False: 0, True: 0}
     for c in clusters:
-        key, name = _key_and_name(c.lat, c.lon, c.night, catalogue, unnamed[c.night] + 1)
+        key, stage = _key_and_stage(c.lat, c.lon, catalogue)
         if key in keyed or key in removed:
             continue
-        unnamed[c.night] += key.startswith("cell:")
-        keyed[key] = (name, c)
+        keyed[key] = (stage, c)
     kept = list(keyed.items())[:MAX_ZONES]
-    names = _unique([name for _, (name, _) in kept])
-    zones = tuple(
-        Candidate(key, name, c.lat, c.lon, c.main and not c.night, c.still_s, len(c.vehicles))
-        for (key, (_, c)), name in zip(kept, names, strict=True)
+    zones = named(
+        tuple(
+            Candidate(key, stage, c.lat, c.lon, c.kind, c.still_s, len(c.vehicles), stage, c.day_s_per_visit, c.seldom)
+            for key, (stage, c) in kept
+        ),
+        {},
     )
     seen = {z.key for z in zones}
     retire = tuple(

@@ -6,11 +6,11 @@ from uuid import uuid4
 
 import pytest
 
-from rada.core.errors import Forbidden, Invalid
+from rada.core.errors import Forbidden, Invalid, NotFound
 from rada.ops import cli, staff_cli, trips_cli
-from rada.ops.trips_cli import REFUSALS
+from rada.ops.trips_cli import ENGINE_REFUSALS, REFUSALS
 
-ACTOR = uuid4()
+ACTOR, TENANT = uuid4(), uuid4()
 
 
 class Db:
@@ -63,12 +63,22 @@ def queued(monkeypatch) -> Calls:
                 raise calls.refuse
             return calls.rows
 
+        async def engine_version_set(self, actor, tenant, version):
+            calls.append((actor, tenant, version))
+            if calls.refuse is not None:
+                raise calls.refuse
+            return version
+
     monkeypatch.setattr(trips_cli, "TripsStore", Store)
     return calls
 
 
 def back_fill(*extra: str) -> int:
     return cli.main(["trips", "back-fill", "--actor", str(ACTOR), *extra])
+
+
+def engine(*extra: str) -> int:
+    return cli.main(["trips", "engine", "--actor", str(ACTOR), "--tenant", str(TENANT), *extra])
 
 
 def test_without_yes_it_says_what_it_would_queue_and_queues_nothing(no_database, capsys):
@@ -119,3 +129,42 @@ def test_a_refusal_reads_as_a_sentence_and_fails(queued, capsys, refuse, said):
 
     assert capsys.readouterr().err == f"error: {said}\n"
     assert set(REFUSALS) >= {"actor_unknown", "actor_disabled", "not_staff", "permission_denied", "days_invalid"}
+
+
+def test_without_yes_the_engine_switch_says_what_it_would_change_and_moves_nothing(no_database, capsys):
+    assert engine("--version", "3") == 0
+
+    assert capsys.readouterr().out == (
+        f"moves tenant {TENANT} to engine version 3 from the worker's next pass; trips already built stay as they "
+        "are\npreview only, nothing was moved: --yes moves it\n"
+    )
+
+
+def test_with_yes_the_engine_switch_moves_the_tenant_as_the_actor_on_the_api_connection(queued, capsys):
+    assert engine("--version", "3", "--yes") == 0
+
+    assert (queued, Db.dsns, Db.closed) == ([(ACTOR, TENANT, 3)], ["api"], 1)
+    assert capsys.readouterr().out == f"tenant {TENANT} is on engine version 3 from the worker's next pass\n"
+
+
+@pytest.mark.parametrize(
+    ("refuse", "said"),
+    [
+        (
+            Invalid("x", code="engine_version_invalid"),
+            "--version is 2 or 3; nothing was moved (engine_version_invalid)",
+        ),
+        (NotFound("x", code="tenant_not_found"), "no such tenant; nothing was moved (tenant_not_found)"),
+        (
+            Forbidden("x", code="permission_denied"),
+            "the --actor may not move a tenant; that needs engine_thresholds, which super holds (permission_denied)",
+        ),
+    ],
+)
+def test_a_refused_engine_switch_reads_as_a_sentence_and_fails(queued, capsys, refuse, said):
+    queued.refuse = refuse
+
+    assert engine("--version", "4", "--yes") == 1
+
+    assert capsys.readouterr().err == f"error: {said}\n"
+    assert set(ENGINE_REFUSALS) >= {"actor_unknown", "actor_disabled", "not_staff", "permission_denied"}

@@ -11,6 +11,7 @@ from rada.core.opday import NAIROBI
 from rada.trips import route_learning
 from rada.trips.machine import MachineConfig, TripMachine
 from rada.trips.models import LearningTrip
+from rada.trips.outings import NoiseConfig
 from rada.trips.positions import Position
 from rada.trips.route_learning import Layout, LearnedRoute, fixes, gather, plan, runs
 from rada.trips.routes import Progress, Route
@@ -19,6 +20,10 @@ from tests.trips.tracks import ALPHA, BRAVO, MID, T0, Track, offset, zones
 A, M, B = str(uuid4()), str(uuid4()), str(uuid4())
 V1, V2 = uuid4(), uuid4()
 CONFIG = MachineConfig()
+V2_LOOPS = CONFIG.loop_max_m
+"""Version 2 records no loops, so its clearance is zero and its routes are the ones it learns today."""
+LOOPS = NoiseConfig().loop_max_m
+"""Version 3's loop radius, read from the engine config; the learning takes no second constant for it."""
 PAYLOAD_KEYS = {"origin", "destination", "confidence", "trips_seen", "days_seen", "vehicles_seen", "checkpoints"}
 
 
@@ -41,9 +46,9 @@ def driven(
     return LearningTrip(uuid4(), vehicle, p[0].time, p[-1].time, *ends, 3), p
 
 
-def learned(trips: list[tuple[LearningTrip, list[Position]]], layout: Layout = LAYOUT):
+def learned(trips: list[tuple[LearningTrip, list[Position]]], layout: Layout = LAYOUT, loop_max_m: float = LOOPS):
     found = runs(layout, [t for t, _ in trips])
-    return plan(layout, found, {t.id: fixes(p, CONFIG) for t, p in trips})
+    return plan(layout, found, {t.id: fixes(p, CONFIG) for t, p in trips}, loop_max_m)
 
 
 def straight(days: int = 3, **kw) -> list[tuple[LearningTrip, list[Position]]]:
@@ -118,23 +123,26 @@ def test_the_path_is_the_most_common_track_and_a_detour_lowers_the_confidence():
     assert all(abs(c[0] - ALPHA[0]) < abs(north - ALPHA[0]) / 10 for c in route.checkpoints)
 
 
-def test_a_stage_zone_beside_the_path_near_the_origin_is_the_first_checkpoint():
-    stage = offset(ALPHA, east_m=500, north_m=30)
-    corner = zone(str(uuid4()), "Corner", stage, False)
+def test_the_first_stage_zone_beside_the_path_beyond_the_origins_loops_is_the_first_checkpoint():
+    stage = offset(ALPHA, east_m=1600, north_m=30)
+    inside = offset(ALPHA, east_m=500, north_m=30)
+    corners = [zone(str(uuid4()), "Corner", stage, False), zone(str(uuid4()), "Kona", inside, False)]
     layout = Layout.from_engine(
-        3, [zone(A, "Alpha Stage", ALPHA, True), corner, zone(B, "Bravo Terminus", BRAVO, True)], []
+        3, [zone(A, "Alpha Stage", ALPHA, True), *corners, zone(B, "Bravo Terminus", BRAVO, True)], []
     )
 
     [route] = learned(straight(3), layout).routes
 
     assert route.checkpoints[0] == (round(stage[0], 6), round(stage[1], 6))
+    assert all(along(*c) > LOOPS for c in route.checkpoints)
 
 
 def test_a_short_route_keeps_the_checkpoints_that_fit_and_one_never_clear_of_the_termini_is_skipped():
-    near = offset(ALPHA, east_m=600)
+    near = offset(ALPHA, east_m=2000)
     layout = Layout.from_engine(3, [zone(A, "Alpha Stage", ALPHA, True), zone(B, "Bravo Terminus", near, True)], [])
-    [route] = learned([driven(d, [(600, 0)]) for d in range(3)], layout).routes
+    [route] = learned([driven(d, [(2000, 0)]) for d in range(3)], layout).routes
     assert len(route.checkpoints) == 2
+    assert all(along(*c) > LOOPS for c in route.checkpoints)
 
     touching = offset(ALPHA, east_m=250)
     layout = Layout.from_engine(3, [zone(A, "Alpha Stage", ALPHA, True), zone(B, "Bravo Terminus", touching, True)], [])
@@ -180,7 +188,7 @@ def test_the_counts_are_over_every_trip_and_only_the_newest_are_sampled(monkeypa
     [run] = found
     assert (len(run.trips), run.days, run.vehicles) == (5, 3, 2)
     assert [t.started_at for t in run.sample] == sorted((t.started_at for t, _ in trips), reverse=True)[:2]
-    [route] = plan(LAYOUT, found, {t.id: fixes(p, CONFIG) for t, p in trips}).routes
+    [route] = plan(LAYOUT, found, {t.id: fixes(p, CONFIG) for t, p in trips}, LOOPS).routes
     assert (route.trips_seen, route.days_seen, route.vehicles_seen) == (5, 3, 2)
 
 
@@ -357,3 +365,98 @@ async def test_gather_pages_every_read_and_reads_only_sampled_trips_positions(mo
     for t, p in trips[1:]:
         assert tracks[t.id] == fixes(p, CONFIG)
     assert len(side.position_calls) > 3
+
+
+def test_no_checkpoint_lies_within_the_engines_loop_radius_of_the_origin_terminus():
+    [route] = learned(straight(3)).routes
+
+    assert all(along(*c) > LOOPS for c in route.checkpoints)
+    assert along(*route.checkpoints[0]) < LOOPS + route_learning.SPACING_M
+
+
+@pytest.mark.parametrize("loop_max_m", [1500.0, 3000.0])
+def test_the_clearance_is_the_radius_the_engine_config_carries_and_not_a_constant_of_its_own(loop_max_m):
+    [route] = learned(straight(3), loop_max_m=loop_max_m).routes
+
+    assert all(along(*c) > loop_max_m for c in route.checkpoints)
+    assert any(along(*c) < loop_max_m + route_learning.SPACING_M for c in route.checkpoints)
+
+
+@pytest.mark.parametrize("loops", [1, 2, 3, 4])
+def test_a_loop_out_of_the_origin_and_back_never_passes_a_first_checkpoint_however_often_it_is_driven(loops):
+    [route] = learned(straight(4)).routes
+    engine = Route.from_engine({"id": "r1", **route.payload()}, NAMES)
+
+    track = Track(at=T0 + timedelta(days=9), here=ALPHA)
+    for _ in range(loops):
+        track.drive(east_m=LOOPS - 300).dwell(60).drive(east_m=-(LOOPS - 300)).dwell(120)
+    progress = Progress()
+    for p in track.positions:
+        progress.see([engine], p.lat, p.lon, p.time, CONFIG.checkpoint_radius_m)
+
+    assert not progress.reached_first([engine])
+    assert progress.empty
+
+
+def test_a_loop_closed_as_a_trip_and_a_service_run_to_a_garage_feed_no_route():
+    garage = str(uuid4())
+    layout = Layout.from_engine(
+        3, [*ZONES, zone(garage, "Kona Garage", offset(ALPHA, east_m=1200, north_m=400), False)], []
+    )
+    loops = [driven(d, [(1200, 0), (-1200, 0)], ends=("Alpha Stage", "Alpha Stage")) for d in range(4)]
+    service = [driven(d, [(1200, 400)], ends=("Alpha Stage", "Kona Garage"), hour=4) for d in range(4)]
+
+    assert learned(loops + service, layout).routes == ()
+
+    result = learned(loops + service + straight(3), layout)
+    [route] = result.routes
+    assert (route.origin, route.destination, route.trips_seen) == (A, B, 3)
+
+
+async def test_the_learning_reads_arrived_trips_alone_so_a_noise_run_never_reaches_it():
+    real = straight(3)
+    side = Side(real)
+
+    found, tracks = await gather(side, uuid4(), LAYOUT, T0 + timedelta(days=5), CONFIG)
+
+    assert [(r.origin, r.destination) for r in found] == [(A, B)]
+    assert set(tracks) == {t.id for t, _ in real}
+    assert [c[2:] for c in side.trip_calls] == [(None, None, route_learning.TRIPS_PAGE)]
+
+
+def test_a_pair_whose_path_leaves_too_few_points_beyond_the_loops_publishes_no_route():
+    near = offset(ALPHA, east_m=1300)
+    layout = Layout.from_engine(3, [zone(A, "Alpha Stage", ALPHA, True), zone(B, "Bravo Terminus", near, True)], [])
+
+    result = learned([driven(d, [(1300, 0)]) for d in range(3)], layout)
+
+    assert (result.routes, result.skipped, result.payload()) == ((), 1, [])
+
+
+def test_a_published_checkpoint_inside_the_loops_is_learned_afresh():
+    [fresh] = learned(straight(4)).routes
+    stale = replace(fresh, checkpoints=(offset(ALPHA, east_m=300), *fresh.checkpoints[1:]))
+
+    [route] = learned(straight(4), Layout.from_engine(3, ZONES, published(stale))).routes
+
+    assert route.checkpoints == fresh.checkpoints
+    assert all(along(*c) > LOOPS for c in route.checkpoints)
+
+
+def test_a_version_2_tenant_learns_the_checkpoints_it_learns_today_and_a_version_3_one_clears_the_loops():
+    [v2] = learned(straight(4), loop_max_m=V2_LOOPS).routes
+    [v3] = learned(straight(4), loop_max_m=LOOPS).routes
+
+    assert V2_LOOPS == 0
+    assert any(along(*c) <= LOOPS for c in v2.checkpoints)
+    assert all(along(*c) > LOOPS for c in v3.checkpoints)
+    assert v2.checkpoints != v3.checkpoints
+
+
+def test_a_version_2_tenants_published_routes_still_pass_so_nothing_is_republished_on_deploy():
+    before = learned(straight(7) + back(7), loop_max_m=V2_LOOPS)
+    layout = Layout.from_engine(3, ZONES, published(*before.routes))
+
+    again = learned(straight(7) + back(7), layout, loop_max_m=V2_LOOPS)
+
+    assert [stored(r) for r in again.routes] == [stored(r) for r in before.routes]
