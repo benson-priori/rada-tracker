@@ -830,6 +830,7 @@ test("confirmed list adapters consume real HTTP projections and do not invent pa
   );
   const members = await owner.members.list();
   assert.ok(members.items[0].since);
+  assert.equal(members.bounded, undefined, "the whole team came back, so nothing was cut off");
   assert.equal(Object.hasOwn(members.items[0], "version"), false);
   const customers = await office.customers.list();
   assert.ok(customers.items[0].owner_user_id);

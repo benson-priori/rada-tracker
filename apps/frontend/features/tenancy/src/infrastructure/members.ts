@@ -1,6 +1,5 @@
 import type { ApiTransport } from "@rada/api-client";
 import {
-  boundedPage,
   InviteAcceptInSchema,
   InvitesOutSchema,
   type ListParams,
@@ -20,7 +19,7 @@ export function createMembersGateway(http: ApiTransport) {
         signal ? { signal } : {},
       );
 
-      return boundedPage(response.items, response.items.length);
+      return { items: response.items, next_cursor: null };
     },
     invites: (signal?: AbortSignal) =>
       http.request(operationPath("invites"), InvitesOutSchema, signal ? { signal } : {}),
