@@ -18,6 +18,7 @@ from rada.payments.store import PaymentsStore
 from rada.reports.export import TripsExport
 from rada.reports.store import ReportsStore
 from rada.tenancy.store import TenancyStore
+from rada.trips.noise import NoiseStore
 from rada.trips.store import TripsStore
 
 
@@ -35,6 +36,8 @@ class Services:
     devices: Callable[[UUID], DeviceAdmin]
     """A `DeviceAdmin` bound to the signed-in staff user, one per request."""
     trips: TripsStore
+    noise: NoiseStore
+    """Noise runs: which kinds a fleet shows, and the runs of a vehicle's day. Display only, never a trip read."""
     map_style_url: str
     """`Settings.map_style_url`, the style the live map draws on."""
     payments: PaymentsStore

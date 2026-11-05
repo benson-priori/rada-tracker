@@ -46,6 +46,11 @@ class ThresholdsOut(ResponseModel):
     duration_high_factor: float
     km_range_fraction: float
     timeout_factor: float
+    loop_max_m: float | None = None
+    loop_merge_s: int | None = None
+    """Engine v3's two: how far a run may go from its origin and still be a holding loop, and how long after a
+    return the next loop from the same zone merges into it. Null on a version written before they existed. They are
+    set on this same screen, through the same change, so v3 needs no screen of its own."""
     note: str | None
     created_by: UUID | None
     created_at: datetime

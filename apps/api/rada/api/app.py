@@ -20,12 +20,14 @@ from rada.api.routers import (
     fleet,
     install,
     live,
+    noise,
     payment_webhooks,
     payments,
     reports,
     sms_wordings,
     staff,
     staff_install,
+    staff_noise,
     team,
     trips,
     zones,
@@ -50,6 +52,7 @@ from rada.payments.store import PaymentsStore
 from rada.reports.export import TripsExport
 from rada.reports.store import ReportsStore
 from rada.tenancy.store import TenancyStore
+from rada.trips.noise import NoiseStore
 from rada.trips.store import TripsStore
 
 
@@ -104,6 +107,7 @@ def create_app(
         alerts=AlertsStore(db),
         devices=partial(DeviceAdmin, db),
         trips=TripsStore(db),
+        noise=NoiseStore(db),
         map_style_url=s.map_style_url,
         payments=PaymentsStore(db),
         sms_wordings=SmsWordingAdmin(db),
@@ -116,10 +120,12 @@ def create_app(
     app.include_router(staff.router)
     app.include_router(sms_wordings.router)
     app.include_router(engine_thresholds.router)
+    app.include_router(staff_noise.router)
     app.include_router(team.router)
     app.include_router(reports.router)
     app.include_router(fleet.router)
     app.include_router(zones.router)
+    app.include_router(noise.router)
     app.include_router(devices.router)
     app.include_router(alerts.router)
     app.include_router(live.router)

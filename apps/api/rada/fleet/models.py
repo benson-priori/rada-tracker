@@ -129,6 +129,7 @@ class VehicleFilter:
     q: str | None = None
     with_device: bool | None = None
     limit: int | None = None
+    offset: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

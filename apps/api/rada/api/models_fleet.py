@@ -77,6 +77,7 @@ class VehicleOut(ResponseModel):
 
 
 class VehiclesOut(ResponseModel):
-    """By plate."""
+    """One page, by plate. `total` counts every vehicle the filter reaches, across all pages."""
 
     items: list[VehicleOut]
+    total: int

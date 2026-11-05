@@ -141,7 +141,8 @@ def signatures() -> dict[str, tuple[Signature, ...]]:
 _JSON_KEY_READ = re.compile(r"(?:->>|->|\?)\s*'([a-z_][a-z0-9_]*)'")
 
 JSON_SHAPES: dict[tuple[str, str], tuple[str, ...]] = {
-    ("fleet.vehicles_list", "p_filter"): ("fleet.vehicles_list",),
+    ("fleet.vehicles_list", "p_filter"): ("fleet.vehicle_filter_check",),
+    ("fleet.vehicles_count", "p_filter"): ("fleet.vehicle_filter_check",),
     ("install.requests_list", "p_filter"): ("install.requests_list",),
     ("install.jobs_list", "p_filter"): ("install.jobs_list",),
     ("alerts.list_for_tenant", "p_filter"): ("alerts.list_for_tenant",),

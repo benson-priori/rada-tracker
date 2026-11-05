@@ -22,23 +22,28 @@ TRACKING = [*EDIT, Depends(requires_step_up)]
 take a vehicle off the live map."""
 LIMIT_MAX = 1000
 """`fleet.vehicles_list` refuses more too; the bound here puts it in the schema the frontend reads."""
+OFFSET_MAX = 999_999_999
+"""`fleet.vehicle_filter_check` refuses more digits than this, so a huge offset is a 422 and never a failed cast."""
 
 
 @router.get("", response_model=VehiclesOut, dependencies=VIEW)
 async def vehicles_list(
     status: VehicleStatus | None = None,
-    q: Annotated[str | None, Query(min_length=1, max_length=16, description="A plate prefix, any case.")] = None,
+    q: Annotated[
+        str | None, Query(min_length=1, max_length=16, description="Any part of the plate, any case, spaces ignored.")
+    ] = None,
     with_device: bool | None = None,
     limit: Annotated[int | None, Query(ge=1, le=LIMIT_MAX, description="200 when left out.")] = None,
+    offset: Annotated[int, Query(ge=0, le=OFFSET_MAX, description="Vehicles to skip, for a later page.")] = 0,
     actor: Actor = Depends(current_actor),
     tenant: UUID = Depends(tenant_scope),
     svc: Services = Depends(services),
 ) -> VehiclesOut:
-    """By plate. A member with a vehicle scope sees only those plates."""
-    found = await svc.fleet.vehicles_list(
-        actor.user_id, tenant, VehicleFilter(status=status, q=q, with_device=with_device, limit=limit)
-    )
-    return VehiclesOut(items=[VehicleOut.of(v) for v in found])
+    """One page by plate, with how many there are in all. A member with a vehicle scope sees only those plates."""
+    chosen = VehicleFilter(status=status, q=q, with_device=with_device, limit=limit, offset=offset)
+    found = await svc.fleet.vehicles_list(actor.user_id, tenant, chosen)
+    total = await svc.fleet.vehicles_count(actor.user_id, tenant, chosen)
+    return VehiclesOut(items=[VehicleOut.of(v) for v in found], total=total)
 
 
 @router.post("", status_code=201, response_model=VehicleOut, dependencies=EDIT)
