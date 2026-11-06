@@ -1,6 +1,6 @@
 -- Automatic zones: the stage catalogue staff load, the worker's publish of what it learned, the owner's removals and
 -- edits that the next automatic publish never undoes, the night spot that is never a terminus, and the SMS hold.
-select plan(57);
+select plan(61);
 
 select tap.mk_tenant('A') as a \gset
 select tap.mk_tenant('B') as b \gset
@@ -155,6 +155,19 @@ select is((select row(version, changed)::text from fleet.zone_set_auto_preview(:
           '(5,f)', 'a preview of what is already published says it would change nothing');
 select tap.throws_hint(format($$select * from fleet.zone_set_auto_preview(%L, '[]', '{}', '[]')$$, :'b'),
                        'RD409', 'zone_set_empty', 'and a set the publish would refuse is refused');
+
+\set kahawa_near '{"key": "cell:250:-4700:147700", "name": "Kahawa", "lat": -1.17503, "lon": 36.9250, "radius_m": 150, "main": false}'
+\set kahawa_moved '{"key": "cell:250:-4700:147700", "name": "Kahawa", "lat": -1.17572, "lon": 36.9250, "radius_m": 150, "main": false}'
+select is((select row(version, published)::text
+           from fleet.zone_set_auto_publish(:'a', format('[%s, %s, %s]', :'kencom', :'depot', :'kahawa_near')::jsonb, '{}', :'night')),
+          '(5,f)', 'a place learned again 3 m off keeps its centre, so nothing is published');
+select is((select lat from fleet.auto_zones where tenant_id = :'a' and auto_key = 'cell:250:-4700:147700'),
+          -1.1750::double precision, 'and its layer row keeps the centre it had');
+select is((select row(version, published)::text
+           from fleet.zone_set_auto_publish(:'a', format('[%s, %s, %s]', :'kencom', :'depot', :'kahawa_moved')::jsonb, '{}', :'night')),
+          '(6,t)', 'a place learned again 80 m off is published again');
+select is((select lat from fleet.auto_zones where tenant_id = :'a' and auto_key = 'cell:250:-4700:147700'),
+          -1.17572::double precision, 'at its new centre');
 
 select is((select imei from fleet.auto_zone_sources(:'a')), null, 'a vehicle with no tracker linked is no source');
 select is((fleet.vehicle_link_device(:'owner_a', :'a', :'v1', :'d1')).imei, :'d1', 'a tracker is linked');

@@ -171,9 +171,21 @@ def test_a_place_with_no_stage_within_150_m_is_keyed_by_its_cell_and_never_named
     keyed = {z.key: z for z in p.zones}
     assert keyed["stop:test:A"].name == "Stage A"
     assert keyed[cell_key(day_place)].name == f"{day_place.lat:.4f}, {day_place.lon:.4f}"
+    assert keyed[cell_key(night_place)].name == "Night parking 1"
     for z in p.zones:
-        assert z.name and not z.name.startswith(("Place ", "Night parking "))
+        assert z.name and not z.name.startswith("Place ")
     assert len({z.name for z in p.zones}) == 3
+
+
+def test_night_spots_with_nothing_named_near_are_night_parking_numbered_longest_still_first():
+    beside_stage, longer, shorter = night(1000, 900), night(50000, 3600), night(60000, 600)
+
+    p = plan([evidence(day(140, 300), shorter, longer, beside_stage)], CAT, [], NOW)
+    keyed = {z.key: z.name for z in p.zones}
+
+    assert keyed[cell_key(beside_stage)] == "Near Stage A"
+    assert keyed[cell_key(longer)] == "Night parking 1"
+    assert keyed[cell_key(shorter)] == "Night parking 2"
 
 
 def test_an_unnamed_place_falls_back_to_the_named_one_beside_it_then_to_its_coordinates():

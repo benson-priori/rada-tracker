@@ -150,6 +150,9 @@ end $$;
 --  1. Everything is checked before anything is written. Then, under the tenant's zone set lock (the owner's publish
 --     takes it too), each p_zones key is seen now (a retired key comes back with a new first_seen), each p_retire key
 --     is retired, and each p_night vehicle's spots are replaced (an empty list clears them).
+--  1a. A key seen again with its centre less than a third of its new radius from the centre it has keeps that centre,
+--     so a zone does not drift a few metres with each rebuild and a vehicle standing on its edge does not fall out of
+--     it; a key that moves further, or comes back after it was retired, takes its new centre.
 --  2. The new set is the newest published set's manual zones, filled by fleet.auto_zones_fill; it is published at
 --     the tenant's previous maximum version plus one, with origin auto and no creator.
 --  3. A set equal to the newest published one, zone for zone (its kinds included, so a place learned to be a
@@ -243,7 +246,14 @@ begin
            coalesce(e ->> 'kind', case when (e ->> 'main')::boolean then 'terminus' else 'stage' end), now(), now()
     from jsonb_array_elements(p_zones) e
     on conflict (tenant_id, auto_key) do update
-        set name = excluded.name, lat = excluded.lat, lon = excluded.lon, radius_m = excluded.radius_m,
+        set name = excluded.name,
+            lat = case when a.retired_at is null
+                            and fleet.distance_m(a.lat, a.lon, excluded.lat, excluded.lon) < excluded.radius_m / 3.0
+                       then a.lat else excluded.lat end,
+            lon = case when a.retired_at is null
+                            and fleet.distance_m(a.lat, a.lon, excluded.lat, excluded.lon) < excluded.radius_m / 3.0
+                       then a.lon else excluded.lon end,
+            radius_m = excluded.radius_m,
             main = excluded.main, kind = excluded.kind, last_seen = now(),
             first_seen = case when a.retired_at is null then a.first_seen else now() end, retired_at = null;
     update fleet.auto_zones a set retired_at = now()

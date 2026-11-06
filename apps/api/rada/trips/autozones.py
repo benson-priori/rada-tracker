@@ -56,6 +56,9 @@ provider that fails once is not asked again in the run, so an outage costs one t
 NEAR_WITHIN_M = 2000
 """How far "Near <place>" may reach. Beyond this the named place says nothing useful about where the vehicle stood,
 so the coordinates are the honest answer."""
+NIGHT_LABEL = "Night parking"
+"""What a night spot with nothing named within reach is called. It is never sent to a provider, so this is all Rada
+can say about it, and it says more to an owner than its coordinates do."""
 GARAGE_DAY_S = 3600.0
 """An hour or more of daytime standing per visit, at a place with no landmark and few visits, is a garage."""
 
@@ -206,12 +209,16 @@ def named(zones: Sequence[Candidate], places: Mapping[str, GeoPlace]) -> tuple[C
     """Every candidate's final name, by the one rule in `rada.trips.naming`.
 
     Two passes, because "Near <place>" needs the places that could be named outright: the first takes the catalogue
-    stop or what the provider calls the point, the second falls back to the nearest place the first pass named and
-    then to the coordinates. A zone must carry a name the database will accept, so the chain never ends empty.
+    stop or what the provider calls the point, the second falls back to the nearest place the first pass named, then
+    for a night spot to "Night parking N" (numbered longest still first, as the zones come), and then to the
+    coordinates. A zone must carry a name the database will accept, so the chain never ends empty.
     """
     direct = [name_for(stage=z.stage or None, place=places.get(z.key)) for z in zones]
+    near = [None if name else _nearest_named(zones, direct, i) for i, name in enumerate(direct)]
+    nights = [i for i, z in enumerate(zones) if z.kind == "night" and not direct[i] and near[i] is None]
+    labels = {i: f"{NIGHT_LABEL} {n}" for n, i in enumerate(nights, start=1)}
     filled = [
-        name or name_for(near=_nearest_named(zones, direct, i), point=(zones[i].lat, zones[i].lon))
+        name or name_for(near=near[i], label=labels.get(i), point=(zones[i].lat, zones[i].lon))
         for i, name in enumerate(direct)
     ]
     return tuple(replace(z, name=name) for z, name in zip(zones, _unique(filled), strict=True))

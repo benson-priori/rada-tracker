@@ -23,6 +23,11 @@ def test_a_place_with_no_name_of_its_own_is_named_after_the_one_beside_it():
     assert name_for(near="Kencom Bus Station", point=KENCOM) == "Near Kencom Bus Station"
 
 
+def test_what_the_fleet_says_a_place_is_comes_before_its_coordinates_but_after_a_named_neighbour():
+    assert name_for(label="Night parking 1", point=KENCOM) == "Night parking 1"
+    assert name_for(near="Kencom Bus Station", label="Night parking 1", point=KENCOM) == "Near Kencom Bus Station"
+
+
 def test_the_last_resort_is_the_coordinates_never_a_number():
     name = name_for(point=KENCOM)
 
