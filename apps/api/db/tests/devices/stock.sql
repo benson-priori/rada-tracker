@@ -1,5 +1,5 @@
 -- Inventory: Luhn, add_to_stock, commissioning, listing and filters, profiles, SIM attestation, quarantine, RLS.
-select plan(52);
+select plan(65);
 
 select tap.mk_tenant('A') as a \gset
 select tap.mk_tenant('B') as b \gset
@@ -47,7 +47,7 @@ select is((select count(*) from devices.list_devices(:'super', '{"online": true}
 select is((select count(*) from devices.list_devices(:'super', format('{"imei": "%s"}', left(:'good', 13))::jsonb)), 1::bigint, 'filter by IMEI prefix');
 select is((select count(*) from devices.list_devices(:'super', '{"plate": "kd"}')), 3::bigint, 'plate prefix is case-insensitive');
 select is((select count(*) from devices.list_devices(:'super', '{"limit": 2}')), 2::bigint, 'limit applies');
-select is((select imei from devices.list_devices(:'super', '{"limit": 1}')), :'other', 'most recently seen first');
+select is((select imei from devices.list_devices(:'super', '{"limit": 1}')), :'good', 'in IMEI order, whoever was heard last');
 create function pg_temp.walk(p_actor uuid, p_filter jsonb) returns text language sql as $$
     select coalesce(string_agg(t.imei, ',' order by t.ordinality), '')
     from devices.list_devices(p_actor, p_filter) with ordinality t
@@ -60,6 +60,19 @@ select is(pg_temp.walk(:'super', format('{"after_imei": "%s", "limit": 1}', :'go
           'a page keeps the limit');
 select is(pg_temp.walk(:'super', format('{"after_imei": "%s"}', :'stocked')::jsonb), '', 'past the last IMEI the walk ends');
 select is(pg_temp.walk(:'super', '{"after_imei": "", "status": "stock"}'), :'stocked', 'and keeps the other filters');
+select is(pg_temp.walk(:'super', format('{"q": "%s"}', right(:'other', 4))::jsonb), :'other', 'q finds any part of the IMEI');
+select is(pg_temp.walk(:'super', '{"q": " kdb100 "}'), :'other', 'and any part of the plate, any case, spaces ignored');
+select is(pg_temp.walk(:'super', '{"q": "%"}'), '', 'a % in q matches only itself');
+select is(pg_temp.walk(:'super', '{"q": "   "}'), format('%s,%s,%s', :'good', :'other', :'stocked'), 'and a search of spaces is no search');
+select is(pg_temp.walk(:'super', '{"limit": 1, "offset": 1}'), :'other', 'offset reaches a later page');
+select is(pg_temp.walk(:'super', '{"offset": 3}'), '', 'and past the last tracker the page is empty');
+select is(devices.devices_count(:'super', '{"limit": 1, "offset": 2}'), 3::bigint, 'the count ignores the page');
+select is(devices.devices_count(:'super', '{"q": "kdb"}'), 1::bigint, 'and takes the filter the list takes');
+select tap.throws_hint(format('select devices.devices_count(%L, %L)', :'owner_a', '{}'), 'RD403', 'not_staff', 'a count refuses who the list refuses');
+select tap.throws_hint(format('select devices.devices_count(%L, %L)', :'super', '{"colour": "red"}'), 'RD400', 'filter_invalid', 'and what the list refuses');
+select tap.throws_hint(format('select * from devices.list_devices(%L, %L)', :'super', '{"q": "12345678901234567"}'), 'RD400', 'filter_invalid', 'a search over 16 characters is refused');
+select tap.throws_hint(format('select * from devices.list_devices(%L, %L)', :'super', '{"offset": -1}'), 'RD400', 'filter_invalid', 'a negative offset is refused');
+select tap.throws_hint(format('select * from devices.list_devices(%L, %L)', :'super', '{"limit": 2.5}'), 'RD400', 'filter_invalid', 'a fractional limit is refused, not a failed cast');
 select tap.throws_hint(format('select * from devices.list_devices(%L, %L)', :'super', '{"after_imei": "35a"}'), 'RD400', 'filter_invalid', 'a cursor that is not digits is refused');
 select tap.throws_hint(format('select * from devices.list_devices(%L, %L)', :'super', '{"after_imei": 354}'), 'RD400', 'filter_invalid', 'as is one that is not a string');
 select tap.throws_hint(format('select * from devices.list_devices(%L, %L)', :'super', '{"colour": "red"}'), 'RD400', 'filter_invalid', 'unknown filter key refused');

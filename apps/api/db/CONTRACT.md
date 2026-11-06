@@ -244,11 +244,16 @@ Errors in order: `actor_unknown`, `actor_disabled`, `not_staff`, `permission_den
 
 ### `devices.list_devices(p_actor uuid, p_filter jsonb default '{}') returns setof devices.device_t`
 Staff `inventory_view`. Filter keys, all optional: `status` (text), `tenant_id` (uuid), `online`
-(bool), `imei` (prefix), `plate` (prefix, case-insensitive), `after_imei` (0..15 digits), `limit`
-(1..1000, default 200). Unknown or mistyped keys raise `RD400 filter_invalid`. Ordered by `last_seen` desc nulls
-last, then imei. With `after_imei` the list is in imei order from just past it (`''` for the first page; the next
-page passes the last imei returned), so paging the stock neither skips nor repeats a tracker heard between pages.
+(bool), `imei` (prefix), `plate` (prefix, case-insensitive), `q` (up to 16 characters: any part of the IMEI or
+plate, any case, spaces ignored, compared as literal text), `after_imei` (0..15 digits), `limit` (held to 1..1000,
+default 200), `offset`. Unknown or mistyped keys raise `RD400 filter_invalid`. Always in imei order, the one order
+that holds still while trackers report, so a walk by `offset`, or by `after_imei` (`''` for the first page; the next
+page passes the last imei returned), neither skips nor repeats a tracker heard between pages.
 Errors in order: `actor_unknown`, `actor_disabled`, `not_staff`, `permission_denied`, `filter_invalid`.
+
+### `devices.devices_count(p_actor uuid, p_filter jsonb default '{}') returns bigint`
+How many trackers the same filter reaches; its `limit` and `offset` are checked and then ignored. Access and errors
+as `devices.list_devices`.
 
 ### `devices.list_rejected(p_actor uuid) returns setof devices.rejected_t`
 Staff `inventory_view`. Newest `last_seen` first, 500 rows.
@@ -362,11 +367,17 @@ Self, or staff `customers_view`. `RD404 user_unknown`. Never a hash or secret. A
 call write none. Supers read the trail through `GET /staff/audit?what=users.`.
 
 #### `identity.users_list(p_actor uuid, p_filter jsonb default '{}') returns setof identity.user_t`
-Staff `customers_view`. Keys: `kind`, `status`, `q` (prefix of phone, email or name, case-insensitive,
-matched literally: `%`, `_` and `\` match themselves), `limit` (1..500, default 100); unknown keys
-`RD400 filter_invalid`. Newest first. Every answered call writes one `users.listed` audit row after the read (actor
-the caller, tenant null, meta `{kind, status, q, limit, rows}`, `rows` the count returned); a refused call writes
-none.
+Staff `customers_view`. Keys: `kind`, `status`, `q` (any part of the phone, email or name, any case, matched
+literally: `%` and `_` match themselves), `limit` (1..500, default 100), `offset` (a whole number from 0, default
+0); unknown or mistyped keys `RD400 filter_invalid`. Newest first, the id settling equal times. Every answered call
+writes one `users.listed` audit row after the read (actor the caller, tenant null, meta `{kind, status, q, limit,
+offset, rows}`, `rows` the count returned); a refused call writes none.
+
+#### `identity.users_count(p_actor uuid, p_filter jsonb default '{}') returns bigint`
+Staff `customers_view`. How many users the filter of `identity.users_list` reaches, so a screen can offer every
+page. `limit` and `offset` are checked and then ignored. Same errors as the list. Every answered call writes one
+`users.counted` audit row after the read (meta `{kind, status, q, total}`), because a count answers the same
+question as the list; a refused call writes none.
 
 #### `identity.user_set_status(p_actor uuid, p_user uuid, p_status text) returns void`
 Staff: `staff_manage` for a staff user, `technicians_edit` for a technician, `customers_edit` for an
@@ -582,7 +593,13 @@ Errors in order: `actor_unknown`, `actor_disabled`, `permission_denied`, `kind_i
 Member with `fleet_view` (support grant included) or staff `customers_view`. `RD404 tenant_not_found`.
 
 #### `tenancy.tenants_list(p_actor uuid, p_filter jsonb default '{}') returns setof tenancy.tenant_t`
-Staff `customers_view`. Keys `kind`, `status`, `q` (name prefix), `limit` (1..500). `RD400 filter_invalid`.
+Staff `customers_view`. Keys `kind`, `status`, `q` (any part of the name, any case, up to 120 characters, matched
+literally), `limit` (1..500, default 100), `offset` (a whole number from 0, default 0). Unknown or mistyped keys
+raise `RD400 filter_invalid`. Newest first, the id settling equal times.
+
+#### `tenancy.tenants_count(p_actor uuid, p_filter jsonb default '{}') returns bigint`
+Staff `customers_view`. How many tenants the filter of `tenancy.tenants_list` reaches, so a screen can offer every
+page. `limit` and `offset` are checked and then ignored. Same errors as the list.
 
 #### `tenancy.tenant_set_status(p_actor uuid, p_tenant uuid, p_status text) returns void`
 Staff `customers_edit`. `active suspended closed`. Audit and event `tenancy.tenant_status_set`.
@@ -1167,7 +1184,13 @@ Staff with `technicians_edit`. Only while `scheduled` (`RD409 job_state`). The r
 
 ### `install.jobs_list(p_actor uuid, p_filter jsonb default '{}') returns setof install.job_t`
 Staff with `technicians_view` sees every job; a technician with `jobs_mine` sees only their own, whatever the
-filter says. Filter keys `status`, `technician_id`, `from`, `to`, `limit` (1..500, default 100).
+filter says. Filter keys `status`, `technician_id`, `from`, `to`, `q` (up to 16 characters: any part of the plate
+or the IMEI, any case, spaces ignored, compared as literal text), `limit` (held to 1..500, default 100), `offset`.
+Soonest first, the id settling equal times.
+
+### `install.jobs_count(p_actor uuid, p_filter jsonb default '{}') returns bigint`
+How many jobs the same filter reaches; its `limit` and `offset` are checked and then ignored. Access as
+`install.jobs_list`, by the same check, so a technician counts only their own.
 
 ### `install.job_get(p_actor uuid, p_job uuid) returns install.job_t`
 The job's technician, or staff with `technicians_view`. `RD404 job_not_found` for anything else, so a job id
@@ -1921,7 +1944,13 @@ Member with `payments_view`. The payments of one operating day, newest first, sc
 read. A payment with no vehicle is not in a tenant and therefore never appears here; staff see those through
 `payments.unmatched_list`. Then the package must have `payments` (`RD403 feature_off`).
 
-### `payments.unmatched_list(p_actor uuid, p_tenant uuid default null, p_limit integer default 100) returns setof payments.payment_t`
+### `payments.unmatched_count(p_actor uuid, p_tenant uuid default null, p_q text default null) returns bigint`
+How many unmatched payments the same search reaches. Access and errors as `payments.unmatched_list`.
+
+### `payments.unmatched_list(p_actor uuid, p_tenant uuid default null, p_limit integer default 100, p_offset integer default 0, p_q text default null) returns setof payments.payment_t`
+`p_limit` is held to 1..500. `p_offset` is a whole number from 0, and `p_q` is up to 32 characters: any part of the
+M-Pesa code, the account reference or the plate, any case, spaces ignored, compared as literal text; anything else
+is `RD400 filter_invalid`. Newest first, the id settling equal times.
 With `p_tenant`: member with `payments_assign` and no vehicle scope sees the unmatched payments that resolved to
 their tenant but no trip. A member with a vehicle scope is `RD403 permission_denied` (user decision 2026-10-23:
 owners and unscoped managers reconcile money nobody has placed). With `p_tenant = null`: staff with
@@ -1967,7 +1996,13 @@ to the version. A retry of a write that did succeed is therefore also 409, and t
 audit row keeps the old and the new amount and note. The day must be within the last 31 days and not in the
 future (`RD400 day_invalid`).
 
-### `payments.hesabu(p_actor uuid, p_tenant uuid, p_day date) returns table(vehicle_id uuid, plate text, trips integer, expected_cents bigint, mpesa_cents bigint, cash_cents bigint, variance_cents bigint)`
+### `payments.hesabu_count(p_actor uuid, p_tenant uuid, p_day date, p_q text default null) returns bigint`
+How many vehicles the same search lists that day. Access and errors as `payments.hesabu`.
+
+### `payments.hesabu(p_actor uuid, p_tenant uuid, p_day date, p_limit integer default null, p_offset integer default 0, p_q text default null) returns table(vehicle_id uuid, plate text, trips integer, expected_cents bigint, mpesa_cents bigint, cash_cents bigint, variance_cents bigint)`
+`p_limit` is held to 1..500, null for every vehicle. `p_offset` is a whole number from 0, and `p_q` is up to 32
+characters: any part of the plate, any case, spaces ignored, compared as literal text; anything else is
+`RD400 filter_invalid`. In plate order, the id settling a shared plate.
 Member with `payments_view`. The day's reckoning, one row per vehicle in scope that is active now or has a figure
 that day (a paid run, M-Pesa or a hand-in), so selling or retiring a vehicle never changes a past day: how many paid runs
 (`trips.is_paid_run`: closed by `arrived`, `short_turn` or `returned_to_origin`, the rule expected takings also use), what those trips
@@ -3201,7 +3236,7 @@ transaction left behind (`db/REVIEW.md`, enforced by `db/tests/core/conventions.
   `p_accept_iccid`, an expected ICCID distinct from the attested one under the row lock refuses RD409
   `attestation_changed`; audit meta gains `expected_iccid`. Three-argument calls keep working through the default.
 - 2026-11-02 (db-owner-1, security's read-trail Low): `identity.user_get` writes `users.viewed` `{user}` for a read
-  of another user, and `identity.users_list` writes `users.listed` `{kind, status, q, limit, rows}` per answered
+  of another user, and `identity.users_list` writes `users.listed` `{kind, status, q, limit, offset, rows}` per answered
   call, both after the read. No signature, grant or return change.
 - 2026-11-02 (db-owner-2, security's last-super Low): `identity.user_set_status` refuses RD409 `last_super` when
   disabling the last active super and RD409 `super_admin_cap` when enabling a disabled super while two are active;
@@ -3365,3 +3400,10 @@ transaction left behind (`db/REVIEW.md`, enforced by `db/tests/core/conventions.
 - 2026-11-05 (learning sprint, migration 0062): `fleet.zone_set_for_engine` zones carry `kind`; excursions take
   `kind` and `loops`; `fleet.zones.kind` and `fleet.place_cache` hold the service kinds. New: procs 088
   (`trips.engine_version_for`, `trips.engine_version_set`) and 090 (noise visibility and `trips.noise_runs_for_day`).
+- 2026-11-05 (every list, numbered pages): `devices.list_devices` takes `q` and `offset` and is always in imei order, no
+  longer most recently heard first; `install.jobs_list` takes `q` and `offset`, and its order is settled by the id. New for
+  rada_api: `tenancy.tenants_count`, `identity.users_count`, `devices.devices_count`, `install.jobs_count`,
+  `payments.unmatched_count`, `payments.hesabu_count`.
+  `payments.unmatched_list` gains `p_offset` and `p_q`, and `payments.hesabu` gains `p_limit`, `p_offset` and `p_q`, all
+  defaulted and at the end, so positional callers stay valid; the old signatures are dropped at the head of
+  `procs/payments/060_reads.sql` and the grants move with them. A search is `core.search_term`.

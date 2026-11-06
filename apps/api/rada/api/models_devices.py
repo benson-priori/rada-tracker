@@ -91,7 +91,10 @@ class TrackerOut(ResponseModel):
 
 
 class TrackersOut(ResponseModel):
+    """`total` counts every tracker the filter reaches, not just this page."""
+
     items: list[TrackerOut]
+    total: int
 
 
 class RejectedOut(ResponseModel):

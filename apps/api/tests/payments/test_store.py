@@ -43,13 +43,17 @@ async def exercise_api(db: RecordingDb) -> None:
     await s.list_for_day(ACTOR, TENANT, DAY)
     await s.list_for_day(ACTOR, TENANT, DAY, VEHICLE)
     await s.unmatched_list(ACTOR)
-    await s.unmatched_list(ACTOR, TENANT, 20)
+    await s.unmatched_list(ACTOR, TENANT, 20, 40, "kda")
+    await s.unmatched_count(ACTOR)
+    await s.unmatched_count(ACTOR, TENANT, "kda")
     await s.assign_unmatched(ACTOR, TENANT, PAYMENT, TRIP, "conductor confirmed on the phone")
     await s.mark_reversed(ACTOR, PAYMENT, "reversed by Safaricom")
     await s.cash_handin_get(ACTOR, TENANT, VEHICLE, DAY)
     await s.cash_handin_set(ACTOR, TENANT, VEHICLE, DAY, 250000, note=None, expected_version=None)
     await s.cash_handin_set(ACTOR, TENANT, VEHICLE, DAY, 240000, note="corrected", expected_version=1)
     await s.hesabu(ACTOR, TENANT, DAY)
+    await s.hesabu(ACTOR, TENANT, DAY, 20, 40, "kda")
+    await s.hesabu_count(ACTOR, TENANT, DAY, "kda")
 
 
 def published(role: str) -> set[str]:

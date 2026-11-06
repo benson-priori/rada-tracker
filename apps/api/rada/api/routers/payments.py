@@ -18,14 +18,17 @@ from rada.api.models_payments import (
     PaymentOut,
     PaymentsOut,
 )
+from rada.api.paging import Offset, PlateSearch, search
 from rada.api.security.deps import current_actor, rate_limited, requires, tenant_scope
 from rada.api.services import Services, services
 from rada.core.opday import operating_day
 from rada.identity.actor import Actor
 
 router = APIRouter(prefix="/payments", tags=["payments"], dependencies=[Depends(rate_limited("api"))])
-UNMATCHED_MAX = 500
-"""`payments.unmatched_list` caps at this too; the bound here puts it in the schema."""
+PAGE_MAX = 500
+"""`payments.unmatched_list` and `payments.hesabu` cap at this too; the bound here puts it in the schema."""
+Limit = Annotated[int, Query(ge=1, le=PAGE_MAX)]
+PaymentSearch = search(32, "Any part of the M-Pesa code, the account reference or the plate, any case.")
 DAY = "An operating day, 03:00 to 03:00 Nairobi."
 CASH = "/vehicles/{vehicle_id}/cash-handin"
 
@@ -33,26 +36,34 @@ CASH = "/vehicles/{vehicle_id}/cash-handin"
 @router.get("/hesabu", response_model=HesabuOut, dependencies=[Depends(requires("payments_view"))])
 async def hesabu(
     day: Annotated[date | None, Query(description=f"{DAY} The current one when left out.")] = None,
+    q: PlateSearch = None,
+    limit: Limit = 100,
+    offset: Offset = 0,
     actor: Actor = Depends(current_actor),
     tenant: UUID = Depends(tenant_scope),
     svc: Services = Depends(services),
 ) -> HesabuOut:
-    """One row per vehicle in the member's scope, by plate; a vehicle with no published expectation shows zero
-    expected, never an estimate."""
+    """One page, one row per vehicle in the member's scope, by plate, with how many vehicles there are in all; a
+    vehicle with no published expectation shows zero expected, never an estimate."""
     day = day or operating_day(svc.clock.now())
-    rows = await svc.payments.hesabu(actor.user_id, tenant, day)
-    return HesabuOut(day=day, items=[HesabuRowOut.of(h) for h in rows])
+    rows = await svc.payments.hesabu(actor.user_id, tenant, day, limit, offset, q)
+    total = await svc.payments.hesabu_count(actor.user_id, tenant, day, q)
+    return HesabuOut(day=day, items=[HesabuRowOut.of(h) for h in rows], total=total)
 
 
 @router.get("/unmatched", response_model=PaymentsOut, dependencies=[Depends(requires("payments_assign"))])
 async def unmatched(
-    limit: Annotated[int, Query(ge=1, le=UNMATCHED_MAX)] = 100,
+    q: PaymentSearch = None,
+    limit: Limit = 100,
+    offset: Offset = 0,
     actor: Actor = Depends(current_actor),
     tenant: UUID = Depends(tenant_scope),
     svc: Services = Depends(services),
 ) -> PaymentsOut:
-    found = await svc.payments.unmatched_list(actor.user_id, tenant, limit)
-    return PaymentsOut(items=[PaymentOut.of(p) for p in found])
+    """One page, with how many there are in all."""
+    found = await svc.payments.unmatched_list(actor.user_id, tenant, limit, offset, q)
+    total = await svc.payments.unmatched_count(actor.user_id, tenant, q)
+    return PaymentsOut(items=[PaymentOut.of(p) for p in found], total=total)
 
 
 @router.post("/{payment_id}/assign", response_model=PaymentOut, dependencies=[Depends(requires("payments_assign"))])

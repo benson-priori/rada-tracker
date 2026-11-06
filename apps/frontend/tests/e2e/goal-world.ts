@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import type { Page, Route } from "@playwright/test";
 
 import fixtures from "../../packages/demo-data/src/fixtures.json";
+import { paged } from "./paged";
 
 type Kind = "owner" | "office";
 type Record_ = Record<string, unknown>;
@@ -311,16 +312,16 @@ export class GoalWorld {
       const kind = query.get("kind");
 
       return {
-        json: {
-          items:
-            kind === "owner_user"
-              ? this.owner
-                ? [this.owner]
-                : []
-              : kind
-                ? []
-                : fixtures.data.staff,
-        },
+        json: paged<unknown>(
+          kind === "owner_user"
+            ? this.owner
+              ? [this.owner]
+              : []
+            : kind
+              ? []
+              : fixtures.data.staff,
+          query,
+        ),
       };
     }
     if (resource === "fleets") {
@@ -345,13 +346,14 @@ export class GoalWorld {
       const q = query.get("q")?.toLowerCase();
 
       return {
-        json: {
-          items: fleets.filter(
+        json: paged(
+          fleets.filter(
             (row) =>
               (!query.get("status") || row.status === query.get("status")) &&
               (!q || row.name.toLowerCase().includes(q)),
           ),
-        },
+          query,
+        ),
       };
     }
     if (resource !== "devices") {
@@ -384,9 +386,10 @@ export class GoalWorld {
       const status = query.get("status");
 
       return {
-        json: {
-          items: [...this.devices.values()].filter((row) => !status || row.status === status),
-        },
+        json: paged(
+          [...this.devices.values()].filter((row) => !status || row.status === status),
+          query,
+        ),
       };
     }
     const device = this.devices.get(id);

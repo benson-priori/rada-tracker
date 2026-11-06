@@ -24,6 +24,10 @@ class TenancyStore:
         """Newest first."""
         return from_rows(Tenant, await self.db.call("tenancy.tenants_list", actor, jsonb(filter)))
 
+    async def tenants_count(self, actor: UUID, filter: TenantFilter | None = None) -> int:
+        """How many tenants the filter reaches, across all pages."""
+        return await self.db.call_value("tenancy.tenants_count", actor, jsonb(filter))
+
     async def tenant_set_status(self, actor: UUID, tenant: UUID, status: TenantStatus) -> None:
         """Members keep their rows; every tenant procedure refuses a fleet that is not active."""
         await self.db.call_value("tenancy.tenant_set_status", actor, tenant, status)

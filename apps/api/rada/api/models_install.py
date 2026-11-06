@@ -37,6 +37,12 @@ class JobsOut(ResponseModel):
     items: Annotated[list[JobOut], Field(max_length=500)]
 
 
+class StaffJobsOut(JobsOut):
+    """`total` counts every job the filter reaches, not just this page."""
+
+    total: int
+
+
 class JobCheckOut(RowOut):
     id: UUID
     kind: str

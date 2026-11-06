@@ -17,6 +17,7 @@ from rada.api.models import (
     UsersOut,
     UserStatusIn,
 )
+from rada.api.paging import Offset, search
 from rada.api.security.deps import current_actor, rate_limited, requires, requires_step_up, runtime
 from rada.api.services import Services, services
 from rada.core.errors import StepUpRequired
@@ -29,7 +30,7 @@ router = APIRouter(
 )
 
 Limit = Annotated[int | None, Query(ge=1, le=500)]
-Search = Annotated[str | None, Query(min_length=1, max_length=120)]
+Search = search(120, "Any part of the name, or of a user's phone or email.")
 NO_STEP_UP_KIND: UserKind = "owner_user"
 """The one kind created without a step-up (`customers_edit`); any other kind, a future one included, needs it."""
 
@@ -53,11 +54,15 @@ async def users_list(
     status: UserStatus | None = None,
     q: Search = None,
     limit: Limit = None,
+    offset: Offset = 0,
     actor: Actor = Depends(current_actor),
     svc: Services = Depends(services),
 ) -> UsersOut:
-    found = await svc.users.users_list(actor.user_id, UserFilter(kind=kind, status=status, q=q, limit=limit))
-    return UsersOut(items=[UserOut.of(u) for u in found])
+    """One page, newest first, with how many there are in all. Both reads leave an audit row."""
+    chosen = UserFilter(kind=kind, status=status, q=q, limit=limit, offset=offset)
+    found = await svc.users.users_list(actor.user_id, chosen)
+    total = await svc.users.users_count(actor.user_id, chosen)
+    return UsersOut(items=[UserOut.of(u) for u in found], total=total)
 
 
 @router.get("/users/{user_id}", response_model=UserOut)
@@ -88,11 +93,15 @@ async def fleets_list(
     status: TenantStatus | None = None,
     q: Search = None,
     limit: Limit = None,
+    offset: Offset = 0,
     actor: Actor = Depends(current_actor),
     svc: Services = Depends(services),
 ) -> FleetsOut:
-    found = await svc.tenancy.tenants_list(actor.user_id, TenantFilter(kind=kind, status=status, q=q, limit=limit))
-    return FleetsOut(items=[FleetOut.of(t) for t in found])
+    """One page, newest first, with how many there are in all."""
+    chosen = TenantFilter(kind=kind, status=status, q=q, limit=limit, offset=offset)
+    found = await svc.tenancy.tenants_list(actor.user_id, chosen)
+    total = await svc.tenancy.tenants_count(actor.user_id, chosen)
+    return FleetsOut(items=[FleetOut.of(t) for t in found], total=total)
 
 
 @router.get("/fleets/{tenant_id}", response_model=FleetOut)

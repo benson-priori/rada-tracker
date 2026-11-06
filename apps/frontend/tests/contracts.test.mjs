@@ -804,8 +804,11 @@ test("confirmed list adapters consume real HTTP projections and do not invent pa
         "/fleet/vehicles": { items: [vehicle], total: 31 },
         "/reports/fleet-days": { items: fixtures.data.reports.slice(-7).reverse() },
         "/team/members": { items: fixtures.data.members },
-        "/staff/fleets": { items: fixtures.data.customers },
-        "/staff/devices": { items: fixtures.data.devices },
+        "/staff/fleets": { items: fixtures.data.customers, total: fixtures.data.customers.length },
+        "/staff/devices": { items: fixtures.data.devices, total: fixtures.data.devices.length },
+        "/staff/jobs": { items: fixtures.data.jobs, total: 40 },
+        "/payments/hesabu": { day: "2026-10-27", items: fixtures.data.hesabu, total: 41 },
+        "/payments/unmatched": { items: fixtures.data.unmatched, total: 42 },
       };
       assert.ok(Object.hasOwn(bodies, path), `Unexpected read ${path}`);
 
@@ -837,7 +840,19 @@ test("confirmed list adapters consume real HTTP projections and do not invent pa
   assert.equal(Object.hasOwn(customers.items[0], "vehicle_count"), false);
   const devices = await office.devices.list({ q: "352093" });
   assert.equal(devices.next_cursor, null);
-  assert.deepEqual(calls.at(-1).options.query, { limit: 100, imei: "352093" });
+  assert.deepEqual(calls.at(-1).options.query, { limit: 100, q: "352093" });
+  assert.equal(devices.total, fixtures.data.devices.length);
+  await office.devices.list({ limit: 25, offset: 50, status: "stock" });
+  assert.deepEqual(calls.at(-1).options.query, { limit: 25, offset: 50, status: "stock" });
+  const jobs = await office.jobs.list({ limit: 25, offset: 25, q: "KDA" });
+  assert.equal(jobs.total, 40);
+  assert.deepEqual(calls.at(-1).options.query, { limit: 25, offset: 25, q: "KDA" });
+  const takings = await owner.payments.list({ limit: 25, offset: 25, q: "KDA" });
+  assert.deepEqual([takings.day, takings.total], ["2026-10-27", 41]);
+  assert.deepEqual(calls.at(-1).options.query, { limit: 25, offset: 25, q: "KDA" });
+  const unmatched = await owner.unmatched.list({ limit: 25, offset: 25, q: "QGH" });
+  assert.equal(unmatched.total, 42);
+  assert.deepEqual(calls.at(-1).options.query, { limit: 25, offset: 25, q: "QGH" });
 });
 
 test("the zones adapter reads the published set whole and sends no paging", async () => {

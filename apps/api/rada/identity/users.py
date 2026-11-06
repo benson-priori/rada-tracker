@@ -30,13 +30,14 @@ class User:
 
 @dataclass(frozen=True, slots=True)
 class UserFilter:
-    """Staff listing: `q` is a case-insensitive prefix of the phone, email or name, up to 120 characters; `limit` 1 to
-    500, 100 when unset."""
+    """Staff listing: `q` is any part of the phone, email or name, any case, up to 120 characters; `limit` 1 to 500,
+    100 when unset; `offset` skips rows."""
 
     kind: UserKind | None = None
     status: UserStatus | None = None
     q: str | None = None
     limit: int | None = None
+    offset: int | None = None
 
 
 class IdentityUsers:
@@ -62,6 +63,10 @@ class IdentityUsers:
     async def users_list(self, actor: UUID, filter: UserFilter | None = None) -> list[User]:
         """Newest first."""
         return from_rows(User, await self.db.call("identity.users_list", actor, jsonb(filter)))
+
+    async def users_count(self, actor: UUID, filter: UserFilter | None = None) -> int:
+        """How many users the filter reaches, across all pages. Audited like the list."""
+        return await self.db.call_value("identity.users_count", actor, jsonb(filter))
 
     async def staff_phone_set(self, actor: UUID, user: UUID, phone: str) -> None:
         """`staff_manage` only: the phone a staff user's security alerts reach, +254 and held by no other user. Setting

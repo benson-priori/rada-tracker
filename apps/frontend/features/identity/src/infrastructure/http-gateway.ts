@@ -2,9 +2,9 @@ import type { ApiTransport } from "@rada/api-client";
 import { operationPath } from "@rada/contracts";
 import {
   AcceptedOutSchema,
-  boundedPage,
   type ListParams,
   MeSchema,
+  numberedPage,
   PhoneChangeInSchema,
   PhoneChangeOutSchema,
   PhoneVerifyInSchema,
@@ -71,15 +71,7 @@ export function createIdentityGateway(http: ApiTransport): IdentityGateway {
         method: "POST",
         body: PhoneVerifyInSchema.parse({ code: code.trim() }),
       }),
-    async staff(params: ListParams = {}, signal?: AbortSignal) {
-      const limit = params.limit ?? 100;
-      const result = await http.request(operationPath("staff"), UsersOutSchema, {
-        query: { kind: "staff", limit, ...(params.q ? { q: params.q } : {}) },
-        ...(signal ? { signal } : {}),
-      });
-
-      return boundedPage(result.items, limit);
-    },
+    staff: (params: ListParams = {}, signal?: AbortSignal) => usersOfKind("staff", params, signal),
     technicians: (params: ListParams = {}, signal?: AbortSignal) =>
       usersOfKind("technician", params, signal),
     owners: (params: ListParams = {}, signal?: AbortSignal) =>
@@ -102,12 +94,13 @@ export function createIdentityGateway(http: ApiTransport): IdentityGateway {
       query: {
         kind,
         limit,
+        ...(params.offset ? { offset: params.offset } : {}),
         ...(params.q ? { q: params.q } : {}),
         ...(params.status ? { status: params.status } : {}),
       },
       ...(signal ? { signal } : {}),
     });
 
-    return boundedPage(result.items, limit);
+    return numberedPage(result.items, result.total);
   }
 }

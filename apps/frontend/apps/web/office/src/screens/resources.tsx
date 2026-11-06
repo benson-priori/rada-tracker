@@ -150,6 +150,7 @@ export function Customers({ services, actor }: { services: OfficeServices; actor
       </PageTitle>
       <Records
         title="Customer accounts"
+        paging="numbered"
         load={load}
         rowKey={(row) => row.id}
         searchMaxLength={120}
@@ -301,9 +302,11 @@ export function Devices({ services, actor }: { services: OfficeServices; actor: 
         </Panel>
       ) : (
         <Records
+          key={status}
           title="Tracker inventory"
-          searchMaxLength={15}
-          searchPlaceholder="IMEI prefix…"
+          paging="numbered"
+          searchMaxLength={16}
+          searchPlaceholder="IMEI or plate…"
           load={load}
           revision={revision}
           rowKey={(row) => row.imei}
@@ -401,6 +404,9 @@ export function Installations({ services }: { services: OfficeServices }) {
       />
       <Records
         title="Installation jobs"
+        paging="numbered"
+        searchMaxLength={16}
+        searchPlaceholder="Plate or IMEI…"
         load={load}
         rowKey={(row) => row.id}
         columns={[
@@ -487,6 +493,7 @@ function UserDirectory({
     <>
       <Records
         title={title}
+        paging="numbered"
         load={load}
         rowKey={(row) => row.id}
         searchMaxLength={120}

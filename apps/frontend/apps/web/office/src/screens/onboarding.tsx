@@ -243,9 +243,10 @@ function ExistingOwner({
 
   return (
     <>
-      <p className="muted">Search by name, or by a number written from +254.</p>
+      <p className="muted">Search by name, or by any part of a mobile number.</p>
       <Records
         title="Active owner accounts"
+        paging="numbered"
         load={load}
         rowKey={(row) => row.id}
         searchMaxLength={100}

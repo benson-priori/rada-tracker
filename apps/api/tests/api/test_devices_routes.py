@@ -50,8 +50,10 @@ async def test_ops_stock_a_tracker_find_it_commission_it_and_clear_its_quarantin
 
     r = await world.client.get(DEVICES, params={"imei": imei[:12], "status": "stock", "plate": "KDA"})
     assert [x["imei"] for x in r.json()["items"]] == [imei]
+    r = await world.client.get(DEVICES, params={"q": imei[-9:], "offset": 1})
+    assert (r.json()["items"], r.json()["total"]) == ([], 1)
     r = await world.client.get(DEVICES, params={"tenant_id": str(uuid4())})
-    assert r.status_code == 200 and r.json() == {"items": []}
+    assert r.status_code == 200 and r.json() == {"items": [], "total": 0}
 
     assert (await world.client.post(f"{DEVICES}/{imei}/commissioned")).status_code == 204
     assert (await world.client.get(f"{DEVICES}/{imei}")).json()["commissioned_at"] is not None
@@ -175,6 +177,8 @@ async def test_tracker_routes_refuse_bad_input_at_the_edge_and_answer_the_proced
     imei = await stocked(world)
     invalid(await world.client.get(f"{DEVICES}/35209309"), "path.imei", "string_pattern_mismatch")
     invalid(await world.client.get(DEVICES, params={"imei": "3520a"}), "query.imei", "string_pattern_mismatch")
+    invalid(await world.client.get(DEVICES, params={"q": "a\x00"}), "query.q", "string_pattern_mismatch")
+    invalid(await world.client.get(DEVICES, params={"offset": -1}), "query.offset", "greater_than_equal")
     invalid(await world.client.get(DEVICES, params={"plate": "KDA%"}), "query.plate", "string_pattern_mismatch")
     invalid(await world.client.get(DEVICES, params={"status": "stolen"}), "query.status", "literal_error")
     invalid(await world.client.get(DEVICES, params={"limit": 501}), "query.limit", "less_than_equal")

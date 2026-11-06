@@ -71,6 +71,10 @@ class InstallStore:
         body = jsonb(filter.as_json()) if filter else jsonb()
         return from_rows(Job, await self.db.call("install.jobs_list", actor, body))
 
+    async def jobs_count(self, actor: UUID, filter: JobFilter | None = None) -> int:
+        body = jsonb(filter.as_json()) if filter else jsonb()
+        return int(await self.db.call_value("install.jobs_count", actor, body))
+
     async def job_get(self, actor: UUID, job: UUID) -> Job:
         return from_row(Job, await self.db.call_one("install.job_get", actor, job))
 

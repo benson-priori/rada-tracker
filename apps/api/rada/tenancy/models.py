@@ -21,12 +21,13 @@ class Tenant:
 
 @dataclass(frozen=True, slots=True)
 class TenantFilter:
-    """Staff listing: `q` is a case-insensitive name prefix; `limit` 1 to 500, 100 when unset."""
+    """Staff listing: `q` is any part of the name, any case; `limit` 1 to 500, 100 when unset; `offset` skips rows."""
 
     kind: TenantKind | None = None
     status: TenantStatus | None = None
     q: str | None = None
     limit: int | None = None
+    offset: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

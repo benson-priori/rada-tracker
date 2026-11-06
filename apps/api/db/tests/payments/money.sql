@@ -1,7 +1,7 @@
 -- The money path end to end: nothing judged at the door, deduplication on TransID, resolution against the
 -- payment target in force at the payment's own time, a trip decided only once the trips around the payment are
 -- final, the manual corrections, and the day's invariants.
-select plan(93);
+select plan(111);
 
 select tap.mk_tenant('A') as a \gset
 select tap.mk_user('owner_user') as owner_a \gset
@@ -370,5 +370,35 @@ select is(pg_temp.reckoning(:'owner_a', :'a', :'d6'::date - 1), '0/0/0/9000/9000
           'as on a day with only a hand-in');
 select is((select count(*) from payments.hesabu(:'owner_a', :'a', :'d6'::date - 2) h where h.plate = 'KDA 006A'),
           0::bigint, 'while a day it had nothing no longer lists it');
+
+create function pg_temp.plates(p_actor uuid, p_tenant uuid, p_day date, p_limit integer default null,
+                               p_offset integer default 0, p_q text default null) returns text
+language sql as $$
+    select coalesce(string_agg(t.plate, ',' order by t.ordinality), '')
+    from payments.hesabu(p_actor, p_tenant, p_day, p_limit, p_offset, p_q) with ordinality t
+$$;
+select is(pg_temp.plates(:'owner_a', :'a', :'d6', 2), 'KDA 001A,KDA 002A', 'a limit takes the reckoning''s first page, by plate');
+select is(pg_temp.plates(:'owner_a', :'a', :'d6', 1, 1), 'KDA 002A', 'and an offset reaches a later one');
+select is(pg_temp.plates(:'owner_a', :'a', :'d6', null, 0, ' kda002 '), 'KDA 002A', 'q finds any part of the plate, any case, spaces ignored');
+select is(pg_temp.plates(:'owner_a', :'a', :'d6', null, 0, '%'), '', 'and a % in it matches only itself');
+select is(payments.hesabu_count(:'owner_a', :'a', :'d6'), (select count(*) from payments.hesabu(:'owner_a', :'a', :'d6')),
+          'the count agrees with the whole reckoning');
+select is(payments.hesabu_count(:'owner_a', :'a', :'d6', 'kda 002'), 1::bigint, 'and takes the same search');
+select is(payments.hesabu_count(:'member_a', :'a', :'d6'), 1::bigint, 'a member limited to one vehicle counts one');
+select is(pg_temp.plates(:'member_a', :'a', :'d6', null, 0, 'kda002'), '', 'and cannot search their way past it');
+select tap.throws_hint(format('select payments.hesabu_count(%L, %L, %L)', :'owner_b', :'a', :'d6'), 'RD403', 'not_a_member', 'a stranger gets no count');
+select tap.throws_hint(format('select * from payments.hesabu(%L, %L, %L, 10, -1)', :'owner_a', :'a', :'d6'), 'RD400', 'filter_invalid', 'a negative offset is refused');
+select tap.throws_hint(format('select * from payments.hesabu(%L, %L, %L, 10, 0, %L)', :'owner_a', :'a', :'d6', repeat('A', 33)), 'RD400', 'filter_invalid', 'as is a search over 32 characters');
+
+update payments.payments set account_ref = 'Stage 5 %' where trans_id = 'QGH2';
+select is(payments.unmatched_count(:'finance'), (select count(*) from payments.unmatched_list(:'finance', null, 500)),
+          'the unmatched count agrees with the list');
+select is((select count(*) from payments.unmatched_list(:'finance', null, 500, 1)), payments.unmatched_count(:'finance') - 1,
+          'and an offset skips rows');
+select is((select trans_id from payments.unmatched_list(:'finance', null, 10, 0, 'qgh2')), 'QGH2', 'a search finds the M-Pesa code, any case');
+select is((select trans_id from payments.unmatched_list(:'finance', null, 10, 0, ' stage5 ')), 'QGH2', 'or the account reference, spaces ignored');
+select is(payments.unmatched_count(:'finance', null, '%'), 1::bigint, 'a % matches only itself');
+select tap.throws_hint(format('select payments.unmatched_count(%L, %L)', :'scoped_a', :'a'), 'RD403', 'permission_denied', 'a scoped manager gets no count of unmatched money');
+select tap.throws_hint(format('select * from payments.unmatched_list(%L, null, 10, -1)', :'finance'), 'RD400', 'filter_invalid', 'a negative offset is refused');
 
 select * from finish();

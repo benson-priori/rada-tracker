@@ -20,6 +20,7 @@ from rada.api.models_devices import (
     TrackerOut,
     TrackersOut,
 )
+from rada.api.paging import Offset, TrackerSearch
 from rada.api.security.deps import current_actor, object_or_404, rate_limited, requires, requires_step_up
 from rada.api.services import Services, services
 from rada.devices.admin import DeviceAdmin
@@ -46,14 +47,16 @@ async def devices_list(
     online: bool | None = None,
     imei: Annotated[str | None, Query(pattern=r"^[0-9]{1,15}$")] = None,
     plate: Annotated[str | None, Query(pattern=r"^[A-Za-z0-9 -]{1,16}$")] = None,
+    q: TrackerSearch = None,
     limit: Limit = None,
+    offset: Offset = 0,
     adm: DeviceAdmin = Depends(device_admin),
 ) -> TrackersOut:
-    """Most recently heard first, 200 when `limit` is unset. `imei` and `plate` are prefixes."""
-    found = await adm.list_devices(
-        status=status, tenant_id=tenant_id, online=online, imei=imei, plate=plate, limit=limit
-    )
-    return TrackersOut(items=[TrackerOut.of(d) for d in found])
+    """One page in IMEI order, the one order that holds still while trackers report, 200 when `limit` is unset, with
+    how many there are in all. `imei` and `plate` are prefixes."""
+    chosen = {"status": status, "tenant_id": tenant_id, "online": online, "imei": imei, "plate": plate, "q": q}
+    found = await adm.list_devices(**chosen, limit=limit, offset=offset)
+    return TrackersOut(items=[TrackerOut.of(d) for d in found], total=await adm.devices_count(**chosen))
 
 
 @router.post("", status_code=201, response_model=TrackerOut, dependencies=EDIT)

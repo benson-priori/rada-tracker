@@ -240,6 +240,7 @@ export type FleetStatusIn = z.infer<typeof FleetStatusInSchema>;
 
 export const FleetsOutSchema = z.object({
   items: z.array(FleetOutSchema),
+  total: z.int(),
 });
 export type FleetsOut = z.infer<typeof FleetsOutSchema>;
 
@@ -257,6 +258,7 @@ export type HesabuRowOut = z.infer<typeof HesabuRowOutSchema>;
 export const HesabuOutSchema = z.object({
   day: z.iso.date(),
   items: z.array(HesabuRowOutSchema),
+  total: z.int(),
 });
 export type HesabuOut = z.infer<typeof HesabuOutSchema>;
 
@@ -488,6 +490,7 @@ export type PaymentOut = z.infer<typeof PaymentOutSchema>;
 
 export const PaymentsOutSchema = z.object({
   items: z.array(PaymentOutSchema),
+  total: z.int(),
 });
 export type PaymentsOut = z.infer<typeof PaymentsOutSchema>;
 
@@ -613,6 +616,12 @@ export const SessionsOutSchema = z.object({
   items: z.array(SessionOutSchema),
 });
 export type SessionsOut = z.infer<typeof SessionsOutSchema>;
+
+export const StaffJobsOutSchema = z.object({
+  items: z.array(JobOutSchema).max(500),
+  total: z.int(),
+});
+export type StaffJobsOut = z.infer<typeof StaffJobsOutSchema>;
 
 export const StaffLoginInSchema = z.strictObject({
   email: z.string().max(254),
@@ -755,6 +764,7 @@ export type TrackerOut = z.infer<typeof TrackerOutSchema>;
 
 export const TrackersOutSchema = z.object({
   items: z.array(TrackerOutSchema),
+  total: z.int(),
 });
 export type TrackersOut = z.infer<typeof TrackersOutSchema>;
 
@@ -841,6 +851,7 @@ export type UserStatusIn = z.infer<typeof UserStatusInSchema>;
 
 export const UsersOutSchema = z.object({
   items: z.array(UserOutSchema),
+  total: z.int(),
 });
 export type UsersOut = z.infer<typeof UsersOutSchema>;
 
@@ -1024,7 +1035,7 @@ export const apiQueries = {
   }),
   vehicles_list_fleet_vehicles_get: z.strictObject({
     status: z.enum(["active", "sold", "retired"]).optional(),
-    q: z.string().min(1).max(16).optional(),
+    q: z.string().regex(new RegExp("^[^\\x00-\\x1f\\x7f]{1,16}$")).optional(),
     with_device: z.stringbool().optional(),
     limit: z.coerce.number().int().min(1).max(1000).optional(),
     offset: z.coerce.number().int().min(0).max(999999999).optional(),
@@ -1040,9 +1051,14 @@ export const apiQueries = {
   }),
   hesabu_payments_hesabu_get: z.strictObject({
     day: z.iso.date().optional(),
+    q: z.string().regex(new RegExp("^[^\\x00-\\x1f\\x7f]{1,16}$")).optional(),
+    limit: z.coerce.number().int().min(1).max(500).optional(),
+    offset: z.coerce.number().int().min(0).max(999999999).optional(),
   }),
   unmatched_payments_unmatched_get: z.strictObject({
+    q: z.string().regex(new RegExp("^[^\\x00-\\x1f\\x7f]{1,32}$")).optional(),
     limit: z.coerce.number().int().min(1).max(500).optional(),
+    offset: z.coerce.number().int().min(0).max(999999999).optional(),
   }),
   cash_handin_get_payments_vehicles__vehicle_id__cash_handin_get: z.strictObject({
     day: z.iso.date(),
@@ -1077,7 +1093,9 @@ export const apiQueries = {
     online: z.stringbool().optional(),
     imei: z.string().regex(new RegExp("^[0-9]{1,15}$")).optional(),
     plate: z.string().regex(new RegExp("^[A-Za-z0-9 -]{1,16}$")).optional(),
+    q: z.string().regex(new RegExp("^[^\\x00-\\x1f\\x7f]{1,16}$")).optional(),
     limit: z.coerce.number().int().min(1).max(500).optional(),
+    offset: z.coerce.number().int().min(0).max(999999999).optional(),
   }),
   commands_list_staff_devices__imei__commands_get: z.strictObject({
     limit: z.coerce.number().int().min(1).max(500).optional(),
@@ -1089,15 +1107,18 @@ export const apiQueries = {
   fleets_list_staff_fleets_get: z.strictObject({
     kind: z.enum(["sacco", "group", "owner"]).optional(),
     status: z.enum(["active", "suspended", "closed"]).optional(),
-    q: z.string().min(1).max(120).optional(),
+    q: z.string().regex(new RegExp("^[^\\x00-\\x1f\\x7f]{1,120}$")).optional(),
     limit: z.coerce.number().int().min(1).max(500).optional(),
+    offset: z.coerce.number().int().min(0).max(999999999).optional(),
   }),
   staff_jobs_list_staff_jobs_get: z.strictObject({
     status: z.enum(["scheduled", "checks_running", "live", "returned", "cancelled"]).optional(),
     technician_id: z.guid().optional(),
     from: z.iso.datetime({ offset: true }).optional(),
     to: z.iso.datetime({ offset: true }).optional(),
+    q: z.string().regex(new RegExp("^[^\\x00-\\x1f\\x7f]{1,16}$")).optional(),
     limit: z.coerce.number().int().min(1).max(500).optional(),
+    offset: z.coerce.number().int().min(0).max(999999999).optional(),
   }),
   wording_history_staff_sms_wordings__key__history_get: z.strictObject({
     before: z.coerce.number().int().min(1).max(2147483647).optional(),
@@ -1106,8 +1127,9 @@ export const apiQueries = {
   users_list_staff_users_get: z.strictObject({
     kind: z.enum(["owner_user", "technician", "staff"]).optional(),
     status: z.enum(["active", "disabled"]).optional(),
-    q: z.string().min(1).max(120).optional(),
+    q: z.string().regex(new RegExp("^[^\\x00-\\x1f\\x7f]{1,120}$")).optional(),
     limit: z.coerce.number().int().min(1).max(500).optional(),
+    offset: z.coerce.number().int().min(0).max(999999999).optional(),
   }),
   trips_list_trips_get: z.strictObject({
     day: z.iso.date(),
@@ -1773,7 +1795,10 @@ export const apiRoutes = [
     "path": "/payments/hesabu",
     "pathParams": [],
     "query": [
-      "day"
+      "day",
+      "q",
+      "limit",
+      "offset"
     ],
     "body": null,
     "responses": {
@@ -1788,7 +1813,9 @@ export const apiRoutes = [
     "path": "/payments/unmatched",
     "pathParams": [],
     "query": [
-      "limit"
+      "q",
+      "limit",
+      "offset"
     ],
     "body": null,
     "responses": {
@@ -1967,7 +1994,9 @@ export const apiRoutes = [
       "online",
       "imei",
       "plate",
-      "limit"
+      "q",
+      "limit",
+      "offset"
     ],
     "body": null,
     "responses": {
@@ -2116,7 +2145,8 @@ export const apiRoutes = [
       "kind",
       "status",
       "q",
-      "limit"
+      "limit",
+      "offset"
     ],
     "body": null,
     "responses": {
@@ -2178,11 +2208,13 @@ export const apiRoutes = [
       "technician_id",
       "from",
       "to",
-      "limit"
+      "q",
+      "limit",
+      "offset"
     ],
     "body": null,
     "responses": {
-      "200": "JobsOut",
+      "200": "StaffJobsOut",
       "400": "ErrorEnvelope",
       "default": "ErrorEnvelope"
     }
@@ -2311,7 +2343,8 @@ export const apiRoutes = [
       "kind",
       "status",
       "q",
-      "limit"
+      "limit",
+      "offset"
     ],
     "body": null,
     "responses": {

@@ -20,7 +20,7 @@ begin
     v_m := tenancy.assert_member(p_actor, p_tenant, 'fleet_view');
     perform fleet.vehicle_filter_check(v_f);
     v_limit := greatest(1, least(coalesce((v_f ->> 'limit')::integer, 200), 1000));
-    v_offset := coalesce((v_f ->> 'offset')::integer, 0);
+    v_offset := core.page_offset(v_f);
     return query
         select (fleet.vehicle_row(v)).*
         from fleet.vehicles_matching(v_m, p_tenant, v_f, v_limit, v_offset) v

@@ -7,6 +7,8 @@ import { createDemoZones } from "./zones";
 
 export type DemoRole = "owner" | "office" | "technician";
 
+const NUMBERED = new Set(["customers", "devices", "officeJobs", "staff", "unmatched", "vehicles"]);
+
 export function demoActor(role: DemoRole): Me {
   return MeSchema.parse(fixtures.actors[role]);
 }
@@ -142,7 +144,7 @@ export function createDemoTransport(role: DemoRole): ApiTransport {
         value = {
           items: records.slice(offset, offset + limit),
           next_cursor: offset + limit < records.length ? String(offset + limit) : null,
-          ...(operation.key === "vehicles" ? { total: records.length } : {}),
+          ...(NUMBERED.has(operation.key) ? { total: records.length } : {}),
         };
         if (operation.key === "vehicleDays") {
           const after = request.query?.after_plate;
@@ -162,7 +164,8 @@ export function createDemoTransport(role: DemoRole): ApiTransport {
         if (operation.key === "hesabu") {
           value = {
             day: String(request.query?.day ?? data.reports?.at(-1)?.day),
-            items: records,
+            items: records.slice(offset, offset + limit),
+            total: records.length,
           };
         }
         if (operation.key === "trips") {

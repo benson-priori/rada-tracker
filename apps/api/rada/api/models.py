@@ -61,7 +61,10 @@ class UserOut(ResponseModel):
 
 
 class UsersOut(ResponseModel):
+    """One page, newest first. `total` counts every user the filter reaches, across all pages."""
+
     items: list[UserOut]
+    total: int
 
 
 class FleetCreateIn(StrictModel):
@@ -90,7 +93,10 @@ class FleetOut(ResponseModel):
 
 
 class FleetsOut(ResponseModel):
+    """One page, newest first. `total` counts every fleet the filter reaches, across all pages."""
+
     items: list[FleetOut]
+    total: int
 
 
 class MemberSetIn(StrictModel):

@@ -45,6 +45,7 @@ async def exercise(db: RecordingDb) -> None:
     await s.job_cancel(ACTOR, JOB, "customer away")
     await s.jobs_list(ACTOR)
     await s.jobs_list(ACTOR, JobFilter(technician_id=USER, since=AT))
+    await s.jobs_count(ACTOR, JobFilter(q="kda", limit=20, offset=40))
     await s.job_get(ACTOR, JOB)
     await s.job_scan(ACTOR, JOB, "352093081452991")
     await s.job_identify(ACTOR, JOB)
@@ -81,9 +82,18 @@ def test_models_match_the_composite_types():
 
 async def test_the_job_filter_uses_the_contract_key_names():
     db = RecordingDb("rada_api")
-    await InstallStore(db).jobs_list(ACTOR, JobFilter(status="scheduled", since=AT, until=AT, limit=5))
+    await InstallStore(db).jobs_list(
+        ACTOR, JobFilter(status="scheduled", since=AT, until=AT, q="kda", limit=5, offset=10)
+    )
     sent = json.loads(db.args_of("install.jobs_list")[1])
-    assert sent == {"status": "scheduled", "from": AT.isoformat(), "to": AT.isoformat(), "limit": 5}
+    assert sent == {
+        "status": "scheduled",
+        "from": AT.isoformat(),
+        "to": AT.isoformat(),
+        "q": "kda",
+        "limit": 5,
+        "offset": 10,
+    }
 
 
 async def test_a_check_is_recorded_from_its_outcome():

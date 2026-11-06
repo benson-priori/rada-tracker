@@ -42,10 +42,12 @@ class HesabuRowOut(ResponseModel):
 
 
 class HesabuOut(ResponseModel):
-    """`day` is the operating day read, the current one when the request named none."""
+    """`day` is the operating day read, the current one when the request named none. `total` counts every vehicle the
+    search reaches that day, not just this page."""
 
     day: date
     items: list[HesabuRowOut]
+    total: int
 
 
 class PaymentOut(ResponseModel):
@@ -83,9 +85,11 @@ class PaymentOut(ResponseModel):
 
 
 class PaymentsOut(ResponseModel):
-    """Newest first by the payment's own time."""
+    """Newest first by the payment's own time. `total` counts every payment the search reaches, not just this
+    page."""
 
     items: list[PaymentOut]
+    total: int
 
 
 class AssignIn(StrictModel):

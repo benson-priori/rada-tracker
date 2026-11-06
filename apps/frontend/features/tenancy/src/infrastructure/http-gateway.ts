@@ -1,5 +1,5 @@
 import type { ApiTransport } from "@rada/api-client";
-import { boundedPage, FleetOutSchema, FleetsOutSchema, operationPath } from "@rada/contracts";
+import { FleetOutSchema, FleetsOutSchema, numberedPage, operationPath } from "@rada/contracts";
 import { z } from "zod";
 
 import type { TenancyGateway } from "../application/ports/gateway";
@@ -11,13 +11,14 @@ export function createTenancyGateway(http: ApiTransport): TenancyGateway {
       const response = await http.request(operationPath("customers"), FleetsOutSchema, {
         query: {
           limit,
+          ...(params.offset ? { offset: params.offset } : {}),
           ...(params.q ? { q: params.q } : {}),
           ...(params.status ? { status: params.status } : {}),
         },
         ...(signal ? { signal } : {}),
       });
 
-      return boundedPage(response.items, limit);
+      return numberedPage(response.items, response.total);
     },
     get: (tenantId, signal) =>
       http.request(

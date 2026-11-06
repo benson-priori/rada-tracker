@@ -133,7 +133,13 @@ async def test_the_office_lists_every_technicians_jobs_and_only_staff_who_view_t
     assert found["plate"] == plate.upper()
     narrowed = (await c.get("/staff/jobs", params={"technician_id": str(tech)})).json()["items"]
     assert [j["id"] for j in narrowed] == [str(job)]
+    found = (await c.get("/staff/jobs", params={"q": plate.replace(" ", ""), "limit": 1})).json()
+    assert ([j["id"] for j in found["items"]], found["total"]) == ([str(job)], 1)
+    later = (await c.get("/staff/jobs", params={"technician_id": str(tech), "offset": 1})).json()
+    assert (later["items"], later["total"]) == ([], 1)
     invalid(await c.get("/staff/jobs", params={"limit": 501}), "query.limit", "less_than_equal")
+    invalid(await c.get("/staff/jobs", params={"q": "a\x00"}), "query.q", "string_pattern_mismatch")
+    assert (await c.get("/staff/jobs", params={"q": "%"})).json()["total"] == 0
 
     for actor in (staff(BOOTSTRAP, "finance"), technician(tech), member(owner, tenant, "owner")):
         world.act_as(actor)

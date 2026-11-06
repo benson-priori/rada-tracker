@@ -140,6 +140,8 @@ select is(
        and prosrc not like '%visible_device(%'
        and prosrc not like '%visible_vehicle(%'
        and prosrc not like '%visible_job(%'
+       and prosrc not like '%jobs_scope(%'
+       and prosrc not like '%unmatched_access(%'
        and prosrc not like '%visible_alert(%'
        and prosrc not like '%visible_learned_place(%'
        and prosrc not like '%visible_trip(%'

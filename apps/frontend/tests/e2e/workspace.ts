@@ -1,6 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 
 import fixtures from "../../packages/demo-data/src/fixtures.json";
+import { paged } from "./paged";
 
 export class Workspace {
   readonly page: Page;
@@ -134,7 +135,7 @@ export class Workspace {
           before: null,
         };
       } else if (resource === "/payments/hesabu") {
-        body = { day: "2026-10-27", items: fixtures.data.hesabu };
+        body = { day: "2026-10-27", ...paged(fixtures.data.hesabu, url.searchParams) };
       } else if (/^\/trips\/[0-9a-f-]+$/.test(resource)) {
         body = fixtures.data.trips.find((row) => row.id === resource.split("/")[2]);
         if (!body) {
@@ -146,7 +147,10 @@ export class Workspace {
           return;
         }
       } else if (resource === "/payments/unmatched") {
-        body = { items: fixtures.data.unmatched.filter((row) => !this.assigned.has(row.id)) };
+        body = paged(
+          fixtures.data.unmatched.filter((row) => !this.assigned.has(row.id)),
+          url.searchParams,
+        );
       } else if (
         /^\/payments\/[0-9a-f-]+\/assign$/.test(resource) &&
         route.request().method() === "POST"
@@ -239,28 +243,31 @@ export class Workspace {
           (row) => row.id === resource.split("/")[3],
         );
       } else if (resource === "/staff/fleets") {
-        body = {
-          items: [...this.fleets, ...fixtures.data.customers].filter(
+        body = paged(
+          [...this.fleets, ...fixtures.data.customers].filter(
             (row) =>
               !url.searchParams.get("status") || row.status === url.searchParams.get("status"),
           ),
-        };
+          url.searchParams,
+        );
       } else if (resource === "/staff/users") {
-        body = {
-          items:
-            url.searchParams.get("kind") === "technician"
-              ? fixtures.data.technicianUsers
-              : url.searchParams.get("kind") === "owner_user"
-                ? [...this.owners, ...fixtures.data.ownerUsers]
-                : fixtures.data.staff,
-        };
+        const kind = url.searchParams.get("kind");
+        body = paged<unknown>(
+          kind === "technician"
+            ? fixtures.data.technicianUsers
+            : kind === "owner_user"
+              ? [...this.owners, ...fixtures.data.ownerUsers]
+              : fixtures.data.staff,
+          url.searchParams,
+        );
       } else if (resource === "/staff/devices") {
-        body = {
-          items: fixtures.data.devices.filter(
+        body = paged(
+          fixtures.data.devices.filter(
             (row) =>
               !url.searchParams.get("status") || row.status === url.searchParams.get("status"),
           ),
-        };
+          url.searchParams,
+        );
       } else if (resource === "/staff/audit") {
         body = { items: this.audit, before: null };
       } else if (resource === "/staff/devices/rejected") {

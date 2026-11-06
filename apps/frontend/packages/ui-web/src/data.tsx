@@ -99,11 +99,12 @@ export function Records<T>({
   columns,
   rowKey,
   search = true,
+  refresh = false,
   revision = 0,
   searchMaxLength = 100,
   searchPlaceholder = "Search…",
   toolbar,
-  paging = "window",
+  paging,
   pageSize,
   note,
 }: {
@@ -112,11 +113,12 @@ export function Records<T>({
   columns: readonly Column<T>[];
   rowKey: (row: T) => string;
   search?: boolean;
+  refresh?: boolean;
   revision?: number;
   searchMaxLength?: number;
   searchPlaceholder?: string;
   toolbar?: ReactNode;
-  paging?: Paging;
+  paging: Paging;
   pageSize?: number;
   note?: string;
 }) {
@@ -165,12 +167,7 @@ export function Records<T>({
       <div className="panel-heading">
         <div>
           <h2>{title}</h2>
-          <span>
-            {note ??
-              (resource.data?.bounded
-                ? `Up to ${resource.data.limit} results · refine your search for more`
-                : "Showing one page at a time")}
-          </span>
+          <span>{note ?? "Showing one page at a time"}</span>
         </div>
         <div className="panel-tools">
           {toolbar}
@@ -187,11 +184,12 @@ export function Records<T>({
                 Search
               </Button>
             </form>
-          ) : (
+          ) : null}
+          {!search || refresh ? (
             <Button className="ghost" onClick={resource.reload}>
               Refresh
             </Button>
-          )}
+          ) : null}
         </div>
       </div>
       {resource.loading ? (

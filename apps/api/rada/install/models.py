@@ -154,7 +154,9 @@ class JobFilter:
     technician_id: UUID | None = None
     since: datetime | None = None
     until: datetime | None = None
+    q: str | None = None
     limit: int | None = None
+    offset: int | None = None
 
     def as_json(self) -> dict[str, Any]:
         return {
@@ -162,5 +164,7 @@ class JobFilter:
             "technician_id": self.technician_id,
             "from": self.since,
             "to": self.until,
+            "q": self.q,
             "limit": self.limit,
+            "offset": self.offset,
         }

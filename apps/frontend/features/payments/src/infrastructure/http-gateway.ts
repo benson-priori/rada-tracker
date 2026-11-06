@@ -1,19 +1,23 @@
 import type { ApiTransport } from "@rada/api-client";
-import { HesabuOutSchema, operationPath } from "@rada/contracts";
+import { HesabuOutSchema, numberedPage, operationPath } from "@rada/contracts";
 
 import type { PaymentsGateway } from "../application/ports/gateway";
 
-/** The whole current operating day for the member's permitted vehicles; the API does not page it. */
+/** The current operating day for the member's permitted vehicles, one page at a time. */
 export function createPaymentsGateway(http: ApiTransport): PaymentsGateway {
   return {
-    async list(_params, signal) {
-      const response = await http.request(
-        operationPath("hesabu"),
-        HesabuOutSchema,
-        signal ? { signal } : {},
-      );
+    async list(params = {}, signal) {
+      const limit = params.limit ?? 100;
+      const response = await http.request(operationPath("hesabu"), HesabuOutSchema, {
+        query: {
+          limit,
+          ...(params.offset ? { offset: params.offset } : {}),
+          ...(params.q ? { q: params.q } : {}),
+        },
+        ...(signal ? { signal } : {}),
+      });
 
-      return { items: response.items, next_cursor: null, day: response.day };
+      return { ...numberedPage(response.items, response.total), day: response.day };
     },
   };
 }

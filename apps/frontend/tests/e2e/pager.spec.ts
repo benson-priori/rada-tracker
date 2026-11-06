@@ -194,35 +194,33 @@ test("a list that only knows its next page still reopens every page it reached",
   expect(app.errors).toEqual([]);
 });
 
-test("a capped list pages through its rows without asking again", async ({ page }) => {
-  const app = new Workspace(page, "office");
-  await app.open("/customers");
-  const [customer] = fixtures.data.customers;
+test("the team, which the API sends whole, pages through its rows without asking again", async ({
+  page,
+}) => {
+  const app = new Workspace(page, "owner");
+  await app.open("/team");
+  const [member] = fixtures.data.members;
   let asked = 0;
-  await page.route("**/api/rada/staff/fleets?*", async (route) => {
+  await page.route("**/api/rada/team/members", async (route) => {
     asked += 1;
     await route.fulfill({
       json: {
-        items: Array.from({ length: 100 }, (_, index) => ({
-          ...customer,
-          id: `00000000-0000-4000-a000-${String(index + 1).padStart(12, "0")}`,
-          name: `Demo Fleet ${String(index + 1).padStart(3, "0")}`,
+        items: Array.from({ length: 30 }, (_, index) => ({
+          ...member,
+          user_id: `00000000-0000-4000-a000-${String(index + 1).padStart(12, "0")}`,
+          name: `Demo Person ${String(index + 1).padStart(3, "0")}`,
         })),
       },
     });
   });
   await page.reload();
 
-  await expect(
-    page.getByText("Showing 1–25 of 100 · the first 100 only", { exact: true }),
-  ).toBeVisible();
+  await expect(page.getByText("Showing 1–25 of 30", { exact: true })).toBeVisible();
   const askedOnOpening = asked;
-  const pages = pagesOf(page, "Customer accounts");
-  await pages.getByRole("button", { name: "Page 4", exact: true }).click();
-  await expect(
-    page.getByText("Showing 76–100 of 100 · the first 100 only", { exact: true }),
-  ).toBeVisible();
-  await expect(page.getByRole("button", { name: "Demo Fleet 100" })).toBeVisible();
+  const pages = pagesOf(page, "People on this account");
+  await pages.getByRole("button", { name: "Page 2", exact: true }).click();
+  await expect(page.getByText("Showing 26–30 of 30", { exact: true })).toBeVisible();
+  await expect(page.getByText("Demo Person 030", { exact: true })).toBeVisible();
   expect(asked).toBe(askedOnOpening);
   expect(app.errors).toEqual([]);
 });

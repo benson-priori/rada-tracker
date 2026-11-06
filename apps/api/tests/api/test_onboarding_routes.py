@@ -94,6 +94,9 @@ async def test_staff_routes_gate_on_staff_and_step_up_where_the_policy_says(worl
     tech_id = r.json()["id"]
     r = await world.client.get("/staff/users", params={"kind": "technician", "q": tech["phone"]})
     assert [u["id"] for u in r.json()["items"]] == [tech_id]
+    assert r.json()["total"] == 1
+    r = await world.client.get("/staff/users", params={"kind": "technician", "q": tech["phone"], "offset": 1})
+    assert (r.json()["items"], r.json()["total"]) == ([], 1)
     boss = {"kind": "staff", "email": new_email(), "name": "Not Allowed", "role": "super"}
     refused(await world.client.post("/staff/users", json=boss), 403, "permission_denied")
 
@@ -118,6 +121,11 @@ async def test_staff_routes_gate_on_staff_and_step_up_where_the_policy_says(worl
     assert (await world.client.get(f"/staff/fleets/{tenant}")).json()["status"] == "active"
 
     world.act_as(staff(ops, "ops"))
+    whole = (await world.client.get("/staff/fleets", params={"limit": 1})).json()
+    assert len(whole["items"]) == 1
+    assert whole["total"] >= 1
+    r = await world.client.get("/staff/fleets", params={"limit": 1, "offset": whole["total"]})
+    assert (r.json()["items"], r.json()["total"]) == ([], whole["total"])
     suspend = {"status": "suspended"}
     refused(await world.client.post(f"/staff/fleets/{tenant}/status", json=suspend), 403, "step_up_required")
     world.act_as(staff(ops, "ops", step_up=True))

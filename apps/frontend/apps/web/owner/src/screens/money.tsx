@@ -350,7 +350,10 @@ export default function Money({ services, actor }: { services: OwnerServices; ac
       />
       <Records
         title="Vehicle takings"
-        search={false}
+        paging="numbered"
+        refresh
+        searchMaxLength={16}
+        searchPlaceholder="Plate…"
         load={load}
         rowKey={(row) => row.vehicle_id}
         columns={[
@@ -410,7 +413,10 @@ export default function Money({ services, actor }: { services: OwnerServices; ac
       {actor.permissions.includes("payments_assign") ? (
         <Records
           title="Unmatched M-Pesa payments"
-          search={false}
+          paging="numbered"
+          refresh
+          searchMaxLength={32}
+          searchPlaceholder="M-Pesa code, reference or plate…"
           load={unmatched}
           revision={revision}
           rowKey={(row) => row.id}

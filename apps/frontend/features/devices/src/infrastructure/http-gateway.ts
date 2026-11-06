@@ -1,7 +1,7 @@
 import type { ApiTransport } from "@rada/api-client";
 import {
-  boundedPage,
   CommandsOutSchema,
+  numberedPage,
   operationPath,
   RejectedListOutSchema,
   TrackerOutSchema,
@@ -17,13 +17,14 @@ export function createDevicesGateway(http: ApiTransport): DevicesGateway {
       const response = await http.request(operationPath("devices"), TrackersOutSchema, {
         query: {
           limit,
-          ...(params.q ? { imei: params.q } : {}),
+          ...(params.offset ? { offset: params.offset } : {}),
+          ...(params.q ? { q: params.q } : {}),
           ...(params.status ? { status: params.status } : {}),
         },
         ...(signal ? { signal } : {}),
       });
 
-      return boundedPage(response.items, limit);
+      return numberedPage(response.items, response.total);
     },
     rejected: (signal) =>
       http.request(

@@ -1275,6 +1275,7 @@
       },
       "FleetsOut": {
         "additionalProperties": false,
+        "description": "One page, newest first. `total` counts every fleet the filter reaches, across all pages.",
         "properties": {
           "items": {
             "items": {
@@ -1282,17 +1283,22 @@
             },
             "title": "Items",
             "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
           }
         },
         "required": [
-          "items"
+          "items",
+          "total"
         ],
         "title": "FleetsOut",
         "type": "object"
       },
       "HesabuOut": {
         "additionalProperties": false,
-        "description": "`day` is the operating day read, the current one when the request named none.",
+        "description": "`day` is the operating day read, the current one when the request named none. `total` counts every vehicle the\nsearch reaches that day, not just this page.",
         "properties": {
           "day": {
             "format": "date",
@@ -1305,11 +1311,16 @@
             },
             "title": "Items",
             "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
           }
         },
         "required": [
           "day",
-          "items"
+          "items",
+          "total"
         ],
         "title": "HesabuOut",
         "type": "object"
@@ -2637,7 +2648,7 @@
       },
       "PaymentsOut": {
         "additionalProperties": false,
-        "description": "Newest first by the payment's own time.",
+        "description": "Newest first by the payment's own time. `total` counts every payment the search reaches, not just this\npage.",
         "properties": {
           "items": {
             "items": {
@@ -2645,10 +2656,15 @@
             },
             "title": "Items",
             "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
           }
         },
         "required": [
-          "items"
+          "items",
+          "total"
         ],
         "title": "PaymentsOut",
         "type": "object"
@@ -3292,6 +3308,30 @@
           "items"
         ],
         "title": "SessionsOut",
+        "type": "object"
+      },
+      "StaffJobsOut": {
+        "additionalProperties": false,
+        "description": "`total` counts every job the filter reaches, not just this page.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/JobOut"
+            },
+            "maxItems": 500,
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "StaffJobsOut",
         "type": "object"
       },
       "StaffLoginIn": {
@@ -4092,6 +4132,7 @@
       },
       "TrackersOut": {
         "additionalProperties": false,
+        "description": "`total` counts every tracker the filter reaches, not just this page.",
         "properties": {
           "items": {
             "items": {
@@ -4099,10 +4140,15 @@
             },
             "title": "Items",
             "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
           }
         },
         "required": [
-          "items"
+          "items",
+          "total"
         ],
         "title": "TrackersOut",
         "type": "object"
@@ -4759,6 +4805,7 @@
       },
       "UsersOut": {
         "additionalProperties": false,
+        "description": "One page, newest first. `total` counts every user the filter reaches, across all pages.",
         "properties": {
           "items": {
             "items": {
@@ -4766,10 +4813,15 @@
             },
             "title": "Items",
             "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
           }
         },
         "required": [
-          "items"
+          "items",
+          "total"
         ],
         "title": "UsersOut",
         "type": "object"
@@ -6441,8 +6493,7 @@
             "schema": {
               "anyOf": [
                 {
-                  "maxLength": 16,
-                  "minLength": 1,
+                  "pattern": "^[^\\x00-\\x1f\\x7f]{1,16}$",
                   "type": "string"
                 },
                 {
@@ -6490,13 +6541,13 @@
             }
           },
           {
-            "description": "Vehicles to skip, for a later page.",
+            "description": "Rows to skip, for a later page.",
             "in": "query",
             "name": "offset",
             "required": false,
             "schema": {
               "default": 0,
-              "description": "Vehicles to skip, for a later page.",
+              "description": "Rows to skip, for a later page.",
               "maximum": 999999999,
               "minimum": 0,
               "title": "Offset",
@@ -8182,7 +8233,7 @@
     },
     "/payments/hesabu": {
       "get": {
-        "description": "One row per vehicle in the member's scope, by plate; a vehicle with no published expectation shows zero\nexpected, never an estimate.",
+        "description": "One page, one row per vehicle in the member's scope, by plate, with how many vehicles there are in all; a\nvehicle with no published expectation shows zero expected, never an estimate.",
         "operationId": "hesabu_payments_hesabu_get",
         "parameters": [
           {
@@ -8202,6 +8253,51 @@
               ],
               "description": "An operating day, 03:00 to 03:00 Nairobi. The current one when left out.",
               "title": "Day"
+            }
+          },
+          {
+            "description": "Any part of the plate, any case, spaces ignored.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[^\\x00-\\x1f\\x7f]{1,16}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any part of the plate, any case, spaces ignored.",
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Rows to skip, for a later page.",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Rows to skip, for a later page.",
+              "maximum": 999999999,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
             }
           }
         ],
@@ -8245,8 +8341,28 @@
     },
     "/payments/unmatched": {
       "get": {
+        "description": "One page, with how many there are in all.",
         "operationId": "unmatched_payments_unmatched_get",
         "parameters": [
+          {
+            "description": "Any part of the M-Pesa code, the account reference or the plate, any case.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[^\\x00-\\x1f\\x7f]{1,32}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any part of the M-Pesa code, the account reference or the plate, any case.",
+              "title": "Q"
+            }
+          },
           {
             "in": "query",
             "name": "limit",
@@ -8256,6 +8372,20 @@
               "maximum": 500,
               "minimum": 1,
               "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Rows to skip, for a later page.",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Rows to skip, for a later page.",
+              "maximum": 999999999,
+              "minimum": 0,
+              "title": "Offset",
               "type": "integer"
             }
           }
@@ -8977,7 +9107,7 @@
     },
     "/staff/devices": {
       "get": {
-        "description": "Most recently heard first, 200 when `limit` is unset. `imei` and `plate` are prefixes.",
+        "description": "One page in IMEI order, the one order that holds still while trackers report, 200 when `limit` is unset, with\nhow many there are in all. `imei` and `plate` are prefixes.",
         "operationId": "devices_list_staff_devices_get",
         "parameters": [
           {
@@ -9072,6 +9202,25 @@
             }
           },
           {
+            "description": "Any part of the plate or IMEI, any case, spaces ignored.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[^\\x00-\\x1f\\x7f]{1,16}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any part of the plate or IMEI, any case, spaces ignored.",
+              "title": "Q"
+            }
+          },
+          {
             "in": "query",
             "name": "limit",
             "required": false,
@@ -9087,6 +9236,20 @@
                 }
               ],
               "title": "Limit"
+            }
+          },
+          {
+            "description": "Rows to skip, for a later page.",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Rows to skip, for a later page.",
+              "maximum": 999999999,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
             }
           }
         ],
@@ -9630,6 +9793,7 @@
     },
     "/staff/fleets": {
       "get": {
+        "description": "One page, newest first, with how many there are in all.",
         "operationId": "fleets_list_staff_fleets_get",
         "parameters": [
           {
@@ -9675,20 +9839,21 @@
             }
           },
           {
+            "description": "Any part of the name, or of a user's phone or email.",
             "in": "query",
             "name": "q",
             "required": false,
             "schema": {
               "anyOf": [
                 {
-                  "maxLength": 120,
-                  "minLength": 1,
+                  "pattern": "^[^\\x00-\\x1f\\x7f]{1,120}$",
                   "type": "string"
                 },
                 {
                   "type": "null"
                 }
               ],
+              "description": "Any part of the name, or of a user's phone or email.",
               "title": "Q"
             }
           },
@@ -9708,6 +9873,20 @@
                 }
               ],
               "title": "Limit"
+            }
+          },
+          {
+            "description": "Rows to skip, for a later page.",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Rows to skip, for a later page.",
+              "maximum": 999999999,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
             }
           }
         ],
@@ -9911,7 +10090,7 @@
     },
     "/staff/jobs": {
       "get": {
-        "description": "Every technician's jobs, soonest scheduled first, 100 when `limit` is unset; `technician_id` narrows to one\ntechnician, and `from` and `to` bound `scheduled_for` (from inclusive, to exclusive).",
+        "description": "One page of every technician's jobs, soonest scheduled first, 100 when `limit` is unset, with how many there are\nin all; `technician_id` narrows to one technician, and `from` and `to` bound `scheduled_for` (from inclusive, to\nexclusive).",
         "operationId": "staff_jobs_list_staff_jobs_get",
         "parameters": [
           {
@@ -9989,6 +10168,25 @@
             }
           },
           {
+            "description": "Any part of the plate or IMEI, any case, spaces ignored.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[^\\x00-\\x1f\\x7f]{1,16}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any part of the plate or IMEI, any case, spaces ignored.",
+              "title": "Q"
+            }
+          },
+          {
             "in": "query",
             "name": "limit",
             "required": false,
@@ -10005,6 +10203,20 @@
               ],
               "title": "Limit"
             }
+          },
+          {
+            "description": "Rows to skip, for a later page.",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Rows to skip, for a later page.",
+              "maximum": 999999999,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
           }
         ],
         "responses": {
@@ -10012,7 +10224,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/JobsOut"
+                  "$ref": "#/components/schemas/StaffJobsOut"
                 }
               }
             },
@@ -10496,6 +10708,7 @@
     },
     "/staff/users": {
       "get": {
+        "description": "One page, newest first, with how many there are in all. Both reads leave an audit row.",
         "operationId": "users_list_staff_users_get",
         "parameters": [
           {
@@ -10540,20 +10753,21 @@
             }
           },
           {
+            "description": "Any part of the name, or of a user's phone or email.",
             "in": "query",
             "name": "q",
             "required": false,
             "schema": {
               "anyOf": [
                 {
-                  "maxLength": 120,
-                  "minLength": 1,
+                  "pattern": "^[^\\x00-\\x1f\\x7f]{1,120}$",
                   "type": "string"
                 },
                 {
                   "type": "null"
                 }
               ],
+              "description": "Any part of the name, or of a user's phone or email.",
               "title": "Q"
             }
           },
@@ -10573,6 +10787,20 @@
                 }
               ],
               "title": "Limit"
+            }
+          },
+          {
+            "description": "Rows to skip, for a later page.",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Rows to skip, for a later page.",
+              "maximum": 999999999,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
             }
           }
         ],

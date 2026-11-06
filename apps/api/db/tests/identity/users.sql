@@ -1,6 +1,6 @@
 -- identity users: who may create which kind, the uniqueness rules, reading and listing, disabling (which signs the
 -- user out everywhere) and the two-step phone change.
-select plan(37);
+select plan(40);
 
 select tap.mk_user('staff', 'ops') as ops \gset
 select tap.mk_user('staff', 'finance') as finance \gset
@@ -39,8 +39,15 @@ select is((select count(*) from identity.users_list(:'ops', '{"q": "tap_lit"}'))
           'an underscore in q matches only an underscore');
 select is((select count(*) from identity.users_list(:'ops', '{"q": "%"}')), 0::bigint,
           'a percent sign in q is not a wildcard');
-select is((select count(*) from identity.users_list(:'ops', '{"q": "_"}')), 0::bigint,
-          'nor is a lone underscore');
+select is((select count(*) from identity.users_list(:'ops', format('{"q": "%s"}', right(:'owner_phone', 6))::jsonb)), 1::bigint,
+          'q finds any part of a phone number');
+select is(identity.users_count(:'ops', format('{"q": "%s", "limit": 1, "offset": 5}', :'owner_phone')::jsonb), 1::bigint,
+          'the count takes the same filter and ignores its page');
+select is((select count(*) from identity.users_list(:'ops', format('{"q": "%s", "offset": 1}', :'owner_phone')::jsonb)), 0::bigint,
+          'a page past the end is empty');
+select is((select count(*) from identity.users_list(:'ops', '{"q": "_"}') u
+            where strpos(coalesce(u.name, '') || coalesce(u.email, ''), '_') = 0), 0::bigint,
+          'nor is a lone underscore: it finds only the users whose details hold one');
 select tap.throws_hint(format('select * from identity.users_list(%L, %L)', :'ops', '{"nope": 1}'),
                        'RD400', 'filter_invalid', 'an unknown filter key is refused');
 

@@ -250,6 +250,6 @@ async def test_the_list_is_bounded_where_the_client_can_see_it(world):
     invalid(await world.client.get(VEHICLES, params={"limit": 1001}), "query.limit", "less_than_equal")
     invalid(await world.client.get(VEHICLES, params={"offset": -1}), "query.offset", "greater_than_equal")
     invalid(await world.client.get(VEHICLES, params={"offset": 10**9}), "query.offset", "less_than_equal")
-    invalid(await world.client.get(VEHICLES, params={"q": "K" * 17}), "query.q", "string_too_long")
+    invalid(await world.client.get(VEHICLES, params={"q": "K" * 17}), "query.q", "string_pattern_mismatch")
     invalid(await world.client.get(VEHICLES, params={"status": "stolen"}), "query.status", "literal_error")
     assert (await world.client.get(VEHICLES, params={"limit": 1000})).status_code == 200

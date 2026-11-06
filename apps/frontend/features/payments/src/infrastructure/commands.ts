@@ -1,9 +1,9 @@
 import type { ApiTransport } from "@rada/api-client";
 import {
-  boundedPage,
   CashHandinOutSchema,
   type ListParams,
   MinorUnits,
+  numberedPage,
   operationPath,
   PaymentOutSchema,
   PaymentsOutSchema,
@@ -78,6 +78,8 @@ export function createUnmatchedPaymentsGateway(http: ApiTransport) {
       const response = await http.request(operationPath("unmatched"), PaymentsOutSchema, {
         query: {
           limit,
+          ...(params.offset ? { offset: params.offset } : {}),
+          ...(params.q ? { q: params.q } : {}),
         },
         ...(signal
           ? {
@@ -86,7 +88,7 @@ export function createUnmatchedPaymentsGateway(http: ApiTransport) {
           : {}),
       });
 
-      return boundedPage(response.items, limit);
+      return numberedPage(response.items, response.total);
     },
   };
 }

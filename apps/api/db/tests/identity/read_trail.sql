@@ -1,6 +1,6 @@
 -- The read trail on staff reads of other users: identity.users_list writes users.listed and identity.user_get writes
 -- users.viewed, once per answered call, after the read; a self read and a refused call write nothing.
-select plan(13);
+select plan(16);
 
 select tap.mk_user('staff', 'support') as support \gset
 select tap.mk_user('owner_user') as owner \gset
@@ -10,9 +10,19 @@ select count(*) as listed from identity.users_list(:'support', '{"kind": "owner_
 select is((select count(*) from audit.log where what = 'users.listed' and actor = :'support'), 1::bigint,
           'a staff listing writes one users.listed row');
 select is((select meta from audit.log where what = 'users.listed' and actor = :'support'),
-          jsonb_build_object('kind', 'owner_user', 'status', null, 'q', '+2547', 'limit', 100, 'rows', :listed),
+          jsonb_build_object('kind', 'owner_user', 'status', null, 'q', '+2547', 'limit', 100, 'offset', 0,
+                             'rows', :listed),
           'naming its filters, the limit in force and the rows it returned');
 select is((select tenant from audit.log where what = 'users.listed' and actor = :'support'), null::uuid,
+          'as a platform row');
+
+select identity.users_count(:'support', '{"kind": "owner_user", "q": "+2547"}') as counted \gset
+select is((select count(*) from audit.log where what = 'users.counted' and actor = :'support'), 1::bigint,
+          'a count leaves the same trace as the list: it answers the same question');
+select is((select meta from audit.log where what = 'users.counted' and actor = :'support'),
+          jsonb_build_object('kind', 'owner_user', 'status', null, 'q', '+2547', 'total', :counted),
+          'naming its filters and the total it gave');
+select is((select tenant from audit.log where what = 'users.counted' and actor = :'support'), null::uuid,
           'as a platform row');
 select ok(:listed >= 2, 'the listing found the fixture owners');
 

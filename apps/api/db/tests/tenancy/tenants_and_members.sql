@@ -1,6 +1,6 @@
 -- tenancy tenants and members: who may create a tenant, the single owner, listing, role and scope changes, and
 -- removal (which signs out a user who has no other tenant).
-select plan(22);
+select plan(32);
 
 select tap.mk_user('staff', 'ops') as ops \gset
 select tap.mk_user('staff', 'finance') as finance \gset
@@ -26,6 +26,35 @@ select is((select name from tenancy.tenant_get(:'owner', :'t')), 'Tap Sacco', 't
 select tap.throws_hint(format('select tenancy.tenant_get(%L, %L)', :'outsider', :'t'),
                        'RD403', 'not_a_member', 'an outsider cannot read it');
 select ok((select count(*) from tenancy.tenants_list(:'ops', '{"q": "Tap"}')) >= 1::bigint, 'staff can list by name prefix');
+select tap.mk_user('owner_user') as paged_owner \gset
+select (tenancy.tenant_create(:'ops', 'sacco', 'Zz Paged One', :'paged_owner')).id as paged_1 \gset
+select (tenancy.tenant_create(:'ops', 'sacco', 'Zz Paged Two', :'paged_owner')).id as paged_2 \gset
+select (tenancy.tenant_create(:'ops', 'sacco', 'Zz Paged 100%', :'paged_owner')).id as paged_3 \gset
+select is((select count(*) from tenancy.tenants_list(:'ops', '{"q": "pAGED"}')), 3::bigint,
+          'q finds any part of the name, in any case');
+select is(tenancy.tenants_count(:'ops', '{"q": "paged", "limit": 1, "offset": 2}'), 3::bigint,
+          'the count takes the same filter and ignores its page');
+select is((select count(*) from tenancy.tenants_list(:'ops', '{"q": "0%"}')), 1::bigint,
+          'a percent sign in q is that character and no wildcard');
+select is((select count(*) from tenancy.tenants_list(:'ops', '{"q": "Z_ P"}')), 0::bigint,
+          'an underscore in q is that character and no wildcard');
+select is((select array_agg(p.id) from (
+               select id from tenancy.tenants_list(:'ops', '{"q": "paged", "limit": 1, "offset": 0}')
+               union all select id from tenancy.tenants_list(:'ops', '{"q": "paged", "limit": 1, "offset": 1}')
+               union all select id from tenancy.tenants_list(:'ops', '{"q": "paged", "limit": 1, "offset": 2}')
+           ) p),
+          (select array_agg(id) from tenancy.tenants_list(:'ops', '{"q": "paged"}')),
+          'pages walk the list once each, in one order, though all three share a creation time');
+select is((select count(*) from tenancy.tenants_list(:'ops', '{"q": "paged", "offset": 3}')), 0::bigint,
+          'a page past the end is empty');
+select tap.throws_hint(format('select tenancy.tenants_count(%L, %L)', :'ops', '{"offset": -1}'),
+                       'RD400', 'filter_invalid', 'a negative offset is refused');
+select tap.throws_hint(format('select * from tenancy.tenants_list(%L, %L)', :'ops', '{"offset": 1.5}'),
+                       'RD400', 'filter_invalid', 'a part offset is refused');
+select tap.throws_hint(format('select * from tenancy.tenants_list(%L, %L)', :'ops', '{"limit": 501}'),
+                       'RD400', 'filter_invalid', 'a limit past 500 is refused');
+select tap.throws_hint(format('select tenancy.tenants_count(%L, %L)', :'owner', '{}'),
+                       'RD403', 'not_staff', 'the count is staff only, like the list');
 
 select tap.mk_member(:'t', :'manager', 'viewer');
 select tenancy.member_set_role(:'owner', :'t', :'manager', 'member', array['kda 001a', ' kda 001a ']);

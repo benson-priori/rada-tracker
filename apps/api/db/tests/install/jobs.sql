@@ -1,6 +1,6 @@
 -- The install workflow end to end: a request, a scheduled job, the scan with each of its refusals, the field
 -- checks and photos, and job_activate as one transaction. Then the honest failure path, job_return.
-select plan(51);
+select plan(62);
 
 select tap.mk_tenant('A') as a \gset
 select tap.mk_tenant('B') as b \gset
@@ -60,6 +60,19 @@ select tap.throws_hint(format('select * from install.job_create(%L, %L, %L, now(
 
 select is((select count(*) from install.jobs_list(:'tech')), 1::bigint, 'the technician sees their job');
 select is((select count(*) from install.jobs_list(:'tech_other')), 0::bigint, 'another technician sees nothing');
+select is((select count(*) from install.jobs_list(:'tech_other', jsonb_build_object('technician_id', :'tech'))), 0::bigint,
+          'naming the first technician changes nothing for the list');
+select is(install.jobs_count(:'tech_other', jsonb_build_object('technician_id', :'tech')), 0::bigint, 'nor for the count');
+select is(install.jobs_count(:'tech'), 1::bigint, 'the count reaches the technician''s own job');
+select is(install.jobs_count(:'ops', '{"limit": 1, "offset": 5}'), 1::bigint, 'staff count every job, and the page is ignored');
+select is((select count(*) from install.jobs_list(:'ops', '{"offset": 1}')), 0::bigint, 'an offset reaches a later page');
+select is(install.jobs_count(:'ops', jsonb_build_object('q', lower(replace((install.request_row(:'req')).plate, ' ', '')))), 1::bigint,
+          'q finds the plate in any case, spaces ignored');
+select is(install.jobs_count(:'ops', '{"q": "%"}'), 0::bigint, 'and a % in q matches only itself');
+select tap.throws_hint(format('select install.jobs_count(%L, %L)', :'owner_a', '{}'), 'RD403', 'permission_denied', 'a count refuses an owner');
+select tap.throws_hint(format('select install.jobs_count(%L, %L)', :'ops', '{"colour": "red"}'), 'RD400', 'filter_invalid', 'an unknown key is refused');
+select tap.throws_hint(format('select install.jobs_count(%L, %L)', :'ops', '{"q": "12345678901234567"}'), 'RD400', 'filter_invalid', 'as is a search over 16 characters');
+select tap.throws_hint(format('select * from install.jobs_list(%L, %L)', :'ops', '{"offset": -1}'), 'RD400', 'filter_invalid', 'and a negative offset');
 select tap.throws_hint(format('select install.job_get(%L, %L)', :'tech_other', :'job'),
                        'RD404', 'job_not_found', 'and cannot read it by id');
 

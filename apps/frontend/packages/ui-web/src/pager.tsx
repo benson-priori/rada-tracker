@@ -14,12 +14,10 @@ import { Button } from "./index";
 
 /**
  * How a list reaches its pages. `numbered`: the API gives a total, so any page opens directly. `keyset`: the API gives
- * only the next page's cursor, so a page opens once it has been reached. `window`: the API caps the read and has no
- * pages, so the capped rows are paged here.
+ * only the next page's cursor, so a page opens once it has been reached. `window`: the API sends the whole list, which
+ * stays small, so its rows are paged here.
  */
 export type Paging = "window" | "numbered" | "keyset";
-
-const WINDOW_LIMIT = 100;
 
 export function usePager(paging: Paging, initialSize: number = DEFAULT_PAGE_SIZE) {
   const [size, setSize] = useState(initialSize);
@@ -75,20 +73,14 @@ export function usePager(paging: Paging, initialSize: number = DEFAULT_PAGE_SIZE
     if (paging === "keyset") {
       return `Page ${page}`;
     }
-    if (!data) {
-      return "";
-    }
-    const range = pageRange(page, size, data.total ?? data.items.length);
 
-    return data.bounded && data.items.length >= (data.limit ?? Infinity)
-      ? `${range} · the first ${data.items.length} only`
-      : range;
+    return data ? pageRange(page, size, data.total ?? data.items.length) : "";
   }
 
   return {
     size,
     page,
-    limit: paging === "window" ? WINDOW_LIMIT : size,
+    limit: size,
     offset: paging === "numbered" ? (page - 1) * size : 0,
     cursor: paging === "keyset" ? cursors[page - 2] : undefined,
     restart,

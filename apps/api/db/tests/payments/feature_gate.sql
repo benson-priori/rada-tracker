@@ -1,6 +1,6 @@
 -- The payments feature on the money reads (billing spec section 8): list_for_day, hesabu and the tenant path of
 -- unmatched_list are refused without it; the staff path of unmatched_list never is.
-select plan(7);
+select plan(10);
 
 select tap.mk_tenant('Gate P') as a \gset
 select tap.mk_user('owner_user') as owner_a \gset
@@ -18,6 +18,11 @@ select tap.throws_hint(format('select * from payments.list_for_day(%L, %L, core.
                        'RD403', 'feature_off', 'so is the day''s money');
 select tap.throws_hint(format('select * from payments.unmatched_list(%L, %L)', :'owner_a', :'a'),
                        'RD403', 'feature_off', 'and the tenant''s unmatched money');
+select tap.throws_hint(format('select payments.hesabu_count(%L, %L, core.operating_day(now()))', :'owner_a', :'a'),
+                       'RD403', 'feature_off', 'and each count');
+select tap.throws_hint(format('select payments.unmatched_count(%L, %L)', :'owner_a', :'a'),
+                       'RD403', 'feature_off', 'of that money');
+select lives_ok(format('select payments.unmatched_count(%L)', :'finance'), 'while staff still count every unmatched payment');
 select lives_ok(format('select * from payments.unmatched_list(%L)', :'finance'),
                 'staff still see every unmatched payment');
 select tap.mk_user('owner_user') as stranger \gset

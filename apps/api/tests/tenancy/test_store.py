@@ -29,6 +29,7 @@ async def test_every_call_is_on_the_contract_and_every_other_tenancy_procedure_i
     await s.tenant_get(ACTOR, TENANT)
     await s.tenants_list(ACTOR, TenantFilter(status="active", q="ken", limit=50))
     await s.tenants_list(ACTOR)
+    await s.tenants_count(ACTOR, TenantFilter(status="active", q="ken"))
     await s.tenant_set_status(ACTOR, TENANT, "suspended")
     await s.members_list(ACTOR, TENANT)
     await s.member_set_role(ACTOR, TENANT, USER, "manager", ["KDA 123A"])

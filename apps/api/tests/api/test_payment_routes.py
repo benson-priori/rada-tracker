@@ -102,6 +102,13 @@ async def test_an_owner_places_an_unmatched_payment_on_the_trip_it_was_made_on(w
     assert r.status_code == 200, r.text
     listed = {p["id"]: p for p in r.json()["items"]}
     assert set(listed) == {payment, elsewhere}
+    assert r.json()["total"] == 2
+    r = await world.client.get(UNMATCHED, params={"limit": 1, "offset": 1})
+    assert ([p["id"] for p in r.json()["items"]], r.json()["total"]) == ([payment], 2)
+    r = await world.client.get(UNMATCHED, params={"q": listed[payment]["plate"].replace(" ", "").lower()})
+    assert r.json()["total"] == 2
+    r = await world.client.get(UNMATCHED, params={"q": "no such money"})
+    assert (r.json()["items"], r.json()["total"]) == ([], 0)
     one = listed[payment]
     assert (one["amount_cents"], one["state"], one["plate"], one["payer_masked"]) == (
         2500,
@@ -145,7 +152,7 @@ async def test_payment_routes_reach_only_the_actors_own_fleet_and_permissions(wo
     refused(await world.client.get(cash(v), params=day), 404, "vehicle_not_found")
     refused(await world.client.put(cash(v), params=day, json=put), 404, "vehicle_not_found")
     refused(await world.client.post(f"/payments/{payment}/assign", json=assign), 404, "payment_not_found")
-    assert (await world.client.get(UNMATCHED)).json() == {"items": []}
+    assert (await world.client.get(UNMATCHED)).json() == {"items": [], "total": 0}
 
     world.act_as(member(owner_a, tenant_a, "viewer"))
     assert (await world.client.get(HESABU)).status_code == 200
@@ -175,7 +182,9 @@ async def test_payment_routes_reach_only_the_actors_own_fleet_and_permissions(wo
     refused(await world.client.post(f"/payments/{payment}/assign", json=assign), 403, "permission_denied")
     r = await world.client.get(HESABU)
     assert r.status_code == 200, r.text
-    assert [row["plate"] for row in r.json()["items"]] == [v["plate"]]
+    assert ([row["plate"] for row in r.json()["items"]], r.json()["total"]) == ([v["plate"]], 1)
+    r = await world.client.get(HESABU, params={"q": unscoped["plate"]})
+    assert (r.json()["items"], r.json()["total"]) == ([], 0)
     refused(await world.client.get(cash(unscoped), params=day), 404, "vehicle_not_found")
     refused(await world.client.put(cash(unscoped), params=day, json=put), 404, "vehicle_not_found")
 

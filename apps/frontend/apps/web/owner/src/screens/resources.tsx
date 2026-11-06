@@ -471,6 +471,7 @@ export function TeamScreen({ services }: { services: OwnerServices }) {
       />
       <Records
         title="People on this account"
+        paging="window"
         search={false}
         load={load}
         rowKey={(row) => row.user_id}

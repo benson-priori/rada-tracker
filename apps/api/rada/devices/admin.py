@@ -114,6 +114,9 @@ class DeviceAdmin:
         rows = await self.db.call("devices.list_devices", self.actor, jsonb(**filters))
         return from_rows(Device, rows)
 
+    async def devices_count(self, **filters) -> int:
+        return int(await self.db.call_value("devices.devices_count", self.actor, jsonb(**filters)))
+
     async def device(self, imei: str) -> Device | None:
         return next((d for d in await self.list_devices(imei=imei) if d.imei == imei), None)
 

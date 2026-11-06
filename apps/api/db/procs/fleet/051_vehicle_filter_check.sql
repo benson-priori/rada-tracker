@@ -15,9 +15,8 @@ begin
        or (p_filter ? 'status' and jsonb_typeof(p_filter -> 'status') <> 'string')
        or (p_filter ? 'q' and jsonb_typeof(p_filter -> 'q') <> 'string')
        or (p_filter ? 'with_device' and jsonb_typeof(p_filter -> 'with_device') <> 'boolean')
-       or (p_filter ? 'limit' and jsonb_typeof(p_filter -> 'limit') <> 'number')
-       or (p_filter ? 'offset' and (jsonb_typeof(p_filter -> 'offset') <> 'number'
-                                    or (p_filter ->> 'offset') !~ '^[0-9]{1,9}$')) then
+       or (p_filter ? 'limit' and jsonb_typeof(p_filter -> 'limit') <> 'number') then
         raise exception 'unknown or mistyped filter key' using errcode = 'RD400', hint = 'filter_invalid';
     end if;
+    perform core.page_offset(p_filter);
 end $$;
