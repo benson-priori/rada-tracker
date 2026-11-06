@@ -13,6 +13,13 @@ MAX_GAP_S = 300
 MIN_SPACING_M = 1500
 NIGHT_FROM, NIGHT_UNTIL = 20, 5
 """Night is 20:00 to 05:00 Nairobi time, when a vehicle that stands still is parked rather than at a stage."""
+
+
+def at_night(at: datetime) -> bool:
+    local = at.astimezone(NAIROBI)
+    return local.hour >= NIGHT_FROM or local.hour < NIGHT_UNTIL
+
+
 SELDOM_SHARE = 0.34
 """A place visited on no more than a third of a vehicle's days is one it goes to now and then, not one it works."""
 
@@ -95,7 +102,7 @@ class StillLog:
                 if distance_m(a.lat, a.lon, lat, lon) <= radius_m:
                     local = a.time.astimezone(NAIROBI)
                     still[i] += a.s
-                    night[i] += a.s if local.hour >= NIGHT_FROM or local.hour < NIGHT_UNTIL else 0
+                    night[i] += a.s if at_night(a.time) else 0
                     days[i].add(local.date())
                     break
         operating = len({a.time.astimezone(NAIROBI).date() for a in self.stills})

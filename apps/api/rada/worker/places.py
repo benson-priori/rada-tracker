@@ -3,7 +3,9 @@ named by the one rule in `rada.trips.naming` (ADR-0034 section 4).
 
 Here that rule has only the geocoder to go on: there is no catalogue stop for a turn-back point and no neighbouring
 zone to be near. A place it cannot name is counted unnamed and the screens show its coordinates, so this path never
-invents "Place 1" either."""
+invents "Place 1" either. A long stop that starts at night may be where the vehicle sleeps, so it is never sent to
+the geocoder and is counted unnamed, as a night spot is never sent from the zones path. A known night spot is a zone,
+where a trip ends by arriving, so it never reaches this path as a long stop."""
 
 import asyncio
 import logging
@@ -18,6 +20,7 @@ from rada.core.errors import Invalid, error_code
 from rada.core.outbox import Event, Handler
 from rada.fleet.jobs import FleetJobs
 from rada.fleet.models import LearnedPlaceKind
+from rada.trips.dwell import at_night
 from rada.trips.events import TRIP_CLOSED, CloseReason
 from rada.trips.naming import name_for
 
@@ -66,6 +69,7 @@ class PlaceLearner:
         if kind is None or end is None:
             return
         lat, lon = float(end["lat"]), float(end["lon"])
+        at = instant(p["ended_at"])
         observe = partial(
             self.fleet.observe_place,
             tenant=UUID(p["tenant_id"]),
@@ -75,9 +79,9 @@ class PlaceLearner:
             cell=cell_for(lat, lon),
             lat=lat,
             lon=lon,
-            at=instant(p["ended_at"]),
+            at=at,
         )
-        name = await self._name(lat, lon)
+        name = None if kind == "stop" and at_night(at) else await self._name(lat, lon)
         try:
             await observe(name=name)
         except Invalid as e:
