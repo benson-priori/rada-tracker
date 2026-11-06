@@ -14,9 +14,11 @@ provider is asked once per place rather than once per still fix. A place the pro
 import asyncio
 import json
 import logging
-from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, replace
+import re
+from collections.abc import Callable, Collection, Mapping, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
+from itertools import count
 from typing import Any, Literal, Protocol
 from uuid import UUID
 
@@ -59,6 +61,7 @@ so the coordinates are the honest answer."""
 NIGHT_LABEL = "Night parking"
 """What a night spot with nothing named within reach is called. It is never sent to a provider, so this is all Rada
 can say about it, and it says more to an owner than its coordinates do."""
+NIGHT_LABEL_RE = re.compile(re.escape(NIGHT_LABEL) + " ([1-9][0-9]{0,3})")
 GARAGE_DAY_S = 3600.0
 """An hour or more of daytime standing per visit, at a place with no landmark and few visits, is a garage."""
 
@@ -76,6 +79,8 @@ class Known:
     key: str
     override: str | None
     last_seen: datetime
+    name: str = ""
+    """The name the layer last published the key with."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,6 +149,9 @@ class AutoPlan:
     retire: tuple[str, ...]
     night: Mapping[UUID, tuple[tuple[float, float], ...]]
     skipped: int
+    night_numbers: Mapping[str, int] = field(default_factory=dict)
+    """The N of the "Night parking N" the layer gave each key it goes on publishing under its own name, so naming the
+    plan again keeps those numbers."""
 
     def payload(self) -> tuple[list[dict[str, Any]], list[str], list[dict[str, Any]]]:
         """`p_zones`, `p_retire` and `p_night` for `fleet.zone_set_auto_publish`."""
@@ -205,23 +213,50 @@ def _key_and_stage(lat: float, lon: float, catalogue: Catalogue | None) -> tuple
     return f"cell:{cell.size}:{cell.lat}:{cell.lon}", ""
 
 
-def named(zones: Sequence[Candidate], places: Mapping[str, GeoPlace]) -> tuple[Candidate, ...]:
+def named(zones: Sequence[Candidate], places: Mapping[str, GeoPlace], held: Mapping[str, int]) -> tuple[Candidate, ...]:
     """Every candidate's final name, by the one rule in `rada.trips.naming`.
 
     Two passes, because "Near <place>" needs the places that could be named outright: the first takes the catalogue
     stop or what the provider calls the point, the second falls back to the nearest place the first pass named, then
-    for a night spot to "Night parking N" (numbered longest still first, as the zones come), and then to the
-    coordinates. A zone must carry a name the database will accept, so the chain never ends empty.
+    for a night spot to "Night parking N" (`_night_numbers`), and then to the coordinates. A zone must carry a name
+    the database will accept, so the chain never ends empty.
     """
     direct = [name_for(stage=z.stage or None, place=places.get(z.key)) for z in zones]
     near = [None if name else _nearest_named(zones, direct, i) for i, name in enumerate(direct)]
-    nights = [i for i, z in enumerate(zones) if z.kind == "night" and not direct[i] and near[i] is None]
-    labels = {i: f"{NIGHT_LABEL} {n}" for n, i in enumerate(nights, start=1)}
+    nights = [z.key for i, z in enumerate(zones) if z.kind == "night" and not direct[i] and near[i] is None]
+    numbers = _night_numbers(nights, {z.key for z in zones}, held)
     filled = [
-        name or name_for(near=near[i], label=labels.get(i), point=(zones[i].lat, zones[i].lon))
-        for i, name in enumerate(direct)
+        name
+        or name_for(
+            near=near[i],
+            label=f"{NIGHT_LABEL} {numbers[z.key]}" if z.key in numbers else None,
+            point=(z.lat, z.lon),
+        )
+        for i, (z, name) in enumerate(zip(zones, direct, strict=True))
     ]
     return tuple(replace(z, name=name) for z, name in zip(zones, _unique(filled), strict=True))
+
+
+def _night_number(name: str) -> int | None:
+    m = NIGHT_LABEL_RE.fullmatch(name)
+    return int(m[1]) if m else None
+
+
+def _night_numbers(nights: Sequence[str], planned: Collection[str], held: Mapping[str, int]) -> dict[str, int]:
+    """The number each night spot in `nights` (keys, longest still first) is labelled with.
+
+    A spot keeps the number the layer already gave it, so a rebuild in which two spots trade places in still time
+    never swaps their names on the owner's screens. A new spot takes the lowest number free: one no spot in this plan
+    keeps and no zone left out of it, which the layer still publishes, holds.
+    """
+    taken = {n for k, n in held.items() if k not in planned}
+    out: dict[str, int] = {}
+    for k in nights:
+        if k in held and held[k] not in taken:
+            out[k] = held[k]
+            taken.add(held[k])
+    free = (n for n in count(1) if n not in taken)
+    return out | {k: next(free) for k in nights if k not in out}
 
 
 def _nearest_named(zones: Sequence[Candidate], names: Sequence[str], i: int) -> str | None:
@@ -258,7 +293,7 @@ async def resolve(plan: AutoPlan, geocoder: Geocoder | None, *, timeout: float =
     """
     places = await _ask(plan.zones, geocoder, timeout)
     classified = tuple(replace(z, kind=_kind(z, places.get(z.key))) for z in plan.zones)
-    return replace(plan, zones=named(classified, places))
+    return replace(plan, zones=named(classified, places, plan.night_numbers))
 
 
 async def _ask(zones: Sequence[Candidate], geocoder: Geocoder | None, timeout: float) -> dict[str, GeoPlace]:
@@ -315,19 +350,25 @@ def plan(evidence: Sequence[Evidence], catalogue: Catalogue | None, known: Seque
             continue
         keyed[key] = (stage, c)
     kept = list(keyed.items())[:MAX_ZONES]
+    seen = {key for key, _ in kept}
+    retire = tuple(
+        sorted(k.key for k in known if k.override is None and k.key not in seen and now - k.last_seen > RETIRE_AFTER)
+    )
+    numbers = {
+        k.key: n
+        for k in known
+        if k.override is None and k.key not in retire and (n := _night_number(k.name)) is not None
+    }
     zones = named(
         tuple(
             Candidate(key, stage, c.lat, c.lon, c.kind, c.still_s, len(c.vehicles), stage, c.day_s_per_visit, c.seldom)
             for key, (stage, c) in kept
         ),
         {},
-    )
-    seen = {z.key for z in zones}
-    retire = tuple(
-        sorted(k.key for k in known if k.override is None and k.key not in seen and now - k.last_seen > RETIRE_AFTER)
+        numbers,
     )
     night = {e.vehicle: tuple((p.lat, p.lon) for p in e.places if p.mostly_nights)[:MAX_NIGHT_SPOTS] for e in evidence}
-    return AutoPlan(zones, retire, night, len(clusters) - len(zones))
+    return AutoPlan(zones, retire, night, len(clusters) - len(zones), numbers)
 
 
 class AutoZoneSide(Protocol):
@@ -405,7 +446,7 @@ class PgAutoZones:
 
     async def known(self, tenant: UUID) -> list[Known]:
         rows = await self.db.call("fleet.auto_zones_list", tenant)
-        return [Known(r["auto_key"], r["override"], r["last_seen"]) for r in rows]
+        return [Known(r["auto_key"], r["override"], r["last_seen"], r["name"]) for r in rows]
 
     async def publish(self, tenant: UUID, plan: AutoPlan) -> Published:
         zones, retire, night = plan.payload()

@@ -109,11 +109,13 @@ end $$;
 -- fleet.auto_zones_list: a tenant's automatic layer as the worker last wrote it, without retired keys.
 -- Callers: rada_worker.
 -- Parameters: p_tenant.
--- Returns each key, when it was last seen, and what the owner did there: the override of the key itself, else that
--- of the nearest removed or edited footprint holding its centre, else null.
+-- Returns each key, when it was last seen, what the owner did there (the override of the key itself, else that of the
+-- nearest removed or edited footprint holding its centre, else null) and the name it was last published with, so a
+-- rebuild can keep a name it made up itself, such as a night spot's number.
 -- Raises: nothing.
+drop function if exists fleet.auto_zones_list(uuid);
 create or replace function fleet.auto_zones_list(p_tenant uuid)
-returns table(auto_key text, override text, last_seen timestamptz)
+returns table(auto_key text, override text, last_seen timestamptz, name text)
 language plpgsql stable
 security definer set search_path = pg_catalog, fleet
 as $$
@@ -128,7 +130,8 @@ begin
                            and fleet.distance_m(o.lat, o.lon, a.lat, a.lon) <= o.radius_m
                          order by fleet.distance_m(o.lat, o.lon, a.lat, a.lon), o.auto_key collate "C"
                          limit 1)),
-               a.last_seen
+               a.last_seen,
+               a.name
         from fleet.auto_zones a
         where a.tenant_id = p_tenant and a.retired_at is null
         order by a.auto_key collate "C";

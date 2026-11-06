@@ -1,6 +1,6 @@
 -- Automatic zones: the stage catalogue staff load, the worker's publish of what it learned, the owner's removals and
 -- edits that the next automatic publish never undoes, the night spot that is never a terminus, and the SMS hold.
-select plan(61);
+select plan(62);
 
 select tap.mk_tenant('A') as a \gset
 select tap.mk_tenant('B') as b \gset
@@ -110,6 +110,9 @@ select is((select string_agg(auto_key || '=' || kind, ' ' order by auto_key) fro
           'stop:nbo:S1=edited stop:nbo:S2=removed', 'the removal and the rename are recorded as the owner''s');
 select is((select string_agg(auto_key || '=' || coalesce(override, '-'), ' ' order by auto_key) from fleet.auto_zones_list(:'a')),
           'cell:250:-4600:147800=- stop:nbo:S1=edited stop:nbo:S2=removed', 'and the worker reads them with its layer');
+select is((select string_agg(auto_key || '=' || name, ' ' order by auto_key) from fleet.auto_zones_list(:'a')),
+          'cell:250:-4600:147800=Depot stop:nbo:S1=Kencom stop:nbo:S2=Odeon',
+          'each key with the name the layer gave it, not the owner''s');
 
 select is((select row(version, published)::text from fleet.zone_set_auto_publish(:'a', :'three', '{}', :'night')),
           '(2,f)', 'seeing Odeon and Kencom again changes nothing the owner decided');

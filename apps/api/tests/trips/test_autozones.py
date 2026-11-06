@@ -2,6 +2,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
+import pytest
+
 from rada.adapters.geocoder.fake import FakeGeocoder
 from rada.adapters.geocoder.port import Place as GeoPlace, cache_key, cell_for
 from rada.trips import autozones
@@ -186,6 +188,68 @@ def test_night_spots_with_nothing_named_near_are_night_parking_numbered_longest_
     assert keyed[cell_key(beside_stage)] == "Near Stage A"
     assert keyed[cell_key(longer)] == "Night parking 1"
     assert keyed[cell_key(shorter)] == "Night parking 2"
+
+
+async def test_a_rebuild_keeps_each_night_spots_number_when_the_spots_trade_places_in_still_time():
+    first, second = night(50000, 3600), night(60000, 600)
+    published = plan([evidence(first, second)], CAT, [], NOW)
+    known = [Known(z.key, None, NOW, z.name) for z in published.zones]
+
+    swapped = plan([evidence(night(50000, 600), night(60000, 3600))], CAT, known, NOW)
+    resolved = await resolve(swapped, FakeGeocoder())
+
+    for p in (swapped, resolved):
+        keyed = {z.key: z.name for z in p.zones}
+        assert (keyed[cell_key(first)], keyed[cell_key(second)]) == ("Night parking 1", "Night parking 2")
+
+
+def test_a_new_night_spot_takes_the_lowest_number_no_zone_still_published_holds():
+    old, new = night(50000, 600), night(60000, 3600)
+    unseen = Known("cell:250:-1:1", None, NOW - timedelta(days=10), "Night parking 1")
+    known = [unseen, Known(cell_key(old), None, NOW, "Night parking 3")]
+
+    keyed = {z.key: z.name for z in plan([evidence(old, new)], CAT, known, NOW).zones}
+
+    assert (keyed[cell_key(old)], keyed[cell_key(new)]) == ("Night parking 3", "Night parking 2")
+
+
+def test_a_night_number_frees_up_once_its_zone_is_retired_removed_edited_or_named_otherwise():
+    beside_stage, new = night(1000, 900), night(60000, 3600)
+    known = [
+        Known("cell:250:-1:1", None, NOW - timedelta(days=61), "Night parking 1"),
+        Known("cell:250:-1:2", "removed", NOW, "Night parking 2"),
+        Known("cell:250:-1:3", "edited", NOW, "Night parking 3"),
+        Known(cell_key(beside_stage), None, NOW, "Night parking 4"),
+    ]
+
+    p = plan([evidence(day(140, 300), beside_stage, new)], CAT, known, NOW)
+    keyed = {z.key: z.name for z in p.zones}
+
+    assert (keyed[cell_key(beside_stage)], keyed[cell_key(new)]) == ("Near Stage A", "Night parking 1")
+    assert p.retire == ("cell:250:-1:1",)
+
+
+def test_two_spots_holding_one_number_leave_it_to_the_longer_and_the_other_takes_a_free_one():
+    longer, shorter = night(50000, 3600), night(60000, 600)
+    known = [
+        Known(cell_key(longer), None, NOW, "Night parking 2"),
+        Known(cell_key(shorter), None, NOW, "Night parking 2"),
+    ]
+
+    keyed = {z.key: z.name for z in plan([evidence(longer, shorter)], CAT, known, NOW).zones}
+
+    assert (keyed[cell_key(longer)], keyed[cell_key(shorter)]) == ("Night parking 2", "Night parking 1")
+
+
+@pytest.mark.parametrize(
+    "name", ["Night parking", "Night parking 0", "Night parking 02", "night parking 2", "Night parking 2 2", "Yard 2"]
+)
+def test_only_a_name_rada_numbered_itself_is_held_as_a_night_number(name):
+    spot = night(50000, 3600)
+
+    (z,) = plan([evidence(spot)], CAT, [Known(cell_key(spot), None, NOW, name)], NOW).zones
+
+    assert z.name == "Night parking 1"
 
 
 def test_an_unnamed_place_falls_back_to_the_named_one_beside_it_then_to_its_coordinates():

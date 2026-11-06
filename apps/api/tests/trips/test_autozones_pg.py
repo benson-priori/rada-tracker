@@ -173,7 +173,7 @@ async def test_a_vehicle_s_history_becomes_a_published_set_and_the_same_set_agai
     assert [(z.name, z.main) for z in plan.zones] == [("Alpha Stage", True), ("Bravo End", True)]
     assert (first.published, first.version, first.zones, first.main, first.demoted) == (True, 1, 2, 2, 0)
     assert (again.published, again.version, again.zone_set_id) == (False, 1, first.zone_set_id)
-    assert sorted((k.key, k.override) for k in known) == sorted((z.key, None) for z in plan.zones)
+    assert sorted((k.key, k.override, k.name) for k in known) == sorted((z.key, None, z.name) for z in plan.zones)
 
 
 async def test_a_preview_is_the_set_the_publish_then_makes_and_it_keeps_nothing(api_db, worker_db, linked):

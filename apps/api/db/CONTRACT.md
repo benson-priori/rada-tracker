@@ -1732,9 +1732,10 @@ unknown key reads no rows. A route may still name a stage a later reload made in
 rada_worker. Every device link of the tenant's active vehicles, back-dated links included, by vehicle then start;
 `until` is null while the link is open. An inactive or unknown tenant reads no rows.
 
-### `fleet.auto_zones_list(p_tenant uuid) returns table(auto_key text, override text, last_seen timestamptz)`
+### `fleet.auto_zones_list(p_tenant uuid) returns table(auto_key text, override text, last_seen timestamptz, name text)`
 rada_worker. The tenant's automatic layer without retired keys, by key, with what the owner did there: `removed`
-or `edited` for the key itself, else that of the nearest removed or edited footprint holding its centre, else null.
+or `edited` for the key itself, else that of the nearest removed or edited footprint holding its centre, else null;
+and the name the layer last gave the key, so a rebuild keeps a night spot's "Night parking N" rather than renumbering.
 
 ### `fleet.zone_set_auto_preview(p_tenant uuid, p_zones jsonb, p_retire text[], p_night jsonb) returns table(version integer, zones jsonb, routes jsonb, changed boolean, demoted integer)`
 rada_worker. The set `fleet.zone_set_auto_publish` would leave the engine with, in the shape of
@@ -3414,3 +3415,5 @@ transaction left behind (`db/REVIEW.md`, enforced by `db/tests/core/conventions.
   `procs/payments/060_reads.sql` and the grants move with them. A search is `core.search_term`.
 - 2026-11-06 (zones before they are published): new for rada_worker, `fleet.zone_set_auto_preview`. New SQLSTATE
   `RD001` and hint `preview_undone`, which never leave that procedure.
+- 2026-11-06 (stable night labels): `fleet.auto_zones_list` gains a last column, `name`. Its old signature is dropped at
+  the head of its definition in `procs/fleet/216_auto_zones.sql`; the grant is unchanged.
