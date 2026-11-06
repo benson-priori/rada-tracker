@@ -236,16 +236,26 @@ async def test_long_seldom_daytime_stands_with_no_landmark_are_a_garage():
     assert by_key[cell_key(stage_all_day)].kind == "terminus"
 
 
-async def test_a_night_spot_and_a_catalogue_stop_keep_their_kind_whatever_the_provider_says():
+async def test_a_night_spot_and_a_catalogue_stop_are_never_sent_to_the_provider_and_keep_their_kind():
     spot = night(40000, 900)
     g = geocoded({spot: GeoPlace("Shell Westlands", "fuel", "fake")})
 
     p = await resolve(plan([evidence(spot, service(140))], CAT, [], NOW), g)
     by_key = {z.key: z for z in p.zones}
 
-    assert by_key[cell_key(spot)].kind == "night" and by_key[cell_key(spot)].name == "Shell Westlands"
+    assert by_key[cell_key(spot)].kind == "night" and by_key[cell_key(spot)].name != "Shell Westlands"
     assert by_key["stop:test:A"].kind == "terminus" and by_key["stop:test:A"].name == "Stage A"
-    assert g.calls == [(spot.lat, spot.lon)]
+    assert g.calls == []
+
+
+async def test_a_place_where_any_vehicle_parks_at_night_is_a_night_spot_and_stays_private():
+    parks, ends = uuid4(), uuid4()
+    spot = night(40100, 3600)
+    g = geocoded({spot: GeoPlace("Someone's Road", "road", "fake")})
+
+    p = await resolve(plan([evidence(day(40000, 7200), vehicle=ends), evidence(spot, vehicle=parks)], None, [], NOW), g)
+
+    assert [z.kind for z in p.zones] == ["night"] and g.calls == []
 
 
 async def test_a_provider_that_fails_costs_one_lookup_and_the_plan_still_names_every_zone():

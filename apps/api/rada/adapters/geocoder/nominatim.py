@@ -12,7 +12,8 @@ from rada.adapters.geocoder.port import ERRORS, GeocoderPermanent, Place, PlaceK
 USER_AGENT = "rada/0.1 (ops@priori.co.ke)"
 REVERSE_PATH = "/reverse"
 STATUS_PATH = "/status"
-ZOOM_STAGE = 17
+ZOOM_BUILDING = 18
+"""Nominatim stops at the street at 17 and below, so a stop, fuel station, car wash or garage is only seen at 18."""
 
 STAGE_TYPES = frozenset({"bus_stop", "bus_station", "platform", "stop_position", "station", "taxi"})
 TOWN_TYPES = frozenset({"city", "town", "village", "hamlet", "municipality"})
@@ -61,8 +62,19 @@ def classify(category: str, kind: str) -> PlaceKind:
     return "unknown"
 
 
+def own_name(payload: Mapping[str, Any]) -> str:
+    return str(payload.get("name") or "").strip()
+
+
+def place_kind(payload: Mapping[str, Any]) -> PlaceKind:
+    """The OSM kind, except that a POI with no name of its own is labelled after what surrounds it, so it is no
+    landmark: at building zoom that is every unnamed car park, and calling it one would hide a garage beside it."""
+    kind = classify(str(payload.get("category") or payload.get("class") or ""), str(payload.get("type") or ""))
+    return "area" if kind == "poi" and not own_name(payload) else kind
+
+
 def pick_name(payload: Mapping[str, Any]) -> str:
-    name = str(payload.get("name") or "").strip()
+    name = own_name(payload)
     if name:
         return name
     address = payload.get("address")
@@ -78,7 +90,7 @@ def pick_name(payload: Mapping[str, Any]) -> str:
 class NominatimGeocoder:
     name = "nominatim"
 
-    def __init__(self, base_url: str, transport: httpx.AsyncBaseTransport | None = None, zoom: int = ZOOM_STAGE):
+    def __init__(self, base_url: str, transport: httpx.AsyncBaseTransport | None = None, zoom: int = ZOOM_BUILDING):
         host = (urlsplit(base_url).hostname or "").lower()
         self.base_url = http.check_url(base_url, {host} if host else set())
         self.zoom = zoom
@@ -105,7 +117,7 @@ class NominatimGeocoder:
             raise GeocoderPermanent("bad_provider_json", "reverse response was not an object")
         if payload.get("error"):
             return nothing(self.name)
-        kind = classify(str(payload.get("category") or payload.get("class") or ""), str(payload.get("type") or ""))
+        kind = place_kind(payload)
         if kind == "unknown":
             self.unknown_kinds += 1
         name = pick_name(payload)

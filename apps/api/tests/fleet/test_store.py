@@ -139,13 +139,18 @@ async def test_every_api_call_is_on_the_contract_and_every_api_procedure_is_wrap
 
 
 async def test_every_worker_call_is_on_the_contract_and_every_worker_procedure_is_wrapped():
-    db = RecordingDb("rada_worker", {"fleet.stage_catalogues_list": [{"key": "test", "active": True}]})
+    preview = {"version": 9, "zones": [], "routes": [], "changed": True, "demoted": 0}
+    db = RecordingDb(
+        "rada_worker",
+        {"fleet.stage_catalogues_list": [{"key": "test", "active": True}], "fleet.zone_set_auto_preview": [preview]},
+    )
     await exercise_lookups(db)
     side = PgAutoZones(db)
     await side.sources(TENANT)
     await side.catalogue()
     await side.known(TENANT)
     await side.publish(TENANT, plan([evidence(day(0))], None, [], NOW))
+    assert (await side.preview(TENANT, plan([evidence(day(0))], None, [], NOW))).changed is True
     assert {fn for fn, _ in db.calls} == granted("rada_worker", "fleet")
 
 

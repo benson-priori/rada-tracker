@@ -16,6 +16,7 @@ from rada.devices.admin import DeviceAdmin
 from rada.fleet.store import FleetStore
 from rada.ops.legacy_pg import PgLegacy
 from rada.trips import autozones as az
+from rada.trips.evaluation import PgCompare
 from rada.trips.stages import BUNDLED, BUNDLED_KEY, Catalogue, Loaded, PgCatalogues, Route
 from tests.core.test_db_errors import luhn_imei
 from tests.fleet.test_fleet_pg import BOOTSTRAP, digits, owner_and_tenant
@@ -173,6 +174,33 @@ async def test_a_vehicle_s_history_becomes_a_published_set_and_the_same_set_agai
     assert (first.published, first.version, first.zones, first.main, first.demoted) == (True, 1, 2, 2, 0)
     assert (again.published, again.version, again.zone_set_id) == (False, 1, first.zone_set_id)
     assert sorted((k.key, k.override) for k in known) == sorted((z.key, None) for z in plan.zones)
+
+
+async def test_a_preview_is_the_set_the_publish_then_makes_and_it_keeps_nothing(api_db, worker_db, linked):
+    await PgCatalogues(api_db, BOOTSTRAP).load(catalogue(key()))
+    side, now = az.PgAutoZones(worker_db), datetime.now(UTC)
+    cat = await side.catalogue()
+    (seen,) = await az.gather(side, linked.tenant, cat, now)
+    plan = az.plan([seen], cat, [], now)
+
+    preview = await side.preview(linked.tenant, plan)
+    kept = await side.known(linked.tenant)
+    before = await worker_db.call("fleet.zone_set_for_engine", linked.tenant)
+    await side.publish(linked.tenant, plan)
+    published = await PgCompare(worker_db).zones(linked.tenant)
+
+    assert kept == [] and before == []
+    assert (preview.changed, preview.demoted, preview.zones.version) == (True, 0, 1)
+    assert preview.zones.zones == published.zones
+
+
+async def test_a_preview_of_a_set_the_publish_would_refuse_is_refused_the_same_way(api_db, worker_db):
+    _, tenant = await owner_and_tenant(api_db)
+
+    with pytest.raises(Conflict) as refused:
+        await az.PgAutoZones(worker_db).preview(tenant, az.AutoPlan((), (), {}, 0))
+
+    assert refused.value.code == "zone_set_empty"
 
 
 def zone(main: bool = True, key: str | None = None, lat: float = ALPHA[0]) -> az.Candidate:

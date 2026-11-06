@@ -31,6 +31,7 @@ from rada.trips.positions import Position
 from rada.trips.route_match import Fit, Passages
 from rada.trips.stages import Catalogue
 from rada.trips.telemetry import to_position
+from rada.trips.zones import ZoneSet
 
 log = logging.getLogger("rada.trips.autozones")
 
@@ -160,6 +161,15 @@ class Published:
     demoted: int
 
 
+@dataclass(frozen=True, slots=True)
+class Preview:
+    """What a publish would leave the engine with, worked out and thrown away."""
+
+    zones: ZoneSet
+    changed: bool
+    demoted: int
+
+
 class _Cluster:
     def __init__(self, p: Place, main: bool, vehicle: UUID):
         self.lat, self.lon, self.still_s = p.lat, p.lon, p.still_s
@@ -245,11 +255,13 @@ async def resolve(plan: AutoPlan, geocoder: Geocoder | None, *, timeout: float =
 
 
 async def _ask(zones: Sequence[Candidate], geocoder: Geocoder | None, timeout: float) -> dict[str, GeoPlace]:
+    """A night spot is never asked about: it may be someone's home, the provider sits outside Rada, and its kind is
+    already settled. It takes its name from the place beside it or its coordinates."""
     out: dict[str, GeoPlace] = {}
     if geocoder is None:
         return out
     for z in zones:
-        if z.from_catalogue:
+        if z.from_catalogue or z.kind == "night":
             continue
         try:
             async with asyncio.timeout(timeout):
@@ -322,6 +334,8 @@ class AutoZoneSide(Protocol):
 
     async def publish(self, tenant: UUID, plan: AutoPlan) -> Published: ...
 
+    async def preview(self, tenant: UUID, plan: AutoPlan) -> Preview: ...
+
 
 async def gather(
     side: AutoZoneSide,
@@ -390,6 +404,11 @@ class PgAutoZones:
         zones, retire, night = plan.payload()
         r = await self.db.call_one("fleet.zone_set_auto_publish", tenant, _json(zones), retire, _json(night))
         return Published(r["zone_set_id"], r["version"], r["published"], r["zones"], r["main"], r["demoted"])
+
+    async def preview(self, tenant: UUID, plan: AutoPlan) -> Preview:
+        zones, retire, night = plan.payload()
+        r = await self.db.call_one("fleet.zone_set_auto_preview", tenant, _json(zones), retire, _json(night))
+        return Preview(ZoneSet.from_row(r), r["changed"], r["demoted"])
 
 
 def _json(value: object) -> str:

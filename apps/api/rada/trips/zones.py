@@ -1,3 +1,4 @@
+import json
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -55,6 +56,12 @@ class ZoneSet:
     @classmethod
     def empty(cls) -> "ZoneSet":
         return cls(0, ())
+
+    @classmethod
+    def from_row(cls, row: Mapping[str, Any]) -> "ZoneSet":
+        """A set as `fleet.zone_set_for_engine` reads it, whichever way the driver hands back its JSON."""
+        zones, routes = (json.loads(row[k]) if isinstance(row[k], str) else row[k] for k in ("zones", "routes"))
+        return cls.from_engine_row(row["version"], zones, routes)
 
     @classmethod
     def from_engine_row(

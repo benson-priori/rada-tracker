@@ -14,12 +14,13 @@ from uuid import UUID, uuid4
 import pytest
 
 from rada.core.errors import Invalid
-from rada.ops import cli, staff_cli, zones_cli
+from rada.ops import cli, staff_cli, trips_compare_cli, zones_cli
 from rada.ops.zones_cli import REFUSALS, _n, auto, load, render_plan, render_published
 from rada.trips import autozones as az
 from rada.trips.autozones import Known, Source
 from rada.trips.route_match import Fit
 from rada.trips.stages import BUNDLED_KEY, Catalogue, Loaded
+from rada.trips.zones import ZoneSet
 from tests.trips.test_autozones import CAT, NOW, R1, FakeSide, day, evidence, night
 from tests.trips.test_stages import doc
 from tests.trips.tracks import T0, Track
@@ -33,6 +34,11 @@ class Side(FakeSide):
     known_zones: list[Known] = field(default_factory=list)
     result: az.Published | None = None
     publishes: list[tuple[UUID, az.AutoPlan]] = field(default_factory=list)
+    previewed: az.Preview | None = None
+
+    async def preview(self, tenant: UUID, plan: az.AutoPlan) -> az.Preview:
+        assert self.previewed is not None
+        return self.previewed
 
     async def catalogue(self) -> Catalogue | None:
         return self.cat
@@ -59,6 +65,56 @@ def run_auto(side: Side, yes: bool) -> tuple[int, str, str]:
     out, err = io.StringIO(), io.StringIO()
     code = asyncio.run(auto(argparse.Namespace(tenant=TENANT, yes=yes), side, out, err, NOW))
     return code, out.getvalue(), err.getvalue()
+
+
+def run_new_zones(side: Side) -> tuple[ZoneSet | None, str]:
+    out, err = io.StringIO(), io.StringIO()
+    found = asyncio.run(trips_compare_cli.new_zones(TENANT, side, None, out, err, NOW))
+    return found, out.getvalue()
+
+
+def test_new_zones_are_printed_and_handed_to_the_replay_and_never_published():
+    proposed = ZoneSet(9, ())
+    side = a_day_on_route_a_to_d(previewed=az.Preview(proposed, True, 1))
+
+    found, printed = run_new_zones(side)
+
+    assert found is proposed
+    assert "automatic zones for tenant" in printed
+    assert "publishing them would make version 9, with 1 termini on a night spot made plain zones" in printed
+    assert "it has not been published" in printed
+    assert side.publishes == []
+
+
+def test_new_zones_the_same_as_the_published_ones_are_not_replayed_again():
+    side = a_day_on_route_a_to_d(previewed=az.Preview(ZoneSet(4, ()), False, 0))
+
+    found, printed = run_new_zones(side)
+
+    assert found is None
+    assert "publishing them would change nothing" in printed
+
+
+def test_new_zones_with_no_vehicle_to_build_from_say_so():
+    found, printed = run_new_zones(Side([], {}))
+
+    assert found is None
+    assert "no active vehicle with a tracker" in printed
+
+
+def test_a_refusal_of_the_new_zones_is_said_in_the_words_of_the_publish():
+    for hint in ("zones_invalid", "night_invalid", "vehicle_not_found", "zone_set_empty", "main_zone_required"):
+        assert trips_compare_cli.REFUSALS[hint] == REFUSALS[hint]
+
+
+def test_compare_replays_over_the_published_zones_alone_unless_it_is_asked_for_new_ones():
+    parser = argparse.ArgumentParser()
+    trips_compare_cli.add_compare_command(parser.add_subparsers(), {})
+
+    plain = parser.parse_args(["compare", "--tenant", str(TENANT)])
+    asked = parser.parse_args(["compare", "--tenant", str(TENANT), "--new-zones"])
+
+    assert (plain.new_zones, asked.new_zones) == (False, True)
 
 
 def rendered(plan: az.AutoPlan, catalogue: Catalogue | None = None, ev: list[az.Evidence] | None = None) -> str:

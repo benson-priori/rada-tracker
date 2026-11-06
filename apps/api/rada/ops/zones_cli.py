@@ -122,6 +122,22 @@ def _n(n: int, word: str) -> str:
     return f"{n} {word}{'' if n == 1 else 's'}"
 
 
+async def built(
+    tenant: UUID, side: az.AutoZoneSide, out: TextIO, err: TextIO, now: datetime, geocoder: Geocoder | None = None
+) -> az.AutoPlan | None:
+    """The tenant's automatic zones, named and printed, or None once it has said why there are none."""
+    catalogue = await side.catalogue()
+    evidence = await az.gather(
+        side, tenant, catalogue, now, progress=lambda v, n: err.write(f"read {_n(n, 'position')} of vehicle {v}\n")
+    )
+    if not evidence:
+        out.write(f"tenant {tenant} has no active vehicle with a tracker linked; nothing to build\n")
+        return None
+    plan = await az.resolve(az.plan(evidence, catalogue, await side.known(tenant), now), geocoder)
+    render_plan(tenant, catalogue, evidence, plan, out)
+    return plan
+
+
 async def auto(
     args: argparse.Namespace,
     side: az.AutoZoneSide,
@@ -130,15 +146,9 @@ async def auto(
     now: datetime,
     geocoder: Geocoder | None = None,
 ) -> int:
-    catalogue = await side.catalogue()
-    evidence = await az.gather(
-        side, args.tenant, catalogue, now, progress=lambda v, n: err.write(f"read {_n(n, 'position')} of vehicle {v}\n")
-    )
-    if not evidence:
-        out.write(f"tenant {args.tenant} has no active vehicle with a tracker linked; nothing to build\n")
+    plan = await built(args.tenant, side, out, err, now, geocoder)
+    if plan is None:
         return 1
-    plan = await az.resolve(az.plan(evidence, catalogue, await side.known(args.tenant), now), geocoder)
-    render_plan(args.tenant, catalogue, evidence, plan, out)
     if not args.yes:
         out.write("preview only, nothing was written: --yes publishes these as the system\n")
         return 0

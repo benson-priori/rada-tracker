@@ -14,6 +14,7 @@ and may change; SQLSTATE and hint are the contract. A hint appears here before a
 | `RD404` | not found, or exists but the actor may not know that | 404 |
 | `RD409` | conflict with current state or a concurrent change | 409 |
 | `RD429` | rate limited | 429 |
+| `RD001` | a preview undoing itself; caught by the procedure that raises it | never reaches a caller |
 | `23505` | unique violation that escaped a procedure (bug: wrap it) | 409 |
 | `23503`, `23514`, `22P02` | FK, check or cast violation that escaped (bug) | 400 |
 | `42501` | role has no EXECUTE on the procedure (misuse or missing grant) | 500 |
@@ -23,6 +24,7 @@ and may change; SQLSTATE and hint are the contract. A hint appears here before a
 | Hint | SQLSTATE | Raised by | When |
 |---|---|---|---|
 | `audit_immutable` | RD403 | trigger on `audit.log` | update, delete or truncate attempted |
+| `preview_undone` | RD001 | `fleet.zone_set_auto_preview` | always; it undoes the publish inside the procedure |
 | `actor_unknown` | RD403 | `identity.assert_staff`, `tenancy.assert_member` | `p_actor` is null or not a user |
 | `actor_disabled` | RD403 | same | user status is not `active` |
 | `not_staff` | RD403 | `identity.assert_staff` | actor kind is not `staff` |

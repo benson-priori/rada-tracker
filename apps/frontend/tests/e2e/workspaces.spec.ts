@@ -28,6 +28,17 @@ test("fleet details render the HTTP projection without a tenant field or invente
   expect(app.errors).toEqual([]);
 });
 
+test("every page credits the source of its place names, at phone width too", async ({ page }) => {
+  const app = new Workspace(page);
+  await app.open("/fleet");
+  const credit = page.getByRole("link", { name: "Place names © OpenStreetMap contributors" });
+  await expect(credit).toBeVisible();
+  await expect(credit).toHaveAttribute("href", "https://www.openstreetmap.org/copyright");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(credit).toBeVisible();
+  expect(app.errors).toEqual([]);
+});
+
 test("reports use the 31-day contract and display paged vehicle details", async ({ page }) => {
   const app = new Workspace(page);
   const query = page.waitForRequest((request) =>

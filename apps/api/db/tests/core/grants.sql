@@ -142,6 +142,7 @@ insert into expected(role, fn) values
     ('rada_worker', 'fleet.auto_zone_sources(uuid)'),
     ('rada_worker', 'fleet.auto_zones_list(uuid)'),
     ('rada_worker', 'fleet.zone_set_auto_publish(uuid,jsonb,text[],jsonb)'),
+    ('rada_worker', 'fleet.zone_set_auto_preview(uuid,jsonb,text[],jsonb)'),
     ('rada_worker', 'fleet.stage_catalogues_list()'),
     ('rada_worker', 'fleet.stage_stops_list(text)'),
     ('rada_worker', 'fleet.stage_routes_list(text)'),

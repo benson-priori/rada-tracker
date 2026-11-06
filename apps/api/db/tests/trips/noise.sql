@@ -109,35 +109,40 @@ select (fleet.vehicle_create(:'owner_a', :'a', 'KDE 551A', null)).id as v1 \gset
 select fleet.vehicle_link_device(:'owner_a', :'a', :'v1', :'d1');
 update fleet.vehicle_devices set effective_from = now() - interval '4 days' where vehicle_id = :'v1';
 
+-- Runs are placed inside yesterday's operating day, so the file passes whatever hour it runs.
+select core.operating_day(now()) - 1 as noise_day \gset
+select b.start_at as noise_day_start from core.operating_day_bounds(:'noise_day') b \gset
+
 select is((select trips_written from trips.engine_apply(:'v1', '{}', now() - interval '10 minutes', 1, 3, '[]', '[]',
                    jsonb_build_array(
-                       jsonb_build_object('zone', 'Alpha', 'exited_at', now() - interval '3 hours', 'returned_at',
-                                          now() - interval '2 hours 20 minutes', 'distance_m', 2400, 'kind', 'loop',
-                                          'loops', 3),
-                       jsonb_build_object('zone', 'Alpha', 'exited_at', now() - interval '6 hours', 'returned_at',
-                                          now() - interval '4 hours', 'distance_m', 7000, 'kind', 'garage',
-                                          'loops', 1),
-                       jsonb_build_object('zone', 'Alpha', 'exited_at', now() - interval '30 hours', 'returned_at',
-                                          now() - interval '29 hours', 'distance_m', 1200, 'kind', 'loop',
-                                          'loops', 1)))),
+                       jsonb_build_object('zone', 'Alpha',
+                                          'exited_at', :'noise_day_start'::timestamptz + interval '9 hours',
+                                          'returned_at', :'noise_day_start'::timestamptz + interval '9 hours 40 minutes',
+                                          'distance_m', 2400, 'kind', 'loop', 'loops', 3),
+                       jsonb_build_object('zone', 'Alpha',
+                                          'exited_at', :'noise_day_start'::timestamptz + interval '6 hours',
+                                          'returned_at', :'noise_day_start'::timestamptz + interval '8 hours',
+                                          'distance_m', 7000, 'kind', 'garage', 'loops', 1),
+                       jsonb_build_object('zone', 'Alpha',
+                                          'exited_at', :'noise_day_start'::timestamptz - interval '6 hours',
+                                          'returned_at', :'noise_day_start'::timestamptz - interval '5 hours',
+                                          'distance_m', 1200, 'kind', 'loop', 'loops', 1)))),
           0, 'engine version 3 records three noise runs and no trips');
 
 select trips.noise_visibility_set(:'owner_a', :'a', '{"garage": false}');
-select is((select count(*) from trips.noise_runs_for_day(:'owner_a', :'a', :'v1', core.operating_day(now()))),
+select is((select count(*) from trips.noise_runs_for_day(:'owner_a', :'a', :'v1', :'noise_day'::date)),
           0::bigint, 'a day lists nothing while every kind of its runs is hidden');
 select is(trips.noise_visibility_set(:'owner_a', :'a', '{"loop": true, "garage": true}'), 2,
           'the owner asks to see loops and garage visits');
 select is((select string_agg(format('%s %s %s %s', n.kind, n.zone, n.distance_m, n.loops), ' | '
                              order by n.exited_at desc)
-           from trips.noise_runs_for_day(:'owner_a', :'a', :'v1', core.operating_day(now())) n),
+           from trips.noise_runs_for_day(:'owner_a', :'a', :'v1', :'noise_day'::date) n),
           'loop Alpha 2400 3 | garage Alpha 7000 1',
           'and the day lists them newest first with the place, the distance and the loop count');
-select is((select count(*) from trips.noise_runs_for_day(:'owner_a', :'a', :'v1',
-                                                         core.operating_day(now() - interval '30 hours'))),
+select is((select count(*) from trips.noise_runs_for_day(:'owner_a', :'a', :'v1', :'noise_day'::date - 1)),
           1::bigint, 'a run belongs to the operating day it left in, like a trip');
 select is(trips.noise_visibility_set(:'owner_a', :'a', '{"garage": false}'), 1, 'the owner hides garage visits');
-select is((select string_agg(n.kind, ' ') from trips.noise_runs_for_day(:'owner_a', :'a', :'v1',
-                                                                        core.operating_day(now())) n),
+select is((select string_agg(n.kind, ' ') from trips.noise_runs_for_day(:'owner_a', :'a', :'v1', :'noise_day'::date) n),
           'loop', 'so the garage visit is not listed, though it is still recorded');
 select is((select count(*) from trips.excursions e where e.vehicle_id = :'v1'), 3::bigint,
           'every noise run is kept whatever is shown: visibility never decides what happened');

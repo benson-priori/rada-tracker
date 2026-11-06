@@ -1,6 +1,6 @@
 -- Automatic zones: the stage catalogue staff load, the worker's publish of what it learned, the owner's removals and
 -- edits that the next automatic publish never undoes, the night spot that is never a terminus, and the SMS hold.
-select plan(49);
+select plan(57);
 
 select tap.mk_tenant('A') as a \gset
 select tap.mk_tenant('B') as b \gset
@@ -123,6 +123,38 @@ select is((select row(version, zones)::text
           '(4,3)', 'retiring the depot drops it from version 4');
 select ok((select retired_at is not null from fleet.auto_zones where tenant_id = :'a' and auto_key = 'cell:250:-4600:147800'),
           'and marks its layer row retired, not deleted');
+
+create function pg_temp.kept(p_tenant uuid) returns text language sql as $$
+    select format('%s sets, %s zones, %s layer, %s retired, %s spots, %s audit, %s events',
+                  (select count(*) from fleet.zone_sets s where s.tenant_id = p_tenant),
+                  (select count(*) from fleet.zones z where z.tenant_id = p_tenant),
+                  (select count(*) from fleet.auto_zones a where a.tenant_id = p_tenant),
+                  (select count(*) from fleet.auto_zones a where a.tenant_id = p_tenant and a.retired_at is not null),
+                  (select count(*) from fleet.auto_night_spots n where n.tenant_id = p_tenant),
+                  (select count(*) from audit.log l where l.tenant = p_tenant),
+                  (select count(*) from core.events e where e.aggregate = 'tenant:' || p_tenant::text))
+$$;
+create function pg_temp.shown(p_zones jsonb) returns text language sql as $$
+    select string_agg(format('%s/%s/%s', z ->> 'name', z ->> 'kind', z ->> 'main'), ' ' order by z ->> 'name')
+    from jsonb_array_elements(p_zones) z
+$$;
+select pg_temp.kept(:'a') as kept_before \gset
+select format('[%s, %s, %s]', :'kencom', :'depot', :'kahawa') as again \gset
+select version as new_version, changed as new_changed, pg_temp.shown(zones) as new_shown
+from fleet.zone_set_auto_preview(:'a', :'again', '{}', :'night') \gset
+
+select is(:'new_version'::integer, 5, 'a preview reads the version the publish would carry');
+select ok(:'new_changed'::boolean, 'and says the publish would change the set');
+select is(pg_temp.kept(:'a'), :'kept_before', 'and keeps no set, zone, layer row, night spot, audit row or event');
+select is((select version from fleet.zone_set_for_engine(:'a')), 4, 'so the engine still reads the published set');
+select lives_ok(format('select * from fleet.zone_set_auto_publish(%L, %L, ''{}'', %L)', :'a', :'again', :'night'),
+                'the same zones are then published');
+select is(pg_temp.shown((select zones from fleet.zone_set_for_engine(:'a'))), :'new_shown',
+          'and the engine reads exactly what the preview showed, the owner''s zones and names included');
+select is((select row(version, changed)::text from fleet.zone_set_auto_preview(:'a', :'again', '{}', :'night')),
+          '(5,f)', 'a preview of what is already published says it would change nothing');
+select tap.throws_hint(format($$select * from fleet.zone_set_auto_preview(%L, '[]', '{}', '[]')$$, :'b'),
+                       'RD409', 'zone_set_empty', 'and a set the publish would refuse is refused');
 
 select is((select imei from fleet.auto_zone_sources(:'a')), null, 'a vehicle with no tracker linked is no source');
 select is((fleet.vehicle_link_device(:'owner_a', :'a', :'v1', :'d1')).imei, :'d1', 'a tracker is linked');

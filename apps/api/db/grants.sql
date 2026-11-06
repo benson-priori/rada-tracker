@@ -256,6 +256,7 @@ grant execute on function fleet.zone_set_for_engine(uuid) to rada_worker;
 grant execute on function fleet.auto_zone_sources(uuid) to rada_worker;
 grant execute on function fleet.auto_zones_list(uuid) to rada_worker;
 grant execute on function fleet.zone_set_auto_publish(uuid, jsonb, text[], jsonb) to rada_worker;
+grant execute on function fleet.zone_set_auto_preview(uuid, jsonb, text[], jsonb) to rada_worker;
 grant execute on function fleet.stage_catalogues_list() to rada_worker;
 grant execute on function fleet.stage_stops_list(text) to rada_worker;
 grant execute on function fleet.stage_routes_list(text) to rada_worker;

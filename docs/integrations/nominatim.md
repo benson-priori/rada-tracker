@@ -30,7 +30,7 @@ tests: `apps/api/tests/adapters/geocoder/contract.py`, run against the fake and 
 
 ## Nominatim adapter
 
-Calls `GET {base}/reverse?lat=&lon=&format=jsonv2&zoom=17&addressdetails=1` with `User-Agent: rada/0.1
+Calls `GET {base}/reverse?lat=&lon=&format=jsonv2&zoom=18&addressdetails=1` with `User-Agent: rada/0.1
 (ops@priori.co.ke)` (the Nominatim usage policy requires an identifying agent even on your own instance) and
 `GET {base}/status?format=json` for the health probe (`status: 0` means healthy; the detail carries
 `data_updated` so ops can see import freshness).
@@ -39,7 +39,9 @@ Category mapping (OSM `category`/`type` to `kind`): `public_transport/*`, `*/bus
 `*/platform`, `*/stop_position`, `*/station`, `*/taxi` are `stage`; `highway/*` is `road`; `place/city|town|
 village|hamlet|municipality` is `town`; `place/suburb|neighbourhood|quarter|residential|city_block|borough|locality`
 is `suburb`; other `place/*` is `area`; `amenity|shop|building|office|tourism|leisure|healthcare|education` is
-`poi`; `boundary|landuse|natural` is `area`. Name: `name`, else the first of `road`, `pedestrian`,
+`poi`, except that `amenity/fuel`, `amenity/car_wash` and `shop/car_repair` are `fuel`, `car_wash` and `garage`, and a
+POI with no name of its own is `area`, so an unnamed car park is no landmark; `boundary|landuse|natural` is `area`.
+Name: `name`, else the first of `road`, `pedestrian`,
 `neighbourhood`, `suburb`, `quarter`, `village`, `town`, `city`, `county`, `state` in `address`, else the first
 component of `display_name`.
 
@@ -54,9 +56,38 @@ The compose file and the Kenya extract instructions are in `docs/handoffs/reques
 `REPLICATION_URL` for daily updates, port 8080 bound to `127.0.0.1` only, a named volume for the database,
 `IMPORT_STYLE=address`, and `NOMINATIM_QUERY_TIMEOUT=10`. The adapter's default URL matches that binding.
 
-Zoom 17 asks for the most specific feature (stops, buildings); stages in Nairobi are usually `highway/bus_stop`
-or `amenity/bus_station` nodes. Where OSM has no stop, the road name comes back; the trip engine's learned
-places let an owner rename it once.
+Zoom 18 is the first that returns anything smaller than a street. Checked on the public service on 2026-11-06 at six
+public fuel and car wash points in Nairobi: zoom 17 answered with the road every time, and zoom 18 answered with a
+place on the site five times out of six, four of them the fuel station or car wash itself and one a restaurant
+beside the pumps. A point 30 m off a pin can still come back as the road. Where OSM has no such place, the road name
+comes back.
+
+### The public service (`https://nominatim.openstreetmap.org`)
+
+The provider chosen for production on 2026-11-06. Its usage policy (operations.osmfoundation.org/policies/nominatim/,
+read the same day) allows a one-off `radactl zones auto` per tenant and rules out the worker:
+
+- Leave `/etc/rada/env` on `RADA_GEOCODER=none`, and set the two values only in the shell that runs the command, after
+  loading the file, as root:
+  ```
+  set -a; . /etc/rada/env; set +a
+  export RADA_GEOCODER=nominatim RADA_NOMINATIM_URL=https://nominatim.openstreetmap.org
+  /opt/rada/current/.venv/bin/radactl trips compare --tenant <tenant> --days 28 --new-zones
+  ```
+  That prints the zones `radactl zones auto` would build, then each day as it runs today, as publishing those zones
+  alone would make it under engine 2, and under engine 3 on the same zones. It publishes nothing and changes no trip;
+  only the provider's answers stay, in `fleet.place_cache`, which live trips do not read. `zones auto --yes` publishes,
+  in the same shell, and a second run only asks about cells it has not seen. Run it at a quiet time and watch memory.
+- The worker must not use this service. Its place learner would send each turn-back and long-stop point, exact and at
+  the moment the trip closed, and the policy holds anything long-running or regular to 4 requests a minute.
+- "Please do not submit personal data or other confidential material": a night spot may be someone's home, so
+  `autozones._ask` never sends one. Only a zone's coordinates and the identifying User-Agent travel, with no vehicle,
+  plate or owner.
+- One thread at no more than one request a second, which `select` already enforces, and results cached, which
+  `fleet.place_cache` does. A second run only asks about cells it has not seen.
+- Credit: "Applications that incorporate such a geocoder must credit OpenStreetMap", visible without interaction. The
+  web shell's footer carries it on every page and links to the copyright page. A native app needs the same before it
+  shows these names.
 
 ## Google Geocoding adapter (optional)
 

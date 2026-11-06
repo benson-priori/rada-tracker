@@ -307,3 +307,40 @@ begin
     demoted := v_fill.demoted;
     return next;
 end $$;
+
+-- fleet.zone_set_auto_preview: the set fleet.zone_set_auto_publish would leave the engine with, thrown away at once.
+-- Callers: rada_worker.
+-- Parameters: as fleet.zone_set_auto_publish.
+-- Returns the set as fleet.zone_set_for_engine would read it after that publish (the version it would carry, its zones
+-- and its routes), whether the publish would change the set, and the termini it would demote.
+-- Raises: whatever fleet.zone_set_auto_publish raises, so a set it would refuse is refused here too. RD001
+-- preview_undone stays inside this procedure; the code cannot end in 000, which would catch the publish's refusals too.
+-- Invariants:
+--  1. It is that publish, run in a block that is then undone, so the set obeys every rule of the publish (the owner's
+--     zones and overrides, night spots, routes, the cap) with no second copy of them to drift apart.
+--  2. Nothing is kept: no zone set, layer row, night spot, audit row or event, and the tenant's zone set lock goes with
+--     the block.
+create or replace function fleet.zone_set_auto_preview(p_tenant uuid, p_zones jsonb, p_retire text[], p_night jsonb)
+returns table(version integer, zones jsonb, routes jsonb, changed boolean, demoted integer)
+language plpgsql volatile
+security definer set search_path = pg_catalog, fleet
+as $$
+#variable_conflict use_column
+declare
+    v_done record;
+    v_set record;
+begin
+    perform set_config('app.bypass_rls', 'on', true);
+    begin
+        select * into v_done from fleet.zone_set_auto_publish(p_tenant, p_zones, p_retire, p_night);
+        select * into v_set from fleet.zone_set_for_engine(p_tenant);
+        raise exception 'a preview is never kept' using errcode = 'RD001', hint = 'preview_undone';
+    exception when sqlstate 'RD001' then
+        version := v_set.version;
+        zones := v_set.zones;
+        routes := v_set.routes;
+        changed := v_done.published;
+        demoted := v_done.demoted;
+    end;
+    return next;
+end $$;

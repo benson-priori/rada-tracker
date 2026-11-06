@@ -135,6 +135,9 @@ export function PortalShell({
         </main>
         <footer className="portal-footer">
           <span>Rada · clarity for every journey</span>
+          <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">
+            Place names © OpenStreetMap contributors
+          </a>
           <span>Dates and times in East Africa Time.</span>
         </footer>
       </div>

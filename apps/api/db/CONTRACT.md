@@ -1736,6 +1736,11 @@ rada_worker. Every device link of the tenant's active vehicles, back-dated links
 rada_worker. The tenant's automatic layer without retired keys, by key, with what the owner did there: `removed`
 or `edited` for the key itself, else that of the nearest removed or edited footprint holding its centre, else null.
 
+### `fleet.zone_set_auto_preview(p_tenant uuid, p_zones jsonb, p_retire text[], p_night jsonb) returns table(version integer, zones jsonb, routes jsonb, changed boolean, demoted integer)`
+rada_worker. The set `fleet.zone_set_auto_publish` would leave the engine with, in the shape of
+`fleet.zone_set_for_engine`, and nothing kept. It is that publish in a block that is undone, so it takes the same
+parameters and raises the same refusals, and `changed` is false when the publish would change nothing.
+
 ### `fleet.zone_set_auto_publish(p_tenant uuid, p_zones jsonb, p_retire text[], p_night jsonb) returns table(zone_set_id uuid, version integer, published boolean, zones integer, main integer, demoted integer)`
 rada_worker. Records what the worker learned and publishes the result:
 - `p_zones`: at most 200 `{key, name 1..60, lat, lon, radius_m 20..20000, main}` with unique keys. A key is
@@ -3407,3 +3412,5 @@ transaction left behind (`db/REVIEW.md`, enforced by `db/tests/core/conventions.
   `payments.unmatched_list` gains `p_offset` and `p_q`, and `payments.hesabu` gains `p_limit`, `p_offset` and `p_q`, all
   defaulted and at the end, so positional callers stay valid; the old signatures are dropped at the head of
   `procs/payments/060_reads.sql` and the grants move with them. A search is `core.search_term`.
+- 2026-11-06 (zones before they are published): new for rada_worker, `fleet.zone_set_auto_preview`. New SQLSTATE
+  `RD001` and hint `preview_undone`, which never leave that procedure.
