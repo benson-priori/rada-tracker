@@ -10,7 +10,7 @@ import pytest
 from rada.devices import codec
 from rada.devices.listener import Limits, Listener
 from rada.devices.memory_store import ANSWERED, EXPIRED, QUEUED, SENT, TIMEOUT, MemoryDeviceStore
-from tests.devices.test_codec import CODEC8, CODEC8E, GETINFO, GETINFO_REPLY
+from tests.devices.test_codec import CODEC8, CODEC8E, GETINFO, GETINFO_REPLY, codec12_reply
 
 IMEI = "354002395635202"
 OTHER = "354002395635999"
@@ -299,3 +299,118 @@ async def test_records_older_than_one_already_received_are_counted_across_packet
     await send(w, r, 5, 6, 14)
     assert h.listener.stats["records_out_of_order"] == 3
     assert await wait_for(lambda: h.listener.stats["records"] == 8)
+
+
+STOCKED = "89254021000000000112"
+SWAPPED = "89254021000000000999"
+PROBE = codec.codec12_command(codec.SIM_PROBE)
+
+
+@pytest.fixture
+async def probing():
+    store = MemoryDeviceStore(allowed={IMEI, OTHER}, sims={IMEI: STOCKED})
+    listener = Listener(store, Limits(poll_seconds=3600, max_conn_per_ip=50, probe_sim=True), "127.0.0.1", 0)
+    await listener.start()
+    harness = Harness(store, listener)
+    try:
+        yield harness
+    finally:
+        await harness.close()
+
+
+async def probed(h, imei=IMEI):
+    r, w, ok = await h.connect(imei)
+    assert ok == b"\x01"
+    assert await wait_for(lambda: imei in h.listener.sessions)
+    await h.listener.dispatch_once()
+    assert await r.readexactly(len(PROBE)) == PROBE
+    return r, w
+
+
+async def test_sim_probe_goes_before_queued_commands_and_a_matching_sim_is_attested(probing):
+    h = probing
+    cid = h.store.enqueue(IMEI, "getinfo")
+    r, w = await probed(h)
+    assert h.store.status(cid) == QUEUED
+    w.write(codec12_reply(f"IMEI: {IMEI}, CCID: {STOCKED}"))
+    assert await wait_for(lambda: h.listener.stats["sim_matched"] == 1)
+    assert h.store.attested[IMEI] == STOCKED
+    await h.listener.dispatch_once()
+    assert await r.readexactly(len(GETINFO)) == GETINFO
+    assert h.store.status(cid) == SENT
+
+
+async def test_a_different_sim_is_flagged_and_the_tracker_keeps_reporting(probing):
+    h = probing
+    r, w = await probed(h)
+    w.write(codec12_reply(f"IMEI: {IMEI}, CCID: {SWAPPED}"))
+    assert await wait_for(lambda: h.listener.stats["sim_mismatch"] == 1)
+    assert h.store.attested[IMEI] == SWAPPED and h.store.sims[IMEI] == STOCKED
+    w.write(CODEC8)
+    assert await r.readexactly(4) == b"\x00\x00\x00\x01"
+
+
+async def test_a_tracker_with_no_sim_on_record_binds_the_one_it_reports(probing):
+    h = probing
+    r, w = await probed(h, OTHER)
+    w.write(codec12_reply(f"IMEI: {OTHER}, CCID: {SWAPPED}"))
+    assert await wait_for(lambda: h.listener.stats["sim_matched"] == 1)
+    assert h.store.sims[OTHER] == SWAPPED
+
+
+async def test_a_reply_naming_another_tracker_is_never_attested(probing):
+    h = probing
+    r, w = await probed(h)
+    w.write(codec12_reply(f"IMEI: {OTHER}, CCID: {SWAPPED}"))
+    assert await wait_for(lambda: h.listener.stats["sim_unreadable"] == 1)
+    assert h.store.attested == {}
+    assert not h.listener.sessions[IMEI].busy
+
+
+async def test_an_unanswered_probe_times_out_and_the_queue_moves_on(probing):
+    h = probing
+    cid = h.store.enqueue(IMEI, "getinfo")
+    r, w = await probed(h)
+    h.listener.sessions[IMEI].sent_at -= h.listener.limits.command_timeout + 1
+    await h.listener.dispatch_once()
+    assert h.listener.stats["sim_probe_timeout"] == 1
+    assert await r.readexactly(len(GETINFO)) == GETINFO
+    assert h.store.status(cid) == SENT
+
+
+async def test_the_probe_runs_once_per_session_and_again_after_a_reconnect(probing):
+    h = probing
+    r, w = await probed(h)
+    w.write(codec12_reply(f"IMEI: {IMEI}, CCID: {STOCKED}"))
+    assert await wait_for(lambda: h.listener.stats["sim_matched"] == 1)
+    await h.listener.dispatch_once()
+    assert not h.listener.sessions[IMEI].busy
+    w.close()
+    assert await wait_for(lambda: IMEI not in h.listener.sessions)
+    await probed(h)
+
+
+async def test_a_store_failure_on_attestation_keeps_the_session(probing):
+    h = probing
+    h.store.fail_attest = True
+    r, w = await probed(h)
+    w.write(codec12_reply(f"IMEI: {IMEI}, CCID: {STOCKED}"))
+    assert await wait_for(lambda: h.listener.stats["sim_attest_failed"] == 1)
+    w.write(CODEC8)
+    assert await r.readexactly(4) == b"\x00\x00\x00\x01"
+
+
+def test_the_production_listener_probes_the_sim():
+    from types import SimpleNamespace
+
+    from rada.devices.main import limits_from
+
+    s = SimpleNamespace(
+        listener_max_conn=1,
+        listener_max_conn_per_ip=1,
+        listener_handshake_seconds=1.0,
+        listener_idle_seconds=1.0,
+        listener_command_timeout=1.0,
+        listener_command_ttl_hours=1.0,
+    )
+    assert limits_from(s).probe_sim is True

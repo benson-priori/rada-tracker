@@ -22,6 +22,9 @@ class PgDeviceStore:
         row = await self.db.call_one("telemetry.ingest_batch", imei, peer, raw, json.dumps(records))
         return IngestResult(row["inserted"], row["duplicates"], row["rejected"], bool(row["quarantined"]))
 
+    async def attest_sim(self, imei: str, iccid: str) -> bool:
+        return bool(await self.db.call_value("devices.attest_sim", imei, iccid))
+
     async def next_queued_command(self, imei: str) -> QueuedCommand | None:
         row = await self.db.call_one("devices.next_queued_command", imei)
         if row is None or row["id"] is None:

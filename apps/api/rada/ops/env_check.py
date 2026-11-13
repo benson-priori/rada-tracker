@@ -19,6 +19,7 @@ from pydantic_settings import EnvSettingsSource, SettingsError
 from rada.adapters.cli import selected_adapters
 from rada.adapters.errors import AdapterError
 from rada.core.settings import Settings
+from rada.devices.tls import TlsMisconfigured, tls_endpoint
 from rada.identity.service import otp_pepper, totp_box
 from rada.ops.drills import require_encrypted_upload
 from rada.worker.compose import check as worker_check
@@ -312,6 +313,13 @@ def value_faults(s: Settings, values: Mapping[str, str], units: list[str]) -> li
         faults.append(raised("RADA_BACKUP_AGE_RECIPIENT", e))
     if s.sentry_dsn and not (s.pii_hash_key and s.pii_hash_key.get_secret_value()):
         faults.append(Fault("RADA_PII_HASH_KEY", "is required when RADA_SENTRY_DSN is set; it keys the PII hashes"))
+    if "rada-listener" in units:
+        try:
+            endpoint = tls_endpoint(s)
+            if endpoint is not None:
+                endpoint.context()
+        except TlsMisconfigured as e:
+            faults.append(Fault(e.key, e.problem))
     if COMPOSE_ADAPTERS.intersection(units):
         faults += adapter_faults(s)
     if "rada-worker" in units:

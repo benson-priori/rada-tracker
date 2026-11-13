@@ -31,6 +31,10 @@ class Settings(BaseSettings):
     listener_idle_seconds: float = 600.0
     listener_command_timeout: float = 60.0
     listener_command_ttl_hours: float = 24.0
+    listener_tls_port: int | None = Field(default=None, ge=1, le=65535)
+    """A second tracker port that speaks TLS; off unless this and both TLS file settings are set."""
+    listener_tls_cert_file: Path | None = None
+    listener_tls_key_file: Path | None = None
 
     sms_gateway: str = "fake"
     sms_sender_id: str | None = None

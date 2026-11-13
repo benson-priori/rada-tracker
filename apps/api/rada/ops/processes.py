@@ -27,7 +27,7 @@ log = logging.getLogger("rada.ops.processes")
 
 def tcp_check(listener: Listener):
     async def check() -> bool:
-        return listener.server is not None and listener.server.is_serving()
+        return listener.is_serving()
 
     return check
 

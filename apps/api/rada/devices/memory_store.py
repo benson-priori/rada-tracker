@@ -7,8 +7,11 @@ QUEUED, SENT, ANSWERED, TIMEOUT, EXPIRED, CANCELLED = "queued", "sent", "answere
 
 
 class MemoryDeviceStore:
-    def __init__(self, allowed=()):
+    def __init__(self, allowed=(), sims=None):
         self.allowed = set(allowed)
+        self.sims: dict[str, str] = dict(sims or {})
+        self.attested: dict[str, str] = {}
+        self.fail_attest = False
         self.online: dict[str, str] = {}
         self.rejected: dict[str, dict] = {}
         self.commands: dict[int, dict] = {}
@@ -63,6 +66,12 @@ class MemoryDeviceStore:
             if current is None or last["time"] >= current["time"]:
                 self.latest[imei] = {**last, "ignition": ignition, "peer": peer}
         return IngestResult(inserted, duplicates)
+
+    async def attest_sim(self, imei: str, iccid: str) -> bool:
+        if self.fail_attest:
+            raise RuntimeError("attestation unavailable")
+        self.attested[imei] = iccid
+        return self.sims.setdefault(imei, iccid) == iccid
 
     async def next_queued_command(self, imei: str) -> QueuedCommand | None:
         for cid in sorted(self.commands):
