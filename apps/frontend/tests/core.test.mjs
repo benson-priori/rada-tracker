@@ -1179,13 +1179,10 @@ test("a route's usual trip reads per band, and a route with no band shows nothin
     distance_p50_m: metres,
   });
   assert.deepEqual(usualTripLines([]), []);
-  assert.deepEqual(
-    usualTripLines([band(5, 10, 14, 2520, 18500), band(20, 5, 1, 5400, 61049)]),
-    [
-      { band: "05:00–10:00", usual: "42 min, 18.5 km", basis: "from 14 trips" },
-      { band: "20:00–05:00", usual: "1 h 30 min, 61.0 km", basis: "from 1 trip" },
-    ],
-  );
+  assert.deepEqual(usualTripLines([band(5, 10, 14, 2520, 18500), band(20, 5, 1, 5400, 61049)]), [
+    { band: "05:00–10:00", usual: "42 min, 18.5 km", basis: "from 14 trips" },
+    { band: "20:00–05:00", usual: "1 h 30 min, 61.0 km", basis: "from 1 trip" },
+  ]);
   assert.deepEqual(usualTripLines([band(0, 0, 6, 7200, 900)]), [
     { band: "All day", usual: "2 h, 0.9 km", basis: "from 6 trips" },
   ]);

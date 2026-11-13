@@ -1,10 +1,6 @@
 import type { ThresholdsOut } from "@rada/contracts";
 
-export type {
-  ThresholdsHistoryOut,
-  ThresholdsOut,
-  ThresholdsSetOut,
-} from "@rada/contracts";
+export type { ThresholdsHistoryOut, ThresholdsOut, ThresholdsSetOut } from "@rada/contracts";
 
 /** A number, a list of whole hours (the usual-trip bands), or null where the engine allows a check to be off. */
 export type ThresholdValue = number | number[] | null;
@@ -32,27 +28,142 @@ const spec = (
 
 /** Every setting the engine has, in the order the screen shows them. Only those a version carries are shown. */
 export const THRESHOLD_SPECS: readonly ThresholdSpec[] = [
-  spec("Leaving and reaching a stage", "zone_debounce_pings", "Readings in a row that must agree before a stage change counts", "readings", "whole"),
-  spec("Leaving and reaching a stage", "confirm_travel_m", "Distance travelled after leaving to confirm a trip, while no route is learned yet", "m", "decimal"),
-  spec("Leaving and reaching a stage", "first_checkpoint_window_s", "Time after leaving to pass the first checkpoint or travel that distance", "seconds", "whole"),
-  spec("Stops", "stopped_below_kmh", "Below this speed the vehicle counts as stopped", "km/h", "whole"),
+  spec(
+    "Leaving and reaching a stage",
+    "zone_debounce_pings",
+    "Readings in a row that must agree before a stage change counts",
+    "readings",
+    "whole",
+  ),
+  spec(
+    "Leaving and reaching a stage",
+    "confirm_travel_m",
+    "Distance travelled after leaving to confirm a trip, while no route is learned yet",
+    "m",
+    "decimal",
+  ),
+  spec(
+    "Leaving and reaching a stage",
+    "first_checkpoint_window_s",
+    "Time after leaving to pass the first checkpoint or travel that distance",
+    "seconds",
+    "whole",
+  ),
+  spec(
+    "Stops",
+    "stopped_below_kmh",
+    "Below this speed the vehicle counts as stopped",
+    "km/h",
+    "whole",
+  ),
   spec("Stops", "stop_min_s", "Shortest stop that is counted", "seconds", "whole"),
-  spec("GPS quality", "min_sats", "Fewest satellites for a reading to be used", "satellites", "whole"),
-  spec("GPS quality", "max_hdop", "Least precise reading that is used (HDOP); empty turns this check off", "HDOP", "decimal", true),
-  spec("GPS quality", "jump_kmh", "Speed above which a reading is treated as a jump", "km/h", "decimal"),
+  spec(
+    "GPS quality",
+    "min_sats",
+    "Fewest satellites for a reading to be used",
+    "satellites",
+    "whole",
+  ),
+  spec(
+    "GPS quality",
+    "max_hdop",
+    "Least precise reading that is used (HDOP); empty turns this check off",
+    "HDOP",
+    "decimal",
+    true,
+  ),
+  spec(
+    "GPS quality",
+    "jump_kmh",
+    "Speed above which a reading is treated as a jump",
+    "km/h",
+    "decimal",
+  ),
   spec("GPS quality", "jump_min_m", "Shortest distance that can count as a jump", "m", "decimal"),
-  spec("GPS quality", "max_gap_s", "Longest gap between readings before an open trip ends", "seconds", "whole"),
-  spec("Checkpoints", "checkpoint_radius_m", "How close counts as passing a checkpoint", "m", "whole"),
-  spec("Checkpoints", "checkpoint_ratio_completed", "Share of a route's checkpoints passed for an arrival to count as complete, not Partial", "0 to 1", "decimal"),
-  spec("Judging a trip", "duration_low_factor", "Low limit on trip time, as a factor of the usual time", "× usual", "decimal"),
-  spec("Judging a trip", "duration_high_factor", "High limit on trip time, as a factor of the usual time", "× usual", "decimal"),
-  spec("Judging a trip", "km_range_fraction", "Allowed difference from the usual distance, as a fraction", "fraction", "decimal"),
-  spec("Judging a trip", "timeout_factor", "An open trip times out after this factor of its usual time", "× usual", "decimal"),
-  spec("Judging a trip", "timeout_fallback_s", "Timeout for an open trip that has no usual time", "seconds", "whole"),
-  spec("Stage loops", "loop_max_m", "Farthest a run can go from its stage and still be a stage loop", "m", "decimal"),
-  spec("Stage loops", "loop_merge_s", "A next loop from the same stage within this time is joined to it", "seconds", "whole"),
-  spec("Usual trip", "norm_band_hours", "Hours the day is split at for the usual trip", "hours, 0 to 23", "hours"),
-  spec("Usual trip", "norm_min_trips", "Fewest trips before a usual trip is shown", "trips", "whole"),
+  spec(
+    "GPS quality",
+    "max_gap_s",
+    "Longest gap between readings before an open trip ends",
+    "seconds",
+    "whole",
+  ),
+  spec(
+    "Checkpoints",
+    "checkpoint_radius_m",
+    "How close counts as passing a checkpoint",
+    "m",
+    "whole",
+  ),
+  spec(
+    "Checkpoints",
+    "checkpoint_ratio_completed",
+    "Share of a route's checkpoints passed for an arrival to count as complete, not Partial",
+    "0 to 1",
+    "decimal",
+  ),
+  spec(
+    "Judging a trip",
+    "duration_low_factor",
+    "Low limit on trip time, as a factor of the usual time",
+    "× usual",
+    "decimal",
+  ),
+  spec(
+    "Judging a trip",
+    "duration_high_factor",
+    "High limit on trip time, as a factor of the usual time",
+    "× usual",
+    "decimal",
+  ),
+  spec(
+    "Judging a trip",
+    "km_range_fraction",
+    "Allowed difference from the usual distance, as a fraction",
+    "fraction",
+    "decimal",
+  ),
+  spec(
+    "Judging a trip",
+    "timeout_factor",
+    "An open trip times out after this factor of its usual time",
+    "× usual",
+    "decimal",
+  ),
+  spec(
+    "Judging a trip",
+    "timeout_fallback_s",
+    "Timeout for an open trip that has no usual time",
+    "seconds",
+    "whole",
+  ),
+  spec(
+    "Stage loops",
+    "loop_max_m",
+    "Farthest a run can go from its stage and still be a stage loop",
+    "m",
+    "decimal",
+  ),
+  spec(
+    "Stage loops",
+    "loop_merge_s",
+    "A next loop from the same stage within this time is joined to it",
+    "seconds",
+    "whole",
+  ),
+  spec(
+    "Usual trip",
+    "norm_band_hours",
+    "Hours the day is split at for the usual trip",
+    "hours, 0 to 23",
+    "hours",
+  ),
+  spec(
+    "Usual trip",
+    "norm_min_trips",
+    "Fewest trips before a usual trip is shown",
+    "trips",
+    "whole",
+  ),
 ];
 
 export function shownThresholds(version: ThresholdsOut): ThresholdSpec[] {
@@ -87,11 +198,17 @@ export function parseThreshold(item: ThresholdSpec, text: string): ParsedThresho
     const hours = trimmed.split(",").map((part) => Number(part.trim()));
     const valid =
       hours.length <= 8 &&
-      hours.every((hour, at) => Number.isInteger(hour) && hour >= 0 && hour <= 23 && (at === 0 || hour > hours[at - 1]!));
+      hours.every(
+        (hour, at) =>
+          Number.isInteger(hour) && hour >= 0 && hour <= 23 && hour > (hours[at - 1] ?? -1),
+      );
 
     return valid
       ? { ok: true, value: hours }
-      : { ok: false, message: `${item.label}: up to 8 whole hours from 0 to 23, smallest first, separated by commas.` };
+      : {
+          ok: false,
+          message: `${item.label}: up to 8 whole hours from 0 to 23, smallest first, separated by commas.`,
+        };
   }
   const value = Number(trimmed);
   if (!Number.isFinite(value) || (item.kind === "whole" && !Number.isInteger(value))) {

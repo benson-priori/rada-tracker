@@ -72,7 +72,13 @@ export function createDemoTransport(role: DemoRole): ApiTransport {
           ...trip,
         };
       } else if (operation.key === "routeNorms") {
-        const band = (start: number, end: number, trips: number, minutes: number, metres: number) => ({
+        const band = (
+          start: number,
+          end: number,
+          trips: number,
+          minutes: number,
+          metres: number,
+        ) => ({
           band_start_hour: start,
           band_end_hour: end,
           trips,
@@ -85,7 +91,10 @@ export function createDemoTransport(role: DemoRole): ApiTransport {
           distance_source: "odometer",
           computed_at: "2026-11-13T03:00:00Z",
         });
-        value = path.split("/")[2] === "demo-route" ? { items: [band(5, 10, 14, 42, 18500), band(16, 20, 9, 55, 18900)] } : { items: [] };
+        value =
+          path.split("/")[2] === "demo-route"
+            ? { items: [band(5, 10, 14, 42, 18500), band(16, 20, 9, 55, 18900)] }
+            : { items: [] };
       } else if (operation.key === "vehicle") {
         value = data.vehicles?.find((vehicle) => vehicle.id === path.split("/")[3]);
         if (!value) {

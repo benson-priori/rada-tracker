@@ -1431,7 +1431,10 @@ test("the engine thresholds read and write are staff-only, and a change may carr
 });
 
 test("a route's usual trip is a read by route key, and the key keeps to its own shape", () => {
-  assert.equal(contracts.matchOperation("GET", "/routes/kencom-kariakor-2/norms")?.key, "routeNorms");
+  assert.equal(
+    contracts.matchOperation("GET", "/routes/kencom-kariakor-2/norms")?.key,
+    "routeNorms",
+  );
   assert.ok(!contracts.matchOperation("PATCH", "/routes/kencom-kariakor-2/norms"));
   assert.ok(!contracts.matchOperation("GET", "/routes/Kencom/norms"));
   assert.ok(contracts.isOperationAvailable("routeNorms"));

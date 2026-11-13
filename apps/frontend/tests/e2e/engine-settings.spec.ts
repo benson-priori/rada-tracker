@@ -3,8 +3,7 @@ import { expect, test } from "@playwright/test";
 import fixtures from "../../packages/demo-data/src/fixtures.json";
 import { Workspace } from "./workspace";
 
-const ROUTES =
-  /\/api\/(?:auth\/me|rada\/(?:staff\/engine-thresholds|auth\/step-up))(?:\?.*)?$/;
+const ROUTES = /\/api\/(?:auth\/me|rada\/(?:staff\/engine-thresholds|auth\/step-up))(?:\?.*)?$/;
 const PEER = "7d1c5a2e-0000-4000-8000-000000000002";
 
 const SEED = {
@@ -57,7 +56,10 @@ test("office staff change the engine settings over the version read, after a ste
   const app = new Workspace(page, "office");
   await app.open("/engine-settings");
   const actor = office(["engine_thresholds"]);
-  const versions: Version[] = [{ ...SEED, version: 2, min_sats: 5, note: "fewer drops", created_by: PEER }, SEED];
+  const versions: Version[] = [
+    { ...SEED, version: 2, min_sats: 5, note: "fewer drops", created_by: PEER },
+    SEED,
+  ];
   const add = (changes: Partial<Version>, by: string, note: string | null) =>
     versions.unshift({
       ...(versions[0] as Version),
@@ -124,7 +126,9 @@ test("office staff change the engine settings over the version read, after a ste
   await page.getByRole("button", { name: "Save as a new version", exact: true }).click();
   await page.getByLabel("Authenticator code").fill("123456");
   await page.getByRole("button", { name: "Verify and continue", exact: true }).click();
-  await expect(page.getByText("Someone saved a newer version while you were editing.")).toBeVisible();
+  await expect(
+    page.getByText("Someone saved a newer version while you were editing."),
+  ).toBeVisible();
   await expect(page.getByRole("heading", { name: "In force: version 3" })).toBeVisible();
 
   await page.getByRole("button", { name: "Change settings", exact: true }).click();
@@ -171,9 +175,15 @@ test("office staff change the engine settings over the version read, after a ste
   ]);
 
   await page.setViewportSize({ width: 1366, height: 800 });
-  await page.screenshot({ path: info.outputPath("office-engine-settings-1366.png"), fullPage: true });
+  await page.screenshot({
+    path: info.outputPath("office-engine-settings-1366.png"),
+    fullPage: true,
+  });
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.screenshot({ path: info.outputPath("office-engine-settings-390.png"), fullPage: true });
+  await page.screenshot({
+    path: info.outputPath("office-engine-settings-390.png"),
+    fullPage: true,
+  });
   expect(app.errors).toEqual([]);
 });
 

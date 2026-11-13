@@ -17,9 +17,9 @@ export { noiseChoice, noiseKindLabel, noiseRunLine, noiseShown, shownWord } from
 export type { RouteNormBand, UsualTripLine } from "./domain/norms";
 export { usualTripLines } from "./domain/norms";
 export type {
-  ThresholdSpec,
   ThresholdsHistoryOut,
   ThresholdsOut,
+  ThresholdSpec,
   ThresholdValue,
 } from "./domain/thresholds";
 export {

@@ -8,8 +8,8 @@ import {
   thresholdChanges,
   thresholdRefusal,
   type ThresholdsOut,
-  thresholdValue,
   type ThresholdValue,
+  thresholdValue,
 } from "@rada/trips";
 import { Button, DetailList, Notice, PageTitle, Panel, Spinner } from "@rada/ui-web";
 import { ErrorNotice, StepUpForm, useMutation, useResource } from "@rada/ui-web/client";
@@ -74,7 +74,12 @@ function ChangeForm({
 }) {
   const shown = shownThresholds(inForce);
   const [drafts, setDrafts] = useState<Record<string, string>>(() =>
-    Object.fromEntries(shown.map((item) => [item.name, formatThreshold(thresholdValue(inForce, item.name)).replace(/^Off$/, "")])),
+    Object.fromEntries(
+      shown.map((item) => [
+        item.name,
+        formatThreshold(thresholdValue(inForce, item.name)).replace(/^Off$/, ""),
+      ]),
+    ),
   );
   const [note, setNote] = useState("");
   const [problems, setProblems] = useState<string[]>([]);
@@ -153,7 +158,12 @@ function ChangeForm({
       ))}
       <label className="stack">
         <span>Why (optional, kept with the version)</span>
-        <input name="note" maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} />
+        <input
+          name="note"
+          maxLength={500}
+          value={note}
+          onChange={(event) => setNote(event.target.value)}
+        />
       </label>
       {problems.length > 0 ? (
         <Notice tone="warning">
@@ -165,7 +175,9 @@ function ChangeForm({
         </Notice>
       ) : null}
       {refused ? <Notice tone="warning">{refused}</Notice> : null}
-      {write.error && refused === null && code !== "step_up_required" ? <ErrorNotice error={write.error} /> : null}
+      {write.error && refused === null && code !== "step_up_required" ? (
+        <ErrorNotice error={write.error} />
+      ) : null}
       <Button type="submit" disabled={write.pending}>
         {write.pending ? "Saving…" : "Save as a new version"}
       </Button>
@@ -180,7 +192,9 @@ export default function EngineSettingsScreen({ services }: { services: OfficeSer
   const [older, setOlder] = useState<{ items: ThresholdsOut[]; next: number | null } | null>(null);
   const [editing, setEditing] = useState(false);
   const [outcome, setOutcome] = useState<"saved" | "unchanged" | "stale" | null>(null);
-  const more = useMutation(useCallback((before: number) => services.thresholds.list(before), [services]));
+  const more = useMutation(
+    useCallback((before: number) => services.thresholds.list(before), [services]),
+  );
 
   if (first.loading) {
     return <Spinner label="Loading the trip engine settings" />;
@@ -208,8 +222,12 @@ export default function EngineSettingsScreen({ services }: { services: OfficeSer
         description="These settings decide how the trip engine reads GPS into trips. A change is saved as a new version and applies to trips built after it; trips already built keep the version they were built with. Every change needs a fresh authenticator check."
       />
       {outcome === "saved" ? <Notice>Saved as a new version.</Notice> : null}
-      {outcome === "unchanged" ? <Notice tone="info">Nothing changed, so no new version was saved.</Notice> : null}
-      {outcome === "stale" ? <Notice tone="warning">{thresholdRefusal("thresholds_stale")}</Notice> : null}
+      {outcome === "unchanged" ? (
+        <Notice tone="info">Nothing changed, so no new version was saved.</Notice>
+      ) : null}
+      {outcome === "stale" ? (
+        <Notice tone="warning">{thresholdRefusal("thresholds_stale")}</Notice>
+      ) : null}
       {inForce ? (
         <Panel>
           <Heading
@@ -217,7 +235,12 @@ export default function EngineSettingsScreen({ services }: { services: OfficeSer
             detail={`Since ${formatDate(inForce.created_at)} ${formatTime(inForce.created_at)}, ${author(inForce)}${inForce.note ? `: ${inForce.note}` : ""}`}
           />
           {editing ? (
-            <ChangeForm key={inForce.version} services={services} inForce={inForce} onSaved={saved} />
+            <ChangeForm
+              key={inForce.version}
+              services={services}
+              inForce={inForce}
+              onSaved={saved}
+            />
           ) : (
             <>
               <Settings version={inForce} />
@@ -249,7 +272,10 @@ export default function EngineSettingsScreen({ services }: { services: OfficeSer
             onClick={async () => {
               const result = await more.run(next);
               if (result.ok) {
-                setOlder({ items: [...(older?.items ?? []), ...result.value.items], next: result.value.next_before });
+                setOlder({
+                  items: [...(older?.items ?? []), ...result.value.items],
+                  next: result.value.next_before,
+                });
               }
             }}
           >

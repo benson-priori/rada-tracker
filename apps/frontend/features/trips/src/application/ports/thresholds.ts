@@ -2,7 +2,11 @@
  * The trip engine's thresholds, kept as numbered versions by the office. A change makes a new version from the one in
  * force; trips already built keep the version they were built with.
  */
-import type { ThresholdsHistoryOut, ThresholdsSetOut, ThresholdValue } from "../../domain/thresholds";
+import type {
+  ThresholdsHistoryOut,
+  ThresholdsSetOut,
+  ThresholdValue,
+} from "../../domain/thresholds";
 
 export interface EngineThresholdsGateway {
   /** Versions newest first; `before` pages to older ones. */
