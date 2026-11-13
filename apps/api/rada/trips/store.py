@@ -1,11 +1,12 @@
 import json
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import date, datetime
 from uuid import UUID
 
 from rada.core.db import Db
 from rada.core.records import from_row, from_row_or_none, from_rows
 from rada.trips.models import Expected, Thresholds, ThresholdsSet, Trip, TripCheckpoint, TripsPage
+from rada.trips.norms import NormConfig, NormTrip, RouteNorm
 
 
 class TripsStore:
@@ -45,6 +46,11 @@ class TripsStore:
         row = await self.db.call_one("trips.expected_for_route", actor, tenant, route_key, at)
         return from_row_or_none(Expected, row)
 
+    async def route_norms(self, actor: UUID, tenant: UUID, route_key: str | None = None) -> list[RouteNorm]:
+        """The tenant's usual trips per route and band, by route key then band start; none for a route with no band
+        at or above `norm_min_trips` yet, so the screen hides the line."""
+        return from_rows(RouteNorm, await self.db.call("trips.route_norms_for", actor, tenant, route_key))
+
     async def thresholds_list(self, actor: UUID, before: int | None = None, limit: int = 50) -> list[Thresholds]:
         """Every version of the thresholds, newest first; `before` lists the versions below it."""
         return from_rows(Thresholds, await self.db.call("trips.thresholds_list", actor, before, limit))
@@ -67,3 +73,33 @@ class TripsStore:
         """Moves one tenant between engine versions 2 and 3, or back; returns the version now in force. It
         applies from the worker's next pass and rebuilds nothing, so a switch can be watched first."""
         return await self.db.call_value("trips.engine_version_set", actor, tenant, version)
+
+
+class PgNorms:
+    """The `rada_worker` side of route norms: the settings that shape them, the completed trips they are learned
+    from, and the whole-tenant replace of what was published."""
+
+    def __init__(self, db: Db):
+        self.db = db
+
+    async def config(self) -> NormConfig:
+        return NormConfig.from_thresholds(await self.db.call_one("trips.thresholds_active"))
+
+    async def trips(
+        self,
+        tenant: UUID,
+        from_: datetime,
+        to: datetime,
+        after_started: datetime | None = None,
+        after_id: UUID | None = None,
+        limit: int = 500,
+    ) -> list[NormTrip]:
+        """The tenant's completed trips with a route key started in [`from_`, `to`), by start then id after the
+        keyset of the page before; page while a full page comes back."""
+        rows = await self.db.call("trips.route_norm_trips", tenant, from_, to, after_started, after_id, limit)
+        return from_rows(NormTrip, rows)
+
+    async def apply(self, tenant: UUID, rows: Sequence[Mapping[str, object]]) -> int:
+        """Replaces the tenant's norms with `rows`; an empty list clears them. Returns the rows written."""
+        payload = json.dumps(list(rows), separators=(",", ":"), allow_nan=False)
+        return await self.db.call_value("trips.route_norms_apply", tenant, payload)

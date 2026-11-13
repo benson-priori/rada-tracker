@@ -12,7 +12,8 @@ $$;
 -- trips.thresholds_set: a staff super sets some thresholds; the rest keep their values.
 -- Callers: rada_api (staff with engine_thresholds).
 -- Parameters: p_actor; p_expected_version, the version the change was made against; p_changes, an object of column
--- name to JSON number (null only for max_hdop, which turns the HDOP check off); p_note, why (1..500 characters).
+-- name to JSON number (null only for max_hdop, which turns the HDOP check off; norm_band_hours takes a JSON array of
+-- 1 to 8 strictly ascending start hours 0..23); p_note, why (1..500 characters).
 -- Returns: the version now in force, and whether this call wrote it.
 -- Raises: RD403 from identity.assert_staff; RD409 thresholds_stale; RD400 thresholds_invalid.
 -- Invariants:
@@ -52,9 +53,15 @@ begin
     if jsonb_typeof(p_changes) is distinct from 'object'
        or exists (select 1 from jsonb_each(p_changes) c
                   where c.key <> all (v_keys)
-                     or not (jsonb_typeof(c.value) = 'number'
-                             or (c.key = 'max_hdop' and jsonb_typeof(c.value) = 'null'))) then
-        raise exception 'changes is an object of threshold name to number (max_hdop may be null)'
+                     or not case
+                         when c.key = 'norm_band_hours' then
+                             case when jsonb_typeof(c.value) = 'array'
+                                  then not exists (select 1 from jsonb_array_elements(c.value) e(v)
+                                                   where jsonb_typeof(e.v) <> 'number')
+                                  else false end
+                         when c.key = 'max_hdop' then jsonb_typeof(c.value) in ('number', 'null')
+                         else jsonb_typeof(c.value) = 'number' end) then
+        raise exception 'changes is an object of threshold name to number (max_hdop may be null, norm_band_hours is an array of hours)'
             using errcode = 'RD400', hint = 'thresholds_invalid';
     end if;
     if p_note is not null and char_length(p_note) not between 1 and 500 then
@@ -83,7 +90,7 @@ begin
     begin
         insert into trips.engine_thresholds select (v_new).*;
     exception when check_violation then
-        raise exception 'a threshold is outside its range, or timeout_factor is below duration_high_factor'
+        raise exception 'a threshold is outside its range, timeout_factor is below duration_high_factor, or the band hours are not 1 to 8 ascending hours'
             using errcode = 'RD400', hint = 'thresholds_invalid';
     end;
     v_requeued := trips.rerun_enqueue_days(28);

@@ -24,6 +24,7 @@ from rada.api.routers import (
     payment_webhooks,
     payments,
     reports,
+    routes,
     sms_wordings,
     staff,
     staff_install,
@@ -130,6 +131,7 @@ def create_app(
     app.include_router(alerts.router)
     app.include_router(live.router)
     app.include_router(trips.router)
+    app.include_router(routes.router)
     app.include_router(payments.router)
     app.include_router(install.router)
     app.include_router(staff_install.router)

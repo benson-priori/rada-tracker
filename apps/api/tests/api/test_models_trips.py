@@ -78,7 +78,7 @@ def test_the_detail_names_the_reasons_a_route_judges_and_refuses_any_other():
         TripDetailOut.of_trip(replace(CLOSED, reasons=["off_the_map"]), [])
 
 
-DETAIL_ONLY = {"checkpoints_passed", "checkpoints_total", "reasons", "checkpoints"}
+DETAIL_ONLY = {"route_key", "checkpoints_passed", "checkpoints_total", "reasons", "checkpoints"}
 
 
 def test_a_trip_detail_is_the_list_item_and_what_judged_it_with_each_checkpoint_in_the_order_given():
@@ -93,6 +93,8 @@ def test_a_trip_detail_is_the_list_item_and_what_judged_it_with_each_checkpoint_
     detail = TripDetailOut.of_trip(judged, [passed, missed]).model_dump()
     assert set(detail) == set(TripOut.model_fields) | DETAIL_ONLY
     assert {k: v for k, v in detail.items() if k not in DETAIL_ONLY} == TripOut.of(judged).model_dump()
+    assert "route_key" not in TripOut.model_fields
+    assert detail["route_key"] == "a-b"
     assert (detail["checkpoints_passed"], detail["checkpoints_total"]) == (1, 2)
     assert detail["reasons"] == [LOW_CHECKPOINTS, MISSING_LAST_CHECKPOINT]
     assert detail["checkpoints"] == [

@@ -64,6 +64,13 @@ create policy tenant_rows on trips.tenant_engine as permissive for all to public
     with check ((select current_setting('app.bypass_rls', true)) = 'on'
            or tenant_id = (select nullif(current_setting('app.tenant_id', true), '')::uuid));
 
+drop policy if exists tenant_rows on trips.route_norms;
+create policy tenant_rows on trips.route_norms as permissive for all to public
+    using ((select current_setting('app.bypass_rls', true)) = 'on'
+           or tenant_id = (select nullif(current_setting('app.tenant_id', true), '')::uuid))
+    with check ((select current_setting('app.bypass_rls', true)) = 'on'
+           or tenant_id = (select nullif(current_setting('app.tenant_id', true), '')::uuid));
+
 drop policy if exists tenant_rows on trips.noise_visibility;
 create policy tenant_rows on trips.noise_visibility as permissive for all to public
     using ((select current_setting('app.bypass_rls', true)) = 'on'

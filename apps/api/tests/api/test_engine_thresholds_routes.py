@@ -88,7 +88,22 @@ async def test_a_value_out_of_range_is_refused_by_the_database_and_a_malformed_c
         "string_too_short",
     )
     invalid(await world.client.get(THRESHOLDS, params={"limit": 101}), "query.limit", "less_than_equal")
+    for changes in ({"norm_band_hours": [9, 7]}, {"norm_band_hours": [24]}, {"norm_min_trips": 0}):
+        r = await world.client.patch(THRESHOLDS, json={"expected_version": v, "changes": changes})
+        refused(r, 400, "thresholds_invalid")
+    for changes in ({"min_sats": [5]}, {"norm_band_hours": 7}, {"norm_band_hours": []}, {"norm_band_hours": [7.5]}):
+        r = await world.client.patch(THRESHOLDS, json={"expected_version": v, "changes": changes})
+        assert r.status_code == 400 and r.json()["error"]["code"] == "invalid", (changes, r.text)
     assert await in_force(world) == before
+
+
+async def test_the_usual_trip_bands_take_a_list_of_hours(world):
+    world.act_as(staff(BOOTSTRAP, "super", step_up=True))
+    read = await in_force(world)
+    assert isinstance(read["norm_band_hours"], list) and isinstance(read["norm_min_trips"], int), read
+    same = {"norm_band_hours": read["norm_band_hours"], "norm_min_trips": read["norm_min_trips"]}
+    r = await world.client.patch(THRESHOLDS, json={"expected_version": read["version"], "changes": same})
+    assert r.json() == {"version": read["version"], "changed": False}, r.text
 
 
 async def test_only_a_super_reaches_the_thresholds_and_a_change_needs_a_step_up(world):

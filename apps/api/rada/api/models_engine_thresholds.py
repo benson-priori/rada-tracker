@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import Field, StrictFloat, StrictInt
+from pydantic import Field, StrictFloat, StrictInt, field_validator
 
 from rada.api.security.models import ResponseModel, StrictModel, Version
 from rada.trips.models import THRESHOLD_NAMES, Thresholds, ThresholdsSet
@@ -17,14 +17,25 @@ NOTE_MAX = 500
 
 ThresholdName = Literal[THRESHOLD_NAMES]
 Value = StrictInt | Annotated[StrictFloat, Field(allow_inf_nan=False)]
+Hours = Annotated[list[StrictInt], Field(min_length=1, max_length=8)]
+HOURS = "norm_band_hours"
 
 
 class ThresholdsIn(StrictModel):
-    """A whole-number threshold takes a whole number. Only `max_hdop` takes null, which turns the HDOP check off."""
+    """A whole-number threshold takes a whole number. Only `max_hdop` takes null, which turns the HDOP check off.
+    `norm_band_hours` takes a list of whole hours; the database checks each is 0..23 and strictly ascending."""
 
     expected_version: Version
-    changes: Annotated[dict[ThresholdName, Value | None], Field(min_length=1)]
+    changes: Annotated[dict[ThresholdName, Value | Hours | None], Field(min_length=1)]
     note: Annotated[str | None, Field(min_length=1, max_length=NOTE_MAX)] = None
+
+    @field_validator("changes")
+    @classmethod
+    def hours_only_for_the_bands(cls, changes: dict) -> dict:
+        wrong = sorted(n for n, v in changes.items() if v is not None and isinstance(v, list) != (n == HOURS))
+        if wrong:
+            raise ValueError(f"only {HOURS} takes a list of hours, and it takes nothing else: {', '.join(wrong)}")
+        return changes
 
 
 class ThresholdsOut(ResponseModel):
@@ -51,6 +62,9 @@ class ThresholdsOut(ResponseModel):
     """Engine v3's two: how far a run may go from its origin and still be a holding loop, and how long after a
     return the next loop from the same zone merges into it. Null on a version written before they existed. They are
     set on this same screen, through the same change, so v3 needs no screen of its own."""
+    norm_band_hours: list[int] | None = None
+    norm_min_trips: int | None = None
+    """The usual-trip bands' start hours (Nairobi) and the fewest trips before a band's usual trip is shown."""
     note: str | None
     created_by: UUID | None
     created_at: datetime

@@ -59,6 +59,12 @@ def configs(row: dict, loop_max_m: float | None, loop_merge_s: float | None) -> 
     return base, replace(noise(base), **chosen)
 
 
+async def engines(db: Db) -> tuple[TripEngine, TripEngine]:
+    """Engine 2 and engine 3 on the thresholds in force, for a replay that writes nothing."""
+    base, candidate = configs(dict(await db.call_one("trips.thresholds_active")), None, None)
+    return V2(base), V3(candidate)
+
+
 async def new_zones(
     tenant: UUID, side: az.AutoZoneSide, geocoder: Geocoder | None, out: TextIO, err: TextIO, now: datetime
 ) -> ZoneSet | None:

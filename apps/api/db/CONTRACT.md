@@ -119,10 +119,11 @@ IMEI is already `sent`.
 index on queued commands); safe to call every second.
 
 ### `devices.attest_sim(p_imei text, p_iccid text) returns boolean`
-Compares the ICCID the tracker reported (`getimeiccid` or `getinfo`) with inventory. If inventory
-has no ICCID yet, binds it and returns `true`. On match returns `true`. On mismatch sets
-`quarantined = true`, records `attested_iccid/attested_at`, writes audit `devices.attestation_failed`
-and event `device.attestation_failed`, and returns `false`.
+Compares the ICCID the tracker reported (the listener asks `getimeiccid` once per session) with inventory. If
+inventory has no ICCID yet, binds it and returns `true`. On match returns `true`. On mismatch records
+`attested_iccid/attested_at`, writes audit `devices.attestation_failed` and event `device.attestation_failed`, and
+returns `false`. It never sets `quarantined` (flag only, the user's decision 2026-11-08); staff accept the reported
+SIM with `devices.clear_quarantine(p_accept_iccid)`.
 Errors in order: `iccid_invalid` (not 18 to 22 digits), `device_unknown`.
 
 ### `telemetry.ingest_batch(p_imei text, p_peer text, p_raw bytea, p_records jsonb) returns table(inserted integer, duplicates integer, rejected integer, quarantined boolean)`
@@ -1013,6 +1014,19 @@ kinds as `{"<kind>": <boolean>}`, and null clears a layer where a layer can be c
   timestamptz, returned_at timestamptz, distance_m integer, loops integer)`: one vehicle's shown runs that day, newest
   first, at most 500. RD404
   `vehicle_not_found` for a vehicle that is missing, in another fleet or outside the actor's scope, all alike.
+- `trips.route_norms_for(p_actor uuid, p_tenant uuid, p_route_key text default null) returns table(route_key text,
+  band_start_hour smallint, band_end_hour smallint, trips integer, duration_p25_s integer, duration_p50_s integer,
+  duration_p75_s integer, distance_p25_m integer, distance_p50_m integer, distance_p75_m integer, distance_source
+  text, computed_at timestamptz)` (0063): a fleet's usual trip per route and time-of-day band, for the owner's trip
+  screens. Member with `fleet_view`; a member with a `vehicle_scope` gets no rows, since a norm is built from every
+  vehicle's trips and a band one vehicle drove alone is that vehicle's times. One route (`p_route_key`) or every route (null), ordered by `route_key` and `band_start_hour`; only
+  bands with at least the active `norm_min_trips` trips. `band_end_hour` is the next start hour in the active
+  `norm_band_hours`, wrapping past midnight to the first, and equals the start when there is one band; a stored band
+  that is no longer a start hour (the hours changed and the worker has not run since) ends at the next active start
+  after it. The 25th, 50th and 75th percentile duration (seconds) and distance (metres), `distance_source`
+  `odometer` or `gps`, and `computed_at`, when the worker worked them out. No rows means no usual trip yet, and the
+  screen hides the line. `RD403` from `tenancy.assert_member`; `RD400 route_key_invalid` (not 1 to 60 lowercase
+  letters, digits and hyphens).
 
 ### Roles `rada_api` and `rada_worker`: geocoder place cache (adapters' `PgPlaceStore`)
 
@@ -1600,7 +1614,9 @@ say "based on 12 trips" or stay quiet. Zero rows when the cell has not reached t
 
 #### `trips.thresholds_set(p_actor uuid, p_expected_version integer, p_changes jsonb, p_note text default null) returns table(version integer, changed boolean)`
 A staff super (`engine_thresholds`, super only) sets some thresholds; the others keep their values. `p_changes` is an
-object of threshold column name to JSON number (`max_hdop` may be null, to turn the HDOP check off); `p_note` says why
+object of threshold column name to JSON number (`max_hdop` may be null, to turn the HDOP check off; since 0063
+`norm_band_hours` is a JSON array of 1 to 8 strictly ascending whole hours 0..23, each a band's Nairobi start hour,
+the last wrapping past midnight to the first, and `norm_min_trips` a whole number 1..1000); `p_note` says why
 (1..500 characters). A change is a new version, never an edit: the table is append-only (`RD403 thresholds_immutable`).
 Returns the version in force and whether this call wrote it; a change that sets every value to what it is writes
 nothing and returns `(active, false)`. Audited as `trips.thresholds_set` with `{from, to, note, changes: {name: [old,
@@ -1610,8 +1626,8 @@ bumped. A call that writes nothing queues nothing.
 Errors: `RD403 not_staff`, `RD403 permission_denied`; `RD409 thresholds_stale` (`p_expected_version` is not the
 newest: reload, show the change, set again); `RD400 thresholds_invalid` (not an object, an unknown name or `version`,
 `note`, `created_by`, `created_at`, a value that is not a number, null other than `max_hdop`, a fraction for a
-whole-number threshold, a value outside its range, `timeout_factor` below `duration_high_factor`, a note out of
-length).
+whole-number threshold, a value outside its range, `timeout_factor` below `duration_high_factor`, `norm_band_hours` not an array of 1 to
+8 ascending hours 0..23, a note out of length).
 
 #### `trips.thresholds_list(p_actor uuid, p_before integer default null, p_limit integer default 50) returns setof trips.engine_thresholds`
 Every version, newest first, for the staff screen and its history; keyset on `version` (`p_before` lists the versions
@@ -1773,6 +1789,29 @@ the set it was judged under; match names to the zones of the version being learn
 `trips.rerun_positions(vehicle_id, started_at - 1 microsecond, ended_at + 1 microsecond, 5000)`, paged by the last
 position's time. `RD400 range_invalid` (a null bound, `p_from` not before `p_to`, a span over 92 days, or half a
 keyset); `RD400 limit_invalid` outside 1..1000. Served by `trips_by_tenant_start`.
+
+### `trips.route_norm_trips(p_tenant uuid, p_from timestamptz, p_to timestamptz, p_after_started timestamptz default null, p_after_id uuid default null, p_limit integer default 500) returns table(id uuid, route_key text, started_at timestamptz, ended_at timestamptz, status text, close_reason text, stale_close boolean, distance_m integer, departure_odometer_m bigint, arrival_odometer_m bigint)`
+rada_worker (migration 0063, the learning job's route norms). The tenant's trips of engine version 2 or 3 that are
+not live and have a route key, with `started_at` in [`p_from`, `p_to`), by (`started_at`, `id`) after the keyset
+(the last row of the page before; both null from the start): the route key, times, status, how the trip closed,
+whether it was closed stale, its GPS distance and its odometer at departure and arrival. Nothing else is filtered:
+which trips count towards a norm is the worker's rule (`rada/trips/norms.py`: done, closed as arrived, not stale, a
+positive duration). `RD400 range_invalid` (a null bound, `p_from` not before `p_to`, a span over 92 days, or half a
+keyset); `RD400 limit_invalid` outside 1..1000.
+
+### `trips.route_norms_apply(p_tenant uuid, p_rows jsonb) returns integer`
+rada_worker (0063). Replaces the tenant's route norms with the learning job's latest, after the routes are published
+(or found unchanged). `p_rows` is an array of at most 5000 objects with exactly the keys `route_key`
+(`^[a-z0-9-]{1,60}$`), `band` (the band's start hour, 0..23), `trips` (1 or more), `duration_p25_s`,
+`duration_p50_s`, `duration_p75_s` (whole seconds 0..604800, ascending), `distance_p25_m`, `distance_p50_m`,
+`distance_p75_m` (whole metres 0..2000000, ascending) and `distance_source` (`odometer` or `gps`), one row per route
+and band. `[]` clears the tenant's norms. Returns the rows written. The old rows are deleted and the new ones inserted
+in one transaction, so a reader sees the old set or the new one, never a mix; each row gets `computed_at = now()`.
+The worker sends only bands with at least `norm_min_trips` trips under the thresholds it read; the call accepts any
+`trips` of 1 or more, and `trips.route_norms_for` hides a band below the active `norm_min_trips`. So raising the
+threshold takes effect at once through the read, and lowering it waits for the next learning pass. `RD400
+norms_invalid` (not an array, too many, an object of the wrong shape, a value out of range or out of order, two rows
+for one route and band, or a tenant that does not exist).
 
 ### `fleet.zone_routes_auto_publish(p_tenant uuid, p_zone_set_version integer, p_routes jsonb) returns table(zone_set_id uuid, version integer, published boolean, routes integer, requeued integer)`
 rada_worker. Publishes the routes the learning found for a tenant (0059):
@@ -3417,3 +3456,13 @@ transaction left behind (`db/REVIEW.md`, enforced by `db/tests/core/conventions.
   `RD001` and hint `preview_undone`, which never leave that procedure.
 - 2026-11-06 (stable night labels): `fleet.auto_zones_list` gains a last column, `name`. Its old signature is dropped at
   the head of its definition in `procs/fleet/216_auto_zones.sql`; the grant is unchanged.
+- 2026-11-08 (SIM read from every tracker, flag only): `devices.attest_sim` no longer quarantines on a mismatch; it
+  records the reported ICCID, audits and emits `device.attestation_failed`, and returns `false` as before. Signature
+  and grants are unchanged. The listener now calls it once per session from the `getimeiccid` reply.
+- 2026-11-12 (Sprint N, migration 0063, route norms): `trips.engine_thresholds` gains `norm_band_hours smallint[]`
+  (1 to 8 strictly ascending start hours 0..23, `trips.band_hours_ok`) and `norm_min_trips integer` (1..1000), seeded
+  `{5,10,16,20}` and 5 on every existing version; `trips.thresholds_set` takes both, and `trips.thresholds_active` and
+  `trips.thresholds_list` return them as their last two columns. New table `trips.route_norms` (per tenant, keyed by
+  route key and band start hour, under RLS like every tenant table). New procs in `procs/trips/095_route_norms.sql`:
+  for rada_worker `trips.route_norm_trips` and `trips.route_norms_apply`; for rada_api `trips.route_norms_for`. New
+  hints `norms_invalid` and `route_key_invalid`.

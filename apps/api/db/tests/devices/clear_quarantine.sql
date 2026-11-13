@@ -16,6 +16,7 @@ select devices.attest_sim(:'d1', '89254000000000000012');
 select devices.attest_sim(:'d2', '89254000000000000022');
 select devices.attest_sim(:'d3', '89254000000000000032');
 reset role;
+update devices.devices set quarantined = true where imei in (:'d1', :'d2', :'d3');
 
 select has_function('devices', 'clear_quarantine', array['uuid', 'text', 'boolean', 'text'], 'four-argument clear_quarantine exists');
 select hasnt_function('devices', 'clear_quarantine', array['uuid', 'text', 'boolean'], 'the three-argument one is gone');

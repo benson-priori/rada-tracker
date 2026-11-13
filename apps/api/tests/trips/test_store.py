@@ -25,8 +25,9 @@ from rada.trips.models import (
     TripCheckpoint,
 )
 from rada.trips.noise import KindLayers, KindShown, NoiseRun, NoiseStore
+from rada.trips.norms import NormTrip, RouteNorm
 from rada.trips.rerun import STAGE, Applied as RerunApplied, PgRerun, Plan, Window
-from rada.trips.store import TripsStore
+from rada.trips.store import PgNorms, TripsStore
 from tests.contract import RecordingDb, assert_matches_returns, assert_matches_type, grants, returns_columns, signatures
 from tests.trips.tracks import ALPHA, Track, zones
 
@@ -55,6 +56,9 @@ async def test_every_api_call_is_on_the_contract_and_every_api_procedure_is_wrap
     await s.thresholds_set(ACTOR, 1, {"confirm_travel_m": 1500, "max_hdop": None}, "longer runs")
     await s.rerun_back_fill(ACTOR, 28)
     await s.engine_version_set(ACTOR, TENANT, 3)
+    await s.route_norms(ACTOR, TENANT)
+    await s.route_norms(ACTOR, TENANT, "githurai-kencom")
+    assert db.args_of("trips.route_norms_for") == (ACTOR, TENANT, "githurai-kencom")
     h = PgHistory(db, ACTOR)
     await h.plan(VEHICLE)
     await h.positions(VEHICLE, AT, 5000)
@@ -85,6 +89,12 @@ async def test_every_worker_call_is_on_the_contract_and_every_worker_procedure_i
     await s.engine_version(TENANT)
     await s.route_learning_trips(TENANT, AT - timedelta(days=28), AT)
     await s.route_learning_trips(TENANT, AT - timedelta(days=28), AT, AT - timedelta(days=3), TRIP, 100)
+    norms = PgNorms(db)
+    page = (TENANT, AT - timedelta(days=28), AT, AT - timedelta(days=3), TRIP, 1000)
+    await norms.trips(*page)
+    assert db.args_of("trips.route_norm_trips") == page
+    await norms.apply(TENANT, [])
+    assert db.args_of("trips.route_norms_apply") == (TENANT, "[]")
     r = PgRerun(db)
     await r.work(10)
     window = await r.window(VEHICLE, AT.date())
@@ -97,6 +107,8 @@ async def test_every_worker_call_is_on_the_contract_and_every_worker_procedure_i
 def test_models_match_the_composite_types():
     assert_matches_type(Trip, "trips.trip_t")
     assert_matches_returns(TripCheckpoint, "trips.trip_checkpoints_get")
+    assert_matches_returns(NormTrip, "trips.route_norm_trips")
+    assert_matches_returns(RouteNorm, "trips.route_norms_for")
     assert_matches_returns(EngineWork, "trips.engine_work_list")
     assert_matches_returns(EngineState, "trips.engine_state_get")
     assert_matches_returns(Applied, "trips.engine_apply")

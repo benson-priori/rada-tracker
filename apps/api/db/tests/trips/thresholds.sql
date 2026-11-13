@@ -1,6 +1,6 @@
 -- The state machine's thresholds: one row per version, the newest in force, only a staff super changes them, a
 -- change against an old version is refused, and no version is ever edited.
-select plan(25);
+select plan(39);
 
 select tap.mk_user('staff', 'super') as sup \gset
 select tap.mk_user('staff', 'ops') as ops \gset
@@ -19,11 +19,14 @@ select is(array(select a.attname::text from pg_attribute a
                 'timeout_fallback_s', 'min_sats', 'max_hdop', 'jump_kmh', 'jump_min_m', 'max_gap_s', 'stop_min_s',
                 'checkpoint_radius_m', 'checkpoint_ratio_completed', 'duration_low_factor', 'duration_high_factor',
                 'km_range_fraction', 'timeout_factor', 'note', 'created_by', 'created_at',
-                'loop_max_m', 'loop_merge_s'],
+                'loop_max_m', 'loop_merge_s', 'norm_band_hours', 'norm_min_trips'],
           'the worker reads exactly the columns it was told');
 select is(row((trips.thresholds_active()).loop_max_m, (trips.thresholds_active()).loop_merge_s)::text,
           row(1500::numeric, 900)::text,
           'and engine version 3''s loop thresholds start at 1500 m and 900 s (0062)');
+select is(row((trips.thresholds_active()).norm_band_hours, (trips.thresholds_active()).norm_min_trips)::text,
+          row(array[5, 10, 16, 20]::smallint[], 5)::text,
+          'and the route norms start with bands from 05, 10, 16 and 20 and a minimum of 5 trips (0063)');
 
 select tap.throws_hint(format($$select * from trips.thresholds_set(%L, 1, '{"min_sats": 5}')$$, :'ops'),
                        'RD403', 'permission_denied', 'ops staff cannot set thresholds');
@@ -79,5 +82,37 @@ select tap.throws_hint($$update trips.engine_thresholds set min_sats = 9 where v
                        'RD403', 'thresholds_immutable', 'a version is never edited');
 select tap.throws_hint($$delete from trips.engine_thresholds where version = 3$$,
                        'RD403', 'thresholds_immutable', 'a version is never deleted');
+
+select is((select row(version, changed)::text
+           from trips.thresholds_set(:'sup', 3, '{"norm_band_hours": [0, 6, 12, 18, 22], "norm_min_trips": 3}')),
+          row(4, true)::text, 'the norm bands are set as a list of start hours');
+select is(row((trips.thresholds_active()).norm_band_hours, (trips.thresholds_active()).norm_min_trips)::text,
+          row(array[0, 6, 12, 18, 22]::smallint[], 3)::text, 'and the new bands and minimum are in force');
+select is((select meta -> 'changes' from audit.log where what = 'trips.thresholds_set' order by id desc limit 1),
+          jsonb_build_object('norm_band_hours', jsonb_build_array(jsonb_build_array(5, 10, 16, 20),
+                                                                  jsonb_build_array(0, 6, 12, 18, 22)),
+                             'norm_min_trips', jsonb_build_array(5, 3)),
+          'the audit row has the old and the new band list');
+select tap.throws_hint(format($$select * from trips.thresholds_set(%L, 4, '{"norm_band_hours": []}')$$, :'sup'),
+                       'RD400', 'thresholds_invalid', 'there is at least one band');
+select tap.throws_hint(format($$select * from trips.thresholds_set(%L, 4, '{"norm_band_hours": [1, 2, 3, 4, 5, 6, 7, 8, 9]}')$$,
+                              :'sup'),
+                       'RD400', 'thresholds_invalid', 'there are at most eight bands');
+select tap.throws_hint(format($$select * from trips.thresholds_set(%L, 4, '{"norm_band_hours": [5, 5]}')$$, :'sup'),
+                       'RD400', 'thresholds_invalid', 'a start hour is not repeated');
+select tap.throws_hint(format($$select * from trips.thresholds_set(%L, 4, '{"norm_band_hours": [10, 5]}')$$, :'sup'),
+                       'RD400', 'thresholds_invalid', 'the start hours ascend');
+select tap.throws_hint(format($$select * from trips.thresholds_set(%L, 4, '{"norm_band_hours": [24]}')$$, :'sup'),
+                       'RD400', 'thresholds_invalid', 'a start hour is 0..23');
+select tap.throws_hint(format($$select * from trips.thresholds_set(%L, 4, '{"norm_band_hours": [5.5]}')$$, :'sup'),
+                       'RD400', 'thresholds_invalid', 'a start hour is whole');
+select tap.throws_hint(format($$select * from trips.thresholds_set(%L, 4, '{"norm_band_hours": ["5"]}')$$, :'sup'),
+                       'RD400', 'thresholds_invalid', 'a start hour is a JSON number');
+select tap.throws_hint(format($$select * from trips.thresholds_set(%L, 4, '{"norm_band_hours": 5}')$$, :'sup'),
+                       'RD400', 'thresholds_invalid', 'the bands are a list, not one number');
+select tap.throws_hint(format($$select * from trips.thresholds_set(%L, 4, '{"norm_min_trips": [5]}')$$, :'sup'),
+                       'RD400', 'thresholds_invalid', 'no other threshold takes a list');
+select tap.throws_hint(format($$select * from trips.thresholds_set(%L, 4, '{"norm_min_trips": 0}')$$, :'sup'),
+                       'RD400', 'thresholds_invalid', 'a norm needs at least one trip');
 
 select * from finish();

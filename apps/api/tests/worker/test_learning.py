@@ -74,3 +74,27 @@ async def test_each_read_and_the_publish_reach_their_procedure_as_the_worker():
         ("trips.rerun_positions", (T2, DAY, DAY + timedelta(hours=1), 200)),
         ("fleet.zone_routes_auto_publish", (T1, 3, "[]")),
     ]
+
+
+async def test_the_norm_settings_trips_and_apply_reach_their_procedure_as_the_worker():
+    db = RecordingDb(
+        "rada_worker",
+        {
+            "trips.thresholds_active": {"norm_band_hours": [16, 5], "norm_min_trips": 4, "jump_kmh": 150},
+            "trips.route_norm_trips": [],
+            "trips.route_norms_apply": 1,
+        },
+    )
+    src = LearningSources(FleetJobs(db), FleetLookups(db), EngineStore(db), PgRerun(db))
+    page = (T1, DAY - timedelta(days=28), DAY, None, None, 1000)
+
+    config = await src.norm_config()
+    assert await src.norm_trips(*page) == []
+    assert await src.norms_apply(T1, [{"route_key": "alpha-bravo", "band": 5}]) == 1
+
+    assert (config.band_hours, config.min_trips, config.max_kmh) == ((5, 16), 4, 150.0)
+    assert db.calls == [
+        ("trips.thresholds_active", ()),
+        ("trips.route_norm_trips", page),
+        ("trips.route_norms_apply", (T1, '[{"route_key":"alpha-bravo","band":5}]')),
+    ]

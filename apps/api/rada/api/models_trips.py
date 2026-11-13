@@ -1,6 +1,7 @@
 """Response shapes of the trip history. An allowlist over the procedure's row: the tenant, the tracker and the engine's
-internals (route key, far point, versions) stay out. Money is the procedure's, null, never 0, when the caller may not
-see it."""
+internals (far point, versions) stay out, and so does the route key from the list; only a trip's own page carries it,
+to ask `GET /routes/{route_key}/norms` for the usual trip. Money is the procedure's, null, never 0, when the caller may
+not see it."""
 
 from collections.abc import Sequence
 from datetime import datetime
@@ -98,8 +99,9 @@ class CheckpointOut(ResponseModel):
 class TripDetailOut(TripOut):
     """One trip as its own page shows it: the list's fields and what judged it. `checkpoints` are the learned route's
     as the trip was judged against them, in route order; a live trip, or one no learned route judged, has none and
-    null counts."""
+    null counts. `route_key` is null while the trip has no route yet."""
 
+    route_key: str | None
     checkpoints_passed: int | None
     checkpoints_total: int | None
     reasons: list[TripReason]
@@ -109,6 +111,7 @@ class TripDetailOut(TripOut):
     def of_trip(cls, t: Trip, checkpoints: Sequence[TripCheckpoint]) -> "TripDetailOut":
         return cls(
             **TripOut.of(t).model_dump(),
+            route_key=t.route_key,
             checkpoints_passed=t.checkpoints_passed,
             checkpoints_total=t.checkpoints_total,
             reasons=t.reasons,

@@ -153,6 +153,11 @@ class Thresholds:
     created_at: datetime
     loop_max_m: Decimal
     loop_merge_s: int
+    norm_band_hours: tuple[int, ...]
+    norm_min_trips: int
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "norm_band_hours", tuple(self.norm_band_hours))
 
 
 THRESHOLD_NAMES = tuple(

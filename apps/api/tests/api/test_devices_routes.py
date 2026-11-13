@@ -60,14 +60,14 @@ async def test_ops_stock_a_tracker_find_it_commission_it_and_clear_its_quarantin
 
     await listener_db.call_value("devices.attest_sim", imei, swapped)
     d = (await world.client.get(f"{DEVICES}/{imei}")).json()
-    assert (d["quarantined"], d["attested_iccid"], d["sim_matches"]) == (True, swapped, False)
+    assert (d["quarantined"], d["attested_iccid"], d["sim_matches"]) == (False, swapped, False)
     clear = f"{DEVICES}/{imei}/quarantine/clear"
     seen = {"accept_iccid": True, "expected_iccid": swapped}
     refused(await world.client.post(clear, json=seen), 403, "step_up_required")
     world.act_as(staff(ops, "ops", step_up=True))
     stale = {"accept_iccid": True, "expected_iccid": sim}
     refused(await world.client.post(clear, json=stale), 409, "attestation_changed")
-    assert (await world.client.get(f"{DEVICES}/{imei}")).json()["quarantined"] is True
+    assert (await world.client.get(f"{DEVICES}/{imei}")).json()["sim_iccid"] == sim
     assert (await world.client.post(clear, json=seen)).status_code == 204
     d = (await world.client.get(f"{DEVICES}/{imei}")).json()
     assert (d["quarantined"], d["sim_iccid"], d["sim_matches"]) == (False, swapped, True)
@@ -217,3 +217,48 @@ async def test_tracker_routes_refuse_bad_input_at_the_edge_and_answer_the_proced
         "device_unknown",
     )
     assert (await world.client.get(f"{DEVICES}/{unknown}/commands")).json() == {"items": []}
+
+
+async def test_accepting_a_reported_sim_writes_only_that_trackers_own_attested_sim(world, listener_db):
+    owner, tenant = await fleet(world)
+    world.act_as(staff(BOOTSTRAP, "super"))
+    mine, other = new_imei(), new_imei()
+    sim, other_sim, chosen = new_iccid(), new_iccid(), new_iccid()
+    for imei, iccid in ((mine, sim), (other, other_sim)):
+        r = await world.client.post(DEVICES, json={"imei": imei, "model": "FMB140", "sim_iccid": iccid})
+        assert r.status_code == 201, r.text
+    assert (await world.client.post(f"{DEVICES}/{mine}/assign", json={"tenant_id": str(tenant)})).status_code == 200
+    await listener_db.call_value("devices.attest_sim", mine, sim)
+    await listener_db.call_value("devices.attest_sim", other, other_sim)
+    clear = f"{DEVICES}/{mine}/quarantine/clear"
+
+    world.act_as(member(owner, tenant, "owner"))
+    refused(
+        await world.client.post(clear, json={"accept_iccid": True, "expected_iccid": sim}), 403, "permission_denied"
+    )
+    ops = await staff_user(world, "ops")
+    world.act_as(staff(ops, "ops"))
+    refused(await world.client.post(clear, json={"accept_iccid": False}), 403, "step_up_required")
+
+    world.act_as(staff(ops, "ops", step_up=True))
+    for field, value in (
+        ("sim_iccid", chosen),
+        ("attested_iccid", chosen),
+        ("quarantined", False),
+        ("tenant_id", str(uuid4())),
+        ("imei", other),
+    ):
+        body = {"accept_iccid": True, "expected_iccid": sim, field: value}
+        invalid(await world.client.post(clear, json=body), f"body.{field}", "extra_forbidden")
+    refused(
+        await world.client.post(clear, json={"accept_iccid": True, "expected_iccid": chosen}),
+        409,
+        "attestation_changed",
+    )
+
+    await listener_db.call_value("devices.attest_sim", mine, other_sim)
+    taken = {"accept_iccid": True, "expected_iccid": other_sim}
+    refused(await world.client.post(clear, json=taken), 409, "iccid_in_use")
+    got = {imei: (await world.client.get(f"{DEVICES}/{imei}")).json() for imei in (mine, other)}
+    assert (got[mine]["sim_iccid"], got[mine]["attested_iccid"], got[mine]["sim_matches"]) == (sim, other_sim, False)
+    assert (got[mine]["tenant_id"], got[other]["sim_iccid"], got[other]["tenant_id"]) == (str(tenant), other_sim, None)

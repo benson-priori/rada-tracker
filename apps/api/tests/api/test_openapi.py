@@ -10,6 +10,7 @@ from rada.api.routers import (
     live,
     payments,
     reports,
+    routes,
     sms_wordings,
     staff as staff_routes,
     team,
@@ -34,6 +35,7 @@ ROUTERS = (
     devices.router,
     live.router,
     trips.router,
+    routes.router,
     payments.router,
     install.router,
 )

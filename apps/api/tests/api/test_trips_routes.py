@@ -17,7 +17,13 @@ from tests.api.world import BOOTSTRAP, fleet, invalid, member, new_phone, refuse
 DAY = date(2026, 10, 20)
 AT = datetime(2026, 10, 20, 5, tzinfo=UTC)
 MONEY = (15000, 9000)
-UNJUDGED = {"checkpoints_passed": None, "checkpoints_total": None, "reasons": [], "checkpoints": []}
+UNJUDGED = {
+    "route_key": "alpha-bravo",
+    "checkpoints_passed": None,
+    "checkpoints_total": None,
+    "reasons": [],
+    "checkpoints": [],
+}
 
 
 async def driven(

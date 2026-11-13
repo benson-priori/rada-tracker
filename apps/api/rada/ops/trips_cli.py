@@ -16,6 +16,7 @@ from rada.core.db import Db
 from rada.core.settings import Settings
 from rada.ops.staff_cli import run
 from rada.ops.trips_compare_cli import add_compare_command
+from rada.ops.trips_eval_cli import add_eval_commands
 from rada.trips.store import TripsStore
 
 DAYS = 28
@@ -103,3 +104,4 @@ def add_trips_commands(sub: argparse._SubParsersAction, handlers: dict) -> None:
     en.add_argument("--yes", action="store_true", help="move it; without it, print and move nothing")
     handlers[("trips", "engine")] = cmd_engine
     add_compare_command(trps, handlers)
+    add_eval_commands(trps, handlers)

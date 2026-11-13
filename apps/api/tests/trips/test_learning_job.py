@@ -7,13 +7,14 @@ from uuid import UUID, uuid4
 import pytest
 
 from rada.adapters.clock.fake import FakeClock
-from rada.core.errors import Conflict, DbUnavailable
+from rada.core.errors import Conflict, DbUnavailable, Invalid
 from rada.core.geo import distance_m
 from rada.fleet.models import EngineZones, LearningTenant, RoutesPublished
 from rada.trips import learning_job
 from rada.trips.learning_job import LearningRun, RouteLearningJob
 from rada.trips.machine import MachineConfig
 from rada.trips.models import LearningTrip
+from rada.trips.norms import NormConfig, NormTrip
 from rada.trips.outings import NoiseConfig
 from rada.trips.positions import Position
 from rada.trips.route_learning import WINDOW, plan
@@ -27,6 +28,18 @@ ZONES = [
 ]
 LOGGER = "rada.trips.learning"
 BUDGET = timedelta(minutes=1)
+NORM_KEYS = {
+    "route_key",
+    "band",
+    "trips",
+    "duration_p25_s",
+    "duration_p50_s",
+    "duration_p75_s",
+    "distance_p25_m",
+    "distance_p50_m",
+    "distance_p75_m",
+    "distance_source",
+}
 
 
 def along(c: dict) -> float:
@@ -66,6 +79,12 @@ class Store:
         self.reads: list[tuple] = []
         self.published: list[tuple] = []
         self.thresholds_read = 0
+        self.norm_settings: NormConfig | Exception = NormConfig((5, 10, 16, 20), 2, 180)
+        self.norm_settings_read = 0
+        self.norm_rows: dict[UUID, list[NormTrip]] = {t: [] for t in tenants}
+        self.norm_reads: list[tuple] = []
+        self.norms: dict[UUID, list] = {}
+        self.norms_fail: dict[UUID, Exception] = {}
 
     async def tenants(self, after, limit):
         self.listings.append(after)
@@ -104,6 +123,31 @@ class Store:
         self.published.append((tenant, version, [(r["origin"], r["destination"]) for r in routes]))
         return RoutesPublished(uuid4(), version + 1, True, len(routes), 4)
 
+    async def norm_config(self):
+        self.norm_settings_read += 1
+        if isinstance(self.norm_settings, Exception):
+            raise self.norm_settings
+        return self.norm_settings
+
+    async def norm_trips(self, tenant, from_, to, after_started, after_id, limit):
+        """`trips.route_norm_trips`: the closed trips with a route key started in the window, by (start, id)."""
+        self.norm_reads.append((tenant, from_, to, after_started, limit))
+        rows = sorted(
+            (t for t in self.norm_rows[tenant] if from_ <= t.started_at < to), key=lambda t: (t.started_at, t.id)
+        )
+        if after_started is not None:
+            rows = [t for t in rows if (t.started_at, t.id) > (after_started, after_id)]
+        return rows[:limit]
+
+    async def norms_apply(self, tenant, rows):
+        """`trips.route_norms_apply`: replaces the tenant's rows whole, refusing a row not shaped as it takes them."""
+        if tenant in self.norms_fail:
+            raise self.norms_fail[tenant]
+        if len(rows) > 5000 or any(set(r) != NORM_KEYS or r["trips"] < 1 for r in rows):
+            raise Invalid(code="norms_invalid")
+        self.norms[tenant] = list(rows)
+        return len(rows)
+
 
 def job(store: Store, limit: int = 10, budget: timedelta = BUDGET) -> RouteLearningJob:
     return RouteLearningJob(store, FakeClock(NOW), limit=limit, budget=budget)
@@ -126,8 +170,15 @@ async def test_a_tenant_learns_over_the_window_from_the_engines_zones_and_a_seco
     assert second == LearningRun(1, unchanged=1)
     assert store.published == [(tenant, 3, [(A, B)])]
     assert store.reads == [(tenant, NOW - WINDOW, NOW)] * 2
-    logged = [(r.levelname, r.event, r.version, r.routes) for r in caplog.records if r.name == LOGGER]
-    assert logged == [("INFO", "trips.routes_published", 3, 1), ("INFO", "trips.routes_unchanged", 4, 1)]
+    logged = [r for r in caplog.records if r.name == LOGGER]
+    routes = [(r.levelname, r.event, r.version, r.routes) for r in logged if r.event.startswith("trips.routes_")]
+    assert routes == [("INFO", "trips.routes_published", 3, 1), ("INFO", "trips.routes_unchanged", 4, 1)]
+    assert [r.event for r in logged] == [
+        "trips.routes_published",
+        "trips.norms_published",
+        "trips.routes_unchanged",
+        "trips.norms_published",
+    ]
 
 
 async def test_the_thresholds_in_force_decide_which_fixes_shape_a_track():
@@ -189,6 +240,7 @@ async def test_a_race_is_stale_a_refused_plan_is_an_error_and_any_other_failure_
     ]
     assert logged == [
         ("INFO", "trips.routes_published", str(ok), None, False),
+        ("INFO", "trips.norms_published", str(ok), None, False),
         ("INFO", "trips.routes_stale", str(raced), "routes_stale", False),
         ("INFO", "trips.routes_stale", str(gone), "zones_unpublished", False),
         ("ERROR", "trips.routes_invalid", str(refused), "zone_routes_invalid", False),
@@ -326,3 +378,112 @@ async def test_a_tenant_switched_to_version_3_relearns_the_routes_it_published_u
 
     assert store.routes[tenant] != under_v2
     assert all(along(c) > NoiseConfig().loop_max_m for c in store.routes[tenant][0]["checkpoints"])
+
+
+def norm_trips(n: int, *, hour: int = 7) -> list[NormTrip]:
+    """`n` arrived trips on Alpha to Bravo, a minute apart from `hour` UTC four days before `NOW`, 30 minutes each."""
+    start = (NOW - timedelta(days=4)).replace(hour=hour, minute=0, second=0, microsecond=0)
+    return [
+        NormTrip(uuid4(), "alpha-bravo", at, at + timedelta(minutes=30), "done", "arrived", False, 12000, None, None)
+        for at in (start + timedelta(minutes=m) for m in range(n))
+    ]
+
+
+async def test_a_tenants_norms_are_replaced_after_the_publish_and_after_an_unchanged_pass(caplog):
+    caplog.set_level(logging.INFO, logger=LOGGER)
+    [tenant] = tenants(1)
+    store = Store([tenant])
+    store.norm_rows[tenant] = norm_trips(3) + norm_trips(1, hour=14)
+    learning = job(store)
+
+    runs = [await learning.run_once(asyncio.Event()) for _ in range(2)]
+
+    assert runs == [LearningRun(1, published=1, requeued=4), LearningRun(1, unchanged=1)]
+    assert [(r["route_key"], r["band"], r["trips"]) for r in store.norms[tenant]] == [("alpha-bravo", 10, 3)]
+    assert [
+        (r.norms, r.trips, r.thin) for r in caplog.records if getattr(r, "event", None) == "trips.norms_published"
+    ] == [(1, 4, 1)] * 2
+    assert {(r[1], r[2]) for r in store.norm_reads} == {(NOW - WINDOW, NOW)}
+
+
+async def test_a_tenant_whose_routes_are_not_learned_keeps_its_norms():
+    ok, gone, raced = ids = tenants(3)
+    store = Store(ids)
+    store.gone = {gone}
+    store.fail = {raced: Conflict(code="routes_stale")}
+    for t in ids:
+        store.norm_rows[t] = norm_trips(2)
+
+    await job(store).run_once(asyncio.Event())
+
+    assert set(store.norms) == {ok}
+    assert {r[0] for r in store.norm_reads} == {ok}
+
+
+async def test_a_norms_fault_is_a_warning_and_leaves_the_routes_outcome(caplog):
+    caplog.set_level(logging.INFO, logger=LOGGER)
+    broken, refused, ok = ids = tenants(3)
+    store = Store(ids)
+    store.norms_fail = {broken: RuntimeError("boom"), refused: Invalid(code="norms_invalid")}
+
+    got = await job(store).run_once(asyncio.Event())
+
+    assert got == LearningRun(3, published=3, requeued=12)
+    logged = [
+        (r.levelname, r.event, r.tenant_id, getattr(r, "error", None), bool(r.exc_info))
+        for r in caplog.records
+        if r.name == LOGGER and r.event.startswith("trips.norms_")
+    ]
+    assert logged == [
+        ("WARNING", "trips.norms_failed", str(broken), "runtime_error", True),
+        ("WARNING", "trips.norms_failed", str(refused), "norms_invalid", False),
+        ("INFO", "trips.norms_published", str(ok), None, False),
+    ]
+
+
+async def test_settings_that_cannot_be_read_skip_the_norms_once_per_page_and_the_routes_are_still_learned(caplog):
+    caplog.set_level(logging.INFO, logger=LOGGER)
+    ids = tenants(2)
+    store = Store(ids)
+    store.norm_settings = KeyError("norm_band_hours")
+
+    got = await job(store).run_once(asyncio.Event())
+
+    assert got == LearningRun(2, published=2, requeued=8)
+    assert (store.norm_settings_read, store.norm_reads, store.norms) == (1, [], {})
+    failed = [(r.levelname, r.error) for r in caplog.records if r.name == LOGGER and r.event == "trips.norms_failed"]
+    assert failed == [("WARNING", "key_error")]
+
+
+async def test_the_norm_settings_are_read_once_per_page():
+    store = Store(tenants(3))
+
+    await job(store).run_once(asyncio.Event())
+
+    assert (store.thresholds_read, store.norm_settings_read, len(store.norms)) == (1, 1, 3)
+
+
+@pytest.mark.parametrize("where", ["settings", "apply"])
+async def test_an_outage_in_the_norms_is_raised(where):
+    [tenant] = tenants(1)
+    store = Store([tenant])
+    if where == "settings":
+        store.norm_settings = DbUnavailable()
+    else:
+        store.norms_fail = {tenant: DbUnavailable()}
+
+    with pytest.raises(DbUnavailable):
+        await job(store).run_once(asyncio.Event())
+
+
+async def test_the_windows_trips_are_read_a_page_at_a_time_by_start_and_id(monkeypatch):
+    monkeypatch.setattr(learning_job, "NORM_PAGE", 2)
+    [tenant] = tenants(1)
+    store = Store([tenant])
+    rows = norm_trips(5)
+    store.norm_rows[tenant] = rows
+
+    await job(store).run_once(asyncio.Event())
+
+    assert [(r[3], r[4]) for r in store.norm_reads] == [(None, 2), (rows[1].started_at, 2), (rows[3].started_at, 2)]
+    assert store.norms[tenant][0]["trips"] == 5

@@ -93,7 +93,7 @@ select is(devices.attest_sim(:'stocked', '89254000000000000002'), true, 'matchin
 select is(devices.attest_sim(:'stocked', '89254000000000000003'), false, 'mismatch fails');
 select tap.throws_hint(format('select devices.attest_sim(%L, %L)', :'stocked', 'abc'), 'RD400', 'iccid_invalid', 'garbage ICCID refused');
 reset role;
-select is((select (quarantined, attested_iccid, sim_iccid) from devices.devices where imei = :'stocked'), (true, '89254000000000000003'::text, '89254000000000000002'::text), 'mismatch quarantines and records the reported ICCID');
+select is((select (quarantined, attested_iccid, sim_iccid) from devices.devices where imei = :'stocked'), (false, '89254000000000000003'::text, '89254000000000000002'::text), 'a mismatch is flagged, not quarantined, and records the reported ICCID');
 select is((select count(*) from core.events where type = 'device.attestation_failed' and aggregate = 'device:' || :'stocked'), 1::bigint, 'attestation failure emits an event');
 select devices.clear_quarantine(:'super', :'stocked', true, '89254000000000000003');
 select is((select (quarantined, sim_iccid) from devices.devices where imei = :'stocked'), (false, '89254000000000000003'::text), 'staff clear quarantine and accept the new SIM');

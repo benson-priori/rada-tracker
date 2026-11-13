@@ -8,7 +8,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any, Protocol
 from uuid import UUID
 
@@ -16,6 +16,7 @@ from rada.adapters.clock.port import Clock
 from rada.core.errors import RadaError, error_code
 from rada.trips import outings
 from rada.trips.machine import MachineConfig
+from rada.trips.norms import NormConfig, NormsSide, NormTrip, learn as learn_norms
 from rada.trips.outings import NoiseConfig
 from rada.trips.route_learning import WINDOW, Layout, LearningSide, gather, plan
 from rada.trips.runner import outage
@@ -24,6 +25,7 @@ log = logging.getLogger("rada.trips.learning")
 
 PUBLISHED, UNCHANGED, STALE, FAILED, TIMEOUT = "published", "unchanged", "stale", "failed", "timeout"
 OUTCOMES = (PUBLISHED, UNCHANGED, STALE, FAILED, TIMEOUT)
+NORM_PAGE = 1000
 
 
 class Listed(Protocol):
@@ -53,10 +55,11 @@ class PublishResult(Protocol):
     def requeued(self) -> int: ...
 
 
-class LearningStore(LearningSide, Protocol):
+class LearningStore(LearningSide, NormsSide, Protocol):
     """`FleetJobs.route_learning_tenants`, `FleetLookups.zone_set_for_engine`, `EngineStore.thresholds`,
-    `EngineStore.engine_version`, `EngineStore.route_learning_trips`, the re-run's positions read and
-    `FleetJobs.zone_routes_auto_publish`, joined by the worker, since trips does not import fleet."""
+    `EngineStore.engine_version`, `EngineStore.route_learning_trips`, the re-run's positions read,
+    `FleetJobs.zone_routes_auto_publish` and the norms' `PgNorms`, joined by the worker, since trips does not import
+    fleet."""
 
     async def tenants(self, after: UUID | None, limit: int) -> Sequence[Listed]: ...
 
@@ -109,7 +112,12 @@ class RouteLearningJob:
     that tenant and time out on it every pass. The budget stops the wait, not a plan already running, which runs on
     to its end and is discarded. While it does, the plans after it wait for the thread inside their own budgets, and
     one whose budget ends first never starts: at most one plan computes at a time, and none takes up the event loop's
-    shared pool, which the heartbeat pings from."""
+    shared pool, which the heartbeat pings from.
+
+    After the publish, published or unchanged, the tenant's route norms are replaced with those of its completed
+    trips over the same window (`rada.trips.norms`), inside the same budget. They are display only: a norms fault is
+    logged as `trips.norms_failed` and leaves the routes' outcome as it was, and their settings are read once per page
+    beside the thresholds."""
 
     def __init__(
         self, store: LearningStore, clock: Clock, *, limit: int, budget: timedelta, window: timedelta = WINDOW
@@ -124,6 +132,7 @@ class RouteLearningJob:
             self._after = None
             return LearningRun(0)
         config = await self.store.thresholds()
+        norms = await self._norm_config()
         outcomes: Counter[str] = Counter()
         requeued = 0
         for listed in page:
@@ -132,7 +141,7 @@ class RouteLearningJob:
             tenant = listed.tenant_id
             try:
                 async with asyncio.timeout(self.budget.total_seconds()) as within:
-                    outcome, queued = await self._learn(tenant, config)
+                    outcome, queued = await self._learn(tenant, config, norms)
             except Exception as e:
                 fields = {"tenant_id": str(tenant)}
                 if within.expired():
@@ -150,7 +159,7 @@ class RouteLearningJob:
             self._after = None
         return LearningRun(len(page), *(outcomes[o] for o in OUTCOMES), requeued=requeued, more=more)
 
-    async def _learn(self, tenant: UUID, config: MachineConfig) -> tuple[str, int]:
+    async def _learn(self, tenant: UUID, config: MachineConfig, norms: NormConfig | None) -> tuple[str, int]:
         fields: dict[str, object] = {"tenant_id": str(tenant)}
         zones = await self.store.zones(tenant)
         if zones is None:
@@ -164,18 +173,58 @@ class RouteLearningJob:
         )
         fields |= {"version": layout.version, "runs": len(found), "routes": len(learned.routes)}
         result = await self.store.publish(tenant, learned.version, learned.payload())
-        if not result.published:
+        if result.published:
+            _log(
+                logging.INFO,
+                "trips.routes_published",
+                **fields,
+                skipped=learned.skipped,
+                published_version=result.version,
+                requeued=result.requeued,
+            )
+            outcome = PUBLISHED, result.requeued
+        else:
             _log(logging.INFO, "trips.routes_unchanged", **fields, skipped=learned.skipped)
-            return UNCHANGED, 0
-        _log(
-            logging.INFO,
-            "trips.routes_published",
-            **fields,
-            skipped=learned.skipped,
-            published_version=result.version,
-            requeued=result.requeued,
-        )
-        return PUBLISHED, result.requeued
+            outcome = UNCHANGED, 0
+        if norms is not None:
+            await self._norms(tenant, norms)
+        return outcome
+
+    async def _norms(self, tenant: UUID, config: NormConfig) -> None:
+        """Replaces the tenant's route norms with those of its completed trips over the window. They are display
+        only, so a failure is logged and leaves the routes' outcome as it was; an outage still raises."""
+        fields = {"tenant_id": str(tenant)}
+        try:
+            found = learn_norms(await self._norm_trips(tenant), config)
+            stored = await self.store.norms_apply(tenant, found.payload())
+        except Exception as e:
+            if outage(e):
+                raise
+            _norms_failed(e, fields)
+            return
+        _log(logging.INFO, "trips.norms_published", **fields, norms=stored, trips=found.counted, thin=found.thin)
+
+    async def _norm_trips(self, tenant: UUID) -> list[NormTrip]:
+        now = self.clock.now()
+        trips: list[NormTrip] = []
+        after: tuple[datetime | None, UUID | None] = (None, None)
+        while True:
+            page = await self.store.norm_trips(tenant, now - self.window, now, *after, NORM_PAGE)
+            trips += page
+            if len(page) < NORM_PAGE:
+                return trips
+            after = (page[-1].started_at, page[-1].id)
+
+    async def _norm_config(self) -> NormConfig | None:
+        """The norm settings for this page, or none when they cannot be read, so a fault in the norms never stops
+        the routes being learned."""
+        try:
+            return await self.store.norm_config()
+        except Exception as e:
+            if outage(e):
+                raise
+            _norms_failed(e, {})
+            return None
 
     async def _clearance(self, tenant: UUID, config: MachineConfig) -> float:
         """How far from a route's origin terminus this tenant's checkpoints must stay. A tenant on version 3 keeps
@@ -197,6 +246,10 @@ def _failed(e: Exception, fields: dict[str, str]) -> str:
     else:
         _log(logging.WARNING, "trips.routes_failed", exc_info=not isinstance(e, RadaError), **fields, error=code)
     return FAILED
+
+
+def _norms_failed(e: Exception, fields: dict[str, str]) -> None:
+    _log(logging.WARNING, "trips.norms_failed", exc_info=not isinstance(e, RadaError), **fields, error=error_code(e))
 
 
 def _over_budget(budget: timedelta, fields: dict[str, str]) -> str:
