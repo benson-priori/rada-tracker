@@ -88,6 +88,12 @@ const bindings: readonly OperationDefinition[] = [
     confirmed: false,
   },
   {
+    key: "routeNorms",
+    method: "GET",
+    path: "/routes/{routeKey}/norms",
+    confirmed: false,
+  },
+  {
     key: "liveTrips",
     method: "GET",
     path: "/live/trips",
@@ -436,6 +442,18 @@ export const operations: readonly OperationDefinition[] = (
       confirmed: true,
     },
     {
+      key: "engineThresholds",
+      method: "GET",
+      path: "/staff/engine-thresholds",
+      confirmed: true,
+    },
+    {
+      key: "engineThresholdsSet",
+      method: "PATCH",
+      path: "/staff/engine-thresholds",
+      confirmed: true,
+    },
+    {
       key: "noiseFleet",
       method: "GET",
       path: "/staff/noise-visibility/fleets/{tenantId}",
@@ -485,7 +503,9 @@ const parameter = (key: string) =>
         ? "[a-z][a-z0-9_]*(?:[.][a-z0-9_]+)+"
         : key === "commandId"
           ? "[1-9][0-9]{0,17}"
-          : "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
+          : key === "routeKey"
+            ? "[a-z0-9-]{1,60}"
+            : "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
 
 export function operationPath(key: string, params: Readonly<Record<string, string>> = {}): string {
   const operation = operations.find((item) => item.key === key);

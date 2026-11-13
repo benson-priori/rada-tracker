@@ -1121,6 +1121,7 @@ test("a trip's own read keeps its checkpoints and refuses any shape the API neve
   const point = judged.checkpoints[0];
   const extra = TripDetailOutSchema.parse({
     ...judged,
+    route_key: null,
     tenant_id: "other",
     checkpoints: [{ ...point, tenant_id: "other" }],
   });
@@ -1410,6 +1411,85 @@ test("the noise writes take only a kind and a value, and the platform default ta
     assert.throws(() => contracts.validateMutationBody(operation, { ...show, tenant_id: FLEET }));
     assert.throws(() => contracts.validateMutationBody(operation, { kind: "trip", shown: true }));
   }
+});
+
+test("the engine thresholds read and write are staff-only, and a change may carry a list of band hours", () => {
+  const read = contracts.matchOperation("GET", "/staff/engine-thresholds");
+  const write = contracts.matchOperation("PATCH", "/staff/engine-thresholds");
+  assert.equal(read?.key, "engineThresholds");
+  assert.equal(write?.key, "engineThresholdsSet");
+  assert.ok(!contracts.matchOperation("PATCH", "/fleet/engine-thresholds"));
+  for (const key of ["engineThresholds", "engineThresholdsSet"]) {
+    assert.ok(contracts.isOperationAvailable(key), key);
+  }
+
+  const bands = { expected_version: 3, changes: { norm_band_hours: [5, 10, 16, 20] } };
+  const one = { expected_version: 3, changes: { norm_min_trips: 5 }, note: "fewer trips" };
+  assert.deepEqual(contracts.validateMutationBody(write, bands), bands);
+  assert.deepEqual(contracts.validateMutationBody(write, one), one);
+  assert.throws(() => contracts.validateMutationBody(write, { ...one, tenant_id: "x" }));
+});
+
+test("a route's usual trip is a read by route key, and the key keeps to its own shape", () => {
+  assert.equal(contracts.matchOperation("GET", "/routes/kencom-kariakor-2/norms")?.key, "routeNorms");
+  assert.ok(!contracts.matchOperation("PATCH", "/routes/kencom-kariakor-2/norms"));
+  assert.ok(!contracts.matchOperation("GET", "/routes/Kencom/norms"));
+  assert.ok(contracts.isOperationAvailable("routeNorms"));
+  assert.equal(
+    contracts.operationPath("routeNorms", { routeKey: "kencom-kariakor-2" }),
+    "/routes/kencom-kariakor-2/norms",
+  );
+  for (const routeKey of ["", "Kencom", "a/b", "../x", "a".repeat(61)]) {
+    assert.throws(() => contracts.operationPath("routeNorms", { routeKey }), routeKey);
+  }
+  const band = {
+    band_start_hour: 5,
+    band_end_hour: 10,
+    trips: 14,
+    duration_p25_s: 2160,
+    duration_p50_s: 2520,
+    duration_p75_s: 3060,
+    distance_p25_m: 18100,
+    distance_p50_m: 18500,
+    distance_p75_m: 19200,
+    distance_source: "odometer",
+    computed_at: "2026-11-13T03:00:00Z",
+  };
+  assert.deepEqual(contracts.RouteNormsOutSchema.parse({ items: [band] }).items, [band]);
+  assert.deepEqual(
+    contracts.RouteNormsOutSchema.parse({ items: [{ ...band, plate: "KDA 1" }] }).items,
+    [band],
+  );
+  assert.equal(contracts.TripDetailOutSchema.shape.route_key.parse(null), null);
+});
+
+test("each portal's API proxy answers every method its operations use", () => {
+  const exported = (portal) =>
+    new Set(
+      [
+        ...fs
+          .readFileSync(
+            path.join(root, `apps/web/${portal}/src/app/api/rada/[...path]/route.ts`),
+            "utf8",
+          )
+          .matchAll(/^export function (GET|POST|PATCH|PUT|DELETE)\(/gm),
+      ].map(([, method]) => method),
+    );
+  const confirmed = contracts.operations.filter((operation) => operation.confirmed);
+  const needs = {
+    office: confirmed,
+    owner: confirmed.filter((operation) => !operation.path.startsWith("/staff")),
+  };
+  for (const [portal, operations] of Object.entries(needs)) {
+    const handlers = exported(portal);
+    for (const operation of operations) {
+      assert.ok(
+        handlers.has(operation.method),
+        `${portal} proxy lacks ${operation.method} for ${operation.key}`,
+      );
+    }
+  }
+  assert.ok(confirmed.some((operation) => operation.method === "PATCH"));
 });
 
 test("the demo keeps the owner's choice over the fleet's value and the fleet's over the default", async () => {

@@ -19,6 +19,7 @@ const modules = {
   bffConfig: "packages/web-bff/src/config.ts",
   tripCover: "features/trips/src/domain/cover.ts",
   noise: "features/trips/src/domain/noise.ts",
+  norms: "features/trips/src/domain/norms.ts",
   tripJourney: "features/trips/src/domain/journey.ts",
   audit: "features/audit/src/domain/models.ts",
   reports: "features/reports/src/domain/models.ts",

@@ -2,6 +2,7 @@ import type { ApiTransport } from "@rada/api-client";
 import {
   LiveTripsOutSchema,
   operationPath,
+  RouteNormsOutSchema,
   TripDetailOutSchema,
   TripsOutSchema,
 } from "@rada/contracts";
@@ -33,5 +34,11 @@ export function createTripsGateway(http: ApiTransport): TripsGateway {
       ),
     live: (signal) =>
       http.request(operationPath("liveTrips"), LiveTripsOutSchema, signal ? { signal } : {}),
+    routeNorms: (routeKey, signal) =>
+      http.request(
+        operationPath("routeNorms", { routeKey }),
+        RouteNormsOutSchema,
+        signal ? { signal } : {},
+      ),
   };
 }

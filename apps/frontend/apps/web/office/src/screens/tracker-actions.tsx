@@ -200,10 +200,12 @@ function AssignToFleet({ tracker, services, onDone }: ActionProps) {
   );
 }
 
-function QuarantineClear({ tracker, services, onDone }: ActionProps) {
-  const [confirming, setConfirming] = useState(false);
-  const [accept, setAccept] = useState(false);
-  const mutation = useMutation(
+const reportsOtherSim = (tracker: TrackerOut) =>
+  tracker.attested_iccid !== null && tracker.attested_iccid !== tracker.sim_iccid;
+
+/** Both panels use the same server decision: clear, and optionally make the reported SIM the inventory SIM. */
+function useSimDecision({ tracker, services, onDone }: ActionProps, onSimChanged: () => void) {
+  return useMutation(
     useCallback(
       async (acceptIccid: boolean) => {
         try {
@@ -214,16 +216,95 @@ function QuarantineClear({ tracker, services, onDone }: ActionProps) {
           );
         } catch (error) {
           if (simChanged(error)) {
-            setAccept(false);
+            onSimChanged();
             onDone();
           }
           throw error;
         }
       },
-      [services, tracker.imei, tracker.attested_iccid, onDone],
+      [services, tracker.imei, tracker.attested_iccid, onDone, onSimChanged],
     ),
   );
-  const canAccept = tracker.attested_iccid !== null && tracker.attested_iccid !== tracker.sim_iccid;
+}
+
+function SimAccept(props: ActionProps) {
+  const { tracker, services, onDone } = props;
+  const [confirming, setConfirming] = useState(false);
+  const mutation = useSimDecision(
+    props,
+    useCallback(() => setConfirming(false), []),
+  );
+  const accept = async () => {
+    const result = await mutation.run(true);
+    if (result.ok) {
+      setConfirming(false);
+      onDone();
+    }
+  };
+  const stepUpRequired =
+    mutation.error instanceof ApiError && mutation.error.code === "step_up_required";
+  const cancel = () => {
+    mutation.reset();
+    setConfirming(false);
+  };
+
+  return (
+    <section className="panel-section" aria-label="SIM changed">
+      <div className="section-heading">
+        <div>
+          <h4>SIM changed</h4>
+          <p>
+            The tracker reports SIM {tracker.attested_iccid}, but inventory has{" "}
+            {tracker.sim_iccid ?? "none recorded"}. Its positions still count.
+          </p>
+        </div>
+        {confirming ? null : (
+          <Button className="ghost compact" onClick={() => setConfirming(true)}>
+            Use reported SIM
+          </Button>
+        )}
+      </div>
+      {!confirming ? null : stepUpRequired ? (
+        <StepUpForm
+          verify={(code) => services.identity.stepUp("totp", code)}
+          onVerified={() => void accept()}
+          onCancel={cancel}
+        />
+      ) : (
+        <>
+          <Notice tone="warning">
+            The inventory SIM becomes {tracker.attested_iccid}. Do this only if the SIM was changed
+            on purpose. Accepting needs a fresh authenticator check and is written to the audit log.
+          </Notice>
+          {mutation.error ? (
+            <ErrorNotice
+              error={mutation.error}
+              retry={uncertain(mutation.error) ? onDone : undefined}
+            />
+          ) : null}
+          <div className="form-actions">
+            <Button className="ghost" disabled={mutation.pending} onClick={cancel}>
+              Cancel
+            </Button>
+            <Button disabled={mutation.pending} onClick={() => void accept()}>
+              {mutation.pending ? "Saving…" : "Confirm reported SIM"}
+            </Button>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
+function QuarantineClear(props: ActionProps) {
+  const { tracker, services, onDone } = props;
+  const [confirming, setConfirming] = useState(false);
+  const [accept, setAccept] = useState(false);
+  const mutation = useSimDecision(
+    props,
+    useCallback(() => setAccept(false), []),
+  );
+  const canAccept = reportsOtherSim(tracker);
   const clear = async () => {
     const result = await mutation.run(accept && canAccept);
     if (result.ok) {
@@ -323,7 +404,11 @@ export function TrackerActions(props: ActionProps) {
       {props.tracker.status === "stock" && props.tracker.tenant_id === null ? (
         <AssignToFleet {...props} />
       ) : null}
-      {props.tracker.quarantined ? <QuarantineClear {...props} /> : null}
+      {props.tracker.quarantined ? (
+        <QuarantineClear {...props} />
+      ) : reportsOtherSim(props.tracker) ? (
+        <SimAccept {...props} />
+      ) : null}
     </Panel>
   );
 }

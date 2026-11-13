@@ -3,6 +3,7 @@ import { matchOperation, type Me, MeSchema, validateMutationBody } from "@rada/c
 
 import fixtures from "./fixtures.json";
 import { createDemoNoise } from "./noise";
+import { createDemoThresholds } from "./thresholds";
 import { createDemoZones } from "./zones";
 
 export type DemoRole = "owner" | "office" | "technician";
@@ -23,6 +24,7 @@ export function createDemoTransport(role: DemoRole): ApiTransport {
   const cashRecords = new Map<string, unknown>();
   const zones = createDemoZones(data.zones ?? []);
   const noise = createDemoNoise();
+  const thresholds = createDemoThresholds();
 
   return {
     async request<T>(path: string, decoder: Decoder<T>, request: ApiRequest = {}): Promise<T> {
@@ -62,12 +64,28 @@ export function createDemoTransport(role: DemoRole): ApiTransport {
           throw new ApiError(404, "trip_not_found");
         }
         value = {
+          route_key: "demo-route",
           checkpoints_passed: null,
           checkpoints_total: null,
           reasons: [],
           checkpoints: [],
           ...trip,
         };
+      } else if (operation.key === "routeNorms") {
+        const band = (start: number, end: number, trips: number, minutes: number, metres: number) => ({
+          band_start_hour: start,
+          band_end_hour: end,
+          trips,
+          duration_p25_s: (minutes - 6) * 60,
+          duration_p50_s: minutes * 60,
+          duration_p75_s: (minutes + 9) * 60,
+          distance_p25_m: metres - 400,
+          distance_p50_m: metres,
+          distance_p75_m: metres + 700,
+          distance_source: "odometer",
+          computed_at: "2026-11-13T03:00:00Z",
+        });
+        value = path.split("/")[2] === "demo-route" ? { items: [band(5, 10, 14, 42, 18500), band(16, 20, 9, 55, 18900)] } : { items: [] };
       } else if (operation.key === "vehicle") {
         value = data.vehicles?.find((vehicle) => vehicle.id === path.split("/")[3]);
         if (!value) {
@@ -97,6 +115,8 @@ export function createDemoTransport(role: DemoRole): ApiTransport {
         value = zones.respond(operation.key, path, mutationBody());
       } else if (noise.handles(operation.key)) {
         value = noise.respond(operation.key, path, mutationBody(), request.query ?? {});
+      } else if (thresholds.handles(operation.key)) {
+        value = thresholds.respond(operation.key, mutationBody(), request.query ?? {});
       } else if ((request.method ?? "GET") === "GET") {
         let records = data[operation.key] ?? [];
         if (operation.key === "staff" && request.query?.kind === "technician") {

@@ -17,7 +17,7 @@ import {
   paymentTargetLabel,
   tripStatus,
 } from "@rada/format";
-import { type TripDetailOut, tripEnd } from "@rada/trips";
+import { type TripDetailOut, tripEnd, usualTripLines } from "@rada/trips";
 import {
   Button,
   type CheckpointState,
@@ -306,6 +306,9 @@ function TripDetails({
       ) : null}
       {latest.loading ? <Spinner label="Fetching the latest trip details" /> : null}
       {gone ? null : <TripFacts trip={shown} />}
+      {latest.data?.route_key && (demo || isOperationAvailable("routeNorms")) ? (
+        <UsualTrip routeKey={latest.data.route_key} services={services} />
+      ) : null}
       {latest.data && latest.data.status !== "live" ? (
         <TripCheckpoints trip={latest.data} services={services} demo={demo} />
       ) : null}
@@ -375,6 +378,33 @@ function TripFacts({ trip }: { trip: TripOut }) {
           <dd>The tracker stopped reporting, so this trip was closed without an arrival</dd>
         </div>
       ) : null}
+    </dl>
+  );
+}
+
+/** The usual trip on this route by time of day, for comparison only. Shows nothing until a band has enough trips, or when the read fails. */
+function UsualTrip({ routeKey, services }: { routeKey: string; services: OwnerServices }) {
+  const norms = useResource(
+    useCallback(
+      (signal: AbortSignal) => services.trips.routeNorms(routeKey, signal),
+      [services, routeKey],
+    ),
+  );
+  const lines = usualTripLines(norms.data?.items ?? []);
+  if (lines.length === 0) {
+    return null;
+  }
+
+  return (
+    <dl className="detail-list" aria-label="Usual trip on this route">
+      {lines.map((line) => (
+        <div key={line.band}>
+          <dt>Usual trip, {line.band}</dt>
+          <dd>
+            {line.usual} · {line.basis}
+          </dd>
+        </div>
+      ))}
     </dl>
   );
 }

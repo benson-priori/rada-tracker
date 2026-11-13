@@ -19,6 +19,7 @@ const {
 const { tripCovering } = await load("tripCover");
 const { noiseChoice, noiseKindLabel, noiseRunLine, noiseShown, shownWord } = await load("noise");
 const { tripEnd } = await load("tripJourney");
+const { usualTripLines } = await load("norms");
 const { auditActionFilter, auditDetails } = await load("audit");
 const { reportEndDate } = await load("reports");
 const { contentSecurityPolicy, mapStyleOrigin, DEFAULT_MAP_STYLE_URL } = await load("csp");
@@ -1167,4 +1168,25 @@ test("a noise run reads in plain words, and one still out has no length yet", ()
   );
   assert.equal(noiseRunLine({ kind: "fuel", loops: 0, started_at: from, ended_at: null }), "Fuel");
   assert.equal(noiseKindLabel("garage"), "Garage");
+});
+
+test("a route's usual trip reads per band, and a route with no band shows nothing", () => {
+  const band = (start, end, trips, seconds, metres) => ({
+    band_start_hour: start,
+    band_end_hour: end,
+    trips,
+    duration_p50_s: seconds,
+    distance_p50_m: metres,
+  });
+  assert.deepEqual(usualTripLines([]), []);
+  assert.deepEqual(
+    usualTripLines([band(5, 10, 14, 2520, 18500), band(20, 5, 1, 5400, 61049)]),
+    [
+      { band: "05:00–10:00", usual: "42 min, 18.5 km", basis: "from 14 trips" },
+      { band: "20:00–05:00", usual: "1 h 30 min, 61.0 km", basis: "from 1 trip" },
+    ],
+  );
+  assert.deepEqual(usualTripLines([band(0, 0, 6, 7200, 900)]), [
+    { band: "All day", usual: "2 h, 0.9 km", basis: "from 6 trips" },
+  ]);
 });

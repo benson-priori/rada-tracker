@@ -3190,6 +3190,94 @@
         "title": "RevertIn",
         "type": "object"
       },
+      "RouteNormOut": {
+        "additionalProperties": false,
+        "description": "One time-of-day band: from `band_start_hour` to `band_end_hour` (Nairobi, wrapping past midnight; equal for a\nsingle band that runs all day), the trips it was worked out from, and the 25th, 50th and 75th percentile time\n(seconds) and distance (metres).",
+        "properties": {
+          "band_end_hour": {
+            "title": "Band End Hour",
+            "type": "integer"
+          },
+          "band_start_hour": {
+            "title": "Band Start Hour",
+            "type": "integer"
+          },
+          "computed_at": {
+            "format": "date-time",
+            "title": "Computed At",
+            "type": "string"
+          },
+          "distance_p25_m": {
+            "title": "Distance P25 M",
+            "type": "integer"
+          },
+          "distance_p50_m": {
+            "title": "Distance P50 M",
+            "type": "integer"
+          },
+          "distance_p75_m": {
+            "title": "Distance P75 M",
+            "type": "integer"
+          },
+          "distance_source": {
+            "enum": [
+              "odometer",
+              "gps"
+            ],
+            "title": "Distance Source",
+            "type": "string"
+          },
+          "duration_p25_s": {
+            "title": "Duration P25 S",
+            "type": "integer"
+          },
+          "duration_p50_s": {
+            "title": "Duration P50 S",
+            "type": "integer"
+          },
+          "duration_p75_s": {
+            "title": "Duration P75 S",
+            "type": "integer"
+          },
+          "trips": {
+            "title": "Trips",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "band_start_hour",
+          "band_end_hour",
+          "trips",
+          "duration_p25_s",
+          "duration_p50_s",
+          "duration_p75_s",
+          "distance_p25_m",
+          "distance_p50_m",
+          "distance_p75_m",
+          "distance_source",
+          "computed_at"
+        ],
+        "title": "RouteNormOut",
+        "type": "object"
+      },
+      "RouteNormsOut": {
+        "additionalProperties": false,
+        "description": "By band start hour. Empty when no band has reached the fleet's minimum trips yet: the screen hides the line.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RouteNormOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "RouteNormsOut",
+        "type": "object"
+      },
       "ScanIn": {
         "additionalProperties": false,
         "properties": {
@@ -3600,7 +3688,7 @@
       },
       "ThresholdsIn": {
         "additionalProperties": false,
-        "description": "A whole-number threshold takes a whole number. Only `max_hdop` takes null, which turns the HDOP check off.",
+        "description": "A whole-number threshold takes a whole number. Only `max_hdop` takes null, which turns the HDOP check off.\n`norm_band_hours` takes a list of whole hours; the database checks each is 0..23 and strictly ascending.",
         "properties": {
           "changes": {
             "additionalProperties": {
@@ -3610,6 +3698,14 @@
                 },
                 {
                   "type": "number"
+                },
+                {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "maxItems": 8,
+                  "minItems": 1,
+                  "type": "array"
                 },
                 {
                   "type": "null"
@@ -3637,7 +3733,9 @@
                 "km_range_fraction",
                 "timeout_factor",
                 "loop_max_m",
-                "loop_merge_s"
+                "loop_merge_s",
+                "norm_band_hours",
+                "norm_min_trips"
               ]
             },
             "title": "Changes",
@@ -3766,6 +3864,31 @@
           "min_sats": {
             "title": "Min Sats",
             "type": "integer"
+          },
+          "norm_band_hours": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Norm Band Hours"
+          },
+          "norm_min_trips": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Norm Min Trips"
           },
           "note": {
             "anyOf": [
@@ -4155,7 +4278,7 @@
       },
       "TripDetailOut": {
         "additionalProperties": false,
-        "description": "One trip as its own page shows it: the list's fields and what judged it. `checkpoints` are the learned route's\nas the trip was judged against them, in route order; a live trip, or one no learned route judged, has none and\nnull counts.",
+        "description": "One trip as its own page shows it: the list's fields and what judged it. `checkpoints` are the learned route's\nas the trip was judged against them, in route order; a live trip, or one no learned route judged, has none and\nnull counts. `route_key` is null while the trip has no route yet.",
         "properties": {
           "checkpoints": {
             "items": {
@@ -4302,6 +4425,17 @@
             "title": "Reasons",
             "type": "array"
           },
+          "route_key": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Route Key"
+          },
           "stale_close": {
             "title": "Stale Close",
             "type": "boolean"
@@ -4384,6 +4518,7 @@
           "stale_close",
           "expected_cents",
           "taken_cents",
+          "route_key",
           "checkpoints_passed",
           "checkpoints_total",
           "reasons",
@@ -8879,6 +9014,62 @@
         "summary": "Vehicle Days",
         "tags": [
           "reports"
+        ]
+      }
+    },
+    "/routes/{route_key}/norms": {
+      "get": {
+        "description": "The usual trip on one route of the fleet. A route the fleet has never driven, like one with too few trips, has\nno bands rather than a 404.",
+        "operationId": "route_norms_routes__route_key__norms_get",
+        "parameters": [
+          {
+            "description": "1 to 60 lowercase letters, digits, hyphens.",
+            "in": "path",
+            "name": "route_key",
+            "required": true,
+            "schema": {
+              "description": "1 to 60 lowercase letters, digits, hyphens.",
+              "pattern": "^[a-z0-9-]{1,60}$",
+              "title": "Route Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RouteNormsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Route Norms",
+        "tags": [
+          "routes"
         ]
       }
     },

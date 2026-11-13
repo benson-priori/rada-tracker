@@ -106,6 +106,11 @@ export const OFFICE_NAV: ReadonlyArray<{
     href: "/noise-visibility",
     permission: "platform_settings",
   },
+  {
+    label: "Trip engine settings",
+    href: "/engine-settings",
+    permission: "engine_thresholds",
+  },
   { label: "Account", href: "/account", permission: null },
 ];
 

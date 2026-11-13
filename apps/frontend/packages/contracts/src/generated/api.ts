@@ -594,6 +594,26 @@ export const RevertInSchema = z.strictObject({
 });
 export type RevertIn = z.infer<typeof RevertInSchema>;
 
+export const RouteNormOutSchema = z.object({
+  band_end_hour: z.int(),
+  band_start_hour: z.int(),
+  computed_at: z.iso.datetime({ offset: true }),
+  distance_p25_m: z.int(),
+  distance_p50_m: z.int(),
+  distance_p75_m: z.int(),
+  distance_source: z.enum(["odometer", "gps"]),
+  duration_p25_s: z.int(),
+  duration_p50_s: z.int(),
+  duration_p75_s: z.int(),
+  trips: z.int(),
+});
+export type RouteNormOut = z.infer<typeof RouteNormOutSchema>;
+
+export const RouteNormsOutSchema = z.object({
+  items: z.array(RouteNormOutSchema),
+});
+export type RouteNormsOut = z.infer<typeof RouteNormsOutSchema>;
+
 export const ScanInSchema = z.strictObject({
   imei: z.string().max(2000).regex(new RegExp("^[0-9]{15}$")),
 });
@@ -690,6 +710,8 @@ export const ThresholdsOutSchema = z.object({
   max_gap_s: z.int(),
   max_hdop: z.number().nullable(),
   min_sats: z.int(),
+  norm_band_hours: z.array(z.int()).nullable().optional(),
+  norm_min_trips: z.int().nullable().optional(),
   note: z.string().nullable(),
   stop_min_s: z.int(),
   stopped_below_kmh: z.int(),
@@ -707,7 +729,7 @@ export const ThresholdsHistoryOutSchema = z.object({
 export type ThresholdsHistoryOut = z.infer<typeof ThresholdsHistoryOutSchema>;
 
 export const ThresholdsInSchema = z.strictObject({
-  changes: z.record(z.string(), z.union([z.int(), z.number()]).nullable()),
+  changes: z.record(z.string(), z.union([z.int(), z.number(), z.array(z.int()).min(1).max(8)]).nullable()),
   expected_version: z.int().min(1).max(2147483647),
   note: z.string().min(1).max(500).nullable().optional(),
 });
@@ -782,6 +804,7 @@ export const TripDetailOutSchema = z.object({
   max_speed: z.int().nullable(),
   plate: z.string(),
   reasons: z.array(z.enum(["low_checkpoints", "missing_last_checkpoint", "too_short", "too_long", "km_out_of_range", "returned_to_origin", "off_route_end", "timeout", "gap"])),
+  route_key: z.string().nullable(),
   stale_close: z.boolean(),
   start_zone: z.string().nullable(),
   started_at: z.iso.datetime({ offset: true }),
@@ -1921,6 +1944,21 @@ export const apiRoutes = [
     "body": null,
     "responses": {
       "200": "VehicleDaysOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "route_norms_routes__route_key__norms_get",
+    "method": "GET",
+    "path": "/routes/{route_key}/norms",
+    "pathParams": [
+      "route_key"
+    ],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": "RouteNormsOut",
       "400": "ErrorEnvelope",
       "default": "ErrorEnvelope"
     }
