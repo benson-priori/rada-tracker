@@ -11,7 +11,7 @@ from rada.fleet.lookups import FleetLookups
 from rada.fleet.store import FleetStore
 from rada.trips import history
 from rada.trips.engine_store import EngineStore
-from rada.trips.engines import V2, TripEngine, tuned
+from rada.trips.engines import V2, TripEngine
 from rada.trips.positions import Position
 from rada.trips.rerun import PgRerun, rerun
 from rada.trips.telemetry import CAN_ODOMETER_IO, IGNITION_IO, PositionReader
@@ -96,7 +96,7 @@ async def test_the_live_engine_on_the_thresholds_in_force_writes_version_2_with_
     fleet = await a_fitted_fleet(api_db, admin)
     await ingest(listener_db, fleet.imei, a_run())
 
-    engine = await tuned(EngineStore(worker_db).thresholds)()
+    engine = V2(await EngineStore(worker_db).thresholds())
     assert engine.version == 2, "the seeded thresholds row names every setting the state machine reads"
     await live_pass(worker_db, fleet, engine)
 

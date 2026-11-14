@@ -30,7 +30,7 @@ from rada.identity.jobs import CountersPruned, IdentityJobs
 from rada.payments.intake import InboxSweeper
 from rada.payments.jobs import PaymentsJobs
 from rada.trips.engine_store import EngineStore
-from rada.trips.engines import EngineChoice, OneEngine
+from rada.trips.engines import EngineChoice
 from rada.trips.learning_job import OUTCOMES as LEARNING_OUTCOMES, LearningRun, RouteLearningJob
 from rada.trips.models import EngineBehind, Refreshed
 from rada.trips.rerun import OUTCOMES as RERUN_OUTCOMES, PgRerun, RerunJob
@@ -138,7 +138,6 @@ class Services:
     statements: StatementSource
     identity: IdentityJobs
     engines: EngineChoice | None = None
-    rerun_engine: OneEngine | None = None
 
 
 def every(seconds: float) -> dict[str, object]:
@@ -155,7 +154,7 @@ def scheduled(s: Settings, svc: Services, db: Db, metrics: WorkerMetrics, clock:
     pull = StatementPull(svc.billing, svc.statements, clock, BILLING_PAGE)
     settle = timedelta(seconds=s.worker_rerun_settle_seconds)
     budget = timedelta(seconds=s.worker_rerun_day_budget_seconds)
-    rerun = RerunJob(PgRerun(db), limit=s.worker_rerun_batch, settle=settle, budget=budget, engines=svc.rerun_engine)
+    rerun = RerunJob(PgRerun(db), limit=s.worker_rerun_batch, settle=settle, budget=budget, engines=svc.engines)
     learning_budget = timedelta(seconds=s.worker_route_learning_budget_seconds)
     learning = RouteLearningJob(
         LearningSources(svc.fleet, FleetLookups(db), svc.engine, PgRerun(db)),

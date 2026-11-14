@@ -21,7 +21,7 @@ from uuid import UUID
 from rada.core.db import Db
 from rada.core.errors import RadaError, error_code
 from rada.core.records import from_row
-from rada.trips.engines import V1, OneEngine, TripEngine, one
+from rada.trips.engines import V1, EngineChoice, TripEngine, fixed
 from rada.trips.history import HistoryPlan, replay
 from rada.trips.positions import Position
 from rada.trips.runner import outage
@@ -172,10 +172,11 @@ class PgRerun:
     def __init__(self, db: Db):
         self.db = db
 
-    async def work(self, limit: int = 100, settle: timedelta = timedelta(minutes=2)) -> list[tuple[UUID, date]]:
-        """`settle`: how long a day rests after its last late batch, so a tracker flushing its buffer finishes first."""
+    async def work(self, limit: int = 100, settle: timedelta = timedelta(minutes=2)) -> list[tuple[UUID, date, UUID]]:
+        """The queued days as (vehicle, day, the vehicle's tenant). `settle`: how long a day rests after its last late
+        batch, so a tracker flushing its buffer finishes first."""
         rows = await self.db.call("trips.rerun_work_list", limit, settle)
-        return [(r["vehicle_id"], r["day"]) for r in rows]
+        return [(r["vehicle_id"], r["day"], r["tenant_id"]) for r in rows]
 
     async def window(self, vehicle: UUID, day: date) -> Window:
         r = await self.db.call_one("trips.rerun_window", vehicle, day)
@@ -250,8 +251,9 @@ class RerunJob:
     timed out, not failed, so ops can alert on it: were it left to the caller's timeout, the cancel would skip the
     set-aside and the day would head the list on every call. An outage raises, as the trip runner's does, so the loop
     backs off. A page in which no day was rebuilt is not `more`, so days that cannot be rebuilt cannot keep the loop
-    hot. The engine is chosen once per page with work. The work list names no tenant, so a re-run is version 2
-    for everyone: it must learn the tenant before the first tenant moves to version 3."""
+    hot. A day is re-run under its tenant's engine (`engines.per_tenant` in the worker), asked once per tenant per
+    page, so every day of one tenant in a page runs under the same engine and settings, a switch applies from the next
+    page, and the re-run never rewrites a tenant's trips under another version than the live engine's."""
 
     def __init__(
         self,
@@ -260,10 +262,10 @@ class RerunJob:
         limit: int,
         settle: timedelta,
         budget: timedelta,
-        engines: OneEngine | None = None,
+        engines: EngineChoice | None = None,
     ):
         self.store, self.limit, self.settle, self.budget = store, limit, settle, budget
-        self.engines = engines or one(V1())
+        self.engines = engines or fixed(V1())
 
     @property
     def longest(self) -> float:
@@ -274,16 +276,18 @@ class RerunJob:
         work = await self.store.work(self.limit, self.settle)
         if not work:
             return RerunRun(0)
-        engine = await self.engines()
+        chosen: dict[UUID, TripEngine] = {}
         outcomes: Counter[str] = Counter()
         applied = Applied()
-        for vehicle, day in work:
+        for vehicle, day, tenant in work:
             if stop.is_set():
                 break
             fields = {"vehicle_id": str(vehicle), "day": day.isoformat()}
             try:
                 async with asyncio.timeout(self.budget.total_seconds()) as within:
-                    done = await rerun(self.store, vehicle, day, engine)
+                    if tenant not in chosen:
+                        chosen[tenant] = await self.engines(tenant)
+                    done = await rerun(self.store, vehicle, day, chosen[tenant])
             except Exception as e:
                 if within.expired():
                     outcome = _over_budget(self.budget, fields)

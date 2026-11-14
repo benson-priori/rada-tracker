@@ -155,7 +155,7 @@ class Hangs(RecordingDb):
 
 async def test_a_rerun_day_and_a_tenant_over_their_budgets_count_as_timeouts_on_series_created_at_zero():
     script = {
-        "trips.rerun_work_list": [{"vehicle_id": uuid4(), "day": AT.date()}],
+        "trips.rerun_work_list": [{"vehicle_id": uuid4(), "day": AT.date(), "tenant_id": uuid4()}],
         "fleet.route_learning_tenants": [{"tenant_id": uuid4(), "zone_set_version": 3}],
     }
     db = Hangs({"trips.rerun_window", "fleet.zone_set_for_engine"}, script)

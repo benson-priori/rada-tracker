@@ -118,7 +118,7 @@ async def test_a_buffered_chunk_stored_late_is_rebuilt_into_its_trip_under_the_s
 
     await ingest(listener_db, fleet.imei, late)
     reruns = PgRerun(worker_db)
-    assert (fleet.vehicle, AT.date()) in await reruns.work(1000, NOW)
+    assert (fleet.vehicle, AT.date(), fleet.tenant) in await reruns.work(1000, NOW)
     done = await rerun(reruns, fleet.vehicle, AT.date())
 
     [trip] = await trips_of(admin, fleet)
@@ -131,7 +131,7 @@ async def test_a_buffered_chunk_stored_late_is_rebuilt_into_its_trip_under_the_s
     assert (done.trips, done.kept, done.gone, done.applied.written, done.applied.deleted) == (1, 1, 0, 1, 0)
     payment = await admin.fetchrow("select state, trip_id from payments.payments where trans_id = $1", trans)
     assert (payment["state"], payment["trip_id"], trip["taken_cents"]) == ("matched", cut["id"], 5000)
-    assert (fleet.vehicle, AT.date()) not in await reruns.work(1000, NOW)
+    assert (fleet.vehicle, AT.date(), fleet.tenant) not in await reruns.work(1000, NOW)
 
     straggler = replace(late[10], time=late[10].time + timedelta(seconds=2))
     await ingest(listener_db, fleet.imei, [straggler])
@@ -144,4 +144,4 @@ async def test_a_buffered_chunk_stored_late_is_rebuilt_into_its_trip_under_the_s
     ran = await RerunJob(reruns, limit=1000, settle=NOW, budget=timedelta(minutes=1)).run_once(asyncio.Event())
     assert ran.rebuilt >= 1
     assert [r["id"] for r in await trips_of(admin, fleet)] == [cut["id"]]
-    assert (fleet.vehicle, AT.date()) not in await reruns.work(1000, NOW)
+    assert (fleet.vehicle, AT.date(), fleet.tenant) not in await reruns.work(1000, NOW)

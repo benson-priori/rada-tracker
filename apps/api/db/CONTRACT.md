@@ -1508,13 +1508,14 @@ has passed, so the replay never touches the live engine's trip, state, cursor, e
 the queue row is still there unless another apply took it. On any other failure of the row's own (never an outage),
 call `rerun_attempt_failed`, so it goes to the back of the list.
 
-#### `trips.rerun_work_list(p_limit integer default 100, p_settle interval default '2 minutes') returns table(vehicle_id uuid, day date, late_from timestamptz)`
+#### `trips.rerun_work_list(p_limit integer default 100, p_settle interval default '2 minutes') returns table(vehicle_id uuid, day date, late_from timestamptz, tenant_id uuid)`
 Queued vehicle-days whose last late batch is at least `p_settle` old (a flush finishes before the rebuild) and
 whose late record the live engine has passed at a quiet point: its open trip started after `late_from`, or it has
 no open trip and its cursor is at or past `late_from`. A late record inside the open trip waits for that trip to
 close. Active vehicles of active tenants, oldest queued first. Read only, no lock; `rerun_apply`'s revision check
 keeps two workers on one row correct. `p_limit` 1..1000 (`RD400 limit_invalid`), `p_settle` 0 to 1 hour
-(`RD400 settle_invalid`).
+(`RD400 settle_invalid`). `tenant_id` is the vehicle's tenant, so the worker re-runs each day under that tenant's
+engine (`engine_version_for`).
 
 #### `trips.rerun_attempt_failed(p_vehicle uuid, p_day date) returns void`
 Sends a queued vehicle-day whose re-run failed for a reason of its own to the back of `rerun_work_list`: only the
@@ -3495,3 +3496,6 @@ transaction left behind (`db/REVIEW.md`, enforced by `db/tests/core/conventions.
   `behind_alerted_at timestamptz`, written only by the new `trips.job_engine_behind(interval, integer)` for
   rada_worker (`procs/trips/097_job_engine_behind.sql`), which raises the `trip_engine_behind` high security alert
   once per stall when a vehicle's first unconsumed position was received more than 30 minutes ago.
+- 2026-11-14 (late records re-run under engine 2 for every tenant): `trips.rerun_work_list` also returns
+  `tenant_id`, the vehicle's tenant, so the worker re-runs a day under that tenant's engine. Its arguments and grant
+  are unchanged; `procs/trips/070_rerun.sql` drops the old function first when its result lacks `tenant_id`.

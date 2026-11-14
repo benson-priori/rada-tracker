@@ -108,9 +108,6 @@ EngineChoice = Callable[[UUID], Awaitable[TripEngine]]
 """The engine for one tenant. A caller asks once per tenant per pass, so every batch of that tenant in the pass runs
 under the same engine and settings, and two tenants of one pass can be on different engines."""
 
-OneEngine = Callable[[], Awaitable[TripEngine]]
-"""One engine for a whole pass, for a caller whose work list does not say whose vehicle it is."""
-
 Thresholds = Callable[[], Awaitable[MachineConfig]]
 EngineVersion = Callable[[UUID], Awaitable[int]]
 
@@ -120,22 +117,6 @@ def fixed(engine: TripEngine) -> EngineChoice:
 
     async def choose(tenant: UUID) -> TripEngine:
         return engine
-
-    return choose
-
-
-def one(engine: TripEngine) -> OneEngine:
-    async def choose() -> TripEngine:
-        return engine
-
-    return choose
-
-
-def tuned(thresholds: Thresholds) -> OneEngine:
-    """Version 2 on the thresholds in force when the pass starts, so a staff change applies from the next pass."""
-
-    async def choose() -> TripEngine:
-        return V2(await thresholds())
 
     return choose
 

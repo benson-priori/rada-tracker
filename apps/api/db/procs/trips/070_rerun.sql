@@ -12,10 +12,16 @@
 -- Invariants: a row is listed when the vehicle's open trip started after late_from, or it has no open trip and its
 -- cursor is at or past late_from; a late record inside the open trip waits for that trip to close. Active vehicles of
 -- active tenants only, as trips.engine_work_list, and the oldest queued first. Read only and unlocked: two workers
--- may list the same row, and rerun_apply's locks and revision check keep that correct.
+-- may list the same row, and rerun_apply's locks and revision check keep that correct. tenant_id is the vehicle's
+-- tenant, so the worker re-runs each day under that tenant's engine (trips.engine_version_for).
+do $$ begin
+    if pg_get_function_result(to_regprocedure('trips.rerun_work_list(integer, interval)')) not like '%tenant_id%' then
+        drop function trips.rerun_work_list(integer, interval);
+    end if;
+end $$;
 create or replace function trips.rerun_work_list(p_limit integer default 100,
                                                  p_settle interval default interval '2 minutes')
-returns table(vehicle_id uuid, day date, late_from timestamptz)
+returns table(vehicle_id uuid, day date, late_from timestamptz, tenant_id uuid)
 language plpgsql stable
 security definer set search_path = pg_catalog, trips
 as $$
@@ -28,7 +34,7 @@ begin
     end if;
     perform set_config('app.bypass_rls', 'on', true);
     return query
-        select q.vehicle_id, q.day, q.late_from
+        select q.vehicle_id, q.day, q.late_from, v.tenant_id
         from trips.rerun_queue q
         join fleet.vehicles v on v.id = q.vehicle_id and v.status = 'active'
         join tenancy.tenants t on t.id = v.tenant_id and t.status = 'active'
