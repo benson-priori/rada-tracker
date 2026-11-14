@@ -11,6 +11,7 @@ published keeps its checkpoints while the new path still passes them all in orde
 is within a step of it: a week that drove the same roads sends the routes the database has, and nothing is published."""
 
 import math
+from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -38,6 +39,9 @@ SPACING_M = 1500
 MIDDLE = (3, 6)
 MIN_GAP_M = 200
 KEEP_M = 50
+SHARED = 0.8
+SHARED_M = 100
+SHARED_STEP_M = 25
 CONFIDENCE_STEP = 0.05
 MAX_ROUTES = 100
 TRIPS_PAGE = 500
@@ -192,12 +196,12 @@ class _Path:
         self._ref = ref
         self._across = METRES_PER_DEGREE * math.cos(math.radians(ref[0]))
         self.fixes = fixes
-        self.xy = [self._xy(f) for f in fixes]
+        self.xy = [self.point(f) for f in fixes]
         self.s = [0.0]
         for (x0, y0), (x1, y1) in pairwise(self.xy):
             self.s.append(self.s[-1] + math.hypot(x1 - x0, y1 - y0))
 
-    def _xy(self, at: Fix) -> tuple[float, float]:
+    def point(self, at: Fix) -> tuple[float, float]:
         return (at[1] - self._ref[1]) * self._across, (at[0] - self._ref[0]) * METRES_PER_DEGREE
 
     @property
@@ -207,7 +211,7 @@ class _Path:
     def first_within(self, at: Fix, radius_m: float) -> float | None:
         """The distance driven to the point nearest `at` on the first stretch of the path within `radius_m` of it;
         None when the path never comes that close."""
-        x, y = self._xy(at)
+        x, y = self.point(at)
         for j, ((x0, y0), (x1, y1)) in enumerate(pairwise(self.xy)):
             dx, dy = x1 - x0, y1 - y0
             seg = math.hypot(dx, dy)
@@ -248,18 +252,59 @@ def _most_common(paths: Sequence[tuple[str, _Path]]) -> tuple[int, int]:
     return best, support[best]
 
 
+class _Shared:
+    """Where nearly all of a run's sampled paths run together: a point is shared when at least `SHARED` of them pass
+    within `SHARED_M` of it. Each path is walked every `SHARED_STEP_M` into a grid of `SHARED_M` cells, so a check
+    reads nine cells per path instead of every segment. All paths share the origin's plane."""
+
+    __slots__ = ("_grids", "_need")
+
+    def __init__(self, paths: Sequence[_Path]):
+        self._need = math.ceil(SHARED * len(paths))
+        self._grids = [self._grid(p) for p in paths]
+
+    @staticmethod
+    def _grid(path: _Path) -> dict[tuple[int, int], list[tuple[float, float]]]:
+        grid: dict[tuple[int, int], list[tuple[float, float]]] = defaultdict(list)
+        for x, y in path.resampled(max(2, math.ceil(path.length / SHARED_STEP_M) + 1)):
+            grid[math.floor(x / SHARED_M), math.floor(y / SHARED_M)].append((x, y))
+        return grid
+
+    def holds(self, path: _Path, at: Fix) -> bool:
+        x, y = path.point(at)
+        cx, cy = math.floor(x / SHARED_M), math.floor(y / SHARED_M)
+        near = sum(
+            1
+            for grid in self._grids
+            if any(
+                math.hypot(px - x, py - y) <= SHARED_M
+                for dx in (-1, 0, 1)
+                for dy in (-1, 0, 1)
+                for px, py in grid.get((cx + dx, cy + dy), ())
+            )
+        )
+        return near >= self._need
+
+
 class _Mark(NamedTuple):
     s: float
     at: Fix
 
 
-def _checkpoints(layout: Layout, path: _Path, origin: Area, loop_max_m: float) -> tuple[Fix, ...] | None:
+def _checkpoints(
+    layout: Layout, path: _Path, origin: Area, loop_max_m: float, shared: _Shared
+) -> tuple[Fix, ...] | None:
     """Two to eight points of `path` in driving order, at least `MIN_GAP_M` apart along it where it is long enough, so
     one fix never passes two. Every one is clear of the termini and beyond the origin's loops; the terminus margin
     relaxes where the path keeps too few fixes, the loop clearance never does, since a checkpoint inside it would let a
-    holding loop confirm a run. A path that leaves fewer than `CHECKPOINTS[0]` such points has none, and its run is
-    left unlearned rather than published with a checkpoint a loop could pass."""
-    beyond = [i for i, (lat, lon) in enumerate(path.fixes) if _beyond_loops(origin, lat, lon, loop_max_m)]
+    holding loop confirm a run. Every one is also where nearly all the run's sampled paths pass, so a road only some
+    runs take (an evening way into town) never carries one. A path that leaves fewer than `CHECKPOINTS[0]` such points
+    has none, and its run is left unlearned rather than published with a checkpoint a loop could pass."""
+    beyond = [
+        i
+        for i, (lat, lon) in enumerate(path.fixes)
+        if _beyond_loops(origin, lat, lon, loop_max_m) and shared.holds(path, (lat, lon))
+    ]
     for margin in (CLEAR_M, 0):
         clear = [i for i in beyond if layout.clear(*path.fixes[i], margin)]
         if len(clear) >= CHECKPOINTS[0]:
@@ -299,13 +344,16 @@ def _checkpoints(layout: Layout, path: _Path, origin: Area, loop_max_m: float) -
     return tuple((round(m.at[0], 6), round(m.at[1], 6)) for m in marks)
 
 
-def _passes(layout: Layout, path: _Path, checkpoints: Sequence[Fix], origin: Area, loop_max_m: float) -> bool:
-    """Whether a vehicle on `path` passes each of `checkpoints` within `KEEP_M`, in order, and none lies on a terminus
-    or inside the origin's loops, so a route published before still fits the runs as driven now. A route learned under
-    an older rule, with a checkpoint a loop could pass, fails here and is relearned rather than kept."""
+def _passes(
+    layout: Layout, path: _Path, checkpoints: Sequence[Fix], origin: Area, loop_max_m: float, shared: _Shared
+) -> bool:
+    """Whether a vehicle on `path` passes each of `checkpoints` within `KEEP_M`, in order, and none lies on a
+    terminus or inside the origin's loops or off the roads nearly all runs share, so a route published before still
+    fits the runs as driven now. A route learned under an older rule, with a checkpoint a loop could pass, fails here
+    and is relearned rather than kept."""
     prev = -1.0
     for c in checkpoints:
-        keep = layout.clear(*c, 0) and _beyond_loops(origin, *c, loop_max_m)
+        keep = layout.clear(*c, 0) and _beyond_loops(origin, *c, loop_max_m) and shared.holds(path, c)
         s = path.first_within(c, KEEP_M) if keep else None
         if s is None or s <= prev:
             return False
@@ -359,13 +407,14 @@ def learn(layout: Layout, run: Run, tracks: Mapping[UUID, Sequence[Fix]], loop_m
         return None
     best, support = _most_common(paths)
     path = paths[best][1]
+    shared = _Shared([p for _, p in paths])
     confidence = round(support / len(paths) * min(1.0, run.days / FULL_DAYS), 3)
     before = layout.published(run.origin, run.destination)
-    if kept := next((r for r in before if _passes(layout, path, r.checkpoints, origin, loop_max_m)), None):
+    if kept := next((r for r in before if _passes(layout, path, r.checkpoints, origin, loop_max_m, shared)), None):
         checkpoints = kept.checkpoints
         if abs(round(confidence - kept.confidence, 3)) <= CONFIDENCE_STEP:
             confidence = kept.confidence
-    elif (fresh := _checkpoints(layout, path, origin, loop_max_m)) is not None:
+    elif (fresh := _checkpoints(layout, path, origin, loop_max_m, shared)) is not None:
         checkpoints = fresh
     else:
         return None

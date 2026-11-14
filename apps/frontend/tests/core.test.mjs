@@ -18,8 +18,8 @@ const {
 } = await load("guards");
 const { tripCovering } = await load("tripCover");
 const { noiseChoice, noiseKindLabel, noiseRunLine, noiseShown, shownWord } = await load("noise");
-const { tripEnd } = await load("tripJourney");
-const { usualTripLines } = await load("norms");
+const { journeyLine, partialReasons, tripEnd } = await load("tripJourney");
+const { usualTripAt } = await load("norms");
 const { auditActionFilter, auditDetails } = await load("audit");
 const { reportEndDate } = await load("reports");
 const { contentSecurityPolicy, mapStyleOrigin, DEFAULT_MAP_STYLE_URL } = await load("csp");
@@ -214,6 +214,63 @@ test("a closed trip without an end zone reads as outside the zones, never in pro
   assert.equal(tripEnd({ end_zone: "Kencom", ended_at: ended }), "Kencom");
   assert.equal(tripEnd({ end_zone: null, ended_at: ended }), "Outside named zones");
   assert.equal(tripEnd({ end_zone: null, ended_at: null }), "In progress");
+});
+test("a journey shows each place once, even when via already holds the start and the end", () => {
+  const via = ["Ngong Bus Terminus", "Naivas/Vet", "Kencom"];
+  assert.equal(
+    journeyLine("Ngong Bus Terminus", via, "Kencom"),
+    "Ngong Bus Terminus → Naivas/Vet → Kencom",
+  );
+  assert.equal(
+    journeyLine("Ngong Bus Terminus", ["Naivas/Vet"], "Kencom"),
+    "Ngong Bus Terminus → Naivas/Vet → Kencom",
+  );
+  assert.equal(
+    journeyLine("Ngong Bus Terminus", via.slice(0, 2)),
+    "Ngong Bus Terminus → Naivas/Vet",
+  );
+  assert.equal(
+    journeyLine("Kencom", ["Kencom", "Odeon", "Kencom"], "Kencom"),
+    "Kencom → Odeon → Kencom",
+  );
+  assert.equal(journeyLine(null, [], "In progress"), "Unknown start → In progress");
+});
+test("a partial trip says why in plain words, one line per recorded reason", () => {
+  const judged = (reasons, more = {}) => ({
+    reasons,
+    start_zone: "Ngong Bus Terminus",
+    end_zone: "Kencom",
+    checkpoints_passed: 5,
+    checkpoints_total: 8,
+    ...more,
+  });
+  assert.deepEqual(partialReasons(judged([])), []);
+  assert.deepEqual(partialReasons(judged(["low_checkpoints", "missing_last_checkpoint"])), [
+    "Passed 5 of 8 checkpoints in order",
+    "Reached Kencom but not by the route's last checkpoint",
+  ]);
+  assert.deepEqual(partialReasons(judged(["returned_to_origin"])), [
+    "Came back to Ngong Bus Terminus",
+  ]);
+  assert.deepEqual(partialReasons(judged(["off_route_end"], { end_zone: "Odeon" })), [
+    "Ended at Odeon, which none of the routes from Ngong Bus Terminus ends at",
+  ]);
+  assert.deepEqual(
+    partialReasons(
+      judged(["missing_last_checkpoint", "low_checkpoints"], {
+        end_zone: null,
+        checkpoints_passed: null,
+      }),
+    ),
+    [
+      "Did not pass the route's last checkpoint",
+      "Passed too few of the route's checkpoints in order",
+    ],
+  );
+  assert.deepEqual(
+    partialReasons(judged(["timeout", "gap", "too_short", "too_long", "km_out_of_range"])).length,
+    5,
+  );
 });
 test("a malformed successful response fails closed at the decoder", async () => {
   const http = new ApiClient({
@@ -1170,7 +1227,7 @@ test("a noise run reads in plain words, and one still out has no length yet", ()
   assert.equal(noiseKindLabel("garage"), "Garage");
 });
 
-test("a route's usual trip reads per band, and a route with no band shows nothing", () => {
+test("the usual trip is the band of the trip's own departure hour in Nairobi, apart from the other bands", () => {
   const band = (start, end, trips, seconds, metres) => ({
     band_start_hour: start,
     band_end_hour: end,
@@ -1178,12 +1235,30 @@ test("a route's usual trip reads per band, and a route with no band shows nothin
     duration_p50_s: seconds,
     distance_p50_m: metres,
   });
-  assert.deepEqual(usualTripLines([]), []);
-  assert.deepEqual(usualTripLines([band(5, 10, 14, 2520, 18500), band(20, 5, 1, 5400, 61049)]), [
-    { band: "05:00–10:00", usual: "42 min, 18.5 km", basis: "from 14 trips" },
-    { band: "20:00–05:00", usual: "1 h 30 min, 61.0 km", basis: "from 1 trip" },
-  ]);
-  assert.deepEqual(usualTripLines([band(0, 0, 6, 7200, 900)]), [
-    { band: "All day", usual: "2 h, 0.9 km", basis: "from 6 trips" },
-  ]);
+  const morning = { band: "05:00–10:00", usual: "42 min, 18.5 km", basis: "from 14 trips" };
+  const night = { band: "20:00–05:00", usual: "1 h 30 min, 61.0 km", basis: "from 1 trip" };
+  const norms = [band(5, 10, 14, 2520, 18500), band(20, 5, 1, 5400, 61049)];
+  assert.deepEqual(usualTripAt([], "2026-11-14T18:07:38+03:00"), { current: null, others: [] });
+  assert.deepEqual(usualTripAt(norms, "2026-11-14T06:30:00+03:00"), {
+    current: morning,
+    others: [night],
+  });
+  assert.deepEqual(usualTripAt(norms, "2026-11-14T15:07:38Z"), {
+    current: null,
+    others: [morning, night],
+  });
+  assert.deepEqual(usualTripAt(norms, "2026-11-14T09:59:59+03:00").current, morning);
+  assert.deepEqual(usualTripAt(norms, "2026-11-14T10:00:00+03:00").current, null);
+  assert.deepEqual(usualTripAt(norms, "2026-11-14T23:30:00+03:00"), {
+    current: night,
+    others: [morning],
+  });
+  assert.deepEqual(usualTripAt(norms, "2026-11-14T01:00:00Z"), {
+    current: night,
+    others: [morning],
+  });
+  assert.deepEqual(usualTripAt([band(0, 0, 6, 7200, 900)], "2026-11-14T13:00:00+03:00"), {
+    current: { band: "All day", usual: "2 h, 0.9 km", basis: "from 6 trips" },
+    others: [],
+  });
 });

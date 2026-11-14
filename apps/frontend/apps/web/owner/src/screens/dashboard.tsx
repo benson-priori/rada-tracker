@@ -2,6 +2,7 @@
 
 import { isOperationAvailable, type LiveTripOut, type Me, type PositionOut } from "@rada/contracts";
 import { formatDistance, formatMoney, formatTime } from "@rada/format";
+import { journeyLine } from "@rada/trips";
 import {
   Button,
   EmptyState,
@@ -19,8 +20,7 @@ import type { OwnerServices } from "../services";
 
 const LIVE_POLL_MS = 15_000;
 
-const tripRoute = (trip: LiveTripOut) =>
-  [trip.start_zone ?? "Unknown start", ...trip.via].join(" → ");
+const tripRoute = (trip: LiveTripOut) => journeyLine(trip.start_zone, trip.via);
 
 export default function Dashboard({
   services,

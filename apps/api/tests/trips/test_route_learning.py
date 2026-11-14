@@ -15,7 +15,7 @@ from rada.trips.outings import NoiseConfig
 from rada.trips.positions import Position
 from rada.trips.route_learning import Layout, LearnedRoute, fixes, gather, plan, runs
 from rada.trips.routes import Progress, Route
-from tests.trips.tracks import ALPHA, BRAVO, MID, T0, Track, offset, zones
+from tests.trips.tracks import ALPHA, BRAVO, METRES_PER_DEGREE, MID, T0, Track, offset, zones
 
 A, M, B = str(uuid4()), str(uuid4()), str(uuid4())
 V1, V2 = uuid4(), uuid4()
@@ -460,3 +460,47 @@ def test_a_version_2_tenants_published_routes_still_pass_so_nothing_is_republish
     again = learned(straight(7) + back(7), layout, loop_max_m=V2_LOOPS)
 
     assert [stored(r) for r in again.routes] == [stored(r) for r in before.routes]
+
+
+def split(one_way: int = 3, days: int = 5) -> list[tuple[LearningTrip, list[Position]]]:
+    """Runs on one road for 8 km that part 2 km short of the destination: `one_way` of them by the north, the rest by
+    the south, as an evening run turns off into town."""
+    return [
+        driven(d, [(8000, 0), (0, 600 if d < one_way else -600), (2000, 0), (0, -600 if d < one_way else 600)])
+        for d in range(days)
+    ]
+
+
+def on_the_shared_road(c: tuple[float, float]) -> bool:
+    return abs(c[0] - ALPHA[0]) * METRES_PER_DEGREE <= route_learning.SHARED_M and along(*c) <= 8000 + 100
+
+
+def test_runs_that_part_near_the_destination_get_checkpoints_only_where_nearly_all_of_them_pass(monkeypatch):
+    [route] = learned(split()).routes
+    assert len(route.checkpoints) >= 2
+    assert all(on_the_shared_road(c) for c in route.checkpoints)
+
+    monkeypatch.setattr(route_learning, "SHARED", 0)
+    [anyhow] = learned(split()).routes
+    assert not all(on_the_shared_road(c) for c in anyhow.checkpoints)
+
+
+def test_a_published_checkpoint_on_a_road_only_some_runs_take_is_learned_afresh(monkeypatch):
+    [fresh] = learned(split()).routes
+    with monkeypatch.context() as m:
+        m.setattr(route_learning, "SHARED", 0)
+        [before] = learned(split()).routes
+    assert before.checkpoints != fresh.checkpoints
+
+    [route] = learned(split(), Layout.from_engine(3, ZONES, published(before))).routes
+
+    assert route.checkpoints == fresh.checkpoints
+
+
+@pytest.mark.parametrize(("together", "routes"), [(4, 1), (3, 0)])
+def test_a_route_needs_a_road_four_in_five_runs_share_clear_of_the_termini(together, routes):
+    apart = [driven(d, [(10000, 0)] if d < together else [(0, 1500), (10000, 0), (0, -1500)]) for d in range(5)]
+
+    result = learned(apart)
+
+    assert (len(result.routes), result.skipped) == (routes, 1 - routes)

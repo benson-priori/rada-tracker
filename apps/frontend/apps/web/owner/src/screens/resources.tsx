@@ -17,7 +17,7 @@ import {
   paymentTargetLabel,
   tripStatus,
 } from "@rada/format";
-import { type TripDetailOut, tripEnd, usualTripLines } from "@rada/trips";
+import { journeyLine, partialReasons, type TripDetailOut, tripEnd, usualTripAt } from "@rada/trips";
 import {
   Button,
   type CheckpointState,
@@ -305,9 +305,18 @@ function TripDetails({
         <ErrorNotice error={latest.error} retry={gone ? undefined : latest.reload} />
       ) : null}
       {latest.loading ? <Spinner label="Fetching the latest trip details" /> : null}
-      {gone ? null : <TripFacts trip={shown} />}
+      {gone ? null : (
+        <TripFacts
+          trip={shown}
+          why={latest.data?.status === "short" ? partialReasons(latest.data) : []}
+        />
+      )}
       {latest.data?.route_key && (demo || isOperationAvailable("routeNorms")) ? (
-        <UsualTrip routeKey={latest.data.route_key} services={services} />
+        <UsualTrip
+          routeKey={latest.data.route_key}
+          departed={latest.data.started_at}
+          services={services}
+        />
       ) : null}
       {latest.data && latest.data.status !== "live" ? (
         <TripCheckpoints trip={latest.data} services={services} demo={demo} />
@@ -325,7 +334,7 @@ function TripStatus({ status }: { status: string }) {
   return <StatusPill status={label} tone={tone} />;
 }
 
-function TripFacts({ trip }: { trip: TripOut }) {
+function TripFacts({ trip, why }: { trip: TripOut; why: readonly string[] }) {
   return (
     <dl className="detail-list">
       <div>
@@ -334,9 +343,19 @@ function TripFacts({ trip }: { trip: TripOut }) {
           <TripStatus status={trip.status} />
         </dd>
       </div>
+      {why.length > 0 ? (
+        <div>
+          <dt>Why partial</dt>
+          <dd>
+            {why.map((reason) => (
+              <p key={reason}>{reason}</p>
+            ))}
+          </dd>
+        </div>
+      ) : null}
       <div>
         <dt>Journey</dt>
-        <dd>{[trip.start_zone ?? "Unknown start", ...trip.via, tripEnd(trip)].join(" → ")}</dd>
+        <dd>{journeyLine(trip.start_zone, trip.via, tripEnd(trip))}</dd>
       </div>
       <div>
         <dt>Departed</dt>
@@ -382,24 +401,44 @@ function TripFacts({ trip }: { trip: TripOut }) {
   );
 }
 
-/** The usual trip on this route by time of day, for comparison only. Shows nothing until a band has enough trips, or when the read fails. */
-function UsualTrip({ routeKey, services }: { routeKey: string; services: OwnerServices }) {
+/**
+ * The usual trip on this route at the time of day the trip departed, for comparison only, then the other times of day.
+ * Shows nothing until a band has enough trips, or when the read fails.
+ */
+function UsualTrip({
+  routeKey,
+  departed,
+  services,
+}: {
+  routeKey: string;
+  departed: string;
+  services: OwnerServices;
+}) {
   const norms = useResource(
     useCallback(
       (signal: AbortSignal) => services.trips.routeNorms(routeKey, signal),
       [services, routeKey],
     ),
   );
-  const lines = usualTripLines(norms.data?.items ?? []);
-  if (lines.length === 0) {
+  const items = norms.data?.items ?? [];
+  if (items.length === 0) {
     return null;
   }
+  const { current, others } = usualTripAt(items, departed);
 
   return (
     <dl className="detail-list" aria-label="Usual trip on this route">
-      {lines.map((line) => (
+      <div>
+        <dt>Usual trip{current ? `, ${current.band}` : ""}</dt>
+        <dd>
+          {current
+            ? `${current.usual} · ${current.basis}`
+            : "Not enough trips at this time of day yet"}
+        </dd>
+      </div>
+      {others.map((line) => (
         <div key={line.band}>
-          <dt>Usual trip, {line.band}</dt>
+          <dt>Other times of day, {line.band}</dt>
           <dd>
             {line.usual} · {line.basis}
           </dd>
