@@ -271,6 +271,7 @@ grant execute on function fleet.job_prune_learned_visits(interval, integer) to r
 grant execute on function trips.engine_state_get(uuid) to rada_worker;
 grant execute on function trips.engine_work_list(integer) to rada_worker;
 grant execute on function trips.engine_attempt_failed(uuid) to rada_worker;
+grant execute on function trips.job_engine_behind(interval, integer) to rada_worker;
 grant execute on function trips.engine_apply(uuid, jsonb, timestamptz, bigint, integer, jsonb, jsonb, jsonb) to rada_worker;
 grant execute on function trips.job_refresh_expected_takings(integer, integer, integer) to rada_worker;
 grant execute on function trips.job_close_stale_trips(interval) to rada_worker;

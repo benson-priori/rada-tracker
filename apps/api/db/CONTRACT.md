@@ -1411,14 +1411,15 @@ clears `stale_close`, because the records are measurements and the stale close w
 A closed trip (`done` or `short`) carries `reason`, stored as `close_reason`; a live trip carries none. The reasons
 depend on `p_engine_version`: version 1 (visit/confirm) closes with `arrived`, `short_turn`, `turned_back`,
 `long_stop` or `gap`; version 2 (the state machine) with `arrived`, `returned_to_origin`, `off_route_end`, `timeout`
-or `gap`. Any other version is refused. `stale` is reserved for `job_close_stale_trips`. A version 2 `short`
+or `gap`; version 3 (the state machine with noise runs) closes for version 2's reasons and takes every version 2
+rule below. Any other version is refused. `stale` is reserved for `job_close_stale_trips`. A version 2 `short`
 (Partial) trip also carries `reasons`, an array of distinct lowercase strings stored as `trips.reasons`: every check
 it failed, from `low_checkpoints`, `missing_last_checkpoint`, `too_short`, `too_long`, `km_out_of_range`,
 `returned_to_origin`, `off_route_end`, `timeout` and `gap`. A version 2 `done` (Completed) trip arrived and has no
 reasons; a `short` one that arrived names at least one failed check, and one that did not arrive names its close
 among its reasons. Version 1 trips, `done` trips and live trips have none (`reasons` absent or `[]`). Anything else
 is `RD400 trips_invalid`, raised by the internal `trips.trip_reasons`, which `history_apply` and `rerun_apply` call
-too, so the three writers accept the same closes; migration 0053 holds the same rules as table checks.
+too, so the three writers accept the same closes; migrations 0053 and 0064 hold the same rules as table checks.
 `route_key` is the worker's own name for the pair of ends, up to 60 characters of `[a-z0-9-]` with `--` between
 the ends (`githurai--kencom`, `githurai--live`), and is what expected takings are keyed by. `zone_set_version` is the published geometry the trip was computed under
 (`fleet.zone_set_for_engine`), so a trip stays explainable after the stage moves.
@@ -1474,6 +1475,27 @@ times in the engine's fixed-width UTC form (`2026-10-17T06:12:03.000000+00:00`).
 writing at that moment is skipped, not waited for. The engine may later resume and close a stale-closed trip
 (see `engine_apply`); consumers key on `trip_id`. It waits for the placing lock and holds it to commit, as the
 stamp does.
+
+### `trips.job_engine_behind(p_behind_for interval default '30 minutes', p_limit integer default 100) returns table(raised integer, behind integer, cleared integer)`
+Tells staff when a vehicle's trip engine has fallen behind its positions, so a stall (a batch the database keeps
+refusing, a worker loop that skips a vehicle) is seen within the hour instead of days later. `rada_worker`, every
+few minutes; lifts RLS like the other jobs. A vehicle is behind when it is `active`, its tenant is `active`, it has
+a `trips.engine_states` row, and the first unquarantined position the engine has still to consume was **received**
+(`received_at`) more than `p_behind_for` ago. Those are the positions `engine_work_list` hands the engine: on the
+earliest device link holding one after the cursor (or the link's start), never on the current link of a device whose
+latest report is quarantined, which the engine waits on by design. Received time, not fix time, so a tracker's old
+buffer uploaded now is fresh work, not an alarm. A vehicle the engine has never served has no row and is left out.
+
+One alert per stall: `behind_alerted_at` is set only where it was null, in the statement that decides to raise, so
+two runs cannot both raise for one stall; a vehicle no longer behind has it cleared, so its next stall raises again.
+`updated_at` is never touched, so the work list's order stays the engine's. Each alert is
+`core.security_alert('trip_engine_behind', 'high', 'Trip engine behind on <plate>', payload)`, so the worker texts
+the active supers and the audit holds `security.alert`; the payload is `{vehicle_id, tenant_id, plate, cursor_at,
+waiting_since, engine_version}` and never a position. Oldest wait first, at most `p_limit` alerts per call, so repeat
+while `raised` equals the limit. Returns `raised` (new alerts), `behind` (vehicles behind now, alerted before or
+not) and `cleared` (vehicles whose engine caught up since their alert). `p_behind_for` 10 minutes..24 hours, else
+`RD400 window_invalid`; `p_limit` 1..1000, else `RD400 limit_invalid`. One probe per link on the `(imei, time)`
+prefix of `positions_dedupe`, so the cost follows the fleet.
 
 ### Late records: the re-run (0051)
 The live engine reads only after its cursor, so a position stored at or before it (a tracker flushing its buffer
@@ -3466,3 +3488,10 @@ transaction left behind (`db/REVIEW.md`, enforced by `db/tests/core/conventions.
   route key and band start hour, under RLS like every tenant table). New procs in `procs/trips/095_route_norms.sql`:
   for rada_worker `trips.route_norm_trips` and `trips.route_norms_apply`; for rada_api `trips.route_norms_for`. New
   hints `norms_invalid` and `route_key_invalid`.
+- 2026-11-14 (engine 3 trips were refused, migration 0064): `trips.trip_reasons`, and so `engine_apply`,
+  `history_apply` and `rerun_apply`, accept `p_engine_version` 3 under version 2's rules; any version other than 1, 2
+  or 3 is refused as before. The trips table's checks take version 3 the same way, and `trips_v2_status_says_why` is
+  renamed `trips_status_says_why`. Their signatures and grants are unchanged. `trips.engine_states` gains
+  `behind_alerted_at timestamptz`, written only by the new `trips.job_engine_behind(interval, integer)` for
+  rada_worker (`procs/trips/097_job_engine_behind.sql`), which raises the `trip_engine_behind` high security alert
+  once per stall when a vehicle's first unconsumed position was received more than 30 minutes ago.

@@ -15,6 +15,7 @@ from rada.core.settings import Settings
 from rada.worker.jobs import (
     BILLING_CHECKS,
     BILLING_PAGE,
+    ENGINE_BEHIND_PAGE,
     LEARNING_LOOP,
     LEARNING_OUTCOMES,
     PRUNE_PAGE,
@@ -61,6 +62,7 @@ async def test_every_job_calls_its_procedure_as_the_worker_with_the_configured_w
             (timedelta(minutes=15),),
         ),
         "trips.job_close_stale_trips": ("trips.job_close_stale_trips", (timedelta(hours=6),)),
+        "trips.job_engine_behind": ("trips.job_engine_behind", (timedelta(minutes=30), 100)),
         "trips.rerun_late_records": ("trips.rerun_work_list", (50, timedelta(minutes=2))),
         "core.outbox_backlog": ("core.events_backlog", ()),
         "billing.job_issue_invoices": ("billing.job_issue_invoices", (50,)),
@@ -104,6 +106,7 @@ async def test_the_windows_come_from_settings():
         worker_rerun_batch=20,
         worker_rerun_settle_seconds=600,
         worker_rerun_day_budget_seconds=30,
+        worker_engine_behind_minutes=45,
     )
     db = RecordingDb("rada_worker", {"trips.rerun_work_list": []})
     jobs, _ = table(db, s)
@@ -111,6 +114,7 @@ async def test_the_windows_come_from_settings():
         "payments.job_process_inbox",
         "alerts.job_trip_payment_alerts",
         "alerts.job_tracker_silent",
+        "trips.job_engine_behind",
         "alerts.job_prune",
         "core.job_prune_events",
         "telemetry.job_apply_retention",
@@ -124,6 +128,7 @@ async def test_the_windows_come_from_settings():
         (500,),
         (timedelta(minutes=10), timedelta(hours=2), 0.3),
         (timedelta(minutes=90), 500, timedelta(hours=4)),
+        (timedelta(minutes=45), 100),
         (timedelta(days=30), 10_000),
         (timedelta(days=3), 10_000),
         (24, 6),
@@ -407,6 +412,15 @@ async def test_the_silent_tracker_job_repeats_while_a_call_considered_a_full_pag
         {"raised": 7, "considered": 7},
     ]
     assert await repeats("alerts.job_tracker_silent", pages) == ["alerts.job_tracker_silent"] * 3
+
+
+async def test_the_engine_behind_job_repeats_while_a_call_raised_a_full_page_and_stops_on_a_short_one():
+    pages = [
+        {"raised": ENGINE_BEHIND_PAGE, "behind": 250, "cleared": 0},
+        {"raised": ENGINE_BEHIND_PAGE, "behind": 250, "cleared": 0},
+        {"raised": 50, "behind": 250, "cleared": 3},
+    ]
+    assert await repeats("trips.job_engine_behind", pages) == ["trips.job_engine_behind"] * 3
 
 
 async def test_the_rate_limit_prune_repeats_while_hits_or_budgets_filled_the_page_and_stops_when_neither_did():

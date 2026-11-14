@@ -136,6 +136,7 @@ def test_the_defaults_compose_a_sender_loop_an_engine_loop_the_three_consumers_a
         "alerts.job_notifications_sweep",
         "alerts.job_release_stale_sms_reservations",
         "trips.job_close_stale_trips",
+        "trips.job_engine_behind",
         "trips.rerun_late_records",
         "core.outbox_backlog",
         "billing.job_issue_invoices",

@@ -191,6 +191,7 @@ insert into expected(role, fn) values
     ('rada_worker', 'trips.engine_state_get(uuid)'),
     ('rada_worker', 'trips.engine_work_list(integer)'),
     ('rada_worker', 'trips.engine_attempt_failed(uuid)'),
+    ('rada_worker', 'trips.job_engine_behind(interval,integer)'),
     ('rada_worker', 'trips.engine_apply(uuid,jsonb,timestamp with time zone,bigint,integer,jsonb,jsonb,jsonb)'),
     ('rada_worker', 'trips.job_refresh_expected_takings(integer,integer,integer)'),
     ('rada_worker', 'trips.job_close_stale_trips(interval)'),

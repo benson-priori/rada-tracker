@@ -225,6 +225,9 @@ class Settings(BaseSettings):
     worker_sms_reservation_stale_seconds: int = Field(default=900, ge=60, le=86400)
     worker_stale_trips_interval_seconds: float = Field(default=3600.0, gt=0, le=86400, allow_inf_nan=False)
     worker_stale_trip_hours: int = Field(default=6, ge=1, le=720)
+    worker_engine_behind_interval_seconds: float = Field(default=300.0, gt=0, le=3600, allow_inf_nan=False)
+    worker_engine_behind_minutes: int = Field(default=30, ge=10, le=1440)
+    """How long a vehicle's first position the trip engine has still to consume may wait before staff are texted."""
     worker_backlog_interval_seconds: float = Field(default=30.0, gt=0, le=3600, allow_inf_nan=False)
     worker_alerts_keep_days: int = Field(default=90, ge=7, le=730)
     worker_events_keep_days: int = Field(default=7, ge=1, le=365)

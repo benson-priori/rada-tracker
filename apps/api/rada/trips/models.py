@@ -105,6 +105,15 @@ class Refreshed:
 
 
 @dataclass(frozen=True, slots=True)
+class EngineBehind:
+    """One engine-behind pass: new alerts, vehicles behind now, and vehicles caught up since their alert."""
+
+    raised: int
+    behind: int
+    cleared: int
+
+
+@dataclass(frozen=True, slots=True)
 class EngineWork:
     vehicle_id: UUID
     tenant_id: UUID

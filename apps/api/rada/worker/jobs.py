@@ -32,7 +32,7 @@ from rada.payments.jobs import PaymentsJobs
 from rada.trips.engine_store import EngineStore
 from rada.trips.engines import EngineChoice, OneEngine
 from rada.trips.learning_job import OUTCOMES as LEARNING_OUTCOMES, LearningRun, RouteLearningJob
-from rada.trips.models import Refreshed
+from rada.trips.models import EngineBehind, Refreshed
 from rada.trips.rerun import OUTCOMES as RERUN_OUTCOMES, PgRerun, RerunJob
 from rada.worker.learning import LearningSources
 from rada.worker.metrics import WorkerMetrics, replace
@@ -48,6 +48,9 @@ SWEEP_PAGE = 5000
 SILENT_PAGE = 500
 """The `tracker_silent` alerts `alerts.job_tracker_silent` raises at most per call. Each fans out to the tenant's alert
 managers in the same transaction, so the page stays under the database's cap of 1000."""
+ENGINE_BEHIND_PAGE = 100
+"""The `trip_engine_behind` alerts `trips.job_engine_behind` raises at most per call; a full page runs it again, and
+vehicles already alerted are skipped, so the repeats reach the whole fleet."""
 PRUNE_PAGE = 10_000
 """The rows a daily batch job writes at most per call: the deletes of `core.job_prune_events`,
 `alerts.job_prune` and `identity.job_prune_rate_limits` (of each kind), `telemetry.job_prune_device_events`,
@@ -193,6 +196,11 @@ def scheduled(s: Settings, svc: Services, db: Db, metrics: WorkerMetrics, clock:
     async def close_stale_trips(stop: asyncio.Event) -> object:
         return await svc.engine.close_stale_trips(older_than=timedelta(hours=s.worker_stale_trip_hours))
 
+    async def engine_behind(stop: asyncio.Event) -> object:
+        return await svc.engine.engine_behind(
+            behind_for=timedelta(minutes=s.worker_engine_behind_minutes), limit=ENGINE_BEHIND_PAGE
+        )
+
     async def outbox_backlog(stop: asyncio.Event) -> object:
         return await export_backlog(db, metrics, clock)
 
@@ -278,6 +286,12 @@ def scheduled(s: Settings, svc: Services, db: Db, metrics: WorkerMetrics, clock:
         ),
         Job("trips.job_close_stale_trips", close_stale_trips, **every(s.worker_stale_trips_interval_seconds)),
         Job(
+            "trips.job_engine_behind",
+            engine_behind,
+            repeat_while=behind_full,
+            **every(s.worker_engine_behind_interval_seconds),
+        ),
+        Job(
             "trips.rerun_late_records",
             counting(rerun.run_once, metrics, RERUN_LOOP, RERUN_OUTCOMES),
             repeat_while=lambda run: run.more,
@@ -362,6 +376,10 @@ def sweep_full(run: Sweep) -> bool:
 def silent_full(run: TrackerSilentRun) -> bool:
     """A full page means more silences may be waiting, even when an overlapping run raised some of them first."""
     return run.considered >= SILENT_PAGE
+
+
+def behind_full(run: EngineBehind) -> bool:
+    return run.raised >= ENGINE_BEHIND_PAGE
 
 
 def pruned_full(run: Pruned) -> bool:

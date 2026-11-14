@@ -66,7 +66,7 @@ def reasons_accepted(path: str) -> set[str]:
 
 
 @pytest.mark.parametrize(
-    "path", ["migrations/0053_trips_close_v2.sql", "procs/trips/009_trip_reasons.sql"], ids=["check", "apply"]
+    "path", ["migrations/0064_trips_engine_v3.sql", "procs/trips/009_trip_reasons.sql"], ids=["check", "apply"]
 )
 def test_the_detail_names_exactly_the_partial_reasons_the_database_accepts(path):
     assert set(get_args(TripReason)) == reasons_accepted(path)
