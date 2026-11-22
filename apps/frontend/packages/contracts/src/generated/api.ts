@@ -807,6 +807,42 @@ export const TrackersOutSchema = z.object({
 });
 export type TrackersOut = z.infer<typeof TrackersOutSchema>;
 
+export const TransferOutSchema = z.object({
+  accepted_at: z.iso.datetime({ offset: true }).nullable(),
+  completed_at: z.iso.datetime({ offset: true }).nullable(),
+  confirmed_at: z.iso.datetime({ offset: true }).nullable(),
+  expired: z.boolean(),
+  expires_at: z.iso.datetime({ offset: true }),
+  fleet_name: z.string(),
+  from_name: z.string().nullable(),
+  from_phone: z.string().nullable(),
+  from_user: z.guid(),
+  id: z.guid(),
+  started_at: z.iso.datetime({ offset: true }),
+  status: z.enum(["started", "accepted", "confirmed", "completed", "cancelled"]),
+  tenant_id: z.guid(),
+  to_name: z.string().nullable(),
+  to_phone: z.string().nullable(),
+  to_user: z.guid(),
+});
+export type TransferOut = z.infer<typeof TransferOutSchema>;
+
+export const TransferStartInSchema = z.strictObject({
+  phone: z.string().min(9).max(20),
+});
+export type TransferStartIn = z.infer<typeof TransferStartInSchema>;
+
+export const TransferStartedOutSchema = z.object({
+  sms: z.union([z.enum(["sent", "budget_exhausted", "undeliverable", "provider_unavailable", "unknown", "failed"]), z.literal("pending")]),
+  transfer: TransferOutSchema,
+});
+export type TransferStartedOut = z.infer<typeof TransferStartedOutSchema>;
+
+export const TransfersOutSchema = z.object({
+  items: z.array(TransferOutSchema),
+});
+export type TransfersOut = z.infer<typeof TransfersOutSchema>;
+
 export const TripDetailOutSchema = z.object({
   checkpoints: z.array(CheckpointOutSchema),
   checkpoints_passed: z.int().nullable(),
@@ -1374,6 +1410,46 @@ export const apiRoutes = [
     }
   },
   {
+    "operationId": "transfers_list_fleet_ownership_transfers_get",
+    "method": "GET",
+    "path": "/fleet/ownership-transfers",
+    "pathParams": [],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": "TransfersOut",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "transfer_start_fleet_ownership_transfers_post",
+    "method": "POST",
+    "path": "/fleet/ownership-transfers",
+    "pathParams": [],
+    "query": [],
+    "body": "TransferStartIn",
+    "responses": {
+      "201": "TransferStartedOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "transfer_cancel_fleet_ownership_transfers__transfer_id__delete",
+    "method": "DELETE",
+    "path": "/fleet/ownership-transfers/{transfer_id}",
+    "pathParams": [
+      "transfer_id"
+    ],
+    "query": [],
+    "body": null,
+    "responses": {
+      "204": null,
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
     "operationId": "vehicles_list_fleet_vehicles_get",
     "method": "GET",
     "path": "/fleet/vehicles",
@@ -1788,6 +1864,48 @@ export const apiRoutes = [
     "body": null,
     "responses": {
       "200": "MeOut",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "my_transfers_me_ownership_transfers_get",
+    "method": "GET",
+    "path": "/me/ownership-transfers",
+    "pathParams": [],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": "TransfersOut",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "my_transfer_decline_me_ownership_transfers__transfer_id__delete",
+    "method": "DELETE",
+    "path": "/me/ownership-transfers/{transfer_id}",
+    "pathParams": [
+      "transfer_id"
+    ],
+    "query": [],
+    "body": null,
+    "responses": {
+      "204": null,
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "my_transfer_accept_me_ownership_transfers__transfer_id__accept_post",
+    "method": "POST",
+    "path": "/me/ownership-transfers/{transfer_id}/accept",
+    "pathParams": [
+      "transfer_id"
+    ],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": "TransferOut",
+      "400": "ErrorEnvelope",
       "default": "ErrorEnvelope"
     }
   },
@@ -2254,6 +2372,21 @@ export const apiRoutes = [
     }
   },
   {
+    "operationId": "fleet_transfers_list_staff_fleets__tenant_id__ownership_transfers_get",
+    "method": "GET",
+    "path": "/staff/fleets/{tenant_id}/ownership-transfers",
+    "pathParams": [
+      "tenant_id"
+    ],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": "TransfersOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
     "operationId": "fleet_set_status_staff_fleets__tenant_id__status_post",
     "method": "POST",
     "path": "/staff/fleets/{tenant_id}/status",
@@ -2340,6 +2473,36 @@ export const apiRoutes = [
     "body": "VisibilityIn",
     "responses": {
       "200": "LayersOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "transfer_cancel_staff_ownership_transfers__transfer_id__delete",
+    "method": "DELETE",
+    "path": "/staff/ownership-transfers/{transfer_id}",
+    "pathParams": [
+      "transfer_id"
+    ],
+    "query": [],
+    "body": null,
+    "responses": {
+      "204": null,
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "transfer_confirm_staff_ownership_transfers__transfer_id__confirm_post",
+    "method": "POST",
+    "path": "/staff/ownership-transfers/{transfer_id}/confirm",
+    "pathParams": [
+      "transfer_id"
+    ],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": "TransferOut",
       "400": "ErrorEnvelope",
       "default": "ErrorEnvelope"
     }
