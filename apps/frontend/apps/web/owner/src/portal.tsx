@@ -73,6 +73,10 @@ const screens: Record<
     permission: null,
     view: lazy(() => import("./screens/invite")),
   },
+  "ownership-transfers": {
+    permission: null,
+    view: lazy(() => import("./screens/ownership-transfer")),
+  },
 };
 
 export default function Portal({ section }: { section: string }) {
@@ -120,6 +124,7 @@ export default function Portal({ section }: { section: string }) {
     team: "members",
     account: "profile",
     invite: "inviteAccept",
+    "ownership-transfers": "myTransfers",
   };
   const available = (target: string) =>
     demo || isOperationAvailable(sectionOperations[target] ?? "");

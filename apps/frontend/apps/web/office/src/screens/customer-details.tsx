@@ -10,6 +10,7 @@ import { type FormEvent, useCallback, useState } from "react";
 import type { OfficeServices } from "../services";
 import { FleetNoise } from "./noise-visibility";
 import { fleetKindLabel } from "./onboarding";
+import { OwnershipTransferPanel } from "./ownership-transfer";
 
 const uncertain = (error: unknown) => error instanceof ApiError && error.outcome === "unknown";
 
@@ -98,6 +99,7 @@ export function CustomerDetails({
           }}
         />
       ) : null}
+      <OwnershipTransferPanel tenantId={customer.id} services={services} canEdit={canEdit} />
       {canSetNoise ? <FleetNoise tenantId={customer.id} services={services} /> : null}
     </Modal>
   );
