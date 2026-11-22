@@ -14,11 +14,12 @@ import {
   StatusPill,
 } from "@rada/ui-web";
 import { DataTable, ErrorNotice, Modal, Records, useResource } from "@rada/ui-web/client";
-import { useCallback, useState } from "react";
+import { type ReactNode, useCallback, useState } from "react";
 
 import type { OfficeServices } from "../services";
 import { CustomerDetails } from "./customer-details";
 import { fleetKindLabel, OnboardCustomer } from "./onboarding";
+import { AddStaff, StaffActions } from "./staff-admin";
 import { StockAdd } from "./stock-add";
 import { TrackerDetails } from "./tracker-details";
 
@@ -459,10 +460,17 @@ export function Technicians({ services }: { services: OfficeServices }) {
   );
 }
 
-export function Staff({ services }: { services: OfficeServices }) {
+export function Staff({ services, actor }: { services: OfficeServices; actor: Me }) {
+  const [adding, setAdding] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const canManage = actor.permissions.includes("staff_manage");
   const load = useCallback(
-    (params: ListParams, signal: AbortSignal) => services.identity.staff(params, signal),
-    [services],
+    (params: ListParams, signal: AbortSignal) => {
+      void revision;
+
+      return services.identity.staff(params, signal);
+    },
+    [services, revision],
   );
 
   return (
@@ -472,7 +480,34 @@ export function Staff({ services }: { services: OfficeServices }) {
         title="Office access, clearly assigned."
         description="Review staff roles, account status and authentication setup."
       />
-      <UserDirectory title="Staff accounts" load={load} />
+      {canManage ? (
+        <div className="rada-page-actions">
+          <Button onClick={() => setAdding(true)}>Add staff</Button>
+        </div>
+      ) : null}
+      <UserDirectory
+        title="Staff accounts"
+        load={load}
+        actions={(row, close) => (
+          <StaffActions
+            staff={row}
+            services={services}
+            actor={actor}
+            onDone={() => {
+              close();
+              setRevision((value) => value + 1);
+            }}
+          />
+        )}
+      />
+      {adding ? (
+        <AddStaff
+          services={services}
+          actorId={actor.user_id}
+          onClose={() => setAdding(false)}
+          onAdded={() => setRevision((value) => value + 1)}
+        />
+      ) : null}
     </>
   );
 }
@@ -480,8 +515,10 @@ export function Staff({ services }: { services: OfficeServices }) {
 function UserDirectory({
   title,
   load,
+  actions,
 }: {
   title: string;
+  actions?: (row: UserOut, close: () => void) => ReactNode;
   load: (
     params: ListParams,
     signal: AbortSignal,
@@ -545,6 +582,7 @@ function UserDirectory({
               { label: "Created", value: formatDate(selected.created_at) },
             ]}
           />
+          {actions ? actions(selected, () => setSelected(null)) : null}
         </Modal>
       ) : null}
     </>

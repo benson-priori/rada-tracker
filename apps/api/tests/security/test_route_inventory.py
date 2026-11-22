@@ -60,6 +60,8 @@ STEP_UP = {
     ("DELETE", "/support-grants/current"): "never",
     ("POST", "/staff/users"): "by_kind",
     ("POST", "/staff/users/{user_id}/status"): "required",
+    ("PUT", "/staff/users/{user_id}/role"): "required",
+    ("PUT", "/staff/users/{user_id}/alert-phone"): "required",
     ("POST", "/staff/fleets"): "never",
     ("POST", "/staff/fleets/{tenant_id}/status"): "required",
     ("PATCH", "/staff/fleets/{tenant_id}"): "required",

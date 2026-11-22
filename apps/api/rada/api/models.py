@@ -30,6 +30,14 @@ class UserStatusIn(StrictModel):
     status: UserStatus
 
 
+class StaffRoleIn(StrictModel):
+    role: Literal["super", "ops", "finance", "support"]
+
+
+class StaffAlertPhoneIn(StrictModel):
+    phone: PhoneE164
+
+
 class UserOut(ResponseModel):
     id: UUID
     kind: UserKind

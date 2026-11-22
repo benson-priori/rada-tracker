@@ -352,6 +352,9 @@ function errorMessage(status: number, code: string, outcome: FailureOutcome): st
   if (code === "last_super") {
     return "This is the last active super admin, and without one nobody can manage staff. Make another staff member a super admin first.";
   }
+  if (code === "self_disable") {
+    return "You can't disable your own account. Ask another super admin to do it.";
+  }
   if (code === "super_admin_cap") {
     return "Rada already has two active super admins. Disable or demote one of them first.";
   }

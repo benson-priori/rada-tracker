@@ -3434,6 +3434,22 @@
         "title": "SessionsOut",
         "type": "object"
       },
+      "StaffAlertPhoneIn": {
+        "additionalProperties": false,
+        "properties": {
+          "phone": {
+            "maxLength": 20,
+            "minLength": 9,
+            "title": "Phone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "phone"
+        ],
+        "title": "StaffAlertPhoneIn",
+        "type": "object"
+      },
       "StaffJobsOut": {
         "additionalProperties": false,
         "description": "`total` counts every job the filter reaches, not just this page.",
@@ -3478,6 +3494,26 @@
           "password"
         ],
         "title": "StaffLoginIn",
+        "type": "object"
+      },
+      "StaffRoleIn": {
+        "additionalProperties": false,
+        "properties": {
+          "role": {
+            "enum": [
+              "super",
+              "ops",
+              "finance",
+              "support"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "title": "StaffRoleIn",
         "type": "object"
       },
       "StaffSignedInOut": {
@@ -11868,6 +11904,118 @@
           }
         },
         "summary": "User Get",
+        "tags": [
+          "staff"
+        ]
+      }
+    },
+    "/staff/users/{user_id}/alert-phone": {
+      "put": {
+        "operationId": "staff_alert_phone_set_staff_users__user_id__alert_phone_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StaffAlertPhoneIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Staff Alert Phone Set",
+        "tags": [
+          "staff"
+        ]
+      }
+    },
+    "/staff/users/{user_id}/role": {
+      "put": {
+        "operationId": "staff_role_set_staff_users__user_id__role_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StaffRoleIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Staff Role Set",
         "tags": [
           "staff"
         ]

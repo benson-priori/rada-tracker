@@ -13,6 +13,8 @@ from rada.api.models import (
     FleetsOut,
     FleetStatusIn,
     FleetUpdateIn,
+    StaffAlertPhoneIn,
+    StaffRoleIn,
     TransferOut,
     TransfersOut,
     UserCreateIn,
@@ -79,6 +81,30 @@ async def user_set_status(
 ) -> Response:
     """Always behind a step-up: disabling signs a user out, and the route cannot tell the target's kind unread."""
     await svc.users.user_set_status(actor.user_id, user_id, body.status)
+    return Response(status_code=204)
+
+
+@router.put(
+    "/users/{user_id}/role",
+    status_code=204,
+    dependencies=[Depends(requires("staff_manage")), Depends(requires_step_up)],
+)
+async def staff_role_set(
+    user_id: UUID, body: StaffRoleIn, actor: Actor = Depends(current_actor), svc: Services = Depends(services)
+) -> Response:
+    await svc.users.staff_role_set(actor.user_id, user_id, body.role)
+    return Response(status_code=204)
+
+
+@router.put(
+    "/users/{user_id}/alert-phone",
+    status_code=204,
+    dependencies=[Depends(requires("staff_manage")), Depends(requires_step_up)],
+)
+async def staff_alert_phone_set(
+    user_id: UUID, body: StaffAlertPhoneIn, actor: Actor = Depends(current_actor), svc: Services = Depends(services)
+) -> Response:
+    await svc.users.staff_phone_set(actor.user_id, user_id, body.phone)
     return Response(status_code=204)
 
 

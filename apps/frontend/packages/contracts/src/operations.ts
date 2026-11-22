@@ -322,6 +322,18 @@ const bindings: readonly OperationDefinition[] = [
     confirmed: false,
   },
   {
+    key: "staffRole",
+    method: "PUT",
+    path: "/staff/users/{userId}/role",
+    confirmed: false,
+  },
+  {
+    key: "staffAlertPhone",
+    method: "PUT",
+    path: "/staff/users/{userId}/alert-phone",
+    confirmed: false,
+  },
+  {
     key: "audit",
     method: "GET",
     path: "/staff/audit",

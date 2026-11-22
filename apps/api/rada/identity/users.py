@@ -74,6 +74,11 @@ class IdentityUsers:
         phone again changes nothing. Audited without the number."""
         await self.db.call_value("identity.staff_phone_set", actor, user, phone)
 
+    async def staff_role_set(self, actor: UUID, user: UUID, role: str) -> None:
+        """`staff_manage` only: super, ops, finance or support. At most two supers, never none active; a change either
+        way restarts the user's 72 hours."""
+        await self.db.call_value("identity.staff_role_set", actor, user, role)
+
     async def user_set_status(self, actor: UUID, user: UUID, status: UserStatus) -> None:
         """Disabling signs the user out everywhere and drops its grants and pending logins; staff cannot disable
         themselves. Re-activating a staff user restarts its 72 hours. An unknown user is answered before the

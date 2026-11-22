@@ -1,6 +1,8 @@
 import type { ApiTransport } from "@rada/api-client";
 import {
   operationPath,
+  StaffAlertPhoneInSchema,
+  StaffRoleInSchema,
   UserCreateInSchema,
   UserOutSchema,
   UserStatusInSchema,
@@ -32,6 +34,29 @@ export function createUserCommands(http: ApiTransport): UserCommands {
         }),
       });
     },
+    createStaff: (input) =>
+      http.request(operationPath("createUser"), UserOutSchema, {
+        method: "POST",
+        body: UserCreateInSchema.parse({
+          kind: "staff",
+          name: input.name.trim(),
+          phone: input.phone?.trim() || null,
+          email: input.email.trim().toLowerCase(),
+          role: input.role,
+        }),
+      }),
+    setStaffRole: (userId, role) =>
+      http.request(
+        operationPath("staffRole", { userId: z.string().uuid().parse(userId) }),
+        z.undefined(),
+        { method: "PUT", body: StaffRoleInSchema.parse({ role }) },
+      ),
+    setStaffAlertPhone: (userId, phone) =>
+      http.request(
+        operationPath("staffAlertPhone", { userId: z.string().uuid().parse(userId) }),
+        z.undefined(),
+        { method: "PUT", body: StaffAlertPhoneInSchema.parse({ phone: phone.trim() }) },
+      ),
     setStatus: (userId, status) =>
       http.request(
         operationPath("userStatus", { userId: z.string().uuid().parse(userId) }),

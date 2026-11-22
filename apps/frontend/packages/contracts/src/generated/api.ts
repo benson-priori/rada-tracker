@@ -644,6 +644,11 @@ export const SessionsOutSchema = z.object({
 });
 export type SessionsOut = z.infer<typeof SessionsOutSchema>;
 
+export const StaffAlertPhoneInSchema = z.strictObject({
+  phone: z.string().min(9).max(20),
+});
+export type StaffAlertPhoneIn = z.infer<typeof StaffAlertPhoneInSchema>;
+
 export const StaffJobsOutSchema = z.object({
   items: z.array(JobOutSchema).max(500),
   total: z.int(),
@@ -655,6 +660,11 @@ export const StaffLoginInSchema = z.strictObject({
   password: z.string().min(1).max(128),
 });
 export type StaffLoginIn = z.infer<typeof StaffLoginInSchema>;
+
+export const StaffRoleInSchema = z.strictObject({
+  role: z.enum(["super", "ops", "finance", "support"]),
+});
+export type StaffRoleIn = z.infer<typeof StaffRoleInSchema>;
 
 export const StaffSignedInOutSchema = z.object({
   access_token: z.string(),
@@ -2437,6 +2447,36 @@ export const apiRoutes = [
     "body": null,
     "responses": {
       "200": "UserOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "staff_alert_phone_set_staff_users__user_id__alert_phone_put",
+    "method": "PUT",
+    "path": "/staff/users/{user_id}/alert-phone",
+    "pathParams": [
+      "user_id"
+    ],
+    "query": [],
+    "body": "StaffAlertPhoneIn",
+    "responses": {
+      "204": null,
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "staff_role_set_staff_users__user_id__role_put",
+    "method": "PUT",
+    "path": "/staff/users/{user_id}/role",
+    "pathParams": [
+      "user_id"
+    ],
+    "query": [],
+    "body": "StaffRoleIn",
+    "responses": {
+      "204": null,
       "400": "ErrorEnvelope",
       "default": "ErrorEnvelope"
     }

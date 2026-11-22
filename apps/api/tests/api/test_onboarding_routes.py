@@ -298,3 +298,28 @@ async def test_a_malformed_invite_token_gets_the_same_answer_as_an_unknown_one(w
         ]
     ]
     assert answers == [(404, "invite_not_found")] * 3
+
+
+async def test_staff_role_and_alert_phone_need_step_up_and_staff_manage(world):
+    target = await staff_user(world, "support")
+    changes = [
+        (f"/staff/users/{target}/role", {"role": "finance"}),
+        (f"/staff/users/{target}/alert-phone", {"phone": new_phone()}),
+    ]
+
+    ops = await staff_user(world, "ops")
+    world.act_as(staff(ops, "ops", step_up=True))
+    for path, body in changes:
+        refused(await world.client.put(path, json=body), 403, "permission_denied")
+
+    boss = await staff_user(world, "super")
+    world.act_as(staff(boss, "super"))
+    for path, body in changes:
+        refused(await world.client.put(path, json=body), 403, "step_up_required")
+
+    world.act_as(staff(boss, "super", step_up=True))
+    assert (await world.client.put(changes[0][0], json=changes[0][1])).status_code == 204
+    assert (await world.client.get(f"/staff/users/{target}")).json()["role"] == "finance"
+    assert (await world.client.put(changes[1][0], json=changes[1][1])).status_code == 204
+    assert (await world.client.get(f"/staff/users/{target}")).json()["phone"] == changes[1][1]["phone"]
+    assert (await world.client.put(changes[0][0], json={"role": "root"})).status_code == 400
