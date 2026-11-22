@@ -34,6 +34,7 @@ insert into expected(role, fn) values
     ('rada_api', 'devices.set_profile(uuid,text,text,jsonb)'),
     ('rada_api', 'devices.clear_quarantine(uuid,text,boolean,text)'),
     ('rada_api', 'devices.assign_to_fleet(uuid,text,uuid)'),
+    ('rada_api', 'devices.correct_records(uuid,jsonb,text)'),
     ('rada_api', 'telemetry.latest_for_tenant(uuid,uuid)'),
     ('rada_api', 'telemetry.latest_for_device(uuid,text)'),
     ('rada_api', 'telemetry.positions_for_device(uuid,text,timestamp with time zone,integer)'),

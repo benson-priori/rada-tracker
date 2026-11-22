@@ -38,6 +38,7 @@ grant execute on function devices.get_profile(text) to rada_api;
 grant execute on function devices.set_profile(uuid, text, text, jsonb) to rada_api;
 grant execute on function devices.clear_quarantine(uuid, text, boolean, text) to rada_api;
 grant execute on function devices.assign_to_fleet(uuid, text, uuid) to rada_api;
+grant execute on function devices.correct_records(uuid, jsonb, text) to rada_api;
 grant execute on function telemetry.latest_for_tenant(uuid, uuid) to rada_api;
 grant execute on function telemetry.latest_for_device(uuid, text) to rada_api;
 grant execute on function telemetry.positions_for_device(uuid, text, timestamptz, integer) to rada_api;
