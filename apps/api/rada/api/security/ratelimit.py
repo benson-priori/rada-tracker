@@ -37,6 +37,7 @@ CLASSES: dict[str, tuple[Rule, ...]] = {
     "export": (Rule("export_user", 10, 3600, "user"), Rule("export_ip", 60, 3600, "ip")),
     "job_scan": (Rule("job_scan_user", 20, 600, "user"), Rule("job_scan_ip", 60, 600, "ip")),
     "job_identify": (Rule("job_identify_user", 10, 300, "user"), Rule("job_identify_ip", 30, 300, "ip")),
+    "transfer_start": (Rule("transfer_start_user", 3, 86400, "user"), Rule("transfer_start_ip", 10, 3600, "ip")),
     "api": (Rule("api_ip", 600, 60, "ip"), Rule("api_user", 300, 60, "user"), Rule("api_tenant", 3000, 60, "tenant")),
 }
 FAIL_CLOSED = frozenset(
@@ -52,6 +53,7 @@ FAIL_CLOSED = frozenset(
         "phone_change",
         "phone_verify",
         "job_scan",
+        "transfer_start",
     }
 )
 REQUEST_DIMENSIONS = frozenset({"ip"})

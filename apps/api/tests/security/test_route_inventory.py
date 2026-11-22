@@ -37,6 +37,9 @@ OWN = {
     ("POST", "/auth/step-up"),
     ("POST", "/devices/register"),
     ("POST", "/invites/accept"),
+    ("GET", "/me/ownership-transfers"),
+    ("POST", "/me/ownership-transfers/{transfer_id}/accept"),
+    ("DELETE", "/me/ownership-transfers/{transfer_id}"),
 }
 STEP_UP = {
     ("POST", "/alerts/{alert_id}/acknowledge"): "never",
@@ -64,6 +67,12 @@ STEP_UP = {
     ("POST", "/team/invites"): "required",
     ("DELETE", "/team/invites/{invite_id}"): "never",
     ("POST", "/invites/accept"): "never",
+    ("POST", "/fleet/ownership-transfers"): "required",
+    ("DELETE", "/fleet/ownership-transfers/{transfer_id}"): "never",
+    ("POST", "/me/ownership-transfers/{transfer_id}/accept"): "required",
+    ("DELETE", "/me/ownership-transfers/{transfer_id}"): "never",
+    ("POST", "/staff/ownership-transfers/{transfer_id}/confirm"): "required",
+    ("DELETE", "/staff/ownership-transfers/{transfer_id}"): "never",
     ("POST", "/fleet/vehicles"): "never",
     ("PATCH", "/fleet/vehicles/{vehicle_id}"): "never",
     ("POST", "/fleet/vehicles/{vehicle_id}/status"): "required",

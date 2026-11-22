@@ -36,10 +36,12 @@ async def test_every_call_is_on_the_contract_and_every_other_tenancy_procedure_i
     await s.member_set_role(ACTOR, TENANT, USER, "viewer")
     await s.member_remove(ACTOR, TENANT, USER)
     await s.ownership_transfer_start(ACTOR, TENANT, USER)
+    await s.ownership_transfer_start_by_phone(ACTOR, TENANT, "+254700000000")
     await s.ownership_transfer_accept(USER, TRANSFER)
     await s.ownership_transfer_confirm(ACTOR, TRANSFER)
     await s.ownership_transfer_cancel(ACTOR, TRANSFER)
     await s.ownership_transfers_list(ACTOR, TENANT)
+    await s.ownership_transfers_for_me(USER)
     granted = {fn for (fn, _), roles in grants().items() if fn.startswith("tenancy.") and "rada_api" in roles}
     assert {fn for fn, _ in db.calls} == granted - WITH_IDENTITY
 

@@ -45,6 +45,8 @@ class Member:
 
 @dataclass(frozen=True, slots=True)
 class Transfer:
+    """The phones are returned in full; the API hides a phone the viewer may not see (see `TransferOut.of`)."""
+
     id: UUID
     tenant_id: UUID
     from_user: UUID
@@ -56,3 +58,9 @@ class Transfer:
     confirmed_at: datetime | None
     completed_at: datetime | None
     expires_at: datetime
+    expired: bool
+    fleet_name: str
+    from_name: str | None
+    from_phone: str | None
+    to_name: str | None
+    to_phone: str | None

@@ -36,7 +36,7 @@ changelog at the end.
 | `tenancy.tenant_t` | `id uuid, kind text, name text, status text, owner_user_id uuid, created_at timestamptz` |
 | `tenancy.member_t` | `tenant_id uuid, user_id uuid, role text, vehicle_scope text[], name text, phone text, since timestamptz` |
 | `tenancy.invite_t` | `id uuid, tenant_id uuid, phone text, role text, vehicle_scope text[], invited_by uuid, expires_at timestamptz, created_at timestamptz` |
-| `tenancy.transfer_t` | `id uuid, tenant_id uuid, from_user uuid, to_user uuid, status text, started_at timestamptz, accepted_at timestamptz, confirmed_by uuid, confirmed_at timestamptz, completed_at timestamptz, expires_at timestamptz` |
+| `tenancy.transfer_t` | `id uuid, tenant_id uuid, from_user uuid, to_user uuid, status text, started_at timestamptz, accepted_at timestamptz, confirmed_by uuid, confirmed_at timestamptz, completed_at timestamptz, expires_at timestamptz, expired boolean, fleet_name text, from_name text, from_phone text, to_name text, to_phone text` (the phones are returned in full; the API shows a phone only to the audience allowed to see it) |
 | `tenancy.membership_t` | `tenant_id uuid, role text, vehicle_scope text[]` (`vehicle_scope null` = all vehicles) |
 | `devices.device_t` | `imei text, model text, sim_iccid text, firmware text, profile text, status text, tenant_id uuid, plate text, first_seen timestamptz, last_seen timestamptz, peer text, online boolean, quarantined boolean, attested_iccid text, attested_at timestamptz, commissioned_at timestamptz, created_at timestamptz` |
 | `devices.command_t` | `id bigint, imei text, tenant_id uuid, command text, status text, source text, actor uuid, created_at timestamptz, sent_at timestamptz, answered_at timestamptz, response text` |
@@ -686,7 +686,17 @@ Staff `fleet_view_granted`; the grant must be active (`RD404 grant_not_found`). 
 #### `tenancy.ownership_transfer_start(p_actor uuid, p_tenant uuid, p_to_user uuid) returns tenancy.transfer_t`
 The owner, with `ownership_transfer` (the app asserts step-up and no cooling). `p_to_user` an active
 `owner_user` other than the actor (`RD404 user_unknown`, `RD400 self_transfer`); one open transfer per
-tenant (`RD409 transfer_open`). Expires after 7 days. Audit and event `tenancy.transfer_started`.
+tenant (`RD409 transfer_open`). Before the open check, an open transfer of this tenant that has passed its
+expiry is cancelled and audited `tenancy.transfer_expired`, so a stale one never blocks a new start. Expires
+after 7 days. Audit and event `tenancy.transfer_started`.
+
+#### `tenancy.ownership_transfer_start_by_phone(p_actor uuid, p_tenant uuid, p_phone text) returns tenancy.transfer_t`
+The owner, with `ownership_transfer` (the app asserts step-up and no cooling). The actor is checked as the owner
+before the phone is resolved, so a non-owner never creates a user row. `p_phone` is `+254` and 9 digits
+(`RD400 phone_invalid`); a number held by a staff or technician user is `RD409 phone_in_use`; a new number
+creates the `owner_user` so the OTP path can reach it. Then performs the start, raising everything
+`ownership_transfer_start` raises (including `RD400 self_transfer` for the owner's own number and
+`RD404 user_unknown` for a disabled owner user).
 
 #### `tenancy.ownership_transfer_accept(p_actor uuid, p_transfer uuid) returns tenancy.transfer_t`
 By the target user (`RD404 transfer_not_found` otherwise). `RD409 transfer_state` unless `started`
@@ -704,6 +714,14 @@ does not exist, so a transfer id cannot be probed.
 
 #### `tenancy.ownership_transfers_list(p_actor uuid, p_tenant uuid) returns setof tenancy.transfer_t`
 Member with `ownership_transfer` or staff `customers_view`. Newest first.
+
+#### `tenancy.ownership_transfers_for_me(p_actor uuid) returns setof tenancy.transfer_t`
+The open, unexpired transfers addressed to the actor (the incoming owner), newest first. Works before the actor
+is a member of the tenant. `RD403 actor_unknown`, `actor_disabled`.
+
+The `transfer_t` display fields (`expired`, `fleet_name`, the parties' names and phones) are filled by
+`transfer_row` in full; the API shows a party's phone only to the audience allowed to see it (staff see both,
+the owner sees the target's number, the target sees neither).
 
 ## Role `rada_worker`
 

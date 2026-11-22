@@ -6,6 +6,7 @@ from fastapi import Request
 
 from rada.adapters.sms.wording_admin import SmsWordingAdmin
 from rada.alerts.store import AlertsStore
+from rada.api.transfers import Transfers
 from rada.devices.admin import DeviceAdmin
 from rada.fleet.store import FleetStore
 from rada.identity.audit import AuditLog
@@ -29,6 +30,7 @@ class Services:
     users: IdentityUsers
     tenancy: TenancyStore
     invites: Invites
+    transfers: Transfers
     reports: ReportsStore
     export: TripsExport
     fleet: FleetStore

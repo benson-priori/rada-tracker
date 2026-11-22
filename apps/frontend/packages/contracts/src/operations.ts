@@ -471,6 +471,45 @@ export const operations: readonly OperationDefinition[] = (
       path: "/staff/sms-wordings/{wordingKey}/revert",
       confirmed: true,
     },
+    { key: "transfersList", method: "GET", path: "/fleet/ownership-transfers", confirmed: true },
+    { key: "transferStart", method: "POST", path: "/fleet/ownership-transfers", confirmed: true },
+    {
+      key: "transferCancel",
+      method: "DELETE",
+      path: "/fleet/ownership-transfers/{transferId}",
+      confirmed: true,
+    },
+    { key: "myTransfers", method: "GET", path: "/me/ownership-transfers", confirmed: true },
+    {
+      key: "myTransferAccept",
+      method: "POST",
+      path: "/me/ownership-transfers/{transferId}/accept",
+      confirmed: true,
+    },
+    {
+      key: "myTransferDecline",
+      method: "DELETE",
+      path: "/me/ownership-transfers/{transferId}",
+      confirmed: true,
+    },
+    {
+      key: "staffTransfersList",
+      method: "GET",
+      path: "/staff/fleets/{tenantId}/ownership-transfers",
+      confirmed: true,
+    },
+    {
+      key: "staffTransferConfirm",
+      method: "POST",
+      path: "/staff/ownership-transfers/{transferId}/confirm",
+      confirmed: true,
+    },
+    {
+      key: "staffTransferCancel",
+      method: "DELETE",
+      path: "/staff/ownership-transfers/{transferId}",
+      confirmed: true,
+    },
   ] satisfies OperationDefinition[]
 ).map((binding) => {
   const route = generated.apiRoutes.find(

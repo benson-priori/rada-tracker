@@ -12,7 +12,7 @@ from rada.identity.delivery import Outcome
 from rada.identity.store import Invite
 from rada.identity.users import User, UserKind, UserStatus
 from rada.reports.models import FleetDay, KmSource, VehicleDay, VehicleDaysPage
-from rada.tenancy.models import Member, MemberRole, Tenant, TenantKind, TenantStatus
+from rada.tenancy.models import Member, MemberRole, Tenant, TenantKind, TenantStatus, Transfer, TransferStatus
 
 Scope = Annotated[list[Plate], Field(min_length=1, max_length=500)]
 """A vehicle scope names at least one plate; null means every vehicle."""
@@ -175,6 +175,65 @@ class InviteAcceptIn(StrictModel):
     """Any text up to 64 characters: a malformed token gets the same 404 as an unknown one."""
 
     token: Annotated[str, Field(min_length=1, max_length=64)]
+
+
+class TransferStartIn(StrictModel):
+    phone: PhoneE164
+
+
+class TransferOut(ResponseModel):
+    """A phone is null unless the audience may see it: staff see both, the owner sees the target's number (which
+    they typed), the target sees neither."""
+
+    id: UUID
+    tenant_id: UUID
+    fleet_name: str
+    status: TransferStatus
+    expired: bool
+    from_user: UUID
+    from_name: str | None
+    from_phone: str | None
+    to_user: UUID
+    to_name: str | None
+    to_phone: str | None
+    started_at: datetime
+    accepted_at: datetime | None
+    confirmed_at: datetime | None
+    completed_at: datetime | None
+    expires_at: datetime
+
+    @classmethod
+    def of(cls, t: Transfer, *, viewer: Literal["owner", "target", "staff"]) -> "TransferOut":
+        return cls(
+            id=t.id,
+            tenant_id=t.tenant_id,
+            fleet_name=t.fleet_name,
+            status=t.status,
+            expired=t.expired,
+            from_user=t.from_user,
+            from_name=t.from_name,
+            from_phone=t.from_phone if viewer == "staff" else None,
+            to_user=t.to_user,
+            to_name=t.to_name,
+            to_phone=t.to_phone if viewer in ("owner", "staff") else None,
+            started_at=t.started_at,
+            accepted_at=t.accepted_at,
+            confirmed_at=t.confirmed_at,
+            completed_at=t.completed_at,
+            expires_at=t.expires_at,
+        )
+
+
+class TransfersOut(ResponseModel):
+    items: list[TransferOut]
+
+
+class TransferStartedOut(ResponseModel):
+    """`sms` is how the target's SMS went; the owner's own notice is not reported here. `pending` means the
+    target's SMS is still on its way: look again before starting another transfer to the number."""
+
+    transfer: TransferOut
+    sms: Outcome | Literal["pending"]
 
 
 class FleetDayOut(ResponseModel):

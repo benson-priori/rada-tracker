@@ -367,6 +367,24 @@ CATALOGUE: Mapping[str, Wording] = {
         {"name": 30, "fleet": 30, "role": 10, "link": Link(90)},
         guarded=True,
     ),
+    "tenancy.transfer_offer": Wording(
+        "Rada: {name} wants to hand the fleet {fleet} to you. Sign in at {link} to accept. "
+        "The Rada office will call you to confirm.",
+        {"name": 30, "fleet": 30, "link": Link(90)},
+        ("The Rada office will call you to confirm.",),
+        guarded=True,
+    ),
+    "tenancy.transfer_started_owner": Wording(
+        "Rada: you started handing the fleet {fleet} to a new owner. If this wasn't you, call the Rada office now.",
+        {"fleet": 30},
+        ("If this wasn't you, call the Rada office now.",),
+        guarded=True,
+    ),
+    "tenancy.ownership_transferred": Wording(
+        "Rada: ownership of the fleet {fleet} has moved to {new_owner}.",
+        {"fleet": 30, "new_owner": 30},
+        guarded=True,
+    ),
     "identity.phone_changed": Wording(
         "Rada: the phone number on your Rada account was changed to a number ending {new_last3}. "
         "If you did not do this, call Rada support at once.",

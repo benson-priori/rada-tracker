@@ -21,6 +21,7 @@ from rada.api.routers import (
     install,
     live,
     noise,
+    ownership,
     payment_webhooks,
     payments,
     reports,
@@ -35,6 +36,7 @@ from rada.api.routers import (
 )
 from rada.api.security.app import install_security
 from rada.api.services import Services
+from rada.api.transfers import Transfers
 from rada.core.db import Db
 from rada.core.settings import Settings
 from rada.devices.admin import DeviceAdmin
@@ -98,10 +100,12 @@ def create_app(
 
     report_store = ReportsStore(db)
     install_store = InstallStore(db)
+    tenancy_store = TenancyStore(db)
     app.state.services = Services(
         users=IdentityUsers(db),
-        tenancy=TenancyStore(db),
+        tenancy=tenancy_store,
         invites=Invites(PgInviteStore(db), store, notice_sms, clock, s, wordings),
+        transfers=Transfers(tenancy_store, store, notice_sms, clock, s, wordings),
         reports=report_store,
         export=TripsExport(report_store),
         fleet=FleetStore(db),
@@ -123,6 +127,7 @@ def create_app(
     app.include_router(engine_thresholds.router)
     app.include_router(staff_noise.router)
     app.include_router(team.router)
+    app.include_router(ownership.router)
     app.include_router(reports.router)
     app.include_router(fleet.router)
     app.include_router(zones.router)

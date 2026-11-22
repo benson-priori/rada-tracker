@@ -4276,6 +4276,229 @@
         "title": "TrackersOut",
         "type": "object"
       },
+      "TransferOut": {
+        "additionalProperties": false,
+        "description": "A phone is null unless the audience may see it: staff see both, the owner sees the target's number (which\nthey typed), the target sees neither.",
+        "properties": {
+          "accepted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted At"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "confirmed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed At"
+          },
+          "expired": {
+            "title": "Expired",
+            "type": "boolean"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "fleet_name": {
+            "title": "Fleet Name",
+            "type": "string"
+          },
+          "from_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Name"
+          },
+          "from_phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Phone"
+          },
+          "from_user": {
+            "format": "uuid",
+            "title": "From User",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "started",
+              "accepted",
+              "confirmed",
+              "completed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "tenant_id": {
+            "format": "uuid",
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "to_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Name"
+          },
+          "to_phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Phone"
+          },
+          "to_user": {
+            "format": "uuid",
+            "title": "To User",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "tenant_id",
+          "fleet_name",
+          "status",
+          "expired",
+          "from_user",
+          "from_name",
+          "from_phone",
+          "to_user",
+          "to_name",
+          "to_phone",
+          "started_at",
+          "accepted_at",
+          "confirmed_at",
+          "completed_at",
+          "expires_at"
+        ],
+        "title": "TransferOut",
+        "type": "object"
+      },
+      "TransferStartIn": {
+        "additionalProperties": false,
+        "properties": {
+          "phone": {
+            "maxLength": 20,
+            "minLength": 9,
+            "title": "Phone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "phone"
+        ],
+        "title": "TransferStartIn",
+        "type": "object"
+      },
+      "TransferStartedOut": {
+        "additionalProperties": false,
+        "description": "`sms` is how the target's SMS went; the owner's own notice is not reported here. `pending` means the\ntarget's SMS is still on its way: look again before starting another transfer to the number.",
+        "properties": {
+          "sms": {
+            "anyOf": [
+              {
+                "enum": [
+                  "sent",
+                  "budget_exhausted",
+                  "undeliverable",
+                  "provider_unavailable",
+                  "unknown",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "pending",
+                "type": "string"
+              }
+            ],
+            "title": "Sms"
+          },
+          "transfer": {
+            "$ref": "#/components/schemas/TransferOut"
+          }
+        },
+        "required": [
+          "transfer",
+          "sms"
+        ],
+        "title": "TransferStartedOut",
+        "type": "object"
+      },
+      "TransfersOut": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TransferOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "TransfersOut",
+        "type": "object"
+      },
       "TripDetailOut": {
         "additionalProperties": false,
         "description": "One trip as its own page shows it: the list's fields and what judged it. `checkpoints` are the learned route's\nas the trip was judged against them, in route order; a live trip, or one no learned route judged, has none and\nnull counts. `route_key` is null while the trip has no route yet.",
@@ -6594,6 +6817,135 @@
         ]
       }
     },
+    "/fleet/ownership-transfers": {
+      "get": {
+        "description": "Newest first. The owner sees the new owner's number, never any other.",
+        "operationId": "transfers_list_fleet_ownership_transfers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransfersOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Transfers List",
+        "tags": [
+          "ownership"
+        ]
+      },
+      "post": {
+        "description": "The transfer commits before its SMS goes; the answer says how the target's SMS went. The incoming owner is\ninvited to sign in and the owner's own phone gets a notice.",
+        "operationId": "transfer_start_fleet_ownership_transfers_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferStartIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferStartedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Transfer Start",
+        "tags": [
+          "ownership"
+        ]
+      }
+    },
+    "/fleet/ownership-transfers/{transfer_id}": {
+      "delete": {
+        "description": "A transfer the owner is not party to answers 404 `transfer_not_found`; cancelling a closed one is a no-op.",
+        "operationId": "transfer_cancel_fleet_ownership_transfers__transfer_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "transfer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Transfer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Transfer Cancel",
+        "tags": [
+          "ownership"
+        ]
+      }
+    },
     "/fleet/vehicles": {
       "get": {
         "description": "One page by plate, with how many there are in all. A member with a vehicle scope sees only those plates.",
@@ -8230,6 +8582,139 @@
         "summary": "Me",
         "tags": [
           "sessions"
+        ]
+      }
+    },
+    "/me/ownership-transfers": {
+      "get": {
+        "description": "The open transfers addressed to the signed-in user, newest first; works with no fleet of their own yet.",
+        "operationId": "my_transfers_me_ownership_transfers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransfersOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "My Transfers",
+        "tags": [
+          "ownership"
+        ]
+      }
+    },
+    "/me/ownership-transfers/{transfer_id}": {
+      "delete": {
+        "description": "The incoming owner declines (cancels). 404 unless addressed to them; declining a closed one is a no-op.",
+        "operationId": "my_transfer_decline_me_ownership_transfers__transfer_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "transfer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Transfer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "My Transfer Decline",
+        "tags": [
+          "ownership"
+        ]
+      }
+    },
+    "/me/ownership-transfers/{transfer_id}/accept": {
+      "post": {
+        "description": "The incoming owner accepts; it completes if staff already confirmed. 404 unless addressed to them.",
+        "operationId": "my_transfer_accept_me_ownership_transfers__transfer_id__accept_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "transfer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Transfer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "My Transfer Accept",
+        "tags": [
+          "ownership"
         ]
       }
     },
@@ -10222,6 +10707,60 @@
         ]
       }
     },
+    "/staff/fleets/{tenant_id}/ownership-transfers": {
+      "get": {
+        "description": "Newest first. Staff see both parties' numbers for the identity check.",
+        "operationId": "fleet_transfers_list_staff_fleets__tenant_id__ownership_transfers_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransfersOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Fleet Transfers List",
+        "tags": [
+          "staff"
+        ]
+      }
+    },
     "/staff/fleets/{tenant_id}/status": {
       "post": {
         "description": "Behind a step-up: suspending locks every member out and stops the fleet's work. Members keep their rows;\nevery tenant procedure refuses a fleet that is not active.",
@@ -10641,6 +11180,107 @@
           }
         },
         "summary": "Fleet Set",
+        "tags": [
+          "staff"
+        ]
+      }
+    },
+    "/staff/ownership-transfers/{transfer_id}": {
+      "delete": {
+        "description": "Staff stop a transfer; cancelling a closed one is a no-op.",
+        "operationId": "transfer_cancel_staff_ownership_transfers__transfer_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "transfer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Transfer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Transfer Cancel",
+        "tags": [
+          "staff"
+        ]
+      }
+    },
+    "/staff/ownership-transfers/{transfer_id}/confirm": {
+      "post": {
+        "description": "Behind a step-up, after the office has verified both owners. It completes if the target already accepted,\nand then both parties are told ownership has moved.",
+        "operationId": "transfer_confirm_staff_ownership_transfers__transfer_id__confirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "transfer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Transfer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Transfer Confirm",
         "tags": [
           "staff"
         ]

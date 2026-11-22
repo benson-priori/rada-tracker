@@ -50,6 +50,13 @@ class TenancyStore:
         """The owner proposes; the target accepts and staff confirm, in either order. The caller asserts step-up."""
         return from_row(Transfer, await self.db.call_one("tenancy.ownership_transfer_start", actor, tenant, to_user))
 
+    async def ownership_transfer_start_by_phone(self, actor: UUID, tenant: UUID, phone: str) -> Transfer:
+        """The owner hands the fleet to the holder of a phone number, which is created as an owner user when new.
+        The actor is checked as the owner before the phone is resolved. The caller asserts step-up and no cooling."""
+        return from_row(
+            Transfer, await self.db.call_one("tenancy.ownership_transfer_start_by_phone", actor, tenant, phone)
+        )
+
     async def ownership_transfer_accept(self, actor: UUID, transfer: UUID) -> Transfer:
         """The target accepts; the caller asserts step-up."""
         return from_row(Transfer, await self.db.call_one("tenancy.ownership_transfer_accept", actor, transfer))
@@ -65,3 +72,7 @@ class TenancyStore:
     async def ownership_transfers_list(self, actor: UUID, tenant: UUID) -> list[Transfer]:
         """Newest first."""
         return from_rows(Transfer, await self.db.call("tenancy.ownership_transfers_list", actor, tenant))
+
+    async def ownership_transfers_for_me(self, actor: UUID) -> list[Transfer]:
+        """The open, unexpired transfers addressed to the actor, newest first. Works before they are a member."""
+        return from_rows(Transfer, await self.db.call("tenancy.ownership_transfers_for_me", actor))

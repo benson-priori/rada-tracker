@@ -122,10 +122,12 @@ grant execute on function tenancy.support_grant_end(uuid, uuid) to rada_api;
 grant execute on function tenancy.support_grant_active(uuid, uuid) to rada_api;
 grant execute on function tenancy.support_view_record(uuid, uuid, text) to rada_api;
 grant execute on function tenancy.ownership_transfer_start(uuid, uuid, uuid) to rada_api;
+grant execute on function tenancy.ownership_transfer_start_by_phone(uuid, uuid, text) to rada_api;
 grant execute on function tenancy.ownership_transfer_accept(uuid, uuid) to rada_api;
 grant execute on function tenancy.ownership_transfer_confirm(uuid, uuid) to rada_api;
 grant execute on function tenancy.ownership_transfer_cancel(uuid, uuid) to rada_api;
 grant execute on function tenancy.ownership_transfers_list(uuid, uuid) to rada_api;
+grant execute on function tenancy.ownership_transfers_for_me(uuid) to rada_api;
 
 -- rada_api, fleet: vehicles, payment targets, device links, zones, the live map.
 grant execute on function fleet.vehicle_create(uuid, uuid, text, text) to rada_api;

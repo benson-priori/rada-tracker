@@ -72,7 +72,7 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 
 | Hint | SQLSTATE | Raised by | When |
 |---|---|---|---|
-| `phone_invalid` | RD400 | `identity.otp_*`, `identity.user_create`, `identity.phone_change_begin`, `identity.staff_phone_set`, `tenancy.invite_create` | not `+254` followed by 9 digits (`staff_phone_set`: or null) |
+| `phone_invalid` | RD400 | `identity.otp_*`, `identity.user_create`, `identity.phone_change_begin`, `identity.staff_phone_set`, `tenancy.invite_create`, `tenancy.ownership_transfer_start_by_phone` | not `+254` followed by 9 digits (`staff_phone_set`: or null) |
 | `email_invalid` | RD400 | `identity.user_create` | not a lower-case address with one `@` and a dot in the domain |
 | `hash_invalid` | RD400 | every procedure taking a token, code, refresh or device-secret hash | not 64 lower-case hex characters (the app sends hex SHA-256) |
 | `secret_invalid` | RD400 | `identity.staff_totp_set` | encrypted secret not 16 to 256 bytes |
@@ -100,14 +100,14 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 | `severity_invalid` | RD400 | `core.security_alert` | severity not `low`, `medium`, `high` or `critical` |
 | `not_mobile_user` | RD403 | `identity.pin_device_register`, `identity.phone_change_begin` | the actor is staff; only owner users and technicians hold a phone or a device |
 | `invite_phone_mismatch` | RD403 | `tenancy.invite_accept` | the invite was sent to another number than the actor's |
-| `user_unknown` | RD404 | `identity.*` user and credential procedures, `tenancy.tenant_create` | no such user, not active, or not of the kind the procedure needs |
+| `user_unknown` | RD404 | `identity.*` user and credential procedures, `tenancy.tenant_create`, `tenancy.ownership_transfer_start`, `tenancy.ownership_transfer_start_by_phone` | no such user, not active, or not of the kind the procedure needs |
 | `session_unknown` | RD404 | `identity.stepup_grant`, `identity.stepup_code_issue` | the session does not exist, is revoked or is past its absolute lifetime. `identity.stepup_code_verify` does **not** raise it: a session that died between issuing a code and verifying it answers the outcome `expired` |
 | `tenant_not_found` | RD404 | `tenancy.tenant_get`, `tenancy.tenant_set_status`, `alerts.raise_alert`, `alerts.notify_members`, `alerts.notification_enqueue`, `alerts.tenant_cap_set`, `devices.assign_to_fleet`, `fleet.zone_set_auto_publish`, `fleet.zone_routes_auto_publish`, `trips.engine_version_set`, `trips.noise_visibility_detail`, `trips.noise_visibility_fleet_set` | no such tenant (staff and machine paths); the two automatic zone publishes also refuse a tenant that is not active, so a tenant suspended after the worker listed it gets no new set |
 | `member_not_found` | RD404 | `tenancy.member_set_role` | no active membership for that user in the tenant |
 | `invite_not_found` | RD404 | `tenancy.invite_accept`, `tenancy.invite_revoke` | unknown, expired, revoked or already used token |
 | `grant_not_found` | RD404 | `tenancy.support_view_record` | no active support grant with that id |
 | `transfer_not_found` | RD404 | `tenancy.ownership_transfer_*` | unknown transfer, or one the actor is not a party to (`accept` needs the target, `cancel` either party or staff `customers_edit`); the two are indistinguishable so a transfer id cannot be probed |
-| `phone_in_use` | RD409 | `identity.user_create`, `identity.staff_phone_set`, `tenancy.invite_create` | the number belongs to another user (or to a staff or technician user) |
+| `phone_in_use` | RD409 | `identity.user_create`, `identity.staff_phone_set`, `tenancy.invite_create`, `tenancy.ownership_transfer_start_by_phone` | the number belongs to another user (or to a staff or technician user) |
 | `email_in_use` | RD409 | `identity.user_create` | the address belongs to another user |
 | `super_admin_cap` | RD409 | `identity.user_create`, `identity.staff_role_set`, `identity.user_set_status` | a third active super admin would exist (created, promoted or enabled again) |
 | `last_super` | RD409 | `identity.user_set_status`, `identity.staff_role_set` | disabling or demoting the target would leave no active super admin |
@@ -116,8 +116,8 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 | `device_exists` | RD409 | `identity.pin_device_register` | the device id is already registered |
 | `already_member` | RD409 | `tenancy.invite_create` | the invited phone is already an active member |
 | `owner_immutable` | RD409 | `tenancy.member_set_role`, `tenancy.member_remove` | the owner changes only through an ownership transfer |
-| `not_the_owner` | RD409 | `tenancy.ownership_transfer_start` | the actor holds the permission but is not the current owner |
-| `transfer_open` | RD409 | `tenancy.ownership_transfer_start` | a transfer for this tenant is already open |
+| `not_the_owner` | RD409 | `tenancy.ownership_transfer_start`, `tenancy.ownership_transfer_start_by_phone` | the actor holds the permission but is not the current owner |
+| `transfer_open` | RD409 | `tenancy.ownership_transfer_start`, `tenancy.ownership_transfer_start_by_phone` | a transfer for this tenant is already open |
 | `transfer_state` | RD409 | `tenancy.ownership_transfer_accept`, `_confirm` | the transfer is cancelled, completed, or already past that step |
 | `transfer_expired` | RD409 | `tenancy.ownership_transfer_accept`, `_confirm` | the transfer is older than 7 days |
 

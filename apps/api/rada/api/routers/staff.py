@@ -12,6 +12,8 @@ from rada.api.models import (
     FleetOut,
     FleetsOut,
     FleetStatusIn,
+    TransferOut,
+    TransfersOut,
     UserCreateIn,
     UserOut,
     UsersOut,
@@ -122,4 +124,38 @@ async def fleet_set_status(
     """Behind a step-up: suspending locks every member out and stops the fleet's work. Members keep their rows;
     every tenant procedure refuses a fleet that is not active."""
     await svc.tenancy.tenant_set_status(actor.user_id, tenant_id, body.status)
+    return Response(status_code=204)
+
+
+@router.get("/fleets/{tenant_id}/ownership-transfers", response_model=TransfersOut)
+async def fleet_transfers_list(
+    tenant_id: UUID, actor: Actor = Depends(current_actor), svc: Services = Depends(services)
+) -> TransfersOut:
+    """Newest first. Staff see both parties' numbers for the identity check."""
+    found = await svc.tenancy.ownership_transfers_list(actor.user_id, tenant_id)
+    return TransfersOut(items=[TransferOut.of(t, viewer="staff") for t in found])
+
+
+@router.post(
+    "/ownership-transfers/{transfer_id}/confirm",
+    response_model=TransferOut,
+    dependencies=[Depends(requires("customers_edit")), Depends(requires_step_up)],
+)
+async def transfer_confirm(
+    transfer_id: UUID, actor: Actor = Depends(current_actor), svc: Services = Depends(services)
+) -> TransferOut:
+    """Behind a step-up, after the office has verified both owners. It completes if the target already accepted,
+    and then both parties are told ownership has moved."""
+    transfer = await svc.transfers.confirm(actor.user_id, transfer_id)
+    return TransferOut.of(transfer, viewer="staff")
+
+
+@router.delete(
+    "/ownership-transfers/{transfer_id}", status_code=204, dependencies=[Depends(requires("customers_edit"))]
+)
+async def transfer_cancel(
+    transfer_id: UUID, actor: Actor = Depends(current_actor), svc: Services = Depends(services)
+) -> Response:
+    """Staff stop a transfer; cancelling a closed one is a no-op."""
+    await svc.tenancy.ownership_transfer_cancel(actor.user_id, transfer_id)
     return Response(status_code=204)

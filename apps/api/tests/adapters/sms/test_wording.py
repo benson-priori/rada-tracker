@@ -51,6 +51,9 @@ GUARDED = {
     "billing.invoice_overdue",
     "billing.features_paused",
     "security.alert",
+    "tenancy.transfer_offer",
+    "tenancy.transfer_started_owner",
+    "tenancy.ownership_transferred",
 }
 
 TYPICAL = {
@@ -96,6 +99,9 @@ TYPICAL = {
     "identity.invite": {"name": "Wanjiru", "fleet": "Kencom Shuttles", "role": "manager", "link": INVITE_LINK},
     "identity.phone_changed": {"new_last3": "678"},
     "security.alert": {"severity": "critical", "rule": "payment signature mismatch"},
+    "tenancy.transfer_offer": {"name": "Wanjiru", "fleet": "Kencom Shuttles", "link": "https://app.rada.co.ke"},
+    "tenancy.transfer_started_owner": {"fleet": "Kencom Shuttles"},
+    "tenancy.ownership_transferred": {"fleet": "Kencom Shuttles", "new_owner": "Wanjiru"},
 }
 
 CODE = "Rada code: 048213. It expires in 5 minutes. Never share it with anyone."
@@ -125,6 +131,11 @@ EXPECTED = {
     "identity.phone_changed": "Rada: the phone number on your Rada account was changed to a number ending 678. "
     "If you did not do this, call Rada support at once.",
     "security.alert": "Rada security alert (critical): payment signature mismatch. Check the staff panel now.",
+    "tenancy.transfer_offer": "Rada: Wanjiru wants to hand the fleet Kencom Shuttles to you. "
+    "Sign in at https://app.rada.co.ke to accept. The Rada office will call you to confirm.",
+    "tenancy.transfer_started_owner": "Rada: you started handing the fleet Kencom Shuttles to a new owner. "
+    "If this wasn't you, call the Rada office now.",
+    "tenancy.ownership_transferred": "Rada: ownership of the fleet Kencom Shuttles has moved to Wanjiru.",
 }
 
 ZERO_WIDTH, BIDI_OVERRIDE, EN_DASH = chr(0x200B), chr(0x202E), chr(0x2013)
