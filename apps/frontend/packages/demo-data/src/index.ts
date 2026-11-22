@@ -459,6 +459,59 @@ export function createDemoTransport(role: DemoRole): ApiTransport {
             vehicle.device_since = new Date().toISOString();
             value = vehicle;
           }
+        } else if (operation.key === "memberSet" || operation.key === "memberRemove") {
+          const member = data.members?.find((item) => item.user_id === id);
+          if (!member) {
+            throw new ApiError(404, "not_found");
+          }
+          if (member.role === "owner") {
+            throw new ApiError(409, "owner_immutable");
+          }
+          if (operation.key === "memberRemove") {
+            data.members = data.members?.filter((item) => item !== member) ?? [];
+          } else {
+            member.role = body.role;
+            member.vehicle_scope = body.vehicle_scope ?? null;
+          }
+          value = undefined;
+        } else if (operation.key === "inviteCreate") {
+          const invite = {
+            id: crypto.randomUUID(),
+            phone: body.phone,
+            role: body.role,
+            vehicle_scope: body.vehicle_scope ?? null,
+            invited_by: demoActor(role).user_id,
+            expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+            created_at: new Date().toISOString(),
+          };
+          data.invites = [
+            invite,
+            ...(data.invites ?? []).filter((item) => item.phone !== body.phone),
+          ];
+          value = { invite, sms: "sent" };
+        } else if (operation.key === "inviteRevoke") {
+          if (!data.invites?.some((item) => item.id === id)) {
+            throw new ApiError(404, "not_found");
+          }
+          data.invites = data.invites.filter((item) => item.id !== id);
+          value = undefined;
+        } else if (operation.key === "vehicleUpdate" || operation.key === "vehicleStatus") {
+          const vehicle = data.vehicles?.find((item) => item.id === id);
+          if (!vehicle) {
+            throw new ApiError(404, "vehicle_not_found");
+          }
+          if (operation.key === "vehicleStatus") {
+            vehicle.status = body.status;
+            if (body.status !== "active") {
+              vehicle.current_imei = null;
+              vehicle.device_since = null;
+              vehicle.payment_target_ref = null;
+            }
+            value = undefined;
+          } else {
+            Object.assign(vehicle, body);
+            value = vehicle;
+          }
         } else if (operation.key === "revokeSession") {
           data.sessions = data.sessions?.filter((item) => item.session_id !== id) ?? [];
           value = undefined;

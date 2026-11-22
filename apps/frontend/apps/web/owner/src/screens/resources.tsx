@@ -33,7 +33,8 @@ import { useCallback, useMemo, useState } from "react";
 
 import type { OwnerServices } from "../services";
 import { NoiseRuns } from "./noise";
-import { AddVehicle, TrackerLink } from "./vehicle-actions";
+import { InviteMember, MemberActions, RevokeInvite } from "./team-actions";
+import { AddVehicle, EditVehicle, TrackerLink, VehicleStatusChange } from "./vehicle-actions";
 
 export function FleetScreen({
   services,
@@ -47,6 +48,8 @@ export function FleetScreen({
   const canEdit = actor.permissions.includes("vehicles_edit");
   const canAdd = canEdit && (demo || isOperationAvailable("vehicleCreate"));
   const canTrack = canEdit && (demo || isOperationAvailable("vehicleTrackerLink"));
+  const canRename = canEdit && (demo || isOperationAvailable("vehicleUpdate"));
+  const canMark = canEdit && (demo || isOperationAvailable("vehicleStatus"));
   const [selected, setSelected] = useState<VehicleOut | null>(null);
   const [adding, setAdding] = useState(false);
   const [listed, setListed] = useState(0);
@@ -150,8 +153,24 @@ export function FleetScreen({
               </dd>
             </div>
           </dl>
+          {canRename ? (
+            <EditVehicle
+              key={selected.id}
+              services={services}
+              vehicle={selected}
+              onChanged={changed}
+            />
+          ) : null}
           {canTrack ? (
             <TrackerLink
+              key={selected.id}
+              services={services}
+              vehicle={selected}
+              onChanged={changed}
+            />
+          ) : null}
+          {canMark ? (
+            <VehicleStatusChange
               key={selected.id}
               services={services}
               vehicle={selected}
@@ -523,9 +542,15 @@ function TripCheckpoints({
 }
 
 export function TeamScreen({ services }: { services: OwnerServices }) {
+  const [inviting, setInviting] = useState(false);
+  const [revision, setRevision] = useState(0);
   const invites = useResource(
     useCallback((signal: AbortSignal) => services.members.invites(signal), [services]),
   );
+  const changed = () => {
+    setRevision((value) => value + 1);
+    invites.reload();
+  };
   const load = useCallback(
     (params: ListParams, signal: AbortSignal) => services.members.list(params, signal),
     [services],
@@ -537,10 +562,23 @@ export function TeamScreen({ services }: { services: OwnerServices }) {
         eyebrow="PEOPLE"
         title="The people behind your fleet."
         description="See who can access your account and which vehicles they can view."
-      />
+      >
+        <Button onClick={() => setInviting(true)}>Invite member</Button>
+      </PageTitle>
+      {inviting ? (
+        <InviteMember
+          services={services}
+          onDone={() => {
+            setInviting(false);
+            changed();
+          }}
+          onClose={() => setInviting(false)}
+        />
+      ) : null}
       <Records
         title="People on this account"
         paging="window"
+        revision={revision}
         search={false}
         load={load}
         rowKey={(row) => row.user_id}
@@ -573,6 +611,11 @@ export function TeamScreen({ services }: { services: OwnerServices }) {
             label: "Member since",
             cell: (row) => formatDate(row.since),
           },
+          {
+            key: "actions",
+            label: "",
+            cell: (row) => <MemberActions services={services} member={row} onDone={changed} />,
+          },
         ]}
       />
       <Panel>
@@ -602,6 +645,11 @@ export function TeamScreen({ services }: { services: OwnerServices }) {
                     : row.vehicle_scope.join(", ") || "No vehicles",
               },
               { key: "expires", label: "Expires", cell: (row) => formatDate(row.expires_at) },
+              {
+                key: "actions",
+                label: "",
+                cell: (row) => <RevokeInvite services={services} invite={row} onDone={changed} />,
+              },
             ]}
           />
         )}

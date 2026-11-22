@@ -12,6 +12,10 @@ export function POST(request: Request) {
   return handleApi(request, "owner");
 }
 
+export function PATCH(request: Request) {
+  return handleApi(request, "owner");
+}
+
 export function PUT(request: Request) {
   return handleApi(request, "owner");
 }

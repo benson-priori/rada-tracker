@@ -1,12 +1,16 @@
 import type { ApiTransport } from "@rada/api-client";
 import {
   InviteAcceptInSchema,
+  InviteInSchema,
+  InviteSentOutSchema,
   InvitesOutSchema,
   type ListParams,
+  MemberSetInSchema,
   MembershipOutSchema,
   MembersOutSchema,
   operationPath,
 } from "@rada/contracts";
+import { z } from "zod";
 
 import { isInviteToken } from "../domain/invite";
 
@@ -23,6 +27,32 @@ export function createMembersGateway(http: ApiTransport) {
     },
     invites: (signal?: AbortSignal) =>
       http.request(operationPath("invites"), InvitesOutSchema, signal ? { signal } : {}),
+    setMember: (userId: string, role: string, vehicleScope: string[] | null) =>
+      http.request(
+        operationPath("memberSet", { userId: z.string().uuid().parse(userId) }),
+        z.undefined(),
+        {
+          method: "PUT",
+          body: MemberSetInSchema.parse({ role, vehicle_scope: vehicleScope }),
+        },
+      ),
+    removeMember: (userId: string) =>
+      http.request(
+        operationPath("memberRemove", { userId: z.string().uuid().parse(userId) }),
+        z.undefined(),
+        { method: "DELETE" },
+      ),
+    invite: (phone: string, role: string, vehicleScope: string[] | null) =>
+      http.request(operationPath("inviteCreate"), InviteSentOutSchema, {
+        method: "POST",
+        body: InviteInSchema.parse({ phone, role, vehicle_scope: vehicleScope }),
+      }),
+    revokeInvite: (inviteId: string) =>
+      http.request(
+        operationPath("inviteRevoke", { inviteId: z.string().uuid().parse(inviteId) }),
+        z.undefined(),
+        { method: "DELETE" },
+      ),
     acceptInvite: (token: string) => {
       if (!isInviteToken(token)) {
         throw new Error("Invalid invitation token");
