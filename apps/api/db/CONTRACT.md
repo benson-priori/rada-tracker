@@ -288,6 +288,31 @@ row joins the fleet when it had none. A unit already in a fleet is never moved. 
 Errors in order: `actor_unknown`, `actor_disabled`, `not_staff`, `permission_denied`, `tenant_not_found` (RD404),
 `tenant_inactive` (RD403), `device_unknown` (RD404), `device_not_in_stock` (RD409: not `stock`, or in a fleet).
 
+### `devices.correct_records(p_actor uuid, p_corrections jsonb, p_reason text) returns setof devices.device_t`
+Staff `inventory_edit`, behind `radactl devices correct` and `radactl devices swap`; since 2026-11-22. Corrects the
+inventory SIM and plate of 1 to 10 trackers in one transaction, so SIMs crossed at fitting can be swapped under the
+unique ICCID. `p_corrections` is an array of objects, one per tracker: `imei` and at least one of `sim_iccid` and
+`plate` (the value to set), each beside `expected_sim_iccid` or `expected_plate` (the value the clerk read; JSON null
+means none). Only the fields given change. ICCIDs are null or 18 to 22 digits; plates are null or pass
+`fleet.plate_ok` and are compared and stored as `fleet.plate_norm` spells them. `p_reason` is 1 to 200 characters
+after trimming. Every row is locked in IMEI order first. A field that is neither its expected value nor already its
+target refuses `records_changed` and nothing is written; a field already at its target is left alone, so a repeated
+call writes and audits nothing more. Quarantine and the attested ICCID are not touched. Audit
+`devices.records_corrected` per tracker that changed, tenant its fleet, meta `{imei, attested_iccid, reason, batch}`
+(`batch` the IMEIs of the call, in order) plus `sim_iccid: {from, to}` and `plate: {from, to}` for the fields that
+changed. Returns every tracker of the call as it now is, in call order.
+Errors in order: `actor_unknown`, `actor_disabled`, `not_staff`, `permission_denied`, `reason_invalid` (RD400),
+`corrections_invalid` (RD400: not 1 to 10 objects, an entry without a string `imei` or without a field, a value
+without its `expected_` key or the reverse, an unknown key, a value that is not a string or null, an IMEI twice),
+`iccid_invalid` (RD400), `plate_invalid` (RD400), `device_unknown` (RD404), `records_changed` (RD409),
+`iccid_in_use` (RD409: a tracker outside the call holds a target SIM, or one SIM is given to two trackers).
+```sql
+select imei, sim_iccid from devices.correct_records('<staff id>', '[
+  {"imei": "354002395012527", "expected_sim_iccid": "<its SIM now>", "sim_iccid": "<the other one>"},
+  {"imei": "354002395012717", "expected_sim_iccid": "<the other one>", "sim_iccid": "<its SIM now>"}
+]', 'SIMs crossed at fitting');
+```
+
 ### `telemetry.latest_for_tenant(p_actor uuid, p_tenant uuid) returns setof telemetry.latest_t`
 Member with `devices_view`. One row per device assigned to the tenant, with its latest position if
 any. A `member` role with a `vehicle_scope` sees only devices whose `plate` is in the scope.
@@ -3466,3 +3491,9 @@ transaction left behind (`db/REVIEW.md`, enforced by `db/tests/core/conventions.
   route key and band start hour, under RLS like every tenant table). New procs in `procs/trips/095_route_norms.sql`:
   for rada_worker `trips.route_norm_trips` and `trips.route_norms_apply`; for rada_api `trips.route_norms_for`. New
   hints `norms_invalid` and `route_key_invalid`.
+- 2026-11-22 (records correction, after the SIMs of 354002395012527 and 354002395012717 were found crossed at
+  fitting and fixed by hand on prod): new for rada_api `devices.correct_records(uuid, jsonb, text)` in
+  `procs/devices/270_correct_records.sql`, staff `inventory_edit`, guarded by the values the clerk read and audited
+  `devices.records_corrected` per tracker. No migration and no other signature, grant or return change. New hints
+  `corrections_invalid` (RD400) and `records_changed` (RD409); it also raises `reason_invalid`, `iccid_invalid`,
+  `plate_invalid`, `device_unknown` and `iccid_in_use`.

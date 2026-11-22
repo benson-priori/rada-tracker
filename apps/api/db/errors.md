@@ -33,17 +33,19 @@ and may change; SQLSTATE and hint are the contract. A hint appears here before a
 | `tenant_inactive` | RD403 | `tenancy.assert_member`, `devices.assign_to_fleet` | tenant status is not `active` |
 | `imei_invalid` | RD400 | `devices.add_to_stock`, `devices.attest_sim`, `telemetry.ingest_batch` | not 15 digits |
 | `imei_check_digit` | RD400 | `devices.add_to_stock` | Luhn check digit wrong |
-| `iccid_invalid` | RD400 | `devices.add_to_stock`, `devices.attest_sim` | not 18 to 22 digits |
+| `iccid_invalid` | RD400 | `devices.add_to_stock`, `devices.attest_sim`, `devices.correct_records` | not 18 to 22 digits |
 | `model_unknown` | RD400 | `devices.add_to_stock` | no profile for the model |
 | `profile_not_found` | RD404 | `devices.get_profile` | no profile for the model |
 | `device_unknown` | RD404 | devices and telemetry procedures; `install.job_scan`; `identity.session_create`, `identity.pin_device_approve` | IMEI not in inventory (staff and machine paths); for `install.job_scan` also a unit another tenant holds, with the same message, so a scan cannot probe another fleet; or the mobile device is not an active device of the user |
 | `device_not_found` | RD404 | `devices.enqueue_command`, `telemetry.visible_device` (so `latest_for_device` and `positions_for_device`) | IMEI not in inventory, not owned by `p_tenant`, or outside the member's vehicle scope (tenant path) |
 | `device_retired` | RD409 | `telemetry.ingest_batch`, `devices.enqueue_command`, `devices.enqueue_identify`, `fleet.link_device`, `install.job_scan` | device status is `retired` |
 | `device_not_in_stock` | RD409 | `devices.add_to_stock`, `devices.assign_to_fleet` | IMEI exists in a status other than `stock`, or (assign) is already in a fleet |
-| `plate_invalid` | RD400 | `devices.add_to_stock` | plate not 2 to 16 letters, digits, spaces or dashes after normalisation |
-| `iccid_in_use` | RD409 | `devices.add_to_stock`, `devices.clear_quarantine` | the SIM is already bound to another device |
+| `plate_invalid` | RD400 | `devices.add_to_stock`, `devices.correct_records` | plate not 2 to 16 letters, digits, spaces or dashes after normalisation; for `correct_records` also one that does not start with a letter or digit (`fleet.plate_ok`) |
+| `iccid_in_use` | RD409 | `devices.add_to_stock`, `devices.clear_quarantine`, `devices.correct_records` | the SIM is already bound to another device; for `correct_records` a tracker outside the call holds a target SIM, or one SIM is given to two trackers |
 | `attestation_changed` | RD409 | `devices.clear_quarantine` | accepting a SIM whose expected ICCID is not the one the tracker attested under the row lock (a newer attestation landed, or none) |
 | `expected_iccid_required` | RD400 | `devices.clear_quarantine` | accepting the attested SIM without the ICCID the clerk was shown |
+| `corrections_invalid` | RD400 | `devices.correct_records` | not an array of 1 to 10 objects; an entry without a string `imei`, without `sim_iccid` or `plate`, with a value key but not its `expected_` key (or the reverse), with an unknown key or a value that is not a string or null; or an IMEI given twice |
+| `records_changed` | RD409 | `devices.correct_records` | under the row lock a tracker's SIM or plate is neither the expected value the clerk read nor already the target |
 | `raw_immutable` | RD403 | trigger on `telemetry.raw_packets` | update or delete attempted (retention drops whole partitions instead) |
 | `command_length` | RD400 | `devices.enqueue_command` | empty after trim or longer than 1000 chars |
 | `command_not_ascii` | RD400 | `devices.enqueue_command` | characters outside printable ASCII |
@@ -187,7 +189,7 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 | `checks_incomplete` | RD409 | `install.job_activate` | power, ignition, gps or sim has no `pass`; the message names the missing ones |
 | `checks_unproven` | RD409 | `install.job_activate` | a recorded `pass` that telemetry does not prove (`install.check_evidence`), such as one stored before the rule, or a unit quarantined since; the message names each kind and its reason |
 | `photos_missing` | RD409 | `install.job_activate` | a `before` and an `after` photo are required |
-| `reason_invalid` | RD400 | `install.job_return`, `install.job_cancel`, `billing.receipt_verify` | reason empty or over 200 characters |
+| `reason_invalid` | RD400 | `install.job_return`, `install.job_cancel`, `billing.receipt_verify`, `devices.correct_records` | reason empty or over 200 characters |
 
 ## Hints: trips
 
