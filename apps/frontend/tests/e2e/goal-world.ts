@@ -427,6 +427,9 @@ export class GoalWorld {
     query: URLSearchParams,
   ): Reply | null {
     const [, root, resource, id, action] = part;
+    if (path === "/me/ownership-transfers" && method === "GET") {
+      return { json: { items: [] } };
+    }
     if (path === "/fleet/vehicles" && method === "POST") {
       const vehicle: Vehicle = {
         id: this.next(),
