@@ -1273,6 +1273,42 @@
         "title": "FleetStatusIn",
         "type": "object"
       },
+      "FleetUpdateIn": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "owner_email": {
+            "anyOf": [
+              {
+                "maxLength": 254,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Email"
+          },
+          "owner_name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Owner Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "owner_name",
+          "owner_email"
+        ],
+        "title": "FleetUpdateIn",
+        "type": "object"
+      },
       "FleetsOut": {
         "additionalProperties": false,
         "description": "One page, newest first. `total` counts every fleet the filter reaches, across all pages.",
@@ -10702,6 +10738,68 @@
           }
         },
         "summary": "Fleet Get",
+        "tags": [
+          "staff"
+        ]
+      },
+      "patch": {
+        "description": "Behind a step-up: the fleet name and the owner's name and email. The owner's phone is theirs to change.",
+        "operationId": "fleet_update_staff_fleets__tenant_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FleetUpdateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Fleet Update",
         "tags": [
           "staff"
         ]

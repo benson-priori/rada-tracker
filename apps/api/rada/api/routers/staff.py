@@ -12,6 +12,7 @@ from rada.api.models import (
     FleetOut,
     FleetsOut,
     FleetStatusIn,
+    FleetUpdateIn,
     TransferOut,
     TransfersOut,
     UserCreateIn,
@@ -125,6 +126,20 @@ async def fleet_set_status(
     every tenant procedure refuses a fleet that is not active."""
     await svc.tenancy.tenant_set_status(actor.user_id, tenant_id, body.status)
     return Response(status_code=204)
+
+
+@router.patch(
+    "/fleets/{tenant_id}",
+    response_model=FleetOut,
+    dependencies=[Depends(requires("customers_edit")), Depends(requires_step_up)],
+)
+async def fleet_update(
+    tenant_id: UUID, body: FleetUpdateIn, actor: Actor = Depends(current_actor), svc: Services = Depends(services)
+) -> FleetOut:
+    """Behind a step-up: the fleet name and the owner's name and email. The owner's phone is theirs to change."""
+    return FleetOut.of(
+        await svc.tenancy.customer_update(actor.user_id, tenant_id, body.name, body.owner_name, body.owner_email)
+    )
 
 
 @router.get("/fleets/{tenant_id}/ownership-transfers", response_model=TransfersOut)

@@ -1,4 +1,4 @@
-export type { CreateFleet, FleetCommands } from "./application/ports/commands";
+export type { CreateFleet, FleetCommands, UpdateFleet } from "./application/ports/commands";
 export type { TenancyGateway } from "./application/ports/gateway";
 export { inviteTokenFrom, isInviteToken } from "./domain/invite";
 export type { FleetOut } from "./domain/models";

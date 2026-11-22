@@ -77,6 +77,12 @@ class FleetStatusIn(StrictModel):
     status: TenantStatus
 
 
+class FleetUpdateIn(StrictModel):
+    name: Annotated[str, Field(min_length=1, max_length=120)]
+    owner_name: Annotated[str, Field(min_length=1, max_length=120)]
+    owner_email: Email | None
+
+
 class FleetOut(ResponseModel):
     id: UUID
     kind: TenantKind

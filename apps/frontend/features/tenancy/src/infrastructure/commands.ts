@@ -3,6 +3,7 @@ import {
   FleetCreateInSchema,
   FleetOutSchema,
   FleetStatusInSchema,
+  FleetUpdateInSchema,
   operationPath,
 } from "@rada/contracts";
 import { z } from "zod";
@@ -38,6 +39,19 @@ export function createFleetCommands(http: ApiTransport): FleetCommands {
         {
           method: "POST",
           body: FleetStatusInSchema.parse({ status }),
+        },
+      ),
+    update: (tenantId, input) =>
+      http.request(
+        operationPath("updateCustomer", { tenantId: z.string().uuid().parse(tenantId) }),
+        FleetOutSchema,
+        {
+          method: "PATCH",
+          body: FleetUpdateInSchema.parse({
+            name: input.name.trim(),
+            owner_name: input.ownerName.trim(),
+            owner_email: input.ownerEmail?.trim() || null,
+          }),
         },
       ),
   };

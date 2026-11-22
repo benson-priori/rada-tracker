@@ -96,6 +96,7 @@ insert into expected(role, fn) values
     ('rada_api', 'tenancy.tenants_list(uuid,jsonb)'),
     ('rada_api', 'tenancy.tenants_count(uuid,jsonb)'),
     ('rada_api', 'tenancy.tenant_set_status(uuid,uuid,text)'),
+    ('rada_api', 'tenancy.customer_update(uuid,uuid,text,text,text)'),
     ('rada_api', 'tenancy.members_list(uuid,uuid)'),
     ('rada_api', 'tenancy.member_set_role(uuid,uuid,uuid,text,text[])'),
     ('rada_api', 'tenancy.member_remove(uuid,uuid,uuid)'),

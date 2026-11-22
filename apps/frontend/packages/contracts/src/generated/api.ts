@@ -238,6 +238,13 @@ export const FleetStatusInSchema = z.strictObject({
 });
 export type FleetStatusIn = z.infer<typeof FleetStatusInSchema>;
 
+export const FleetUpdateInSchema = z.strictObject({
+  name: z.string().min(1).max(120),
+  owner_email: z.string().max(254).nullable(),
+  owner_name: z.string().min(1).max(120),
+});
+export type FleetUpdateIn = z.infer<typeof FleetUpdateInSchema>;
+
 export const FleetsOutSchema = z.object({
   items: z.array(FleetOutSchema),
   total: z.int(),
@@ -2215,6 +2222,21 @@ export const apiRoutes = [
     ],
     "query": [],
     "body": null,
+    "responses": {
+      "200": "FleetOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "fleet_update_staff_fleets__tenant_id__patch",
+    "method": "PATCH",
+    "path": "/staff/fleets/{tenant_id}",
+    "pathParams": [
+      "tenant_id"
+    ],
+    "query": [],
+    "body": "FleetUpdateIn",
     "responses": {
       "200": "FleetOut",
       "400": "ErrorEnvelope",

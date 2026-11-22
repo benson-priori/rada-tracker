@@ -630,6 +630,11 @@ page. `limit` and `offset` are checked and then ignored. Same errors as the list
 #### `tenancy.tenant_set_status(p_actor uuid, p_tenant uuid, p_status text) returns void`
 Staff `customers_edit`. `active suspended closed`. Audit and event `tenancy.tenant_status_set`.
 
+#### `tenancy.customer_update(p_actor uuid, p_tenant uuid, p_name text, p_owner_name text, p_owner_email text) returns tenancy.tenant_t`
+Staff `customers_edit`. Sets the tenant name and the owner's name and email in one transaction (names 1..120,
+`RD400 name_invalid`; email lower-cased and trimmed, null or blank clears it, `RD400 email_invalid`, `RD409 email_in_use`).
+The owner's phone is never changed here. `RD404 tenant_not_found`. Audit `tenancy.customer_updated` with before and after.
+
 #### `tenancy.members_list(p_actor uuid, p_tenant uuid) returns setof tenancy.member_t`
 Member with `fleet_view`. Active members with name and phone, owner first.
 

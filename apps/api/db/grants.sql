@@ -110,6 +110,7 @@ grant execute on function tenancy.tenant_get(uuid, uuid) to rada_api;
 grant execute on function tenancy.tenants_list(uuid, jsonb) to rada_api;
 grant execute on function tenancy.tenants_count(uuid, jsonb) to rada_api;
 grant execute on function tenancy.tenant_set_status(uuid, uuid, text) to rada_api;
+grant execute on function tenancy.customer_update(uuid, uuid, text, text, text) to rada_api;
 grant execute on function tenancy.members_list(uuid, uuid) to rada_api;
 grant execute on function tenancy.member_set_role(uuid, uuid, uuid, text, text[]) to rada_api;
 grant execute on function tenancy.member_remove(uuid, uuid, uuid) to rada_api;

@@ -286,6 +286,12 @@ const bindings: readonly OperationDefinition[] = [
     confirmed: false,
   },
   {
+    key: "updateCustomer",
+    method: "PATCH",
+    path: "/staff/fleets/{tenantId}",
+    confirmed: false,
+  },
+  {
     key: "customerStatus",
     method: "POST",
     path: "/staff/fleets/{tenantId}/status",

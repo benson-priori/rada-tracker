@@ -32,6 +32,14 @@ class TenancyStore:
         """Members keep their rows; every tenant procedure refuses a fleet that is not active."""
         await self.db.call_value("tenancy.tenant_set_status", actor, tenant, status)
 
+    async def customer_update(
+        self, actor: UUID, tenant: UUID, name: str, owner_name: str, owner_email: str | None
+    ) -> Tenant:
+        """Staff edit the fleet name and the owner's name and email; the owner's phone is never touched."""
+        return from_row(
+            Tenant, await self.db.call_one("tenancy.customer_update", actor, tenant, name, owner_name, owner_email)
+        )
+
     async def members_list(self, actor: UUID, tenant: UUID) -> list[Member]:
         """The active members, owner first."""
         return from_rows(Member, await self.db.call("tenancy.members_list", actor, tenant))

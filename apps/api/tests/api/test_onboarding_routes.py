@@ -128,7 +128,10 @@ async def test_staff_routes_gate_on_staff_and_step_up_where_the_policy_says(worl
     assert (r.json()["items"], r.json()["total"]) == ([], whole["total"])
     suspend = {"status": "suspended"}
     refused(await world.client.post(f"/staff/fleets/{tenant}/status", json=suspend), 403, "step_up_required")
+    edit = {"name": "Renamed Fleet", "owner_name": "New Owner", "owner_email": "Owner@Example.com"}
+    refused(await world.client.patch(f"/staff/fleets/{tenant}", json=edit), 403, "step_up_required")
     world.act_as(staff(ops, "ops", step_up=True))
+    assert (await world.client.patch(f"/staff/fleets/{tenant}", json=edit)).json()["name"] == "Renamed Fleet"
     assert (await world.client.post(f"/staff/fleets/{tenant}/status", json=suspend)).status_code == 204
     assert (await world.client.get(f"/staff/fleets/{tenant}")).json()["status"] == "suspended"
 
