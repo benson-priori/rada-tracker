@@ -3610,7 +3610,7 @@ transaction left behind (`db/REVIEW.md`, enforced by `db/tests/core/conventions.
   `devices.records_corrected` per tracker. No migration and no other signature, grant or return change. New hints
   `corrections_invalid` (RD400) and `records_changed` (RD409); it also raises `reason_invalid`, `iccid_invalid`,
   `plate_invalid`, `device_unknown` and `iccid_in_use`.
-- 2026-11-23 (push notifications beside SMS): migration `0066_push_tokens.sql` adds `identity.push_tokens` (one Expo
+- 2026-11-23 (push notifications beside SMS): migration `0067_push_tokens.sql` adds `identity.push_tokens` (one Expo
   token per mobile device), allows `push` in `alerts.notifications.channel` and adds `push_device_id`. New for
   rada_api `identity.push_token_set(uuid, uuid, text)` and `identity.push_token_clear(uuid, uuid)`; new for
   rada_worker `identity.push_token_disable(text, text)`, `alerts.push_receipts_due(integer)` and
