@@ -5,6 +5,9 @@ export interface HesabuPage extends Page<HesabuRowOut> {
   day: string;
 }
 
+/** `day` asks for that operating day; without it the server answers with the current one. */
+export type HesabuParams = ListParams & { day?: string };
+
 export interface PaymentsGateway {
-  list(params?: ListParams, signal?: AbortSignal): Promise<HesabuPage>;
+  list(params?: HesabuParams, signal?: AbortSignal): Promise<HesabuPage>;
 }

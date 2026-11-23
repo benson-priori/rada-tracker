@@ -1599,3 +1599,43 @@ test("sample mode counts and pages the fleet and Hesabu as the API does", async 
   assert.equal(found.total, 1);
   assert.equal(found.items[0].vehicle_id, rows[1].vehicle_id);
 });
+
+test("Hesabu pages after the first stay on the first page's operating day when 03:00 passes", async () => {
+  const payments = await load("features/payments/src/index.ts");
+  const rows = fixtures.data.hesabu;
+  const asked = [];
+  let today = "2026-11-22";
+  const owner = createOwnerServices({
+    async request(path, decoder, { query }) {
+      assert.equal(path, "/payments/hesabu");
+      asked.push(query);
+      const offset = query.offset ?? 0;
+
+      return decoder.parse({
+        day: query.day ?? today,
+        items: rows.slice(offset, offset + query.limit),
+        total: rows.length,
+      });
+    },
+  });
+  const size = 2;
+  const read = payments.createHesabuReader(owner.payments);
+  const first = await read({ limit: size });
+  today = "2026-11-23";
+  const second = await read({ limit: size, offset: size });
+  assert.equal(second.day, first.day);
+  assert.deepEqual(
+    [...first.items, ...second.items].map((row) => row.vehicle_id),
+    rows.slice(0, 2 * size).map((row) => row.vehicle_id),
+  );
+  assert.deepEqual(asked.slice(0, 2), [
+    { limit: size },
+    { limit: size, offset: size, day: "2026-11-22" },
+  ]);
+
+  const restarted = await read({ limit: size, offset: 0 });
+  assert.equal(restarted.day, "2026-11-23");
+  assert.equal(Object.hasOwn(asked[2], "day"), false);
+  await read({ limit: size, offset: size });
+  assert.equal(asked[3].day, "2026-11-23");
+});

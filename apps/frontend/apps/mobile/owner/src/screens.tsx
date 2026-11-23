@@ -19,7 +19,7 @@ import {
   paymentTargetLabel,
 } from "@rada/format";
 import { useNativeMutation, useNativeQuery } from "@rada/native-runtime";
-import { createPaymentsGateway } from "@rada/payments";
+import { createHesabuReader, createPaymentsGateway } from "@rada/payments";
 import { createReportsGateway } from "@rada/reports";
 import {
   NativeButton,
@@ -339,7 +339,7 @@ const MoneyCard = memo(function MoneyCard({
 
 export function MoneyScreen() {
   const { http, actor } = useOwnerSession();
-  const gateway = useMemo(() => createPaymentsGateway(http), [http]);
+  const read = useMemo(() => createHesabuReader(createPaymentsGateway(http)), [http]);
   const [operatingDay, setOperatingDay] = useState<string | null>(null);
   const [selected, setSelected] = useState<HesabuRowOut | null>(null);
   const [revision, setRevision] = useState(0);
@@ -350,12 +350,12 @@ export function MoneyScreen() {
   }, []);
   const load = useCallback(
     async (params: ListParams, signal: AbortSignal) => {
-      const page = await gateway.list(params, signal);
+      const page = await read(params, signal);
       setOperatingDay(page.day);
 
       return page;
     },
-    [gateway],
+    [read],
   );
   const render: ListRenderItem<HesabuRowOut> = useCallback(
     ({ item }) => <MoneyCard row={item} canRecord={canRecord} onRecord={setSelected} />,
