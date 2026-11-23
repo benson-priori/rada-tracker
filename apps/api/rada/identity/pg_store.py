@@ -215,6 +215,12 @@ class PgIdentityStore:
     async def pin_device_approve(self, actor: UUID, user_id: UUID, device_id: UUID) -> None:
         await self.db.call_value("identity.pin_device_approve", actor, user_id, device_id)
 
+    async def push_token_set(self, actor: UUID, session_id: UUID, token: str) -> None:
+        await self.db.call_value("identity.push_token_set", actor, session_id, token)
+
+    async def push_token_clear(self, actor: UUID, session_id: UUID) -> bool:
+        return bool(await self.db.call_value("identity.push_token_clear", actor, session_id))
+
     async def support_grant_create(self, actor: UUID, tenant_id: UUID, until: datetime) -> SupportGrant:
         row = await self.db.call_one("tenancy.support_grant_create", actor, tenant_id, until)
         return SupportGrant(row["grant_id"], row["until"])

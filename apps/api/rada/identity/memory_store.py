@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import re
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
-from rada.core.errors import Conflict, Forbidden, NotFound
+from rada.core.errors import Conflict, Forbidden, Invalid, NotFound
 from rada.identity import policy
 from rada.identity.actor import Membership
 from rada.identity.ports import Clock
@@ -111,6 +112,7 @@ class MemoryIdentityStore:
         self.users: dict[UUID, _User] = {}
         self.sessions: dict[UUID, _Session] = {}
         self.devices: dict[UUID, _Device] = {}
+        self.push_tokens: dict[UUID, str] = {}
         self.grants: dict[UUID, datetime] = {}
         self.pending_logins: dict[str, tuple[UUID, datetime]] = {}
         self.otp_codes: dict[str, _Code] = {}
@@ -580,6 +582,34 @@ class MemoryIdentityStore:
                         s.revoked_at = self.now()
         self.devices[device_id].status = "active"
         self._record(actor, "identity.device_approved", {"user_id": str(user_id), "device_id": str(device_id)})
+
+    def _mobile_device(self, actor: UUID, session_id: UUID, *, active: bool) -> UUID:
+        s = self.sessions.get(session_id)
+        d = self.devices.get(s.device_id) if s is not None and s.device_id else None
+        ok = s is not None and s.user_id == actor and s.kind == "mobile" and self._live(s) and d is not None
+        if not ok or (active and d.status != "active"):
+            raise Forbidden(code="not_mobile_session")
+        return d.device_id
+
+    async def push_token_set(self, actor: UUID, session_id: UUID, token: str) -> None:
+        if not re.fullmatch(r"Expo(nent)?PushToken\[[A-Za-z0-9_-]{1,64}\]", token or ""):
+            raise Invalid(code="token_invalid")
+        device_id = self._mobile_device(actor, session_id, active=True)
+        if self.push_tokens.get(device_id) == token:
+            return
+        moved = next((d for d, t in self.push_tokens.items() if t == token and d != device_id), None)
+        if moved is not None:
+            del self.push_tokens[moved]
+        self.push_tokens[device_id] = token
+        meta = {"device_id": str(device_id)} | ({"moved_from": str(moved)} if moved else {})
+        self._record(actor, "identity.push_token_set", meta)
+
+    async def push_token_clear(self, actor: UUID, session_id: UUID) -> bool:
+        device_id = self._mobile_device(actor, session_id, active=False)
+        if self.push_tokens.pop(device_id, None) is None:
+            return False
+        self._record(actor, "identity.push_token_cleared", {"device_id": str(device_id)})
+        return True
 
     def _assert_member(self, actor: UUID, tenant_id: UUID, perm: str) -> Membership:
         u = self.users.get(actor)

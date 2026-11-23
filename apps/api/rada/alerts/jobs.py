@@ -1,8 +1,15 @@
 from datetime import timedelta
 
-from rada.alerts.models import PaymentAlertRun, Pruned, Sweep, TrackerSilentRun
+from rada.alerts.models import (
+    PaymentAlertRun,
+    Pruned,
+    PushReceiptDue,
+    PushReceiptRecorded,
+    Sweep,
+    TrackerSilentRun,
+)
 from rada.core.db import Db
-from rada.core.records import from_row
+from rada.core.records import from_row, from_rows
 
 
 class AlertsJobs:
@@ -35,3 +42,14 @@ class AlertsJobs:
     async def release_stale_sms_reservations(self, *, older_than: timedelta) -> int:
         """Gives back SMS budget reserved by a sender that died before settling (adapters review F7)."""
         return int(await self.db.call_value("alerts.job_release_stale_sms_reservations", older_than))
+
+    async def push_receipts_due(self, *, limit: int) -> list[PushReceiptDue]:
+        """Push tickets sent 15 minutes to 24 hours ago whose receipt is not kept yet, oldest first."""
+        return from_rows(PushReceiptDue, await self.db.call("alerts.push_receipts_due", limit))
+
+    async def push_receipt_record(
+        self, ticket: str, state: str, failure_reason: str | None = None
+    ) -> PushReceiptRecorded:
+        """Keeps one receipt; a repeat changes nothing, and `device_not_registered` disables the token."""
+        row = await self.db.call_one("alerts.push_receipt_record", ticket, state, failure_reason)
+        return from_row(PushReceiptRecorded, row)

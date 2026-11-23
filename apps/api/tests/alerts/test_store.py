@@ -67,7 +67,8 @@ async def test_every_api_call_is_on_the_contract_and_every_api_procedure_but_the
 
 
 async def test_every_worker_call_is_on_the_contract_and_every_worker_procedure_but_the_meters_is_wrapped():
-    db = RecordingDb("rada_worker")
+    kept = {"result": "recorded", "notification_id": 1, "token_disabled": False}
+    db = RecordingDb("rada_worker", {"alerts.push_receipt_record": kept})
     n, j = Notices(db), AlertsJobs(db)
     await n.raise_alert(TENANT, "no_payment", "warning", "no_payment:trip:1", "No payment", "KDA 001A ran Kencom")
     await n.raise_alert(
@@ -87,7 +88,11 @@ async def test_every_worker_call_is_on_the_contract_and_every_worker_procedure_b
     await j.tracker_silent(silent_for=timedelta(minutes=30), parked_for=timedelta(hours=3), limit=500)
     await j.prune(keep=timedelta(days=90))
     await j.release_stale_sms_reservations(older_than=timedelta(minutes=15))
-    assert {fn for fn, _ in db.calls} == granted("rada_worker") - METER - {"alerts.sms_budget_status"}
+    await n.push_token_disable("ExponentPushToken[0000000000000000000000]", "device_not_registered")
+    await j.push_receipts_due(limit=300)
+    await j.push_receipt_record("0190a1b2-0000-7000-8000-000000000001", "delivered")
+    called = {fn for fn, _ in db.calls}
+    assert called - {"identity.push_token_disable"} == granted("rada_worker") - METER - {"alerts.sms_budget_status"}
 
 
 async def test_a_send_is_marked_with_the_providers_id_or_with_neither_when_it_gave_none():

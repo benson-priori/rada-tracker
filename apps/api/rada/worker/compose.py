@@ -11,7 +11,7 @@ from datetime import timedelta
 from typing import get_args
 from uuid import UUID
 
-from rada.adapters import geocoder as geocoders, payments, sms
+from rada.adapters import geocoder as geocoders, payments, push as pushes, sms
 from rada.adapters.clock import SystemClock
 from rada.adapters.clock.port import Clock
 from rada.adapters.geocoder.pg_store import PgPlaceStore
@@ -102,6 +102,9 @@ def compose(
     if security_gateway is None:
         security_gateway = sms.select(s, meter=meter, purpose="security", clock=clock)
         closers.append(security_gateway.aclose)
+    push = None if s.push_gateway == "none" else pushes.select(s)
+    if (close_push := getattr(push, "aclose", None)) is not None:
+        closers.append(close_push)
     sources = payments.select(s, clock=clock) if sources is None else sources
     statements = statements or payments.select_statement_source(s, clock=clock, retry=NO_RETRY)
 
@@ -119,6 +122,7 @@ def compose(
         statements=statements,
         identity=IdentityJobs(db),
         engines=per_tenant(engine_store.engine_version, engine_store.thresholds),
+        push=push,
     )
     geocoder = geocoder or geocoders.select(s, clock=clock, store=svc.places)
     jobs = scheduled(s, svc, db, wm, clock)
@@ -136,6 +140,7 @@ def compose(
         wordings=wordings,
         concurrency=s.worker_sender_concurrency,
         send_deadline=s.worker_sender_deadline_seconds,
+        push=push,
     )
     name = s.worker_name or default_name()
 

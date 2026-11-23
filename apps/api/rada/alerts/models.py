@@ -132,6 +132,19 @@ class Pruned:
 
 
 @dataclass(frozen=True, slots=True)
+class PushReceiptDue:
+    notification_id: int
+    ticket: str
+
+
+@dataclass(frozen=True, slots=True)
+class PushReceiptRecorded:
+    result: str
+    notification_id: int | None
+    token_disabled: bool
+
+
+@dataclass(frozen=True, slots=True)
 class BudgetStatus:
     day: date
     budget_cents: int

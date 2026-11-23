@@ -15,8 +15,10 @@ from typing import Protocol
 from rada.adapters.clock.port import Clock
 from rada.adapters.geocoder.pg_store import PgPlaceStore
 from rada.adapters.payments import StatementSource
+from rada.adapters.push import PushGateway
 from rada.alerts.jobs import AlertsJobs
 from rada.alerts.models import Pruned, Sweep, TrackerSilentRun
+from rada.alerts.receipts import PushReceiptsJob
 from rada.billing.jobs import BillingJobs
 from rada.billing.models import IssueRun, ReceiptsRun, RemindersRun
 from rada.core.db import Db
@@ -138,6 +140,7 @@ class Services:
     statements: StatementSource
     identity: IdentityJobs
     engines: EngineChoice | None = None
+    push: PushGateway | None = None
 
 
 def every(seconds: float) -> dict[str, object]:
@@ -162,6 +165,7 @@ def scheduled(s: Settings, svc: Services, db: Db, metrics: WorkerMetrics, clock:
         limit=LEARNING_PAGE,
         budget=learning_budget,
     )
+    receipts = PushReceiptsJob(svc.alerts, svc.push, limit=s.worker_push_receipts_batch)
 
     async def process_inbox(stop: asyncio.Event) -> object:
         return await svc.payments.process_inbox(limit=s.worker_inbox_batch)
@@ -282,6 +286,12 @@ def scheduled(s: Settings, svc: Services, db: Db, metrics: WorkerMetrics, clock:
             "alerts.job_release_stale_sms_reservations",
             release_reservations,
             **every(s.worker_sms_reservations_interval_seconds),
+        ),
+        Job(
+            "alerts.push_receipts",
+            receipts.run_once,
+            repeat_while=lambda run: run.more,
+            **every(s.worker_push_receipts_interval_seconds),
         ),
         Job("trips.job_close_stale_trips", close_stale_trips, **every(s.worker_stale_trips_interval_seconds)),
         Job(

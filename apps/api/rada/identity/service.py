@@ -195,6 +195,12 @@ class Identity:
     async def pin_lockout(self, device_id: UUID, device_secret: str) -> int:
         return await self.devices.lockout(device_id, device_secret)
 
+    async def push_token_set(self, actor: Actor, token: str) -> None:
+        await self.store.push_token_set(actor.user_id, actor.session_id, token)
+
+    async def push_token_clear(self, actor: Actor) -> bool:
+        return await self.store.push_token_clear(actor.user_id, actor.session_id)
+
     async def profile(self, actor: Actor) -> Profile:
         return await self.store.user_profile(actor.user_id)
 

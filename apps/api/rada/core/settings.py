@@ -65,8 +65,13 @@ class Settings(BaseSettings):
     payments_max_amount_cents: int = 50_000_000
 
     push_gateway: str = "none"
+    expo_access_token: SecretStr | None = None
     totp_verifier: str = "rfc6238"
     breached_password_checker: str = "fake"
+    object_store: str = "disk"
+    object_dir: Path = Path("/var/lib/rada/objects")
+    """Installation photos; the API unit's `StateDirectory`, so only `rada` can read or write it."""
+    object_timeout_seconds: float = 10.0
 
     @field_validator("payment_sources", "otp_on_screen_phones", mode="before")
     @classmethod
@@ -222,6 +227,8 @@ class Settings(BaseSettings):
     """The same for a parked tracker (ignition off or unknown), which reports less often; never under the above."""
     worker_notifications_sweep_interval_seconds: float = Field(default=60.0, gt=0, le=3600, allow_inf_nan=False)
     worker_sms_reservations_interval_seconds: float = Field(default=300.0, gt=0, le=3600, allow_inf_nan=False)
+    worker_push_receipts_interval_seconds: float = Field(default=300.0, gt=0, le=3600, allow_inf_nan=False)
+    worker_push_receipts_batch: int = Field(default=300, ge=1, le=1000)
     worker_sms_reservation_stale_seconds: int = Field(default=900, ge=60, le=86400)
     worker_stale_trips_interval_seconds: float = Field(default=3600.0, gt=0, le=86400, allow_inf_nan=False)
     worker_stale_trip_hours: int = Field(default=6, ge=1, le=720)

@@ -14,6 +14,7 @@ import pytest
 
 from rada.adapters.clock.fake import FakeClock
 from rada.adapters.errors import AdapterError
+from rada.adapters.push import FakePushGateway
 from rada.adapters.sms.decorators import with_cost_reporting, with_retry
 from rada.adapters.sms.fake import FakeSmsGateway
 from rada.adapters.sms.meter import BudgetExceeded, MeterUnavailable
@@ -554,3 +555,71 @@ def test_every_fault_step_the_sender_records_is_exported():
         if isinstance(c, ast.Constant) and isinstance(c.value, str)
     }
     assert recorded == set(get_args(FaultStep))
+
+
+DEVICE = f"ExponentPushToken[{uuid4().hex[:22]}]"
+
+
+ALERT = uuid4()
+
+
+def push_row(n: int = 1, alert: UUID | None = ALERT) -> dict[str, Any]:
+    return {**row(n), "channel": "push", "destination": DEVICE, "alert_id": alert}
+
+
+async def test_a_push_notice_goes_to_the_push_gateway_and_is_marked_with_its_name():
+    db, sms, push = worker_db([push_row()]), Scripted(), FakePushGateway()
+    result = await run(sender(db, sms, push=push))
+    [sent] = push.sent
+    body = CATALOGUE["install.vehicle_live"].seeded.render(PARAMS)
+    assert (sent.device_token, sent.title, sent.body, sent.idempotency_key) == (DEVICE, "Rada", body, "ntf:1")
+    assert sent.data == (("alert_id", str(ALERT)),)
+    assert sms.sent == []
+    assert marks(db) == [(1, TOKEN + 1, "sent", None, None, "fake", sent.result.provider_id)]
+    assert result.outcomes == {"sent": 1}
+
+
+async def test_a_push_notice_with_no_alert_sends_no_data():
+    db, push = worker_db([push_row(alert=None)]), FakePushGateway()
+    await run(sender(db, Scripted(), push=push))
+    [sent] = push.sent
+    assert sent.data == ()
+
+
+async def test_a_push_notice_with_no_push_gateway_is_failed_push_disabled_and_nothing_is_sent():
+    db, sms = worker_db([push_row()]), Scripted()
+    await run(sender(db, sms))
+    assert sms.sent == []
+    assert marks(db) == [(1, TOKEN + 1, "failed", "push_disabled", None)]
+
+
+async def test_a_device_the_provider_says_is_gone_is_failed_and_its_token_disabled():
+    db, push = worker_db([push_row()], **{"identity.push_token_disable": True}), FakePushGateway()
+    push.fail_next("permanent", code="device_not_registered")
+    await run(sender(db, Scripted(), push=push))
+    assert marks(db) == [(1, TOKEN + 1, "failed", "device_not_registered", None)]
+    assert db.args_of("identity.push_token_disable") == (DEVICE, "device_not_registered")
+
+
+async def test_a_token_disable_that_fails_is_logged_without_the_token_and_the_row_still_failed(caplog):
+    db, push = worker_db([push_row()], **{"identity.push_token_disable": down}), FakePushGateway()
+    push.fail_next("permanent", code="device_not_registered")
+    await run(sender(db, Scripted(), push=push))
+    assert marks(db) == [(1, TOKEN + 1, "failed", "device_not_registered", None)]
+    (line,) = [r for r in caplog.records if r.__dict__.get("event") == "alerts.push_token_disable_failed"]
+    assert DEVICE not in line.getMessage() + " ".join(str(v) for v in line.__dict__.values())
+
+
+async def test_push_credentials_the_provider_refuses_park_the_notice():
+    db, push = worker_db([push_row()]), FakePushGateway()
+    push.fail_next("permanent", code="invalid_credentials")
+    await run(sender(db, Scripted(), push=push))
+    assert marks(db) == [(1, TOKEN + 1, "parked", "invalid_credentials", None)]
+    assert not any(fn == "identity.push_token_disable" for fn, _ in db.calls)
+
+
+async def test_an_sms_notice_goes_to_sms_even_with_a_push_gateway_set():
+    db, sms, push = worker_db([row()]), Scripted(), FakePushGateway()
+    await run(sender(db, sms, push=push))
+    assert (len(sms.sent), push.sent) == (1, [])
+    assert marks(db) == [(1, TOKEN + 1, "sent", None, None, "scripted", "p-1")]

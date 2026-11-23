@@ -120,6 +120,8 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 | `transfer_open` | RD409 | `tenancy.ownership_transfer_start`, `tenancy.ownership_transfer_start_by_phone` | a transfer for this tenant is already open |
 | `transfer_state` | RD409 | `tenancy.ownership_transfer_accept`, `_confirm` | the transfer is cancelled, completed, or already past that step |
 | `transfer_expired` | RD409 | `tenancy.ownership_transfer_accept`, `_confirm` | the transfer is older than 7 days |
+| `token_invalid` | RD400 | `identity.push_token_set` | the token is null or not an Expo push token |
+| `not_mobile_session` | RD403 | `identity.push_token_set`, `identity.push_token_clear` | the session is not an unrevoked, unexpired mobile session of the actor on one of their active devices |
 
 ## Hints: fleet
 

@@ -589,6 +589,22 @@ Own devices, or any user's devices for staff `technicians_view`. Never the secre
 #### `identity.pin_devices_pending(p_actor uuid) returns setof identity.device_t`
 Staff `technicians_view`: every `pending` device, oldest first.
 
+#### `identity.push_token_set(p_actor uuid, p_session uuid, p_token text) returns void`
+Stores the Expo push token (`^Expo(nent)?PushToken\[[A-Za-z0-9_-]{1,64}\]$`, `RD400 token_invalid`) of the device
+`p_session` is bound to: a live mobile session of the actor on an active device it owns, else `RD403
+not_mobile_session`. One token per device; a token another device holds moves to this one, so a handed-on phone
+never gets the old user's alerts; a disabled token set again is live again. Audited `identity.push_token_set` only
+when something changed, so the app may send it on every start.
+
+#### `identity.push_token_clear(p_actor uuid, p_session uuid) returns boolean`
+Forgets the token of the session's device before sign-out; works on a locked device too. `RD403
+not_mobile_session` unless an unrevoked mobile session of the actor. Returns whether a token was removed; audited
+`identity.push_token_cleared` when it was.
+
+#### `identity.push_token_disable(p_token text, p_reason text) returns boolean`
+`rada_worker`, no audit row: stops using a token Expo reported unregistered. `p_reason` is a code
+`^[a-z][a-z0-9_]{0,63}$` (`RD400 reason_invalid`). Returns whether a live token was disabled.
+
 ### Abuse controls and alerts
 
 #### `identity.rate_limit_hit(p_key text, p_window_seconds integer, p_limit integer) returns table(allowed boolean, count integer, retry_after integer)`
@@ -1343,22 +1359,22 @@ scheduled again. This is the honest end of a visit where the install could not b
 ### `install.job_photos_list(p_actor uuid, p_job uuid) returns setof install.job_photo_t`
 The job's technician, or staff with `technicians_view`. Newest first.
 
-### `install.job_device_status(p_actor uuid, p_job uuid) returns table(imei text, online boolean, last_seen timestamptz, sim_iccid text, attested_iccid text, attested_at timestamptz, quarantined boolean, "time" timestamptz, received_at timestamptz, lat double precision, lon double precision, sats integer, ignition integer, voltage_mv integer, power_started_at timestamptz, ignition_started_at timestamptz, gps_started_at timestamptz, sim_started_at timestamptz, at timestamptz)`
+### `install.job_device_status(p_actor uuid, p_job uuid) returns table(imei text, online boolean, last_seen timestamptz, sim_iccid text, attested_iccid text, attested_at timestamptz, quarantined boolean, "time" timestamptz, received_at timestamptz, lat double precision, lon double precision, sats integer, ignition integer, voltage_mv integer, speed integer, power_started_at timestamptz, ignition_started_at timestamptz, gps_started_at timestamptz, sim_started_at timestamptz, at timestamptz)`
 The job's technician, or staff with `technicians_view`, only while `checks_running` (`RD409 job_state`), with a
 scanned unit (`RD409 job_no_device`) not yet fitted to a vehicle (`RD409 device_installed`). Telemetry's own
 reads refuse a technician, who is never a tenant member; this one reads only the job's unit, and nothing once the
 visit is over. One row: the device, its latest report, each window's start (null when not begun), and `at`, the
 database's `now()`, the clock the windows run on. The latest report is null before the first one, while it is
-quarantined, and when it arrived before the reach; its position, `ignition` and `voltage_mv` are null too when
+quarantined, and when it arrived before the reach; its position, `ignition`, `voltage_mv` and `speed` are null too when
 it was recorded before the reach. The reach (that of `job_positions`) is the later of 15 minutes ago and the end
 of the unit's last vehicle link, so a unit moved from another vehicle never shows where that vehicle was, while
-`time` and `received_at` still show a tracker clock that is behind. `ignition` is IO 239, `voltage_mv` IO 66 (external supply), null when absent.
+`time` and `received_at` still show a tracker clock that is behind. `ignition` is IO 239, `voltage_mv` IO 66 (external supply), null when absent; `speed` is the GPS speed in km/h.
 
-### `install.job_positions(p_actor uuid, p_job uuid, p_since timestamptz) returns table("time" timestamptz, lat double precision, lon double precision, sats integer, ignition integer, voltage_mv integer, received_at timestamptz)`
+### `install.job_positions(p_actor uuid, p_job uuid, p_since timestamptz) returns table("time" timestamptz, lat double precision, lon double precision, sats integer, ignition integer, voltage_mv integer, received_at timestamptz, speed integer)`
 Same gate as `job_device_status`. Positions of the job's unit after `p_since` (null for the whole reach), at most
 15 minutes back in device time and none recorded before the end of the unit's last vehicle link, oldest first by `(time, seq)`, 500 rows a page plus any rows sharing the last
 time, so paging on the last `time` never skips a row. Quarantined rows are left out. `received_at` is returned
-because a check counts a report from when the server received it.
+because a check counts a report from when the server received it. `speed` is the GPS speed in km/h.
 
 ## Role `rada_worker`: trips
 
@@ -2155,7 +2171,7 @@ report arrives.
 
 Vocabularies: `template` is `[a-z_.]` up to 40 characters and `kind` up to 34, so `alert.<kind>` is a template
 (the worker owns the list, so a new kind needs no migration); `severity` is `info`, `warning`, `critical`; alert `status` is `open`, `acknowledged`,
-`resolved`; `channel` is `sms` (`push` joins when the push adapter has destinations to send to). Notification
+`resolved`; `channel` is `sms` or `push` (beside the SMS row, never instead of it). Notification
 `status`:
 
 | Status | Meaning | Leaves by |
@@ -2171,7 +2187,7 @@ Vocabularies: `template` is `[a-z_.]` up to 40 characters and `kind` up to 34, s
 `last_error` is a stable snake_case code (`^[a-z][a-z0-9_]{0,63}$`), never provider prose; the codes the database
 itself writes are `tenant_cap`, `no_contact`, `alert_resolved`, `alert_acknowledged`, `recipient_inactive`,
 `recipient_out_of_scope`, `claim_expired`,
-`expired` and `provider_ref_taken` (on a `sent` row, see `notification_mark`).
+`no_push_token`, `expired` and `provider_ref_taken` (on a `sent` row, see `notification_mark`).
 
 **A notification's life.** `notification_claim_batch` takes `queued` rows, and `parked` rows whose `not_before` has
 passed, that have not expired. Under the claim it does what the worker would otherwise have to ask about:
@@ -2179,7 +2195,9 @@ passed, that have not expired. Under the claim it does what the worker would oth
   `failed` `alert_resolved`, and acknowledged gives `failed` `alert_acknowledged` unless the row is `critical`,
   which still goes out. Neither takes a slot of the daily cap;
 - it resolves the destination (the recipient's current phone; none: the row is `parked` `no_contact` and retried
-  hourly, so adding a phone releases it);
+  hourly, so adding a phone releases it). A `push` row's destination is the newest live push token of the
+  recipient's active devices that still hold a live mobile session, and the row keeps that device in
+  `push_device_id`; none: `failed` `no_push_token`. A push row never takes a slot of the SMS cap;
 - it drops a row whose recipient is no longer an active member of the tenant (`failed` `recipient_inactive`);
 - it drops a row queued by `notify_members` whose recipient has since lost the permission it was sent for, or the
   vehicle from their scope, or `payments_view` for a money alert's row (`failed` `recipient_out_of_scope`, never
@@ -2233,11 +2251,13 @@ for that (security, 0037 review). Validation:
 
 #### `alerts.notify_members(p_tenant uuid, p_vehicle uuid, p_permission text, p_template text, p_params jsonb, p_dedupe_key text, p_severity text default 'info', p_expires_in interval default '72 hours', p_alert uuid default null) returns integer`
 The one fan-out, for alerts and for notices that are not alerts. Use `vehicles_edit` for install notices,
-`payments_view` for reversals and `billing_manage` for billing. One `sms` notification per recipient, where a
+`payments_view` for reversals and `billing_manage` for billing. One `sms` notification per recipient, and a `push`
+one beside it for a recipient who holds a live push token on an active device now, where a
 recipient is an active member of the tenant, whose user is active, whose role holds `p_permission`, and whose
 vehicle scope covers `p_vehicle` (a null scope covers everything; a null `p_vehicle` reaches unscoped members
 only). When `p_alert` is a money kind (`alerts.is_money_kind`: `no_payment`, `low_payment`) the role must also hold
-`payments_view`, so a money alert's SMS reaches only those the app shows it to. Each row keeps `p_permission`,
+`payments_view`, so a money alert's SMS reaches only those the app shows it to. No phone number or push token is
+read or stored here; the claim resolves it at send time. Each row keeps `p_permission`,
 `p_vehicle` and `p_alert`, and the claim applies the same rule again. Idempotent per recipient on `(tenant, user, channel, dedupe_key)`. Returns how many notifications were
 new. `p_permission` must be a tenant permission (`RD400 permission_invalid`). `p_params` is an object under 4 KiB
 that must not carry anything shaped like a phone number (`RD400 params_invalid`). Template, severity, dedupe key and
@@ -2259,7 +2279,8 @@ locked`, so two workers never claim one row; parks, fails or claims each as desc
 claimed ones, so a batch can return fewer than `p_limit` while more wait. Each is
 `claimed` by `p_worker` (1..64 characters of `[A-Za-z0-9:_.-]`, `RD400 worker_invalid`) with a lease of 30..900
 seconds (`RD400 lease_invalid`). `idempotency_key` is `ntf:<id>`, stable across attempts, for the gateway and
-the SMS meter. `destination` is the recipient's phone in E.164, never null on a returned row and never stored.
+the SMS meter. `destination` is the recipient's phone in E.164 for an `sms` row and the Expo push token for a
+`push` row, never null on a returned row and never stored.
 `claim_token` names this claim; pass it to `begin_send` and `mark`, and keep it out of logs as you would the
 destination. The day counters of every tenant in the batch are locked in tenant order before any row is judged,
 so concurrent claims never deadlock.
@@ -2520,6 +2541,19 @@ forward:
 Every call counts the report and stamps its last time. `notification_id` is the notification holding the ref, or
 null: an OTP's report, or one that arrived before its mark. Log it, never return it to the provider. A report never
 changes a notification's status, so a forged one can at most set a delivery state.
+
+#### `alerts.push_receipts_due(p_limit integer default 300) returns table(notification_id bigint, ticket text)`
+For the worker's push-receipts job (`rada_worker`). The Expo tickets to ask receipts for, oldest send first: sent
+`push` rows of provider `expo`, sent between 15 minutes and 24 hours ago (Expo keeps a receipt about a day), whose
+ticket has no delivery report yet. A receipt Expo has not made yet is asked for again on the next run. `p_limit` is
+1..1000 (`RD400 limit_invalid`).
+
+#### `alerts.push_receipt_record(p_ticket text, p_state text, p_failure_reason text default null) returns table(result text, notification_id bigint, token_disabled boolean)`
+For the same job, one call per receipt. Keeps the receipt exactly as `delivery_report_record` does for provider
+`expo`, with the same grammar, `RD400 report_invalid` and state rules, and returns its `result` and
+`notification_id`. With `device_not_registered`, it also disables the live push token of the device the row went
+to, unless that token was set after the message was sent (the app registered again since); `token_disabled` says
+whether it did. Machine path, no audit row; repeating a receipt changes nothing.
 
 #### `alerts.sms_budget_set_v2(p_actor uuid, p_budget_cents bigint, p_message_cap integer, p_tenant_daily_cap integer, p_notice_share_pct integer, p_otp_share_pct integer, p_security_reserve_pct integer) returns void`
 As `sms_budget_set` below, the same permission, refusals, wake-up and audit, plus `p_security_reserve_pct` 1..20
@@ -3553,3 +3587,11 @@ transaction left behind (`db/REVIEW.md`, enforced by `db/tests/core/conventions.
   `devices.records_corrected` per tracker. No migration and no other signature, grant or return change. New hints
   `corrections_invalid` (RD400) and `records_changed` (RD409); it also raises `reason_invalid`, `iccid_invalid`,
   `plate_invalid`, `device_unknown` and `iccid_in_use`.
+- 2026-11-23 (push notifications beside SMS): migration `0066_push_tokens.sql` adds `identity.push_tokens` (one Expo
+  token per mobile device), allows `push` in `alerts.notifications.channel` and adds `push_device_id`. New for
+  rada_api `identity.push_token_set(uuid, uuid, text)` and `identity.push_token_clear(uuid, uuid)`; new for
+  rada_worker `identity.push_token_disable(text, text)`, `alerts.push_receipts_due(integer)` and
+  `alerts.push_receipt_record(text, text, text)`. `alerts.notify_members` also queues a `push` row for a recipient
+  who holds a live token, so its count can include push rows; `alerts.notification_claim_batch` returns the token
+  as a push row's `destination`, or fails the row `no_push_token`. No other signature, grant or return change. New
+  hints `token_invalid` (RD400) and `not_mobile_session` (RD403); new error code `no_push_token`.

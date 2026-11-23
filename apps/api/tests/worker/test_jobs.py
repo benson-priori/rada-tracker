@@ -39,7 +39,10 @@ ADR = Path(__file__).parents[4] / "docs" / "adr" / "0034-worker-process.md"
 
 
 async def test_every_job_calls_its_procedure_as_the_worker_with_the_configured_windows():
-    db = RecordingDb("rada_worker", {"trips.rerun_work_list": [], "fleet.route_learning_tenants": []})
+    db = RecordingDb(
+        "rada_worker",
+        {"trips.rerun_work_list": [], "fleet.route_learning_tenants": [], "alerts.push_receipts_due": []},
+    )
     jobs, _ = table(db)
     seen = {}
     for name, job in jobs.items():
@@ -61,6 +64,7 @@ async def test_every_job_calls_its_procedure_as_the_worker_with_the_configured_w
             "alerts.job_release_stale_sms_reservations",
             (timedelta(minutes=15),),
         ),
+        "alerts.push_receipts": ("alerts.push_receipts_due", (300,)),
         "trips.job_close_stale_trips": ("trips.job_close_stale_trips", (timedelta(hours=6),)),
         "trips.job_engine_behind": ("trips.job_engine_behind", (timedelta(minutes=30), 100)),
         "trips.rerun_late_records": ("trips.rerun_work_list", (50, timedelta(minutes=2))),

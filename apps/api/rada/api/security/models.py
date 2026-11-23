@@ -99,6 +99,10 @@ class DeviceRegisterIn(StrictModel):
     platform: Literal["android", "ios"]
 
 
+class PushTokenIn(StrictModel):
+    token: Annotated[str, Field(pattern=r"^Expo(nent)?PushToken\[[A-Za-z0-9_-]{1,64}\]$")]
+
+
 class PhoneChangeIn(StrictModel):
     phone: PhoneE164
 

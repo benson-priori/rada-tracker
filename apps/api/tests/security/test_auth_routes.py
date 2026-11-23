@@ -1,7 +1,7 @@
 """HTTP auth routes. Enforces REVIEW R2.1, R2.2, R2.3, R2.5, R4.2 and threat-model deltas 1, 8, 13, 15."""
 
 import logging
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from rada.adapters.totp import port as totp
 from rada.identity.service import on_screen_phones
@@ -254,3 +254,59 @@ async def test_other_tenant_owner_cannot_select_my_tenant(client, world):
     assert r.status_code == 403 and r.json()["error"]["code"] == "tenant_forbidden"
     r = await client.get("/me", headers=bearer(other, world.t2))
     assert r.status_code == 200 and r.json()["tenant_id"] == str(world.t2)
+
+
+async def _mobile_session(client, world, phone=OWNER_PHONE):
+    web = await otp_login(client, world, phone=phone)
+    reg = (
+        await client.post("/devices/register", json={"name": "phone", "platform": "android"}, headers=bearer(web))
+    ).json()
+    world.clock.advance(hours=1)
+    mobile = await otp_login(
+        client, world, phone=phone, client="mobile", device_id=reg["device_id"], device_secret=reg["device_secret"]
+    )
+    return await _refreshed(client, web), reg, mobile
+
+
+async def _refreshed(client, session, device_secret=None):
+    headers = {"X-Device-Secret": device_secret} if device_secret else {}
+    r = await client.post("/auth/refresh", json={"refresh_token": session["refresh_token"]}, headers=headers)
+    assert r.status_code == 200
+    return r.json()
+
+
+def _expo_token():
+    return f"ExponentPushToken[{uuid4().hex[:22]}]"
+
+
+async def test_push_token_is_set_only_from_the_callers_own_mobile_session(client, world):
+    web, reg, mobile = await _mobile_session(client, world)
+    token = _expo_token()
+    assert (await client.put("/me/push-token", json={"token": token})).status_code == 401
+    r = await client.put("/me/push-token", json={"token": token}, headers=bearer(web))
+    assert r.status_code == 403 and r.json()["error"]["code"] == "not_mobile_session"
+    for body in ({"token": "https://evil.example/x"}, {"token": "ExponentPushToken[]"}, {}):
+        assert (await client.put("/me/push-token", json=body, headers=bearer(mobile))).status_code == 400
+    r = await client.put("/me/push-token", json={"token": token, "device_id": str(uuid4())}, headers=bearer(mobile))
+    assert r.status_code == 400 and r.json()["error"]["code"] == "invalid"
+    for _ in range(2):
+        assert (await client.put("/me/push-token", json={"token": token}, headers=bearer(mobile))).status_code == 204
+    assert world.store.push_tokens == {UUID(reg["device_id"]): token}
+    assert [w for _, w, _ in world.store.audit].count("identity.push_token_set") == 1
+
+
+async def test_push_token_moves_to_the_phone_that_sends_it_and_clears_on_sign_out(client, world):
+    _, mine, owner = await _mobile_session(client, world)
+    _, theirs, other = await _mobile_session(client, world, phone=OTHER_OWNER_PHONE)
+    owner = await _refreshed(client, owner, mine["device_secret"])
+    token = _expo_token()
+    assert (await client.put("/me/push-token", json={"token": token}, headers=bearer(owner))).status_code == 204
+    assert (await client.put("/me/push-token", json={"token": token}, headers=bearer(other))).status_code == 204
+    assert world.store.push_tokens == {UUID(theirs["device_id"]): token}
+    moved = [m for _, w, m in world.store.audit if w == "identity.push_token_set"][-1]
+    assert moved["moved_from"] == mine["device_id"]
+    assert (await client.delete("/me/push-token")).status_code == 401
+    for _ in range(2):
+        assert (await client.delete("/me/push-token", headers=bearer(other))).status_code == 204
+    assert world.store.push_tokens == {}
+    assert [w for _, w, _ in world.store.audit].count("identity.push_token_cleared") == 1

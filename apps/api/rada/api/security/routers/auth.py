@@ -10,6 +10,7 @@ from rada.api.security.models import (
     OtpVerifyIn,
     PendingLoginOut,
     PinLockoutIn,
+    PushTokenIn,
     RefreshIn,
     StaffLoginIn,
     StaffSignedInOut,
@@ -140,3 +141,18 @@ async def pin_lockout(body: PinLockoutIn, request: Request) -> Response:
 async def register_device(body: DeviceRegisterIn, request: Request, actor: Actor = Depends(current_actor)) -> DeviceOut:
     reg = await runtime(request).identity.register_device(actor, body.name, body.platform)
     return DeviceOut(device_id=reg.device_id, device_secret=reg.device_secret, status=reg.status)
+
+
+@router.put("/me/push-token", status_code=204, dependencies=[Depends(rate_limited("api"))])
+async def push_token_set(body: PushTokenIn, request: Request, actor: Actor = Depends(current_actor)) -> Response:
+    """The app sends its Expo token on every start; only from the caller's own mobile session on an active device,
+    which the session names, so no device id is taken from the body. 403 `not_mobile_session` otherwise."""
+    await runtime(request).identity.push_token_set(actor, body.token)
+    return Response(status_code=204)
+
+
+@router.delete("/me/push-token", status_code=204, dependencies=[Depends(rate_limited("api"))])
+async def push_token_clear(request: Request, actor: Actor = Depends(current_actor)) -> Response:
+    """Sign-out stops this phone's pushes, even on a locked device; clearing twice is a no-op."""
+    await runtime(request).identity.push_token_clear(actor)
+    return Response(status_code=204)

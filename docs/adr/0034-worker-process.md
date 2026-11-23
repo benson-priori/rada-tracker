@@ -94,6 +94,7 @@ Every scheduled job is idempotent; that is what makes the early retry and an ove
 | `alerts.job_tracker_silent` | every 5 min, repeated while a call considered 500 | a dedupe key per silence |
 | `alerts.job_notifications_sweep` | every 60 s, repeated while a count is 5000 | skips locked rows |
 | `alerts.job_release_stale_sms_reservations` | every 5 min, 15 min window (F7) | releases each reservation once |
+| `alerts.push_receipts` | every 5 min, 300 tickets sent 15 min to 24 h ago, asked 1000 at a time, repeated while the page was full and a receipt was kept | a receipt is kept once per ticket (repeat changes nothing); a ticket Expo has no receipt for yet stays due |
 | `alerts.job_prune` | daily 00:40 UTC, keep 90 days, repeated while a kind's count is 10 000 | deletes terminal rows only |
 | `trips.job_close_stale_trips` | hourly, 6 h | skips trips being written; a close is announced once |
 | `trips.job_engine_behind` | every 5 min, 30 min, repeated while a call raised 100 | one alert per stall: `behind_alerted_at` is set where null in the raising statement and cleared once the engine catches up |
