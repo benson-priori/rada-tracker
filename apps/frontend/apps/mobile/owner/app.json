@@ -2,17 +2,27 @@
   "expo": {
     "name": "Rada",
     "slug": "rada-owner",
+    "owner": "priori-technlogies-limited",
     "version": "0.1.0",
     "orientation": "portrait",
     "userInterfaceStyle": "light",
+    "icon": "./assets/icon.png",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "ke.rada.owner"
+      "bundleIdentifier": "ke.rada.owner",
+      "config": {
+        "usesNonExemptEncryption": false
+      }
     },
     "android": {
       "package": "ke.rada.owner",
       "allowBackup": false,
-      "blockedPermissions": ["android.permission.RECORD_AUDIO"]
+      "blockedPermissions": ["android.permission.RECORD_AUDIO"],
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#0e1a24"
+      },
+      "permissions": ["android.permission.USE_BIOMETRIC", "android.permission.USE_FINGERPRINT"]
     },
     "plugins": [
       [
@@ -20,7 +30,33 @@
         {
           "configureAndroidBackup": true
         }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 200,
+          "backgroundColor": "#0e1a24"
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Allow Rada to unlock with Face ID."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#0e1a24",
+          "defaultChannel": "default"
+        }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "e34ce7cd-21be-4df2-99f5-7bd0a2e8c0f9"
+      }
+    }
   }
 }

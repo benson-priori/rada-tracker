@@ -2,7 +2,7 @@ import type { Me, ProfileOut, SessionOut, SessionsOut } from "@rada/contracts";
 import { colors } from "@rada/design-tokens";
 import { formatDate } from "@rada/format";
 import { useNativeMutation, useNativeQuery } from "@rada/native-runtime";
-import { memo, useCallback, useRef, useState } from "react";
+import { memo, type ReactNode, useCallback, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -25,6 +25,7 @@ interface NativeAccountProps {
   onLogout: () => Promise<void>;
   onTenant?: (id: string) => Promise<void>;
   demo: boolean;
+  children?: ReactNode;
 }
 
 const SessionCard = memo(function SessionCard({
@@ -88,6 +89,7 @@ export function NativeAccount({
   onLogout,
   onTenant,
   demo,
+  children,
 }: NativeAccountProps) {
   const profile = useNativeQuery(loadProfile);
   const [blocked, setBlocked] = useState(true);
@@ -246,6 +248,7 @@ export function NativeAccount({
                   ))
                 : null}
             </NativeCard>
+            {children}
             <Text accessibilityRole="header" style={styles.name}>
               Where you are signed in
             </Text>

@@ -2,7 +2,7 @@ import { ApiError } from "@rada/api-client";
 import type { HesabuRowOut } from "@rada/contracts";
 import { colors } from "@rada/design-tokens";
 import { formatMoney, parseMoney } from "@rada/format";
-import { useNativeMutation, useNativeQuery } from "@rada/native-runtime";
+import { useAppLocked, useNativeMutation, useNativeQuery } from "@rada/native-runtime";
 import { createCashReadGateway, createPaymentCommands, type RecordCash } from "@rada/payments";
 import { NativeButton, NativeError, NativeLabel } from "@rada/ui-native";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -30,6 +30,7 @@ export function CashEntry({
   onClose: () => void;
 }) {
   const { http } = useOwnerSession();
+  const locked = useAppLocked();
   const services = useMemo(
     () => ({
       cash: createCashReadGateway(http),
@@ -118,7 +119,12 @@ export function CashEntry({
   };
 
   return (
-    <Modal animationType="slide" onRequestClose={close} presentationStyle="pageSheet">
+    <Modal
+      visible={!locked}
+      animationType="slide"
+      onRequestClose={close}
+      presentationStyle="pageSheet"
+    >
       <SafeAreaView style={styles.safe}>
         <KeyboardAvoidingView
           style={styles.safe}

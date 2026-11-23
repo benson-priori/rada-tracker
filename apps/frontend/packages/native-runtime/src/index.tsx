@@ -1,14 +1,27 @@
 import { ApiClient, ApiError, type ApiTransport, AuthApi, SessionManager } from "@rada/api-client";
-import { type Me, MeSchema, SessionTokensSchema, TokenPairSchema } from "@rada/contracts";
+import {
+  type Me,
+  MeSchema,
+  operationPath,
+  SessionTokensSchema,
+  StepUpInSchema,
+  StepUpOutSchema,
+  TokenPairSchema,
+} from "@rada/contracts";
 import { createDemoTransport, demoActor } from "@rada/demo-data";
-import { fetch as expoFetch } from "expo/fetch";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, Platform } from "react-native";
 import { z } from "zod";
 
+import { type NetworkTrust, pinnedFetch, readPinPolicy, useNetworkTrust } from "./pinning";
+import { type NativePush, pushRegistration, useNativePush } from "./push";
 import { canRestoreNativeSession } from "./restore";
 import { deviceVault, nativeVault } from "./vault";
 
+export * from "./app-lock";
+export type { NetworkTrust } from "./pinning";
+export type { NativePush, PushStatus, PushTap } from "./push";
+export { usePushTap } from "./push";
 export * from "./query";
 export * from "./scope";
 
@@ -18,6 +31,8 @@ export interface NativeSession {
   error: unknown;
   locked: boolean;
   demo: boolean;
+  trust: NetworkTrust;
+  push: NativePush;
   http: ApiTransport;
   reload: () => Promise<void>;
   logout: () => Promise<void>;
@@ -30,6 +45,7 @@ export interface NativeSession {
     pending: boolean;
   }>;
   selectTenant: (tenantId: string) => Promise<void>;
+  stepUp: () => Promise<void>;
 }
 
 export function useNativeSession(kind: "owner" | "technician"): NativeSession {
@@ -45,10 +61,21 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
     if (apiUrl && !/^https?:\/\//i.test(apiUrl)) {
       throw new Error("EXPO_PUBLIC_API_BASE_URL must be absolute");
     }
+    const pins = apiUrl
+      ? readPinPolicy(
+          apiUrl,
+          {
+            pins: z.string().optional().parse(process.env.EXPO_PUBLIC_API_PINS),
+            expiry: z.string().optional().parse(process.env.EXPO_PUBLIC_API_PIN_EXPIRY),
+          },
+          __DEV__,
+        )
+      : null;
+    const fetchImpl = pinnedFetch(pins);
     const authHttp = new ApiClient({
       baseUrl: apiUrl ?? "https://example.invalid",
       allowInsecureLocalhost: __DEV__,
-      fetchImpl: expoFetch,
+      fetchImpl,
     });
     const manager = new SessionManager(
       vault,
@@ -73,7 +100,7 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
       : new ApiClient({
           baseUrl: apiUrl ?? "https://example.invalid",
           allowInsecureLocalhost: __DEV__,
-          fetchImpl: expoFetch,
+          fetchImpl,
           getHeaders: async () => ({
             ...(await manager.headers()),
             ...(kind === "owner" && selectedTenant.current
@@ -91,8 +118,11 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
       auth: new AuthApi(authHttp),
       manager,
       http,
+      pins,
+      push: pushRegistration(`rada.${kind}`, http, demo),
     };
   }, [apiUrl, demo, kind]);
+  const trust = useNetworkTrust(runtime.pins);
   const [actor, setActor] = useState<Me | null>(
     demo ? demoActor(kind === "owner" ? "owner" : "technician") : null,
   );
@@ -100,6 +130,7 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
   const [error, setError] = useState<unknown>(null);
   const [locked, setLocked] = useState(false);
   const actorRevision = useRef(0);
+  const push = useNativePush(runtime.push, actor?.user_id ?? null);
   const reload = useCallback(async () => {
     const revision = ++actorRevision.current;
     setLoading(true);
@@ -301,6 +332,7 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
 
       return;
     }
+    await runtime.push.release().catch(() => undefined);
     setLocked(true);
     try {
       await runtime.manager.lock();
@@ -312,6 +344,19 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
       setLoading(false);
     }
   }, [runtime, demo, reload]);
+  const stepUp = useCallback(async () => {
+    if (demo) {
+      return;
+    }
+    const device = await runtime.devices.read();
+    if (!device) {
+      throw new ApiError(403, "device_mismatch");
+    }
+    await runtime.http.request(operationPath("stepUp"), StepUpOutSchema, {
+      method: "POST",
+      body: StepUpInSchema.parse({ method: "device", device_secret: device.device_secret }),
+    });
+  }, [runtime, demo]);
 
   return {
     actor,
@@ -319,11 +364,14 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
     error,
     locked,
     demo,
+    trust,
+    push,
     http: runtime.http,
     reload,
     logout,
     sendCode,
     verifyCode,
     selectTenant,
+    stepUp,
   };
 }

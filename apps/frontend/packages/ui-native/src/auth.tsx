@@ -188,6 +188,22 @@ export function NativeError({ error }: { error: unknown }) {
   );
 }
 
+export function NativeTrustNotice({ trust }: { trust: "ok" | "update_due" | "pin_failed" }) {
+  if (trust === "ok") {
+    return null;
+  }
+
+  return (
+    <SafeAreaView edges={["top", "left", "right"]}>
+      <Text accessibilityRole="alert" style={styles.error}>
+        {trust === "pin_failed"
+          ? "Rada could not confirm this connection is secure, so it did not connect. Try another network, or update the app."
+          : "Update the app soon to keep connecting securely."}
+      </Text>
+    </SafeAreaView>
+  );
+}
+
 export function NativeLoading({ overlay = false }: { overlay?: boolean }) {
   const content = (
     <View style={styles.loading}>

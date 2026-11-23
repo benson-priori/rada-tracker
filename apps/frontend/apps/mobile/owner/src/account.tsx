@@ -1,5 +1,5 @@
 import { createIdentityGateway } from "@rada/identity";
-import { NativeAccount } from "@rada/ui-native";
+import { NativeAccount, NativePushCard } from "@rada/ui-native";
 import { useMemo } from "react";
 
 import { useOwnerSession } from "./context";
@@ -17,6 +17,8 @@ export function AccountScreen() {
       revokeSession={identity.revoke}
       onLogout={session.logout}
       onTenant={session.selectTenant}
-    />
+    >
+      <NativePushCard push={session.push} />
+    </NativeAccount>
   ) : null;
 }
