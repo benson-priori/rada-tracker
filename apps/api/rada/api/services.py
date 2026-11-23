@@ -11,6 +11,7 @@ from rada.devices.admin import DeviceAdmin
 from rada.fleet.store import FleetStore
 from rada.identity.audit import AuditLog
 from rada.identity.invites import Invites
+from rada.identity.phone_approval import PhoneApprovedNotice
 from rada.identity.ports import Clock
 from rada.identity.users import IdentityUsers
 from rada.install.field import FieldChecks
@@ -31,6 +32,8 @@ class Services:
     tenancy: TenancyStore
     invites: Invites
     transfers: Transfers
+    phone_approved: PhoneApprovedNotice
+    """The SMS to a technician whose new phone the office approved, sent after the approval commits."""
     reports: ReportsStore
     export: TripsExport
     fleet: FleetStore

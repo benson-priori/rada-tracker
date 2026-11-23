@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, Platform } from "react-native";
 import { z } from "zod";
 
-import { canRestoreNativeSession } from "./restore";
+import { canRestoreNativeSession, deviceRefusal } from "./restore";
 import { deviceVault, nativeVault } from "./vault";
 
 export * from "./query";
@@ -201,10 +201,18 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
     async (phone: string, code: string) => {
       const existing = await runtime.devices.read();
       if (existing?.phone === phone) {
-        const pair = await runtime.auth.verifyOtp(phone, code, "mobile", {
-          device_id: existing.device_id,
-          device_secret: existing.device_secret,
-        });
+        const pair = await runtime.auth
+          .verifyOtp(phone, code, "mobile", {
+            device_id: existing.device_id,
+            device_secret: existing.device_secret,
+          })
+          .catch(async (caught: unknown) => {
+            const refusal = deviceRefusal(caught, existing);
+            if (refusal.forget) {
+              await runtime.devices.clear();
+            }
+            throw refusal.error;
+          });
         if (pair.kind !== "mobile") {
           throw new ApiError(502, "invalid_response");
         }

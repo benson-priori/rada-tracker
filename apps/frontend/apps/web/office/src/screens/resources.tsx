@@ -19,6 +19,7 @@ import { type ReactNode, useCallback, useState } from "react";
 import type { OfficeServices } from "../services";
 import { CustomerDetails } from "./customer-details";
 import { fleetKindLabel, OnboardCustomer } from "./onboarding";
+import { PhoneApprovalsPanel } from "./phone-approvals";
 import { AddStaff, StaffActions } from "./staff-admin";
 import { StockAdd } from "./stock-add";
 import { TrackerDetails } from "./tracker-details";
@@ -442,7 +443,7 @@ export function Installations({ services }: { services: OfficeServices }) {
   );
 }
 
-export function Technicians({ services }: { services: OfficeServices }) {
+export function Technicians({ services, actor }: { services: OfficeServices; actor: Me }) {
   const load = useCallback(
     (params: ListParams, signal: AbortSignal) => services.identity.technicians(params, signal),
     [services],
@@ -453,7 +454,11 @@ export function Technicians({ services }: { services: OfficeServices }) {
       <PageTitle
         eyebrow="TECHNICIANS"
         title="The people in the field."
-        description="Technician identities and their account status. Assignment and registered-device approval remain separate workflows."
+        description="Technician identities, their account status and the replacement phones waiting for your approval."
+      />
+      <PhoneApprovalsPanel
+        services={services}
+        canApprove={actor.permissions.includes("technicians_edit")}
       />
       <UserDirectory title="Technician accounts" load={load} />
     </>

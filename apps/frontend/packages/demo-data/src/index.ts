@@ -8,7 +8,15 @@ import { createDemoZones } from "./zones";
 
 export type DemoRole = "owner" | "office" | "technician";
 
-const NUMBERED = new Set(["customers", "devices", "officeJobs", "staff", "unmatched", "vehicles"]);
+const NUMBERED = new Set([
+  "customers",
+  "devices",
+  "officeJobs",
+  "pendingPhones",
+  "staff",
+  "unmatched",
+  "vehicles",
+]);
 
 export function demoActor(role: DemoRole): Me {
   return MeSchema.parse(fixtures.actors[role]);
@@ -118,6 +126,8 @@ export function createDemoTransport(role: DemoRole): ApiTransport {
         value = {
           items: data.sessions ?? [],
         };
+      } else if (operation.key === "pendingPhoneCount") {
+        value = { total: (data.pendingPhones ?? []).length };
       } else if (operation.key === "liveMap") {
         value = fixtures.liveMap;
       } else if (zones.handles(operation.key)) {

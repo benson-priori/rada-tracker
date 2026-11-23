@@ -385,6 +385,13 @@ CATALOGUE: Mapping[str, Wording] = {
         {"fleet": 30, "new_owner": 30},
         guarded=True,
     ),
+    "identity.phone_approved": Wording(
+        "Rada: the office approved your new phone. Open the Rada app on it and request a sign-in code. "
+        "Your old phone is signed out.",
+        {},
+        ("Your old phone is signed out.",),
+        guarded=True,
+    ),
     "identity.phone_changed": Wording(
         "Rada: the phone number on your Rada account was changed to a number ending {new_last3}. "
         "If you did not do this, call Rada support at once.",

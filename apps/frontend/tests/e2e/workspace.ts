@@ -270,6 +270,10 @@ export class Workspace {
         );
       } else if (resource === "/staff/audit") {
         body = { items: this.audit, before: null };
+      } else if (resource === "/staff/technician-phones/pending") {
+        body = { items: [], total: 0 };
+      } else if (resource === "/staff/technician-phones/pending/count") {
+        body = { total: 0 };
       } else if (resource === "/staff/devices/rejected") {
         body = { items: fixtures.data.rejectedDevices };
       } else if (/^\/staff\/devices\/\d{15}\/commands$/.test(resource)) {

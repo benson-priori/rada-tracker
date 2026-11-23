@@ -442,6 +442,18 @@ legend {
 .portal-sidebar nav a[aria-current="page"] .nav-symbol {
   color: var(--rada-accent);
 }
+.nav-count {
+  margin-left: auto;
+  min-width: 20px;
+  padding: 0 7px;
+  border-radius: 10px;
+  color: #1c1300;
+  background: var(--rada-accent);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
 .sidebar-bottom {
   margin-top: auto;
   padding: 24px 7px 4px;
@@ -527,6 +539,22 @@ legend {
   text-transform: uppercase;
   font-size: 9px;
   letter-spacing: 0.8px;
+}
+.portal-alert {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  align-items: center;
+  padding: 9px 18px;
+  color: #77570b;
+  background: #fff7df;
+  border-bottom: 1px solid #ebdca9;
+  font-size: 12px;
+}
+.portal-alert a {
+  color: inherit;
+  font-weight: 700;
 }
 .portal-content {
   padding: 34px;

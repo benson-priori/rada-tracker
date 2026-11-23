@@ -5,15 +5,19 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
-from rada.core.errors import Conflict, Forbidden, NotFound
+from rada.core.errors import Conflict, Forbidden, Invalid, NotFound
 from rada.identity import policy
 from rada.identity.actor import Membership
 from rada.identity.ports import Clock
 from rada.identity.store import (
+    PENDING_PAGE,
     BudgetHit,
     Contact,
+    MobileDevice,
     OtpIssued,
     OtpVerified,
+    PendingPhone,
+    PendingPhones,
     PhoneChangeBeginOutcome,
     PhoneChangeOutcome,
     Profile,
@@ -91,6 +95,14 @@ class _Device:
     name: str
     platform: str
     status: str = "active"
+    created_at: datetime | None = None
+    approved_at: datetime | None = None
+
+    def published(self) -> MobileDevice:
+        assert self.created_at is not None
+        return MobileDevice(
+            self.device_id, self.user_id, self.name, self.platform, self.status, self.created_at, self.approved_at
+        )
 
 
 @dataclass
@@ -142,6 +154,7 @@ class MemoryIdentityStore:
         password_hash: str | None = None,
         totp_secret_enc: bytes | None = None,
         user_id: UUID | None = None,
+        name: str | None = None,
     ) -> UUID:
         uid = user_id or uuid4()
         self.users[uid] = _User(
@@ -151,6 +164,7 @@ class MemoryIdentityStore:
             phone=phone,
             email=email,
             role=role,
+            name=name,
             memberships=[Membership(t, r, s) for t, r, s in (memberships or [])],
             password_hash=password_hash,
             totp_secret_enc=totp_secret_enc,
@@ -544,7 +558,10 @@ class MemoryIdentityStore:
         status = "active"
         if u.kind == "technician" and any(d.user_id == actor and d.status == "active" for d in self.devices.values()):
             status = "pending"
-        self.devices[device_id] = _Device(device_id, actor, secret_hash, name, platform, status)
+        now = self.now()
+        self.devices[device_id] = _Device(
+            device_id, actor, secret_hash, name, platform, status, now, now if status == "active" else None
+        )
         if status == "active":
             u.cooling_until = self.now() + timedelta(hours=24)
         self._record(actor, "identity.device_registered", {"device_id": str(device_id), "status": status})
@@ -568,18 +585,80 @@ class MemoryIdentityStore:
         self._record(None, "identity.device_lockout", {"device_id": str(device_id), "count": n})
         return n
 
-    async def pin_device_approve(self, actor: UUID, user_id: UUID, device_id: UUID) -> None:
-        a = self.users.get(actor)
-        if a is None or a.kind != "staff" or "technicians_edit" not in policy.permissions_for("staff", a.role):
+    async def pin_device_approve(self, actor: UUID, user_id: UUID, device_id: UUID) -> bool:
+        if not self._staff_with(actor, "technicians_edit"):
             raise Forbidden(code="permission_denied")
+        approved = self.devices.get(device_id)
+        if approved is None or approved.user_id != user_id:
+            raise NotFound(code="device_unknown")
+        if approved.status == "active":
+            return False
+        if self.users[user_id].status != "active":
+            raise Conflict(code="user_disabled")
+        if approved.status != "pending":
+            raise Conflict(code="device_not_pending")
+        locked = []
         for d in self.devices.values():
-            if d.user_id == user_id and d.device_id != device_id and d.status == "active":
+            if d.user_id == user_id and d.device_id != device_id and d.status in ("active", "pending"):
                 d.status = "locked"
+                locked.append(str(d.device_id))
                 for s in self.sessions.values():
                     if s.device_id == d.device_id and s.revoked_at is None:
                         s.revoked_at = self.now()
-        self.devices[device_id].status = "active"
-        self._record(actor, "identity.device_approved", {"user_id": str(user_id), "device_id": str(device_id)})
+                        self.grants.pop(s.session_id, None)
+        approved.status, approved.approved_at = "active", self.now()
+        self._record(
+            actor,
+            "identity.device_approved",
+            {"user_id": str(user_id), "device_id": str(device_id), "locked": sorted(locked)},
+        )
+        return True
+
+    async def pin_device_decline(self, actor: UUID, user_id: UUID, device_id: UUID) -> bool:
+        if not self._staff_with(actor, "technicians_edit"):
+            raise Forbidden(code="permission_denied")
+        declined = self.devices.get(device_id)
+        if declined is None or declined.user_id != user_id:
+            raise NotFound(code="device_unknown")
+        if declined.status == "locked":
+            return False
+        if declined.status != "pending":
+            raise Conflict(code="device_not_pending")
+        declined.status = "locked"
+        self._record(actor, "identity.device_declined", {"user_id": str(user_id), "device_id": str(device_id)})
+        return True
+
+    def _staff_with(self, actor: UUID, permission: str) -> bool:
+        a = self.users.get(actor)
+        return a is not None and a.kind == "staff" and permission in policy.permissions_for("staff", a.role)
+
+    async def pin_devices_list(self, actor: UUID, user_id: UUID | None = None) -> list[MobileDevice]:
+        user = user_id or actor
+        if user != actor and not self._staff_with(actor, "technicians_view"):
+            raise Forbidden(code="permission_denied")
+        found = [d.published() for d in self.devices.values() if d.user_id == user]
+        return sorted(found, key=lambda d: d.created_at, reverse=True)
+
+    async def pin_devices_pending(
+        self, actor: UUID, user_id: UUID | None = None, limit: int = PENDING_PAGE
+    ) -> PendingPhones:
+        if not self._staff_with(actor, "technicians_view"):
+            raise Forbidden(code="permission_denied")
+        if not 1 <= limit <= PENDING_PAGE:
+            raise Invalid(code="limit_invalid")
+        waiting = sorted(
+            (
+                (d, self.users[d.user_id])
+                for d in self.devices.values()
+                if d.status == "pending" and self.users[d.user_id].kind == "technician" and user_id in (None, d.user_id)
+            ),
+            key=lambda pair: (pair[0].created_at, str(pair[0].device_id)),
+        )
+        items = [
+            PendingPhone(d.device_id, d.user_id, d.name, d.platform, d.created_at, u.name or "", u.phone, u.status)
+            for d, u in waiting[:limit]
+        ]
+        return PendingPhones(items, len(waiting))
 
     def _assert_member(self, actor: UUID, tenant_id: UUID, perm: str) -> Membership:
         u = self.users.get(actor)

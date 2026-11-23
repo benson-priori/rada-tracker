@@ -51,5 +51,8 @@ export function deviceVault(name: string) {
         storageOptions,
       );
     },
+    async clear() {
+      await SecureStore.deleteItemAsync(`${name}.device`);
+    },
   };
 }

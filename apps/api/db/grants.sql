@@ -91,8 +91,9 @@ grant execute on function identity.pin_device_register(uuid, uuid, uuid, text, t
 grant execute on function identity.pin_device_verify(uuid, text) to rada_api;
 grant execute on function identity.pin_device_lockout(uuid, text) to rada_api;
 grant execute on function identity.pin_device_approve(uuid, uuid, uuid) to rada_api;
+grant execute on function identity.pin_device_decline(uuid, uuid, uuid) to rada_api;
 grant execute on function identity.pin_devices_list(uuid, uuid) to rada_api;
-grant execute on function identity.pin_devices_pending(uuid) to rada_api;
+grant execute on function identity.pin_devices_pending(uuid, uuid, integer) to rada_api;
 grant execute on function identity.user_create(uuid, text, text, text, text, text) to rada_api;
 grant execute on function identity.user_get(uuid, uuid) to rada_api;
 grant execute on function identity.users_list(uuid, jsonb) to rada_api;

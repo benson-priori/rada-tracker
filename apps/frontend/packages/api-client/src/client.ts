@@ -391,6 +391,18 @@ function errorMessage(status: number, code: string, outcome: FailureOutcome): st
   if (code === "device_unknown") {
     return "That tracker is not in the inventory. Reload the list.";
   }
+  if (code === "phone_unknown") {
+    return "That phone is not one of this technician's. Reload the list.";
+  }
+  if (code === "phone_not_pending") {
+    return "That phone is locked, so it can't be approved. Ask the technician to register it again.";
+  }
+  if (code === "device_approval_pending") {
+    return "This phone is still waiting for approval from the Rada office. Once they approve it, request a new code and sign in.";
+  }
+  if (code === "device_retired") {
+    return "This phone was signed out for good, because another phone was approved for your account or the Rada office locked it. Request a new code to register this phone again. The office may need to approve it.";
+  }
   if (code === "plate_in_use") {
     return "That plate is already registered in Rada. Check it, or ask Rada support.";
   }

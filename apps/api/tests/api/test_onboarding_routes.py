@@ -256,7 +256,7 @@ class SlowSms(FakeSms):
 
 
 async def test_a_slow_invite_sms_answers_pending_and_still_goes(world, monkeypatch):
-    monkeypatch.setattr(team, "SMS_WAIT_S", 0.05)
+    monkeypatch.setattr(team.INVITE_SMS, "wait_s", 0.05)
     slow = SlowSms()
     world.app.state.services.invites.sms = slow
     owner, tenant = await fleet(world)
@@ -265,7 +265,7 @@ async def test_a_slow_invite_sms_answers_pending_and_still_goes(world, monkeypat
     r = await world.client.post("/team/invites", json={"phone": phone, "role": "viewer"})
     assert r.status_code == 201, r.text
     assert r.json()["sms"] == "pending" and slow.sent == []
-    await asyncio.gather(*team._sending)
+    await asyncio.gather(*team.INVITE_SMS.sending)
     assert [m["to"] for m in slow.sent] == [phone]
 
 
@@ -274,13 +274,13 @@ async def test_a_pending_invite_sms_that_fails_later_is_logged(world, monkeypatc
         await asyncio.sleep(0.3)
         raise RuntimeError("alert write failed")
 
-    monkeypatch.setattr(team, "SMS_WAIT_S", 0.05)
+    monkeypatch.setattr(team.INVITE_SMS, "wait_s", 0.05)
     monkeypatch.setattr(invites, "deliver", fails_late)
     owner, tenant = await fleet(world)
     world.act_as(member(owner, tenant, "owner"))
     r = await world.client.post("/team/invites", json={"phone": new_phone(), "role": "viewer"})
     assert r.status_code == 201 and r.json()["sms"] == "pending", r.text
-    await asyncio.gather(*team._sending, return_exceptions=True)
+    await asyncio.gather(*team.INVITE_SMS.sending, return_exceptions=True)
     [failed] = [rec for rec in caplog.records if rec.getMessage().startswith("invite_sms_failed")]
     assert failed.getMessage() == f"invite_sms_failed invite={r.json()['invite']['id']}" and failed.exc_info
 

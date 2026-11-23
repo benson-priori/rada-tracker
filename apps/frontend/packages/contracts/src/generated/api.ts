@@ -501,12 +501,53 @@ export const PaymentsOutSchema = z.object({
 });
 export type PaymentsOut = z.infer<typeof PaymentsOutSchema>;
 
+export const PendingCountOutSchema = z.object({
+  total: z.int(),
+});
+export type PendingCountOut = z.infer<typeof PendingCountOutSchema>;
+
 export const PendingLoginOutSchema = z.object({
   expires_in: z.int(),
   login_token: z.string(),
   totp_required: z.literal(true).optional(),
 });
 export type PendingLoginOut = z.infer<typeof PendingLoginOutSchema>;
+
+export const PendingPhoneOutSchema = z.object({
+  created_at: z.iso.datetime({ offset: true }),
+  device_id: z.guid(),
+  name: z.string(),
+  platform: z.enum(["android", "ios"]),
+  technician_name: z.string(),
+  technician_phone: z.string().nullable(),
+  technician_status: z.enum(["active", "disabled"]),
+  user_id: z.guid(),
+});
+export type PendingPhoneOut = z.infer<typeof PendingPhoneOutSchema>;
+
+export const PendingPhonesOutSchema = z.object({
+  items: z.array(PendingPhoneOutSchema).max(100),
+  total: z.int(),
+});
+export type PendingPhonesOut = z.infer<typeof PendingPhonesOutSchema>;
+
+export const PhoneOutSchema = z.object({
+  approved_at: z.iso.datetime({ offset: true }).nullable(),
+  created_at: z.iso.datetime({ offset: true }),
+  device_id: z.guid(),
+  name: z.string(),
+  platform: z.enum(["android", "ios"]),
+  status: z.enum(["active", "pending", "locked"]),
+  user_id: z.guid(),
+});
+export type PhoneOut = z.infer<typeof PhoneOutSchema>;
+
+export const PhoneApprovedOutSchema = z.object({
+  changed: z.boolean(),
+  phone: PhoneOutSchema,
+  sms: z.union([z.enum(["sent", "budget_exhausted", "undeliverable", "provider_unavailable", "unknown", "failed"]), z.literal("pending"), z.literal("not_sent")]),
+});
+export type PhoneApprovedOut = z.infer<typeof PhoneApprovedOutSchema>;
 
 export const PhoneChangeInSchema = z.strictObject({
   phone: z.string().min(9).max(20),
@@ -517,6 +558,17 @@ export const PhoneChangeOutSchema = z.object({
   status: z.literal("sent_if_available").optional(),
 });
 export type PhoneChangeOut = z.infer<typeof PhoneChangeOutSchema>;
+
+export const PhoneDecisionInSchema = z.strictObject({
+  user_id: z.guid(),
+});
+export type PhoneDecisionIn = z.infer<typeof PhoneDecisionInSchema>;
+
+export const PhoneDeclinedOutSchema = z.object({
+  changed: z.boolean(),
+  phone: PhoneOutSchema,
+});
+export type PhoneDeclinedOut = z.infer<typeof PhoneDeclinedOutSchema>;
 
 export const PhoneVerifyInSchema = z.strictObject({
   code: z.string().max(2000).regex(new RegExp("^\\d{6}$")),
@@ -1199,6 +1251,9 @@ export const apiQueries = {
   wording_history_staff_sms_wordings__key__history_get: z.strictObject({
     before: z.coerce.number().int().min(1).max(2147483647).optional(),
     limit: z.coerce.number().int().min(1).max(100).optional(),
+  }),
+  pending_phones_staff_technician_phones_pending_get: z.strictObject({
+    user_id: z.guid().optional(),
   }),
   users_list_staff_users_get: z.strictObject({
     kind: z.enum(["owner_user", "technician", "staff"]).optional(),
@@ -2563,6 +2618,63 @@ export const apiRoutes = [
     "body": "RevertIn",
     "responses": {
       "200": "WordingOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "pending_phones_staff_technician_phones_pending_get",
+    "method": "GET",
+    "path": "/staff/technician-phones/pending",
+    "pathParams": [],
+    "query": [
+      "user_id"
+    ],
+    "body": null,
+    "responses": {
+      "200": "PendingPhonesOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "pending_count_staff_technician_phones_pending_count_get",
+    "method": "GET",
+    "path": "/staff/technician-phones/pending/count",
+    "pathParams": [],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": "PendingCountOut",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "approve_phone_staff_technician_phones__device_id__approve_post",
+    "method": "POST",
+    "path": "/staff/technician-phones/{device_id}/approve",
+    "pathParams": [
+      "device_id"
+    ],
+    "query": [],
+    "body": "PhoneDecisionIn",
+    "responses": {
+      "200": "PhoneApprovedOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "decline_phone_staff_technician_phones__device_id__decline_post",
+    "method": "POST",
+    "path": "/staff/technician-phones/{device_id}/decline",
+    "pathParams": [
+      "device_id"
+    ],
+    "query": [],
+    "body": "PhoneDecisionIn",
+    "responses": {
+      "200": "PhoneDeclinedOut",
       "400": "ErrorEnvelope",
       "default": "ErrorEnvelope"
     }

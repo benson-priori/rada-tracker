@@ -90,6 +90,8 @@ STEP_UP = {
     ("POST", "/staff/devices/{imei}/assign"): "never",
     ("POST", "/staff/devices/{imei}/commissioned"): "never",
     ("POST", "/staff/devices/{imei}/quarantine/clear"): "required",
+    ("POST", "/staff/technician-phones/{device_id}/approve"): "required",
+    ("POST", "/staff/technician-phones/{device_id}/decline"): "required",
     ("POST", "/payments/{payment_id}/assign"): "never",
     ("PUT", "/payments/vehicles/{vehicle_id}/cash-handin"): "never",
     ("PUT", "/staff/sms-wordings/{key}"): "required",

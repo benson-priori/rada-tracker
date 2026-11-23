@@ -539,6 +539,30 @@ export const operations: readonly OperationDefinition[] = (
       path: "/staff/ownership-transfers/{transferId}",
       confirmed: true,
     },
+    {
+      key: "pendingPhones",
+      method: "GET",
+      path: "/staff/technician-phones/pending",
+      confirmed: true,
+    },
+    {
+      key: "phoneApprove",
+      method: "POST",
+      path: "/staff/technician-phones/{deviceId}/approve",
+      confirmed: true,
+    },
+    {
+      key: "pendingPhoneCount",
+      method: "GET",
+      path: "/staff/technician-phones/pending/count",
+      confirmed: true,
+    },
+    {
+      key: "phoneDecline",
+      method: "POST",
+      path: "/staff/technician-phones/{deviceId}/decline",
+      confirmed: true,
+    },
   ] satisfies OperationDefinition[]
 ).map((binding) => {
   const route = generated.apiRoutes.find(

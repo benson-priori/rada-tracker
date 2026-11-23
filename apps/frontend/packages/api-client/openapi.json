@@ -2705,6 +2705,20 @@
         "title": "PaymentsOut",
         "type": "object"
       },
+      "PendingCountOut": {
+        "additionalProperties": false,
+        "properties": {
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total"
+        ],
+        "title": "PendingCountOut",
+        "type": "object"
+      },
       "PendingLoginOut": {
         "additionalProperties": false,
         "properties": {
@@ -2728,6 +2742,140 @@
           "expires_in"
         ],
         "title": "PendingLoginOut",
+        "type": "object"
+      },
+      "PendingPhoneOut": {
+        "additionalProperties": false,
+        "description": "A phone waiting for approval, with who registered it so the office can call them before approving.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "device_id": {
+            "format": "uuid",
+            "title": "Device Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "platform": {
+            "enum": [
+              "android",
+              "ios"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "technician_name": {
+            "title": "Technician Name",
+            "type": "string"
+          },
+          "technician_phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Technician Phone"
+          },
+          "technician_status": {
+            "enum": [
+              "active",
+              "disabled"
+            ],
+            "title": "Technician Status",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_id",
+          "user_id",
+          "name",
+          "platform",
+          "created_at",
+          "technician_name",
+          "technician_phone",
+          "technician_status"
+        ],
+        "title": "PendingPhoneOut",
+        "type": "object"
+      },
+      "PendingPhonesOut": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PendingPhoneOut"
+            },
+            "maxItems": 100,
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "PendingPhonesOut",
+        "type": "object"
+      },
+      "PhoneApprovedOut": {
+        "additionalProperties": false,
+        "properties": {
+          "changed": {
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "phone": {
+            "$ref": "#/components/schemas/PhoneOut"
+          },
+          "sms": {
+            "anyOf": [
+              {
+                "enum": [
+                  "sent",
+                  "budget_exhausted",
+                  "undeliverable",
+                  "provider_unavailable",
+                  "unknown",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "pending",
+                "type": "string"
+              },
+              {
+                "const": "not_sent",
+                "type": "string"
+              }
+            ],
+            "title": "Sms"
+          }
+        },
+        "required": [
+          "phone",
+          "changed",
+          "sms"
+        ],
+        "title": "PhoneApprovedOut",
         "type": "object"
       },
       "PhoneChangeIn": {
@@ -2759,6 +2907,39 @@
         "title": "PhoneChangeOut",
         "type": "object"
       },
+      "PhoneDecisionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id"
+        ],
+        "title": "PhoneDecisionIn",
+        "type": "object"
+      },
+      "PhoneDeclinedOut": {
+        "additionalProperties": false,
+        "properties": {
+          "changed": {
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "phone": {
+            "$ref": "#/components/schemas/PhoneOut"
+          }
+        },
+        "required": [
+          "phone",
+          "changed"
+        ],
+        "title": "PhoneDeclinedOut",
+        "type": "object"
+      },
       "PhoneFixIn": {
         "additionalProperties": false,
         "description": "Where the phone says it is. The server stamps when it arrived, so the phone sends no time.",
@@ -2788,6 +2969,70 @@
           "accuracy_m"
         ],
         "title": "PhoneFixIn",
+        "type": "object"
+      },
+      "PhoneOut": {
+        "additionalProperties": false,
+        "properties": {
+          "approved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "device_id": {
+            "format": "uuid",
+            "title": "Device Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "platform": {
+            "enum": [
+              "android",
+              "ios"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "pending",
+              "locked"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_id",
+          "user_id",
+          "name",
+          "platform",
+          "status",
+          "created_at",
+          "approved_at"
+        ],
+        "title": "PhoneOut",
         "type": "object"
       },
       "PhoneVerifyIn": {
@@ -11666,6 +11911,227 @@
           }
         },
         "summary": "Wording Revert",
+        "tags": [
+          "staff"
+        ]
+      }
+    },
+    "/staff/technician-phones/pending": {
+      "get": {
+        "description": "Oldest first, at most `PENDING_SHOWN`, with each technician's name, number and status (one read, no\nper-person lookups); `user_id` narrows to one technician. `total` counts every waiting phone, shown or not. A\ndisabled technician's phone is listed so it can be declined; approving it answers `409 technician_disabled`.",
+        "operationId": "pending_phones_staff_technician_phones_pending_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PendingPhonesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Pending Phones",
+        "tags": [
+          "staff"
+        ]
+      }
+    },
+    "/staff/technician-phones/pending/count": {
+      "get": {
+        "description": "How many phones are waiting, for the office's menu count and alert. It names no technician and no number, so\nthe office can ask for it on every page.",
+        "operationId": "pending_count_staff_technician_phones_pending_count_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PendingCountOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Pending Count",
+        "tags": [
+          "staff"
+        ]
+      }
+    },
+    "/staff/technician-phones/{device_id}/approve": {
+      "post": {
+        "description": "The phone becomes the technician's only active one; every other active phone of theirs is locked and signed\nout, any other phone of theirs still waiting is locked too, and the database writes `identity.device_approved`.\nThe approval commits before the technician is texted to request a sign-in code on it, so the SMS never undoes\nit, and `sms` says how the SMS went. Approving the active phone again answers `changed: false` and\n`sms: not_sent`. A locked phone answers `409 phone_not_pending`, and a disabled technician's phone\n`409 technician_disabled`.",
+        "operationId": "approve_phone_staff_technician_phones__device_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Device Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhoneDecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneApprovedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Approve Phone",
+        "tags": [
+          "staff"
+        ]
+      }
+    },
+    "/staff/technician-phones/{device_id}/decline": {
+      "post": {
+        "description": "The waiting phone is locked, so it can never sign in; the technician's active phone and sessions are kept, and\nthe database writes `identity.device_declined`. Nobody is texted. Declining it again answers `changed: false`.\nThe active phone answers `409 phone_not_pending`: approving another phone is what retires it. Only a fresh\nregistration brings a declined phone back.",
+        "operationId": "decline_phone_staff_technician_phones__device_id__decline_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Device Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhoneDecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneDeclinedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Decline Phone",
         "tags": [
           "staff"
         ]

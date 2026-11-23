@@ -6,12 +6,16 @@ from rada.core.db import Db
 from rada.core.records import from_row, from_rows
 from rada.identity.actor import Membership
 from rada.identity.store import (
+    PENDING_PAGE,
     BudgetHit,
     Contact,
     Invite,
     InviteNames,
+    MobileDevice,
     OtpIssued,
     OtpVerified,
+    PendingPhone,
+    PendingPhones,
     PhoneChangeBeginOutcome,
     PhoneChangeOutcome,
     Profile,
@@ -212,8 +216,20 @@ class PgIdentityStore:
     async def pin_device_lockout(self, device_id: UUID, secret_hash: str) -> int:
         return int(await self.db.call_value("identity.pin_device_lockout", device_id, secret_hash) or 0)
 
-    async def pin_device_approve(self, actor: UUID, user_id: UUID, device_id: UUID) -> None:
-        await self.db.call_value("identity.pin_device_approve", actor, user_id, device_id)
+    async def pin_device_approve(self, actor: UUID, user_id: UUID, device_id: UUID) -> bool:
+        return bool(await self.db.call_value("identity.pin_device_approve", actor, user_id, device_id))
+
+    async def pin_device_decline(self, actor: UUID, user_id: UUID, device_id: UUID) -> bool:
+        return bool(await self.db.call_value("identity.pin_device_decline", actor, user_id, device_id))
+
+    async def pin_devices_list(self, actor: UUID, user_id: UUID | None = None) -> list[MobileDevice]:
+        return from_rows(MobileDevice, await self.db.call("identity.pin_devices_list", actor, user_id))
+
+    async def pin_devices_pending(
+        self, actor: UUID, user_id: UUID | None = None, limit: int = PENDING_PAGE
+    ) -> PendingPhones:
+        rows = await self.db.call("identity.pin_devices_pending", actor, user_id, limit)
+        return PendingPhones(from_rows(PendingPhone, rows), rows[0]["total"] if rows else 0)
 
     async def support_grant_create(self, actor: UUID, tenant_id: UUID, until: datetime) -> SupportGrant:
         row = await self.db.call_one("tenancy.support_grant_create", actor, tenant_id, until)
