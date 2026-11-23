@@ -40,6 +40,8 @@ OWN = {
     ("GET", "/me/ownership-transfers"),
     ("POST", "/me/ownership-transfers/{transfer_id}/accept"),
     ("DELETE", "/me/ownership-transfers/{transfer_id}"),
+    ("PUT", "/me/push-token"),
+    ("DELETE", "/me/push-token"),
 }
 STEP_UP = {
     ("POST", "/alerts/{alert_id}/acknowledge"): "never",
@@ -52,6 +54,8 @@ STEP_UP = {
     ("POST", "/auth/refresh"): "never",
     ("POST", "/auth/pin/lockout"): "never",
     ("POST", "/devices/register"): "never",
+    ("PUT", "/me/push-token"): "never",
+    ("DELETE", "/me/push-token"): "never",
     ("DELETE", "/sessions"): "never",
     ("DELETE", "/sessions/{session_id}"): "never",
     ("POST", "/me/phone"): "required",
@@ -102,6 +106,10 @@ STEP_UP = {
     ("POST", "/jobs/{job_id}/identify"): "never",
     ("POST", "/jobs/{job_id}/checks/{kind}/begin"): "never",
     ("POST", "/jobs/{job_id}/checks/{kind}"): "never",
+    ("POST", "/jobs/{job_id}/photos"): "never",
+    ("POST", "/jobs/{job_id}/activate"): "required",
+    ("POST", "/jobs/{job_id}/return"): "never",
+    ("POST", "/staff/jobs/{job_id}/return"): "never",
     ("POST", "/payments/c2b/{shortcode}/{secret}"): "never",
     ("POST", "/payments/c2b/{shortcode}/{secret}/validate"): "never",
     ("POST", "/payments/billing/{shortcode}/{secret}"): "never",

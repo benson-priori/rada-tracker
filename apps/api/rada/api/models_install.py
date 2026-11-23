@@ -1,6 +1,6 @@
 """Request and response shapes of a technician's job routes. Requests forbid unknown fields, so a technician cannot
 set a job's status, a window kind's result, or the time a phone position was taken; responses leave out the tenant,
-request, vehicle and user identifiers the job's office side keeps."""
+request, vehicle and user identifiers the job's office side keeps, and a photo's storage key."""
 
 from datetime import datetime
 from typing import Annotated, Any, Literal, Self
@@ -55,6 +55,22 @@ class JobChecksOut(ResponseModel):
     items: list[JobCheckOut]
 
 
+class JobPhotoOut(RowOut):
+    """A photo's record; where it is stored stays on the server."""
+
+    id: UUID
+    job_id: UUID
+    kind: str
+    sha256: str
+    bytes: int
+    content_type: str
+    at: datetime
+
+
+class JobPhotosOut(ResponseModel):
+    items: list[JobPhotoOut]
+
+
 class IdentifyOut(ResponseModel):
     command_id: int
     """Poll `GET /jobs/{job_id}/identify/{command_id}` until the unit answers."""
@@ -83,6 +99,7 @@ class DeviceStatusOut(RowOut):
     sats: int | None
     ignition: int | None
     voltage_mv: int | None
+    speed: int | None = Field(description="km/h.")
     power_started_at: datetime | None
     ignition_started_at: datetime | None
     gps_started_at: datetime | None
@@ -99,6 +116,7 @@ class FixOut(RowOut):
     ignition: int | None
     voltage_mv: int | None
     received_at: datetime | None
+    speed: int | None = Field(description="km/h.")
 
 
 class JobPositionsOut(ResponseModel):
@@ -139,6 +157,11 @@ class CheckRunOut(ResponseModel):
 
 class ScanIn(StrictModel):
     imei: Imei
+
+
+class ReturnIn(StrictModel):
+    reason: Annotated[str, Field(min_length=1, max_length=200)]
+    """Why the install could not be completed, as the office will read it."""
 
 
 class CheckBeginIn(StrictModel):

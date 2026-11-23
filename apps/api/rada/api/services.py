@@ -14,7 +14,9 @@ from rada.identity.invites import Invites
 from rada.identity.ports import Clock
 from rada.identity.users import IdentityUsers
 from rada.install.field import FieldChecks
+from rada.install.photos import JobPhotos
 from rada.install.store import InstallStore
+from rada.install.visits import Visits
 from rada.payments.store import PaymentsStore
 from rada.reports.export import TripsExport
 from rada.reports.store import ReportsStore
@@ -50,6 +52,10 @@ class Services:
     install: InstallStore
     field_checks: FieldChecks
     """The window checks a technician runs, judged on the database's clock over `install`."""
+    photos: JobPhotos
+    """A technician's installation photos: the image to the object store, its record to `install`."""
+    visits: Visits
+    """The end of a visit over `install`, after which the photo files no record names are removed."""
 
 
 def services(request: Request) -> Services:

@@ -2,7 +2,7 @@
 -- technician polls, install.check_evidence with each of its reasons, the gate in job_record_check and the re-check
 -- in job_activate. now() is fixed inside the test transaction, so time passing is a fixture that moves
 -- received_at or a stored start back.
-select plan(74);
+select plan(76);
 
 select tap.mk_tenant('A') as a \gset
 select tap.mk_tenant('B') as b \gset
@@ -93,7 +93,7 @@ select is(install.check_evidence(:'job2', 'ignition'), 'no_on_off',
           'a vehicle running before the start must be switched off and on again');
 select * from telemetry.ingest_batch(:'d2', 'tap:2', decode('0803', 'hex'),
     jsonb_build_array(tap.rec(now() - interval '15 seconds', -1.30, 36.80, '{"239": 1}'),
-                      tap.rec(now() - interval '5 seconds', -1.30, 36.80, '{"239": 0, "66": 28000}')));
+                      tap.rec(now() - interval '5 seconds', -1.30, 36.80, '{"239": 0, "66": 28000}', 7)));
 select is(install.check_evidence(:'job2', 'ignition'), 'proven', 'off, then on, then off proves ignition');
 
 -- The seed: only the last report in the 120 s before the start.
@@ -159,6 +159,9 @@ select ok((select power_started_at = now() and gps_started_at = now() and at = n
            from install.job_device_status(:'tech', :'job2')), 'with each window start and the database clock');
 select is((select voltage_mv from install.job_device_status(:'tech', :'job2')), 28000,
           'and the external supply of the latest report');
+select is((select speed from install.job_device_status(:'tech', :'job2')), 7, 'and its speed');
+select is((select speed from install.job_positions(:'tech', :'job2', null) order by time desc limit 1), 7,
+          'each position carries its speed');
 select is((select imei from install.job_device_status(:'ops', :'job2')), :'d2',
           'staff with technicians_view read the unit too');
 select ok((select count(*) from install.job_positions(:'ops', :'job2', null)) > 0, 'and its positions');
@@ -179,12 +182,12 @@ select is((select count(*) from install.job_positions(:'tech', :'job2', null)), 
 update telemetry.positions set quarantined = true where imei = :'d2' and time = now() - interval '5 seconds';
 select is((select count(*) from install.job_positions(:'tech', :'job2', null)), 9::bigint, 'quarantined rows are left out');
 update telemetry.latest set quarantined = true where imei = :'d2';
-select ok((select time is null and lat is null and voltage_mv is null and imei = :'d2'
+select ok((select time is null and lat is null and voltage_mv is null and speed is null and imei = :'d2'
            from install.job_device_status(:'tech', :'job2')), 'and a quarantined latest position is not shown');
 update telemetry.latest set quarantined = false where imei = :'d2';
 update telemetry.latest set time = now() - interval '20 minutes' where imei = :'d2';
 select ok((select time = now() - interval '20 minutes' and received_at = now() and lat is null and lon is null
-                  and sats is null and ignition is null and voltage_mv is null
+                  and sats is null and ignition is null and voltage_mv is null and speed is null
            from install.job_device_status(:'tech', :'job2')),
           'a latest recorded before the reach shows its times, never where the unit was');
 update telemetry.latest set received_at = now() - interval '20 minutes' where imei = :'d2';
@@ -200,7 +203,7 @@ select ok((select lat is not null from install.job_device_status(:'tech', :'job2
           'and a latest recorded after it left');
 update fleet.vehicle_devices set effective_to = now() - interval '3 seconds'
 where imei = :'d2' and vehicle_id = :'v0';
-select ok((select time = now() - interval '5 seconds' and lat is null and voltage_mv is null
+select ok((select time = now() - interval '5 seconds' and lat is null and voltage_mv is null and speed is null
            from install.job_device_status(:'tech', :'job2')),
           'but never where it was before it left');
 delete from fleet.vehicle_devices where imei = :'d2' and vehicle_id = :'v0';

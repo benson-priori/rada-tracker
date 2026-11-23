@@ -15,6 +15,9 @@ def args(timeout: float = 10.0) -> argparse.Namespace:
     return argparse.Namespace(timeout=timeout, database=False)
 
 
+IN_MEMORY = Settings(object_store="memory", _env_file=None)
+
+
 STATUS = {
     "spent_cents": 0,
     "budget_cents": 50_000,
@@ -33,13 +36,14 @@ STATUS = {
 
 def test_selected_adapters_covers_every_port():
     names = {getattr(a, "name", type(a).__name__) for a in cli.selected_adapters(Settings(_env_file=None))}
-    assert names == {"fake", "none", "rfc6238"}
-    assert len(cli.selected_adapters(Settings(_env_file=None))) == 6
+    assert names == {"fake", "none", "rfc6238", "objects-disk"}
+    assert len(cli.selected_adapters(Settings(_env_file=None))) == 7
 
 
 async def test_run_checks_reports_one_result_per_adapter():
-    results = await cli.run_checks(Settings(_env_file=None), connect=None)
-    assert len(results) == 6 and all(r.ok for r in results)
+    results = await cli.run_checks(IN_MEMORY, connect=None)
+    assert len(results) == 7 and all(r.ok for r in results)
+    assert "objects-memory" in {r.adapter for r in results}
 
 
 async def test_with_a_database_the_check_covers_the_durable_meter_and_the_place_cache():
@@ -59,8 +63,8 @@ async def test_an_unreachable_database_is_one_failed_line_and_the_rest_still_rep
     async def refuse(settings, timeout):
         raise ConnectionRefusedError("[Errno 10061] secret-free but noisy")
 
-    results = await cli.run_checks(Settings(_env_file=None), connect=refuse)
-    assert len(results) == 7 and sum(not r.ok for r in results) == 1
+    results = await cli.run_checks(IN_MEMORY, connect=refuse)
+    assert len(results) == 8 and sum(not r.ok for r in results) == 1
     assert results[-1].adapter == "database" and results[-1].detail.endswith("ConnectionRefusedError")
 
 
@@ -72,9 +76,19 @@ def test_check_skips_the_database_when_asked():
 
 
 def test_check_exits_zero_when_every_adapter_is_healthy(monkeypatch, capsys):
+    monkeypatch.setattr(cli, "settings", lambda: IN_MEMORY)
     assert cli.cmd_adapters_check(args()) == 0
     out = capsys.readouterr().out
-    assert out.count("ok  ") == 6 and "FAIL" not in out
+    assert out.count("ok  ") == 7 and "FAIL" not in out
+
+
+def test_a_photo_folder_that_is_missing_fails_the_check_and_is_not_created(monkeypatch, capsys, tmp_path):
+    """The runbook runs this as root, so a folder it made would be root's and lock the API out."""
+    missing = tmp_path / "objects"
+    monkeypatch.setattr(cli, "settings", lambda: Settings(object_dir=missing, _env_file=None))
+    assert cli.cmd_adapters_check(args()) == 1
+    assert "FAIL objects-disk" in capsys.readouterr().out
+    assert not missing.exists()
 
 
 def test_check_exits_one_and_names_the_adapter_when_one_is_unhealthy(monkeypatch, capsys):

@@ -80,6 +80,7 @@ class TrackerFix:
     ignition: int | None = None
     voltage_mv: int | None = None
     received_at: datetime | None = None
+    speed: int | None = None
 
     @property
     def has_fix(self) -> bool:
@@ -287,6 +288,7 @@ def latest_fix(status: JobDeviceStatus) -> TrackerFix | None:
         status.ignition,
         status.voltage_mv,
         status.received_at,
+        status.speed,
     )
 
 

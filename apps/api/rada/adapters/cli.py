@@ -3,7 +3,7 @@ import asyncio
 import sys
 from collections.abc import Awaitable, Callable
 
-from rada.adapters import breach, geocoder, payments, push, sms, totp
+from rada.adapters import breach, geocoder, objects, payments, push, sms, totp
 from rada.adapters.errors import AdapterConfigError, AdapterError, HealthResult
 from rada.adapters.geocoder.pg_store import PgPlaceStore
 from rada.adapters.payments import daraja
@@ -31,6 +31,7 @@ def selected_adapters(s: Settings, db: Db | None = None) -> list[Checkable]:
     if hasattr(verifier, "healthcheck"):
         adapters.append(verifier)
     adapters.append(breach.select(s))
+    adapters.append(objects.select(s))
     if db is not None:
         adapters.append(PgCostMeter(db))
     return adapters
@@ -88,7 +89,9 @@ def cmd_adapters_daraja_urls(args: argparse.Namespace) -> int:
 
 
 def add_adapter_commands(sub) -> dict[tuple[str, str], Callable[[argparse.Namespace], int]]:
-    parser = sub.add_parser("adapters", help="external adapters: SMS, payments, geocoder, push, TOTP, breach check")
+    parser = sub.add_parser(
+        "adapters", help="external adapters: SMS, payments, geocoder, push, TOTP, breach check, photo store"
+    )
     actions = parser.add_subparsers(dest="action", required=True)
     check = actions.add_parser("check", help="run healthcheck() on every selected adapter; exit 1 if any is unhealthy")
     check.add_argument("--timeout", type=float, default=10.0, help="seconds allowed per adapter")

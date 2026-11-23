@@ -6,9 +6,10 @@ from functools import partial
 
 from fastapi import APIRouter, FastAPI
 
-from rada.adapters import breach, payments as payment_sources, sms, totp
+from rada.adapters import breach, objects, payments as payment_sources, sms, totp
 from rada.adapters.clock import SystemClock
 from rada.adapters.closing import Closer
+from rada.adapters.objects import ObjectStore
 from rada.adapters.sms import PgCostMeter, SmsGateway
 from rada.adapters.sms.wording import SmsWordings
 from rada.adapters.sms.wording_admin import SmsWordingAdmin
@@ -48,7 +49,9 @@ from rada.identity.ports import Clock, SmsSender
 from rada.identity.service import Identity
 from rada.identity.users import IdentityUsers
 from rada.install.field import FieldChecks
+from rada.install.photos import JobPhotos
 from rada.install.store import InstallStore
+from rada.install.visits import Visits
 from rada.payments.inbox import PaymentsInbox
 from rada.payments.intake import PaymentIntake
 from rada.payments.store import PaymentsStore
@@ -66,11 +69,12 @@ def create_app(
     clock: Clock | None = None,
     otp_sms: SmsSender | None = None,
     notice_sms: SmsSender | None = None,
+    object_store: ObjectStore | None = None,
 ) -> FastAPI:
     """`db` is the `rada_api` pool. Sign-in codes and invites send through separate metered gateways, OTP's and
-    notices', so invites can never spend the reserve that keeps sign-in working. `clock`, `otp_sms` and `notice_sms`
-    replace the configured ones in tests only, and stay their caller's to close. The gateways built here are on
-    `app.state.closers`, which the process closes when it stops."""
+    notices', so invites can never spend the reserve that keeps sign-in working. `clock`, `otp_sms`, `notice_sms`
+    and `object_store` replace the configured ones in tests only, and stay their caller's to close. The gateways
+    built here are on `app.state.closers`, which the process closes when it stops."""
     clock = clock or SystemClock()
     meter = PgCostMeter(db, clock)
     closers: list[Closer] = []
@@ -96,10 +100,11 @@ def create_app(
     app = FastAPI(title="Rada", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.closers = closers
 
-    install_security(app, settings=s, identity=identity, clock=clock)
+    install_security(app, settings=s, identity=identity, clock=clock, wider_bodies=(install.PHOTO_BODY,))
 
     report_store = ReportsStore(db)
     install_store = InstallStore(db)
+    photos = JobPhotos(install_store, object_store or objects.select(s))
     tenancy_store = TenancyStore(db)
     app.state.services = Services(
         users=IdentityUsers(db),
@@ -120,6 +125,8 @@ def create_app(
         audit=AuditLog(db),
         install=install_store,
         field_checks=FieldChecks(install_store),
+        photos=photos,
+        visits=Visits(install_store, photos),
     )
 
     app.include_router(staff.router)

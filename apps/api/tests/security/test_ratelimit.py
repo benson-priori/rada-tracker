@@ -173,8 +173,24 @@ async def test_store_failure_fails_closed_for_auth_and_open_for_api():
 
     limiter = RateLimiter(Broken(), Escalator(clock), sink=Sink())
     assert not (await limiter.check("otp_send", {"ip": "1.1.1.1"})).allowed
+    assert not (await limiter.check("job_photo", {"ip": "1.1.1.1"})).allowed
     assert (await limiter.check("api", {"ip": "1.1.1.1"})).allowed
-    assert alerts == ["rate_limit_store_down"]
+    assert alerts == ["rate_limit_store_down"] * 3, "a fail-closed refusal alerts as loudly as a fail-open pass"
+
+
+async def test_a_failing_alert_sink_still_refuses_a_fail_closed_class_and_serves_an_open_one():
+    class Broken:
+        async def rate_limit_hit(self, key, window_seconds, limit):
+            raise RuntimeError("db down")
+
+    class DeadSink:
+        async def security_alert(self, rule, severity, subject, payload):
+            raise RuntimeError("alerts table down too")
+
+    limiter = RateLimiter(Broken(), Escalator(FakeClock()), sink=DeadSink())
+    refused = await limiter.check("job_identify", {"ip": "1.1.1.1"})
+    assert not refused.allowed and refused.retry_after == 30
+    assert (await limiter.check("api", {"ip": "1.1.1.1"})).allowed
 
 
 def test_every_class_has_an_ip_or_principal_rule_and_auth_classes_fail_closed():
@@ -183,6 +199,9 @@ def test_every_class_has_an_ip_or_principal_rule_and_auth_classes_fail_closed():
         assert all(r.limit > 0 and r.window_seconds > 0 for r in rules)
     assert {"otp_send", "otp_verify", "login", "totp", "step_up", "refresh", "lockout", "webhook"} <= FAIL_CLOSED
     assert "job_scan" in FAIL_CLOSED, "a typed IMEI is answered only behind its limit"
+    assert "job_photo" in FAIL_CLOSED, "an upload decodes and stores up to 5 MiB, so it runs only behind its limit"
+    assert "job_identify" in FAIL_CLOSED, "identify pairs a tracker to a job, so guessing runs only behind its limit"
+    assert "export" in FAIL_CLOSED, "an export reads a whole range of records, so it runs only behind its limit"
     assert "api" not in FAIL_CLOSED
     with pytest.raises(ValueError):
         RateLimiter.rules("nope")
