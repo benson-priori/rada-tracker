@@ -1600,6 +1600,268 @@ test("sample mode counts and pages the fleet and Hesabu as the API does", async 
   assert.equal(found.items[0].vehicle_id, rows[1].vehicle_id);
 });
 
+const install = await load("features/install/src/index.ts");
+const SUNDAY_NIGHT = Date.parse("2026-11-22T22:30:00Z");
+const fix = (time, extra = {}) => ({
+  time,
+  lat: -1.28,
+  lon: 36.81,
+  sats: 10,
+  ignition: 1,
+  voltage_mv: 14000,
+  received_at: time,
+  speed: 0,
+  ...extra,
+});
+
+test("the technician's jobs read sends from and to under the generated bounds and refuses anything else", async () => {
+  const calls = [];
+  const http = {
+    async request(path, decoder, request) {
+      calls.push({ path, query: request.query });
+
+      return decoder.parse(path === "/staff/jobs" ? { items: [], total: 0 } : { items: [] });
+    },
+  };
+  assert.deepEqual(install.INSTALL_JOB_STATUSES, [
+    "scheduled",
+    "checks_running",
+    "live",
+    "returned",
+    "cancelled",
+  ]);
+  const range = install.jobDateRange("today", new Date(SUNDAY_NIGHT));
+  await install.createInstallGateway(http).list({ status: "live", ...range });
+  assert.deepEqual(calls[0], {
+    path: "/jobs",
+    query: { limit: 100, status: "live", ...range },
+  });
+  for (const params of [{ status: "done" }, { from: "yesterday" }, { limit: 501 }]) {
+    await assert.rejects(install.createInstallGateway(http).list(params));
+  }
+  assert.equal(calls.length, 1);
+  await install.createOfficeJobsGateway(http).list({ limit: 25, ...range });
+  assert.deepEqual(calls[1].query, { limit: 25, ...range });
+  assert.throws(() => contracts.ListParamsSchema.parse({ from: range.from }));
+});
+
+test("quick date choices bound scheduled_for in Nairobi days, the week from Monday", () => {
+  assert.deepEqual(install.jobDateRange("any", new Date(SUNDAY_NIGHT)), {});
+  assert.deepEqual(install.jobDateRange("today", new Date(SUNDAY_NIGHT)), {
+    from: "2026-11-22T21:00:00.000Z",
+    to: "2026-11-23T21:00:00.000Z",
+  });
+  assert.deepEqual(install.jobDateRange("week", new Date(SUNDAY_NIGHT)), {
+    from: "2026-11-22T21:00:00.000Z",
+    to: "2026-11-29T21:00:00.000Z",
+  });
+  assert.deepEqual(install.jobDateRange("week", new Date("2026-11-22T10:00:00Z")), {
+    from: "2026-11-15T21:00:00.000Z",
+    to: "2026-11-22T21:00:00.000Z",
+  });
+});
+
+test("an identify poll ends on a settled reply, gives up after its attempts and stops when cancelled", async () => {
+  const port = (statuses) => {
+    const seen = { posts: 0, polls: 0 };
+
+    return {
+      seen,
+      async identify() {
+        seen.posts += 1;
+
+        return { command_id: 7 };
+      },
+      async identifyReply(jobId, commandId) {
+        assert.equal(commandId, 7);
+        const status = statuses[Math.min(seen.polls, statuses.length - 1)];
+        seen.polls += 1;
+
+        return {
+          status,
+          response: status === "answered" ? "INI:2026/11/22 8:00 RTC:2026/11/22 8:01" : null,
+          created_at: "2026-11-22T05:00:00Z",
+          sent_at: status === "queued" ? null : "2026-11-22T05:00:02Z",
+          answered_at: status === "answered" ? "2026-11-22T05:00:05Z" : null,
+        };
+      },
+    };
+  };
+  const instant = async () => {};
+  const jobId = fixtures.data.jobs[1].id;
+  const answered = port(["queued", "sent", "answered", "answered"]);
+  const replies = [];
+  const outcome = await install.identifyTracker(answered, jobId, {
+    wait: instant,
+    onReply: (reply) => replies.push(reply.status),
+  });
+  assert.equal(outcome.settled, true);
+  assert.equal(outcome.reply.status, "answered");
+  assert.deepEqual(replies, ["queued", "sent", "answered"]);
+  assert.equal(install.IDENTIFY_POLL_DELAYS_MS.length, 10);
+  assert.ok(install.IDENTIFY_POLL_DELAYS_MS.reduce((sum, ms) => sum + ms, 0) > 60_000);
+  for (const status of ["timeout", "expired", "cancelled"]) {
+    assert.equal(
+      (await install.identifyTracker(port([status]), jobId, { wait: instant })).settled,
+      true,
+    );
+  }
+
+  const silent = port(["queued"]);
+  const waiting = await install.identifyTracker(silent, jobId, {
+    wait: instant,
+    delays: [1, 1, 1],
+  });
+  assert.equal(waiting.settled, false);
+  assert.equal(silent.seen.polls, 3);
+
+  const early = new AbortController();
+  early.abort();
+  const unasked = port(["answered"]);
+  await assert.rejects(
+    install.identifyTracker(unasked, jobId, { signal: early.signal }),
+    (error) => error.name === "AbortError",
+  );
+  assert.equal(unasked.seen.posts, 0);
+
+  const leaving = new AbortController();
+  const left = port(["queued"]);
+  const pending = install.identifyTracker(left, jobId, {
+    signal: leaving.signal,
+    delays: [60_000],
+  });
+  setTimeout(() => leaving.abort(), 5);
+  await assert.rejects(pending, (error) => error.name === "AbortError");
+  assert.equal(left.seen.polls, 0);
+});
+
+test("live status ages a report on the database clock, backs off gently and pages positions on the last time", async () => {
+  const status = (received, extra = {}) => ({
+    ...fixtures.data.jobStatus[0],
+    at: "2026-11-22T08:10:00Z",
+    received_at: received,
+    time: received,
+    ...extra,
+  });
+  assert.deepEqual(install.trackerFreshness(status("2026-11-22T08:09:30Z")), {
+    state: "reporting",
+    ageMs: 30_000,
+    clockBehindMs: null,
+  });
+  assert.equal(install.trackerFreshness(status("2026-11-22T08:05:00Z")).state, "quiet");
+  assert.equal(install.trackerFreshness(status(null, { online: true })).state, "connected");
+  assert.equal(install.trackerFreshness(status(null, { online: false })).state, "offline");
+  assert.equal(
+    install.trackerFreshness(status("2026-11-22T08:09:30Z", { time: "2026-11-22T08:06:30Z" }))
+      .clockBehindMs,
+    180_000,
+  );
+
+  assert.equal(install.nextLivePollMs(0), install.LIVE_POLL_MS);
+  assert.equal(install.nextLivePollMs(1), 2 * install.LIVE_POLL_MS);
+  assert.equal(install.nextLivePollMs(9), 120_000);
+  assert.equal(install.nextLivePollMs(0, 90), 90_000);
+
+  const times = Array.from({ length: 8 }, (_, i) => `2026-11-22T08:0${i}:00Z`);
+  const merged = install.mergeFixes(
+    times.slice(0, 5).map((t) => fix(t)),
+    [fix(times[4]), ...times.slice(5).map((t) => fix(t))],
+  );
+  assert.deepEqual(
+    merged.map((row) => row.time),
+    times.slice(2),
+  );
+
+  const asked = [];
+  const full = Array.from({ length: install.JOB_POSITIONS_PAGE }, (_, i) =>
+    fix(new Date(Date.parse("2026-11-22T08:00:00Z") + i * 1000).toISOString()),
+  );
+  const read = await install.readTrackerLive(
+    {
+      status: async () => status("2026-11-22T08:09:30Z"),
+      positions: async (jobId, since) => {
+        asked.push(since);
+
+        return { items: asked.length === 1 ? full : [fix("2026-11-22T08:09:00Z")] };
+      },
+    },
+    fixtures.data.jobs[1].id,
+    "2026-11-22T07:59:00Z",
+  );
+  assert.deepEqual(asked, ["2026-11-22T07:59:00Z", full.at(-1).time]);
+  assert.equal(read.fixes.length, install.JOB_POSITIONS_PAGE + 1);
+});
+
+test("sample mode identifies the unit, shows its live status and positions, and filters jobs by date", async () => {
+  let clock = SUNDAY_NIGHT;
+  const http = createDemoTransport("technician", () => clock);
+  const operations = install.createInstallOperations(http);
+  const [scheduled, running] = fixtures.data.jobs;
+
+  const identified = await install.identifyTracker(operations, running.id, {
+    wait: async () => {},
+  });
+  assert.equal(identified.settled, true);
+  assert.equal(identified.reply.status, "answered");
+  assert.match(identified.reply.response, /^INI:2026\/11\/23 1:30 RTC:/);
+  await assert.rejects(
+    operations.identifyReply(running.id, identified.commandId + 1),
+    (error) => error.code === "command_not_found",
+  );
+  const first = await operations.identify(running.id);
+  assert.deepEqual(await operations.identify(running.id), first);
+
+  const live = await operations.status(running.id);
+  assert.equal(live.imei, running.imei);
+  assert.equal(install.trackerFreshness(live).state, "reporting");
+  const { items } = await operations.positions(running.id);
+  assert.equal(items.length, 89);
+  assert.ok(
+    items.every((row, i) => i === 0 || Date.parse(row.time) > Date.parse(items[i - 1].time)),
+  );
+  assert.ok(Date.parse(items[0].time) > SUNDAY_NIGHT - 15 * 60_000);
+  assert.ok(items.some((row) => row.ignition === 1) && items.some((row) => row.ignition === 0));
+  clock += 30_000;
+  const newer = await operations.positions(running.id, items.at(-1).time);
+  assert.deepEqual(
+    newer.items.map((row) => Date.parse(row.time) - Date.parse(items.at(-1).time)),
+    [10_000, 20_000, 30_000],
+  );
+  for (const read of [operations.status, operations.positions, operations.identify]) {
+    await assert.rejects(read(scheduled.id), (error) => error.code === "job_state");
+  }
+
+  const jobs = install.createInstallGateway(http);
+  const all = await jobs.list({});
+  assert.equal(all.items.length, fixtures.data.jobs.length + 1);
+  assert.ok(
+    all.items.every(
+      (row, i) =>
+        i === 0 || Date.parse(row.scheduled_for) >= Date.parse(all.items[i - 1].scheduled_for),
+    ),
+  );
+  const today = await jobs.list(install.jobDateRange("today", new Date(clock)));
+  assert.deepEqual(
+    today.items.map((row) => row.plate),
+    ["KDM 618P"],
+  );
+  assert.deepEqual(
+    (
+      await jobs.list({ status: "scheduled", ...install.jobDateRange("week", new Date(clock)) })
+    ).items.map((row) => row.plate),
+    ["KDM 618P"],
+  );
+  assert.deepEqual(
+    (await jobs.list({ status: "checks_running" })).items.map((row) => row.id),
+    [running.id],
+  );
+  assert.equal(
+    (await install.createOfficeJobsGateway(createDemoTransport("office", () => clock)).list({}))
+      .total,
+    fixtures.data.jobs.length,
+  );
+});
+
 test("Hesabu pages after the first stay on the first page's operating day when 03:00 passes", async () => {
   const payments = await load("features/payments/src/index.ts");
   const rows = fixtures.data.hesabu;

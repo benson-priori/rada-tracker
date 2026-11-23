@@ -325,6 +325,9 @@ function errorMessage(status: number, code: string, outcome: FailureOutcome): st
   if (code === "invalid_image") {
     return "Use a JPEG or PNG photograph under 5 MB.";
   }
+  if (code === "image_too_detailed") {
+    return "Set the camera to 25 megapixels or less and take the photo again.";
+  }
   if (code === "payment_time_outside_trip") {
     return "The vehicle was not on that trip when this payment was made. Choose another trip.";
   }

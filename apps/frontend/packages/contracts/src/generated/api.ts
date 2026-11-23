@@ -163,6 +163,7 @@ export const DeviceStatusOutSchema = z.object({
   sats: z.int().nullable(),
   sim_iccid: z.string().nullable(),
   sim_started_at: z.iso.datetime({ offset: true }).nullable(),
+  speed: z.int().nullable(),
   time: z.iso.datetime({ offset: true }).nullable(),
   voltage_mv: z.int().nullable(),
 });
@@ -193,6 +194,7 @@ export const FixOutSchema = z.object({
   lon: z.number(),
   received_at: z.iso.datetime({ offset: true }).nullable(),
   sats: z.int(),
+  speed: z.int().nullable(),
   time: z.iso.datetime({ offset: true }),
   voltage_mv: z.int().nullable(),
 });
@@ -344,6 +346,22 @@ export const JobOutSchema = z.object({
   status: z.string(),
 });
 export type JobOut = z.infer<typeof JobOutSchema>;
+
+export const JobPhotoOutSchema = z.object({
+  at: z.iso.datetime({ offset: true }),
+  bytes: z.int(),
+  content_type: z.string(),
+  id: z.guid(),
+  job_id: z.guid(),
+  kind: z.string(),
+  sha256: z.string(),
+});
+export type JobPhotoOut = z.infer<typeof JobPhotoOutSchema>;
+
+export const JobPhotosOutSchema = z.object({
+  items: z.array(JobPhotoOutSchema),
+});
+export type JobPhotosOut = z.infer<typeof JobPhotosOutSchema>;
 
 export const JobPositionsOutSchema = z.object({
   items: z.array(FixOutSchema).max(500),
@@ -571,6 +589,11 @@ export const ProfileOutSchema = z.object({
 });
 export type ProfileOut = z.infer<typeof ProfileOutSchema>;
 
+export const PushTokenInSchema = z.strictObject({
+  token: z.string().max(2000).regex(new RegExp("^Expo(nent)?PushToken\\[[A-Za-z0-9_-]{1,64}\\]$")),
+});
+export type PushTokenIn = z.infer<typeof PushTokenInSchema>;
+
 export const QuarantineClearInSchema = z.strictObject({
   accept_iccid: z.boolean(),
   expected_iccid: z.string().max(2000).regex(new RegExp("^[0-9]{18,22}$")).nullable().optional(),
@@ -595,6 +618,11 @@ export const RejectedListOutSchema = z.object({
   items: z.array(RejectedOutSchema),
 });
 export type RejectedListOut = z.infer<typeof RejectedListOutSchema>;
+
+export const ReturnInSchema = z.strictObject({
+  reason: z.string().min(1).max(200),
+});
+export type ReturnIn = z.infer<typeof ReturnInSchema>;
 
 export const RevertInSchema = z.strictObject({
   version: z.int().min(1).max(2147483647),
@@ -1121,6 +1149,9 @@ export const apiQueries = {
     from: z.iso.datetime({ offset: true }).optional(),
     to: z.iso.datetime({ offset: true }).optional(),
     limit: z.coerce.number().int().min(1).max(500).optional(),
+  }),
+  photo_upload_jobs__job_id__photos_post: z.strictObject({
+    kind: z.enum(["before", "after", "plate", "mounting"]),
   }),
   positions_jobs__job_id__positions_get: z.strictObject({
     since: z.iso.datetime({ offset: true }).optional(),
@@ -1695,6 +1726,21 @@ export const apiRoutes = [
     }
   },
   {
+    "operationId": "job_activate_jobs__job_id__activate_post",
+    "method": "POST",
+    "path": "/jobs/{job_id}/activate",
+    "pathParams": [
+      "job_id"
+    ],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": "JobOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
     "operationId": "checks_list_jobs__job_id__checks_get",
     "method": "GET",
     "path": "/jobs/{job_id}/checks",
@@ -1788,6 +1834,38 @@ export const apiRoutes = [
     }
   },
   {
+    "operationId": "photos_list_jobs__job_id__photos_get",
+    "method": "GET",
+    "path": "/jobs/{job_id}/photos",
+    "pathParams": [
+      "job_id"
+    ],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": "JobPhotosOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "photo_upload_jobs__job_id__photos_post",
+    "method": "POST",
+    "path": "/jobs/{job_id}/photos",
+    "pathParams": [
+      "job_id"
+    ],
+    "query": [
+      "kind"
+    ],
+    "body": null,
+    "responses": {
+      "200": "JobPhotoOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
     "operationId": "positions_jobs__job_id__positions_get",
     "method": "GET",
     "path": "/jobs/{job_id}/positions",
@@ -1800,6 +1878,21 @@ export const apiRoutes = [
     "body": null,
     "responses": {
       "200": "JobPositionsOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "job_return_jobs__job_id__return_post",
+    "method": "POST",
+    "path": "/jobs/{job_id}/return",
+    "pathParams": [
+      "job_id"
+    ],
+    "query": [],
+    "body": "ReturnIn",
+    "responses": {
+      "200": "JobOut",
       "400": "ErrorEnvelope",
       "default": "ErrorEnvelope"
     }
@@ -1944,6 +2037,31 @@ export const apiRoutes = [
     "body": null,
     "responses": {
       "200": "ProfileOut",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "push_token_set_me_push_token_put",
+    "method": "PUT",
+    "path": "/me/push-token",
+    "pathParams": [],
+    "query": [],
+    "body": "PushTokenIn",
+    "responses": {
+      "204": null,
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "push_token_clear_me_push_token_delete",
+    "method": "DELETE",
+    "path": "/me/push-token",
+    "pathParams": [],
+    "query": [],
+    "body": null,
+    "responses": {
+      "204": null,
       "default": "ErrorEnvelope"
     }
   },
@@ -2418,6 +2536,54 @@ export const apiRoutes = [
     "body": null,
     "responses": {
       "200": "StaffJobsOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "staff_photos_list_staff_jobs__job_id__photos_get",
+    "method": "GET",
+    "path": "/staff/jobs/{job_id}/photos",
+    "pathParams": [
+      "job_id"
+    ],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": "JobPhotosOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "staff_photo_file_staff_jobs__job_id__photos__kind__get",
+    "method": "GET",
+    "path": "/staff/jobs/{job_id}/photos/{kind}",
+    "pathParams": [
+      "job_id",
+      "kind"
+    ],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": {
+        "content": "image/jpeg"
+      },
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "staff_job_return_staff_jobs__job_id__return_post",
+    "method": "POST",
+    "path": "/staff/jobs/{job_id}/return",
+    "pathParams": [
+      "job_id"
+    ],
+    "query": [],
+    "body": "ReturnIn",
+    "responses": {
+      "200": "JobOut",
       "400": "ErrorEnvelope",
       "default": "ErrorEnvelope"
     }

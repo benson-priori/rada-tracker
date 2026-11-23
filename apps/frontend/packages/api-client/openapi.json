@@ -877,6 +877,18 @@
             ],
             "title": "Sim Started At"
           },
+          "speed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "km/h.",
+            "title": "Speed"
+          },
           "time": {
             "anyOf": [
               {
@@ -916,6 +928,7 @@
           "sats",
           "ignition",
           "voltage_mv",
+          "speed",
           "power_started_at",
           "ignition_started_at",
           "gps_started_at",
@@ -1028,6 +1041,18 @@
             "title": "Sats",
             "type": "integer"
           },
+          "speed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "km/h.",
+            "title": "Speed"
+          },
           "time": {
             "format": "date-time",
             "title": "Time",
@@ -1052,7 +1077,8 @@
           "sats",
           "ignition",
           "voltage_mv",
-          "received_at"
+          "received_at",
+          "speed"
         ],
         "title": "FixOut",
         "type": "object"
@@ -1808,6 +1834,71 @@
           "created_at"
         ],
         "title": "JobOut",
+        "type": "object"
+      },
+      "JobPhotoOut": {
+        "additionalProperties": false,
+        "description": "A photo's record; where it is stored stays on the server.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "content_type": {
+            "title": "Content Type",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "job_id",
+          "kind",
+          "sha256",
+          "bytes",
+          "content_type",
+          "at"
+        ],
+        "title": "JobPhotoOut",
+        "type": "object"
+      },
+      "JobPhotosOut": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/JobPhotoOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "JobPhotosOut",
         "type": "object"
       },
       "JobPositionsOut": {
@@ -3104,6 +3195,22 @@
         "title": "ProfileOut",
         "type": "object"
       },
+      "PushTokenIn": {
+        "additionalProperties": false,
+        "properties": {
+          "token": {
+            "maxLength": 2000,
+            "pattern": "^Expo(nent)?PushToken\\[[A-Za-z0-9_-]{1,64}\\]$",
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "PushTokenIn",
+        "type": "object"
+      },
       "QuarantineClearIn": {
         "additionalProperties": false,
         "properties": {
@@ -3207,6 +3314,22 @@
           "peer"
         ],
         "title": "RejectedOut",
+        "type": "object"
+      },
+      "ReturnIn": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "ReturnIn",
         "type": "object"
       },
       "RevertIn": {
@@ -8012,6 +8135,60 @@
         ]
       }
     },
+    "/jobs/{job_id}/activate": {
+      "post": {
+        "description": "Makes the installation live in one transaction: the database checks the scanned unit, every required check's\npass and the telemetry behind it, and the before and after photos, then links the unit to the vehicle and starts\nbilling. Because it starts billing it is behind a step-up: without a current one it is 403 `step_up_required`.\nA refusal is 409 naming what is missing (`checks_incomplete`, `checks_unproven`, `photos_missing`, `job_state`,\n`job_no_device`, `device_in_use`); a live job comes back unchanged, so a retry is safe. Photo files no record\nnames are removed once the job is live.",
+        "operationId": "job_activate_jobs__job_id__activate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Job Activate",
+        "tags": [
+          "install"
+        ]
+      }
+    },
     "/jobs/{job_id}/checks": {
       "get": {
         "description": "Every recorded check, newest first.",
@@ -8396,6 +8573,148 @@
         ]
       }
     },
+    "/jobs/{job_id}/photos": {
+      "get": {
+        "description": "The job's photos, newest first: one per kind, the latest upload of each.",
+        "operationId": "photos_list_jobs__job_id__photos_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobPhotosOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Photos List",
+        "tags": [
+          "install"
+        ]
+      },
+      "post": {
+        "description": "One JPEG or PNG of at most 5 MiB as the multipart part `file` and nothing else, while the job's checks run.\nThe type is read from the image itself. The same image again for its kind is a no-op, a new one replaces it,\nand the same image under another kind is 409 `photo_reused`. A body over the cap is 413 `invalid_image`.",
+        "operationId": "photo_upload_jobs__job_id__photos_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "before",
+                "after",
+                "plate",
+                "mounting"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "maxLength": 5242880,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobPhotoOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Photo Upload",
+        "tags": [
+          "install"
+        ]
+      }
+    },
     "/jobs/{job_id}/positions": {
       "get": {
         "description": "The unit's reports after `since`, oldest first, at most 500.",
@@ -8462,6 +8781,70 @@
           }
         },
         "summary": "Positions",
+        "tags": [
+          "install"
+        ]
+      }
+    },
+    "/jobs/{job_id}/return": {
+      "post": {
+        "description": "Ends a scheduled or running visit whose install cannot be completed, with the reason the office reads: the job\nlets go of its scanned unit and the request reopens to be scheduled again. A live or cancelled job is 409\n`job_state`; a returned job comes back unchanged, so a retry is safe. Its recorded photos stay for the office;\nfiles no record names are removed.",
+        "operationId": "job_return_jobs__job_id__return_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReturnIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Job Return",
         "tags": [
           "install"
         ]
@@ -8920,6 +9303,74 @@
         "summary": "Profile",
         "tags": [
           "account"
+        ]
+      }
+    },
+    "/me/push-token": {
+      "delete": {
+        "description": "Sign-out stops this phone's pushes, even on a locked device; clearing twice is a no-op.",
+        "operationId": "push_token_clear_me_push_token_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Push Token Clear",
+        "tags": [
+          "auth"
+        ]
+      },
+      "put": {
+        "description": "The app sends its Expo token on every start; only from the caller's own mobile session on an active device,\nwhich the session names, so no device id is taken from the body. 403 `not_mobile_session` otherwise.",
+        "operationId": "push_token_set_me_push_token_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushTokenIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Push Token Set",
+        "tags": [
+          "auth"
         ]
       }
     },
@@ -11116,6 +11567,200 @@
           }
         },
         "summary": "Staff Jobs List",
+        "tags": [
+          "install"
+        ]
+      }
+    },
+    "/staff/jobs/{job_id}/photos": {
+      "get": {
+        "description": "Any technician's job's photos, newest first: one per kind, the latest upload of each.",
+        "operationId": "staff_photos_list_staff_jobs__job_id__photos_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobPhotosOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Staff Photos List",
+        "tags": [
+          "install"
+        ]
+      }
+    },
+    "/staff/jobs/{job_id}/photos/{kind}": {
+      "get": {
+        "description": "The job's photo of `kind` as an attachment of its stored type, served only while it still matches its\nrecorded `sha256`. A kind the job has no photo of is 404 `photo_not_found`; a file gone from the store is 404\n`photo_file_missing`.",
+        "operationId": "staff_photo_file_staff_jobs__job_id__photos__kind__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "before",
+                "after",
+                "plate",
+                "mounting"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The image, as an attachment."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Staff Photo File",
+        "tags": [
+          "install"
+        ]
+      }
+    },
+    "/staff/jobs/{job_id}/return": {
+      "post": {
+        "description": "Ends any technician's scheduled or running visit with a reason, as `/jobs/{job_id}/return` does for the\ntechnician: for a visit the technician cannot end from the phone.",
+        "operationId": "staff_job_return_staff_jobs__job_id__return_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReturnIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Staff Job Return",
         "tags": [
           "install"
         ]
