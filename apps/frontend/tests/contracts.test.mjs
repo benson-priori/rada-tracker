@@ -101,7 +101,7 @@ const { createInstallOperations, installationReadiness } = await load(
 );
 const { createTelemetryGateway } = await load("features/telemetry/src/index.ts");
 const { nativeScopeKey } = await load("packages/native-runtime/src/scope.ts");
-const { canRestoreNativeSession, deviceRefusal } = await load(
+const { canRestoreNativeSession, forgetsDevice } = await load(
   "packages/native-runtime/src/restore.ts",
 );
 const { takingsGeometry } = await load("packages/ui-web/src/chart-data.ts");
@@ -795,38 +795,29 @@ test("native restoration rejects enrollment/staff sessions, missing devices and 
   }
 });
 
-test("a refused phone stored as waiting is kept and says so; one stored as active is forgotten so it can register again", async () => {
+test("a phone still waiting is kept and says so; a locked or unknown one is forgotten so it can register again", async () => {
   const { ApiError } = await load("packages/api-client/src/index.ts");
-  const stored = contracts.DeviceCredentialsSchema.parse({
-    phone: "+254712345678",
-    device_id: "00000000-0000-4000-8000-000000000901",
-    device_secret: `rada_ds_${"d".repeat(43)}`,
-    status: "pending",
-  });
-  const refused = new ApiError(401, "invalid_device", "req-1");
-  const waiting = deviceRefusal(refused, stored);
-  assert.equal(waiting.forget, false);
-  assert.equal(waiting.error.code, "device_approval_pending");
-  assert.equal(waiting.error.requestId, "req-1");
-  assert.match(waiting.error.message, /waiting for approval from the Rada office/);
-  const retired = deviceRefusal(refused, { ...stored, status: "active" });
-  assert.equal(retired.forget, true);
-  assert.equal(retired.error.code, "device_retired");
-  assert.equal(retired.error.status, 401);
-  assert.equal(retired.error.requestId, "req-1");
-  assert.match(retired.error.message, /another phone was approved/);
-  assert.match(retired.error.message, /Request a new code to register this phone again/);
-  for (const status of ["pending", "active"]) {
-    const wrongCode = new ApiError(401, "invalid_code");
-    assert.deepEqual(deviceRefusal(wrongCode, { ...stored, status }), {
-      error: wrongCode,
-      forget: false,
-    });
-    const offline = new Error("offline");
-    assert.deepEqual(deviceRefusal(offline, { ...stored, status }), {
-      error: offline,
-      forget: false,
-    });
+  const waiting = new ApiError(401, "phone_pending", "req-1");
+  assert.equal(forgetsDevice(waiting), false);
+  assert.match(waiting.message, /waiting for approval from the Rada office/);
+  assert.match(waiting.message, /request a new code and sign in/);
+  const locked = new ApiError(401, "phone_locked", "req-2");
+  assert.equal(forgetsDevice(locked), true);
+  assert.match(locked.message, /the Rada office declined it/);
+  assert.match(locked.message, /another phone was approved/);
+  assert.match(locked.message, /Request a new code to register this phone again/);
+  assert.doesNotMatch(locked.message, /waiting/);
+  const unknown = new ApiError(401, "invalid_device", "req-3");
+  assert.equal(forgetsDevice(unknown), true);
+  assert.match(unknown.message, /did not recognise this phone/);
+  for (const kept of [
+    new ApiError(401, "invalid_code"),
+    new ApiError(429, "too_many_attempts"),
+    new ApiError(503, "unavailable"),
+    new Error("offline"),
+    null,
+  ]) {
+    assert.equal(forgetsDevice(kept), false);
   }
 });
 

@@ -9,23 +9,12 @@ export function canRestoreNativeSession(
   return session.pair.kind === "mobile" && !session.locked && device !== null;
 }
 
-export interface DeviceRefusal {
-  error: unknown;
-  forget: boolean;
-}
+const UNUSABLE_DEVICE = new Set(["phone_locked", "invalid_device"]);
 
-/** The API answers `invalid_device` without saying why. A phone stored as waiting is still waiting for the office,
- *  so it is kept. A phone stored as active was retired (another phone was approved, or it was locked), so it is
- *  forgotten and the next code registers this phone again instead of failing forever. */
-export function deviceRefusal(caught: unknown, device: DeviceCredentials): DeviceRefusal {
-  if (!(caught instanceof ApiError) || caught.code !== "invalid_device") {
-    return { error: caught, forget: false };
-  }
-
-  return device.status === "pending"
-    ? {
-        error: new ApiError(caught.status, "device_approval_pending", caught.requestId),
-        forget: false,
-      }
-    : { error: new ApiError(caught.status, "device_retired", caught.requestId), forget: true };
+/** Whether a refused sign-in means the stored phone can never sign in again. A phone still waiting for the office
+ *  (`phone_pending`) is kept. A locked phone (declined, retired when another phone was approved, or a PIN lockout)
+ *  and one the API does not recognise (`invalid_device`) are forgotten, so the next code registers this phone again
+ *  instead of failing forever. Any other failure, such as a wrong code or no network, keeps it. */
+export function forgetsDevice(caught: unknown): boolean {
+  return caught instanceof ApiError && UNUSABLE_DEVICE.has(caught.code);
 }

@@ -6599,6 +6599,7 @@
     },
     "/auth/otp/verify": {
       "post": {
+        "description": "Checks the code and opens a session; a wrong or expired code answers `401 invalid_code`. A mobile sign-in also\nproves the phone with its device id and secret. An unknown phone, another person's phone or a wrong secret\nanswers `401 invalid_device`. To the phone's own user holding its own secret, a phone still waiting for the\noffice answers `401 phone_pending`, and a locked one (declined by the office, retired when another phone was\napproved, or a PIN lockout) `401 phone_locked`, so the app can keep the first and forget the second. A correct\ncode is spent even when the phone is refused.",
         "operationId": "otp_verify_auth_otp_verify_post",
         "requestBody": {
           "content": {
@@ -6855,6 +6856,7 @@
     },
     "/auth/step-up": {
       "post": {
+        "description": "Opens a short step-up window for the session. With `method: device` the phone proves itself with its secret:\na session not on a phone or a wrong secret answers `401 invalid_device`, and a phone locked since the session\nbegan `401 phone_locked`.",
         "operationId": "step_up_auth_step_up_post",
         "requestBody": {
           "content": {
