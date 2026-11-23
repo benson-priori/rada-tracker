@@ -1,7 +1,8 @@
--- Push beside SMS: notify_members queues a push row only for a member with a live token, the claim sends it to the
--- token of a device with a live mobile session or fails it no_push_token, push takes no SMS cap slot, and Expo
--- receipts are fetched once, kept as delivery reports and disable a token Expo forgot unless the app set it since.
-select plan(25);
+-- Push beside SMS: notify_members queues a push row only for a member with a live token on a phone that still holds
+-- a live mobile session, the claim sends it to that token or fails it no_push_token when the session ended while it
+-- waited, push takes no SMS cap slot, and Expo receipts are fetched once, kept as delivery reports and disable a
+-- token Expo forgot unless the app set it since. Each way a session ends is in push_session_end.sql.
+select plan(26);
 
 select tap.mk_tenant('Push A') as a \gset
 select tap.mk_user('owner_user') as owner \gset
@@ -97,14 +98,16 @@ reset role;
 set role rada_api;
 select identity.push_token_set(:'owner', :'m1', :'t1');
 reset role;
-update identity.sessions set revoked_at = now() where id = :'m1';
 select is(alerts.notify_members(:'a', null, 'vehicles_edit', 'test.p', '{}', 'p4'), 3,
           'the app set it again, so the push row is queued');
+update identity.sessions set revoked_at = now() where id = :'m1';
 set role rada_worker;
 select is((select count(*)::integer from alerts.notification_claim_batch('w1', 50, 120)), 2,
-          'but with no live mobile session only the SMS rows are claimed');
+          'the phone signed out before the claim, so only the SMS rows are claimed');
 reset role;
 select is((select row(status, last_error)::text from alerts.notifications where channel = 'push' and dedupe_key = 'p4'),
           '(failed,no_push_token)', 'the push row fails no_push_token; the SMS beside it carries the message');
+select is(alerts.notify_members(:'a', null, 'vehicles_edit', 'test.p', '{}', 'p5'), 2,
+          'with the phone signed out the token is kept but no push row is queued');
 
 select * from finish();

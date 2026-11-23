@@ -2219,8 +2219,9 @@ passed, that have not expired. Under the claim it does what the worker would oth
   which still goes out. Neither takes a slot of the daily cap;
 - it resolves the destination (the recipient's current phone; none: the row is `parked` `no_contact` and retried
   hourly, so adding a phone releases it). A `push` row's destination is the newest live push token of the
-  recipient's active devices that still hold a live mobile session, and the row keeps that device in
-  `push_device_id`; none: `failed` `no_push_token`. A push row never takes a slot of the SMS cap;
+  recipient's active devices that still hold a live mobile session (`identity.push_destination`, the rule
+  `notify_members` queued it by), and the row keeps that device in `push_device_id`; none, because the phone's
+  session ended while the row waited: `failed` `no_push_token`. A push row never takes a slot of the SMS cap;
 - it drops a row whose recipient is no longer an active member of the tenant (`failed` `recipient_inactive`);
 - it drops a row queued by `notify_members` whose recipient has since lost the permission it was sent for, or the
   vehicle from their scope, or `payments_view` for a money alert's row (`failed` `recipient_out_of_scope`, never
@@ -2275,7 +2276,9 @@ for that (security, 0037 review). Validation:
 #### `alerts.notify_members(p_tenant uuid, p_vehicle uuid, p_permission text, p_template text, p_params jsonb, p_dedupe_key text, p_severity text default 'info', p_expires_in interval default '72 hours', p_alert uuid default null) returns integer`
 The one fan-out, for alerts and for notices that are not alerts. Use `vehicles_edit` for install notices,
 `payments_view` for reversals and `billing_manage` for billing. One `sms` notification per recipient, and a `push`
-one beside it for a recipient who holds a live push token on an active device now, where a
+one beside it for a recipient `identity.push_destination` finds now (a live push token on an active device that
+still holds a live mobile session, the rule the claim sends by), so a member whose phone was signed out, locked or
+expired, by whatever path, gets the SMS alone, where a
 recipient is an active member of the tenant, whose user is active, whose role holds `p_permission`, and whose
 vehicle scope covers `p_vehicle` (a null scope covers everything; a null `p_vehicle` reaches unscoped members
 only). When `p_alert` is a money kind (`alerts.is_money_kind`: `no_payment`, `low_payment`) the role must also hold
@@ -3036,7 +3039,9 @@ For reviewers: `audit.record`, `core.events_append`, `identity.permission_matrix
 `tenancy.assert_member(p_actor, p_tenant, p_perm) returns tenancy.membership_t`,
 `tenancy.transfer_complete(p_actor, p_transfer)` (no permission check of its own: both callers assert and hold
 the transfer row first), `tenancy.tenant_row`, `tenancy.transfer_row`, `identity.staff_has`, `identity.actor_kind`,
-`identity.revoke_sessions_of`, `identity.login_event`, `devices.luhn_ok(p_imei) returns boolean`,
+`identity.revoke_sessions_of`, `identity.login_event`, `identity.push_destination(p_user) returns table(token,
+device_id)` (the one rule for where a push goes, at queue and at claim: the newest live token of an active device
+that still holds an unrevoked, unexpired mobile session), `devices.luhn_ok(p_imei) returns boolean`,
 `devices.enqueue_identify(p_imei, p_by) returns bigint` (the fixed `getinfo` the installer needs),
 `fleet.plate_norm`, `fleet.plate_ok`, `fleet.vehicle_row`, `fleet.zone_set_row`, `fleet.stale_after`,
 `fleet.learned_place_row`, `fleet.learned_place_name(p_name) returns text` (the one name rule),
@@ -3618,3 +3623,10 @@ transaction left behind (`db/REVIEW.md`, enforced by `db/tests/core/conventions.
   who holds a live token, so its count can include push rows; `alerts.notification_claim_batch` returns the token
   as a push row's `destination`, or fails the row `no_push_token`. No other signature, grant or return change. New
   hints `token_invalid` (RD400) and `not_mobile_session` (RD403); new error code `no_push_token`.
+- 2026-11-23 (push follows the phone's session): `alerts.notify_members` queued a `push` row for a member whose only
+  phone held a live token but no live mobile session (signed out, signed out everywhere, a reused refresh token, a
+  disabled user enabled again, the last membership removed, expiry), and the claim then failed it `no_push_token`.
+  It now queues push only where the claim would send it: both read the new internal
+  `identity.push_destination(uuid)` in `procs/identity/296_push_destination.sql`, so such a member gets the SMS
+  alone. Tokens are kept, so signing in on that phone again brings push back. No migration and no signature, grant,
+  return or hint change; `notify_members` counts one row fewer for such a member.

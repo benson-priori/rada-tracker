@@ -15,13 +15,14 @@
 --     or an active user: failed recipient_inactive. A row queued by notify_members whose recipient is no longer
 --     alerts.recipient_entitled to it (the role lost the permission, or payments_view for a money alert's row, or
 --     the scope lost the plate): failed recipient_out_of_scope. A row is about a money alert when its alert's kind is
---     alerts.is_money_kind; a row with no alert never is. A push row goes to the newest live push token of the
---     recipient's active devices that still hold a live mobile session; none: failed no_push_token, since the
---     SMS row beside it carries the message. An sms row with no phone: parked no_contact for an hour, so adding a
---     phone releases it. An sms row
---     that has never held a slot of the tenant's daily cap takes one now; over the cap it is parked tenant_cap
---     until the next operating day. Otherwise it is claimed under a new token, so a claim the sweep took back and
---     a later claim can never both pass the send fence, whatever the worker names are.
+--     alerts.is_money_kind; a row with no alert never is. A push row goes to identity.push_destination, the rule
+--     notify_members queued it by (the newest live push token of the recipient's active devices that still hold a
+--     live mobile session); none, because the phone's session ended while the row waited: failed no_push_token,
+--     since the SMS row beside it carries the message. An sms row with no phone: parked no_contact for an hour, so
+--     adding a phone releases it. An sms row that has never held a slot of the tenant's daily cap takes one now;
+--     over the cap it is parked tenant_cap until the next operating day. Otherwise it is claimed under a new token,
+--     so a claim the sweep took back and a later claim can never both pass the send fence, whatever the worker
+--     names are.
 --  3. A slot is taken once per notification (cap_day), so a retried row is never counted twice.
 --  4. The destination is read at claim time and returned, never stored; a push row keeps the device it went to.
 --  5. The day counters of every tenant the batch may charge are locked first, in tenant order, before any row is
@@ -117,15 +118,7 @@ begin
         end if;
         v_push_device := null;
         if v_n.channel = 'push' then
-            v_phone := null;
-            select t.token, t.device_id into v_phone, v_push_device
-            from identity.push_tokens t join identity.devices d on d.id = t.device_id
-            where d.user_id = v_n.user_id and d.status = 'active' and t.disabled_at is null
-              and exists (select 1 from identity.sessions s
-                          where s.device_id = d.id and s.user_id = v_n.user_id and s.kind = 'mobile'
-                            and s.revoked_at is null and s.absolute_expires_at > now())
-            order by t.set_at desc, t.device_id
-            limit 1;
+            select p.token, p.device_id into v_phone, v_push_device from identity.push_destination(v_n.user_id) p;
             if v_phone is null then
                 update alerts.notifications n
                 set status = 'failed', last_error = 'no_push_token', updated_at = now()

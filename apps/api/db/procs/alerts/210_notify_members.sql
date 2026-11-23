@@ -15,7 +15,9 @@
 --  2. Idempotent per recipient on (tenant, user, channel, dedupe_key): a repeat queues nothing and returns 0, and
 --     a member added since the first call is queued by the second.
 --  3. No phone number or push token is read or stored here; the claim resolves it at send time. A push row is
---     queued only for a recipient who holds a live push token now, so members without the app queue none.
+--     queued only for a recipient identity.push_destination finds now, the rule the claim sends by: a live token
+--     on an active device that still holds a live mobile session. Members without the app, and members whose
+--     phone was signed out, locked or expired, get the SMS alone.
 create or replace function alerts.notify_members(p_tenant uuid, p_vehicle uuid, p_permission text, p_template text,
                                                  p_params jsonb, p_dedupe_key text, p_severity text default 'info',
                                                  p_expires_in interval default interval '72 hours',
@@ -62,10 +64,7 @@ begin
     join identity.users u on u.id = m.user_id and u.status = 'active'
     cross join lateral (select 'sms'::text as channel
                         union all
-                        select 'push' where exists (select 1 from identity.push_tokens t
-                                                    join identity.devices d on d.id = t.device_id
-                                                    where d.user_id = m.user_id and d.status = 'active'
-                                                      and t.disabled_at is null)) c
+                        select 'push' where exists (select 1 from identity.push_destination(m.user_id))) c
     where m.tenant_id = p_tenant and m.status = 'active'
       and alerts.recipient_entitled(m.role, m.vehicle_scope, p_permission, v_plate, v_money)
     on conflict (tenant_id, user_id, channel, dedupe_key) do nothing;
