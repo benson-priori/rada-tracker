@@ -101,7 +101,9 @@ const { createInstallOperations, installationReadiness } = await load(
 );
 const { createTelemetryGateway } = await load("features/telemetry/src/index.ts");
 const { nativeScopeKey } = await load("packages/native-runtime/src/scope.ts");
-const { canRestoreNativeSession } = await load("packages/native-runtime/src/restore.ts");
+const { canRestoreNativeSession, forgetsDevice } = await load(
+  "packages/native-runtime/src/restore.ts",
+);
 const { takingsGeometry } = await load("packages/ui-web/src/chart-data.ts");
 const {
   CHECKPOINT_STYLE,
@@ -791,6 +793,142 @@ test("native restoration rejects enrollment/staff sessions, missing devices and 
       false,
     );
   }
+});
+
+test("a phone still waiting is kept and says so; a locked or unknown one is forgotten so it can register again", async () => {
+  const { ApiError } = await load("packages/api-client/src/index.ts");
+  const waiting = new ApiError(401, "phone_pending", "req-1");
+  assert.equal(forgetsDevice(waiting), false);
+  assert.match(waiting.message, /waiting for approval from the Rada office/);
+  assert.match(waiting.message, /request a new code and sign in/);
+  const locked = new ApiError(401, "phone_locked", "req-2");
+  assert.equal(forgetsDevice(locked), true);
+  assert.match(locked.message, /the Rada office declined it/);
+  assert.match(locked.message, /another phone was approved/);
+  assert.match(locked.message, /Request a new code to register this phone again/);
+  assert.doesNotMatch(locked.message, /waiting/);
+  const unknown = new ApiError(401, "invalid_device", "req-3");
+  assert.equal(forgetsDevice(unknown), true);
+  assert.match(unknown.message, /did not recognise this phone/);
+  for (const kept of [
+    new ApiError(401, "invalid_code"),
+    new ApiError(429, "too_many_attempts"),
+    new ApiError(503, "unavailable"),
+    new Error("offline"),
+    null,
+  ]) {
+    assert.equal(forgetsDevice(kept), false);
+  }
+});
+
+test("office phone approvals check both ids before transport and send only the technician", async () => {
+  const calls = [];
+  const answer = {
+    changed: true,
+    sms: "provider_unavailable",
+    phone: {
+      device_id: "00000000-0000-4000-8000-000000000902",
+      user_id: "00000000-0000-4000-8000-000000000903",
+      name: "Rada on Android",
+      platform: "android",
+      status: "active",
+      created_at: "2026-11-22T08:00:00Z",
+      approved_at: "2026-11-22T09:00:00Z",
+    },
+  };
+  const office = createOfficeServices({
+    async request(path, decoder, request) {
+      calls.push({ path, request });
+
+      return decoder.parse(path.endsWith("/pending") ? { items: [], total: 0 } : answer);
+    },
+  });
+  assert.deepEqual(await office.phones.pending(), { items: [], total: 0 });
+  const approved = await office.phones.approve(
+    "00000000-0000-4000-8000-000000000903",
+    "00000000-0000-4000-8000-000000000902",
+  );
+  assert.equal(approved.changed, true);
+  assert.equal(approved.sms, "provider_unavailable");
+  const silent = { ...answer, sms: undefined };
+  assert.equal(
+    contracts.PhoneApprovedOutSchema.safeParse(silent).success,
+    false,
+    "an answer must say how the SMS went",
+  );
+  assert.deepEqual(calls.at(-1), {
+    path: "/staff/technician-phones/00000000-0000-4000-8000-000000000902/approve",
+    request: { method: "POST", body: { user_id: "00000000-0000-4000-8000-000000000903" } },
+  });
+  for (const [user, device] of [
+    ["not-a-uuid", "00000000-0000-4000-8000-000000000902"],
+    ["00000000-0000-4000-8000-000000000903", "../pending"],
+  ]) {
+    assert.throws(() => office.phones.approve(user, device));
+  }
+  assert.equal(calls.length, 2);
+  assert.ok(contracts.isOperationAvailable("pendingPhones"));
+  assert.ok(contracts.isOperationAvailable("phoneApprove"));
+});
+
+test("office phone declines check both ids, and the waiting count is shared without names", async () => {
+  const calls = [];
+  const user = "00000000-0000-4000-8000-000000000903";
+  const device = "00000000-0000-4000-8000-000000000902";
+  const declined = {
+    changed: true,
+    phone: {
+      device_id: device,
+      user_id: user,
+      name: "Rada on Android",
+      platform: "android",
+      status: "locked",
+      created_at: "2026-11-22T08:00:00Z",
+      approved_at: null,
+    },
+  };
+  let waiting = 2;
+  const office = createOfficeServices({
+    async request(path, decoder, request) {
+      calls.push({ path, request });
+
+      return decoder.parse(path.endsWith("/pending/count") ? { total: waiting } : declined);
+    },
+  });
+  const seen = [];
+  office.waitingPhones.subscribe(() => seen.push(office.waitingPhones.total()));
+  await office.waitingPhones.refresh();
+  await office.waitingPhones.refresh();
+  assert.deepEqual(seen, [2], "an unchanged count tells nobody");
+  assert.deepEqual(calls.at(-1), { path: "/staff/technician-phones/pending/count", request: {} });
+
+  const result = await office.phones.decline(user, device);
+  assert.equal(result.changed, true);
+  assert.equal(result.phone.status, "locked");
+  assert.deepEqual(calls.at(-1), {
+    path: `/staff/technician-phones/${device}/decline`,
+    request: { method: "POST", body: { user_id: user } },
+  });
+  waiting = 1;
+  await office.waitingPhones.refresh();
+  assert.deepEqual(seen, [2, 1]);
+
+  const made = calls.length;
+  for (const [who, phone] of [
+    ["not-a-uuid", device],
+    [user, "../pending"],
+  ]) {
+    assert.throws(() => office.phones.decline(who, phone));
+  }
+  assert.equal(calls.length, made);
+  assert.equal(
+    contracts.PhoneDecisionInSchema.safeParse({ user_id: user, status: "active" }).success,
+    false,
+    "a decision names only the technician",
+  );
+  assert.equal(contracts.PendingCountOutSchema.safeParse({}).success, false);
+  assert.ok(contracts.isOperationAvailable("pendingPhoneCount"));
+  assert.ok(contracts.isOperationAvailable("phoneDecline"));
 });
 
 test("confirmed list adapters consume real HTTP projections and do not invent pagination", async () => {

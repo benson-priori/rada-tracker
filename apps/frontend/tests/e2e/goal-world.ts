@@ -356,6 +356,11 @@ export class GoalWorld {
         ),
       };
     }
+    if (resource === "technician-phones") {
+      return method === "GET" && id === "pending" && action === "count"
+        ? { json: { total: 0 } }
+        : null;
+    }
     if (resource !== "devices") {
       return null;
     }

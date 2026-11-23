@@ -202,6 +202,8 @@ def test_every_class_has_an_ip_or_principal_rule_and_auth_classes_fail_closed():
     assert "job_photo" in FAIL_CLOSED, "an upload decodes and stores up to 5 MiB, so it runs only behind its limit"
     assert "job_identify" in FAIL_CLOSED, "identify pairs a tracker to a job, so guessing runs only behind its limit"
     assert "export" in FAIL_CLOSED, "an export reads a whole range of records, so it runs only behind its limit"
+    assert "phone_approve" in FAIL_CLOSED, "approving a phone hands it an account, so it never runs unlimited"
+    assert "phone_decline" in FAIL_CLOSED, "declining a phone locks it for good, so it never runs unlimited"
     assert "api" not in FAIL_CLOSED
     with pytest.raises(ValueError):
         RateLimiter.rules("nope")

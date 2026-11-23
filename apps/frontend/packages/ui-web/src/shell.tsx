@@ -9,6 +9,15 @@ interface NavItem {
   label: string;
   href: string;
   permission: string | null;
+  /** Work waiting in that section, shown beside its label when above zero. */
+  count?: number;
+}
+
+/** Something waiting for the signed-in person, shown above every page with a link to where it is handled. */
+export interface PortalAlert {
+  text: string;
+  href: string;
+  action: string;
 }
 
 export function PortalShell({
@@ -19,6 +28,7 @@ export function PortalShell({
   demo,
   onLogout,
   onTenant,
+  alert,
   children,
 }: {
   kind: "owner" | "office";
@@ -28,6 +38,7 @@ export function PortalShell({
   demo: boolean;
   onLogout: () => Promise<void>;
   onTenant: (id: string) => void;
+  alert?: PortalAlert | null;
   children: ReactNode;
 }) {
   const visible = nav.filter(
@@ -69,6 +80,11 @@ export function PortalShell({
                 {["◫", "▦", "⇄", "◎", "△", "▥", "⌖", "♧", "⚙"][index % 9]}
               </span>
               {item.label}
+              {item.count ? (
+                <span className="nav-count" aria-label={`${item.count} waiting`}>
+                  {item.count > 99 ? "99+" : item.count}
+                </span>
+              ) : null}
             </a>
           ))}
         </nav>
@@ -115,7 +131,7 @@ export function PortalShell({
             >
               {visible.map((item) => (
                 <option key={item.href} value={scoped(item.href)}>
-                  {item.label}
+                  {item.count ? `${item.label} (${item.count} waiting)` : item.label}
                 </option>
               ))}
             </select>
@@ -128,6 +144,12 @@ export function PortalShell({
           <div className="demo-banner">
             <strong>Sample data</strong>
             <span>Explore the interface. Changes stay in this sample session.</span>
+          </div>
+        ) : null}
+        {alert ? (
+          <div className="portal-alert" role="status">
+            <span>{alert.text}</span>
+            <a href={scoped(alert.href)}>{alert.action}</a>
           </div>
         ) : null}
         <main id="main" className="portal-content">

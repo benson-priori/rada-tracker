@@ -74,9 +74,9 @@ class Identity:
         self.store = store
         self.sessions = Sessions(store, self.clock)
         self.otp = Otp(store, sms, self.clock, pepper, wordings, on_screen_phones(settings))
-        self.stepup = StepUp(store, sms, self.clock, pepper, verifier, box, wordings)
-        self.staff = Staff(store, self.clock, box, verifier, breach_checker or RefuseBreachCheck(), self.sessions)
         self.devices = Devices(store)
+        self.stepup = StepUp(store, sms, self.clock, pepper, verifier, box, wordings, self.devices)
+        self.staff = Staff(store, self.clock, box, verifier, breach_checker or RefuseBreachCheck(), self.sessions)
         self.support = Support(store, self.clock)
         self.phone = PhoneChange(store, sms, self.clock, pepper, wordings)
 
@@ -99,8 +99,7 @@ class Identity:
         if verified.kind == "staff":
             raise Unauthenticated(code="invalid_code")
         if client == "mobile":
-            if device_id is None or not await self.devices.verify(device_id, device_secret):
-                raise Unauthenticated(code="invalid_device")
+            await self.devices.admit(verified.user_id, device_id, device_secret)
             return await self.sessions.create(
                 verified.user_id, "mobile", device_id=device_id, trusted=False, ip=ip, user_agent=user_agent
             )

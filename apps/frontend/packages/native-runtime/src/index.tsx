@@ -15,7 +15,7 @@ import { z } from "zod";
 
 import { type NetworkTrust, pinnedFetch, readPinPolicy, useNetworkTrust } from "./pinning";
 import { type NativePush, pushRegistration, useNativePush } from "./push";
-import { canRestoreNativeSession } from "./restore";
+import { canRestoreNativeSession, forgetsDevice } from "./restore";
 import { deviceVault, nativeVault } from "./vault";
 
 export * from "./app-lock";
@@ -232,10 +232,17 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
     async (phone: string, code: string) => {
       const existing = await runtime.devices.read();
       if (existing?.phone === phone) {
-        const pair = await runtime.auth.verifyOtp(phone, code, "mobile", {
-          device_id: existing.device_id,
-          device_secret: existing.device_secret,
-        });
+        const pair = await runtime.auth
+          .verifyOtp(phone, code, "mobile", {
+            device_id: existing.device_id,
+            device_secret: existing.device_secret,
+          })
+          .catch(async (caught: unknown) => {
+            if (forgetsDevice(caught)) {
+              await runtime.devices.clear();
+            }
+            throw caught;
+          });
         if (pair.kind !== "mobile") {
           throw new ApiError(502, "invalid_response");
         }

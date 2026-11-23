@@ -58,7 +58,7 @@ function useOtpForm(actions: AuthActions) {
           setStage("phone");
           setMessage(
             result.pending
-              ? "This phone needs approval from your manager. Once approved, request a new code to sign in."
+              ? "This phone is waiting for approval from the Rada office. Once they approve it, request a new code to sign in."
               : "Phone registered. Request a new code to finish signing in.",
           );
         }

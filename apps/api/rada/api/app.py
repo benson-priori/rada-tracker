@@ -31,12 +31,14 @@ from rada.api.routers import (
     staff,
     staff_install,
     staff_noise,
+    staff_phones,
     team,
     trips,
     zones,
 )
 from rada.api.security.app import install_security
 from rada.api.services import Services
+from rada.api.sms_wait import drain as drain_sms
 from rada.api.transfers import Transfers
 from rada.core.db import Db
 from rada.core.settings import Settings
@@ -45,6 +47,7 @@ from rada.fleet.store import FleetStore
 from rada.identity.audit import AuditLog
 from rada.identity.invites import Invites
 from rada.identity.pg_store import PgIdentityStore, PgInviteStore
+from rada.identity.phone_approval import PhoneApprovedNotice
 from rada.identity.ports import Clock, SmsSender
 from rada.identity.service import Identity
 from rada.identity.users import IdentityUsers
@@ -74,7 +77,8 @@ def create_app(
     """`db` is the `rada_api` pool. Sign-in codes and invites send through separate metered gateways, OTP's and
     notices', so invites can never spend the reserve that keeps sign-in working. `clock`, `otp_sms`, `notice_sms`
     and `object_store` replace the configured ones in tests only, and stay their caller's to close. The gateways
-    built here are on `app.state.closers`, which the process closes when it stops."""
+    built here are on `app.state.closers`, which the process closes when it stops, after `app.state.drains` has let
+    the texts still on their way finish."""
     clock = clock or SystemClock()
     meter = PgCostMeter(db, clock)
     closers: list[Closer] = []
@@ -99,6 +103,7 @@ def create_app(
 
     app = FastAPI(title="Rada", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.closers = closers
+    app.state.drains = [drain_sms]
 
     install_security(app, settings=s, identity=identity, clock=clock, wider_bodies=(install.PHOTO_BODY,))
 
@@ -111,6 +116,7 @@ def create_app(
         tenancy=tenancy_store,
         invites=Invites(PgInviteStore(db), store, notice_sms, clock, s, wordings),
         transfers=Transfers(tenancy_store, store, notice_sms, clock, s, wordings),
+        phone_approved=PhoneApprovedNotice(store, notice_sms, wordings),
         reports=report_store,
         export=TripsExport(report_store),
         fleet=FleetStore(db),
@@ -147,6 +153,7 @@ def create_app(
     app.include_router(payments.router)
     app.include_router(install.router)
     app.include_router(staff_install.router)
+    app.include_router(staff_phones.router)
     if "daraja" in s.payment_sources:
         app.include_router(_daraja_webhooks(s, db, clock, closers))
 

@@ -4,9 +4,7 @@ addressed to them, accepts or declines, from any signed-in account with no fleet
 the identity check on their own routes (`staff.py`). Every path id is checked inside the actor's relationship by
 the procedures, so a transfer the actor is not party to answers as if it did not exist."""
 
-import asyncio
 import logging
-from functools import partial
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Response
@@ -21,20 +19,19 @@ from rada.api.security.deps import (
     tenant_scope,
 )
 from rada.api.services import Services, services
+from rada.api.sms_wait import SmsWait
 from rada.identity.actor import Actor
 
 log = logging.getLogger("rada.api.ownership")
 router = APIRouter(tags=["ownership"])
-SMS_WAIT_S = 8.0
-"""How long a start waits on the target's SMS before answering `pending`, inside Caddy's 10 s read timeout; the
-send goes on, so a retry does not replace a transfer whose SMS is still on its way."""
+OFFER_SMS = SmsWait(log, "transfer_sms_failed")
+"""A start answered `pending` still sends, so a retry does not replace a transfer whose SMS is on its way."""
 START = [
     Depends(rate_limited("transfer_start")),
     Depends(requires("ownership_transfer")),
     Depends(requires_step_up),
     Depends(requires_no_cooling),
 ]
-_sending: set[asyncio.Task] = set()
 
 
 @router.get(
@@ -57,21 +54,8 @@ async def transfer_start(
     """The transfer commits before its SMS goes; the answer says how the target's SMS went. The incoming owner is
     invited to sign in and the owner's own phone gets a notice."""
     result = await svc.transfers.start(actor, body.phone)
-    task = asyncio.ensure_future(result.send())
-    _sending.add(task)
-    task.add_done_callback(_sending.discard)
-    try:
-        sms = await asyncio.wait_for(asyncio.shield(task), SMS_WAIT_S)
-    except TimeoutError:
-        task.add_done_callback(partial(_late_failure, result.transfer.id))
-        sms = "pending"
+    sms = await OFFER_SMS.status(result.send(), transfer=result.transfer.id)
     return TransferStartedOut(transfer=TransferOut.of(result.transfer, viewer="owner"), sms=sms)
-
-
-def _late_failure(transfer_id: UUID, task: asyncio.Task) -> None:
-    """A send answered `pending` has no request left to fail, so its failure is logged here or nowhere."""
-    if not task.cancelled() and task.exception() is not None:
-        log.error("transfer_sms_failed transfer=%s", transfer_id, exc_info=task.exception())
 
 
 @router.delete(

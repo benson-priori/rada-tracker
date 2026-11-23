@@ -9,6 +9,8 @@ import { type ComponentType, lazy, Suspense, useMemo } from "react";
 
 import type * as ResourceScreens from "./screens/resources";
 import { createOfficeServices, type OfficeServices } from "./services";
+import { useWaitingPhones } from "./use-waiting-phones";
+import { waitingAlert } from "./waiting-phones";
 
 const resource = <T extends keyof typeof ResourceScreens>(name: T) =>
   lazy(() =>
@@ -83,6 +85,11 @@ export default function Portal({ section }: { section: string }) {
     [demo, session.client],
   );
   const services = useMemo(() => createOfficeServices(transport), [transport]);
+  const waiting = useWaitingPhones(
+    services.waitingPhones,
+    Boolean(session.actor?.permissions.includes("technicians_view")) &&
+      (demo || isOperationAvailable("pendingPhoneCount")),
+  );
   if (session.loading) {
     return (
       <div className="loading-area">
@@ -131,7 +138,10 @@ export default function Portal({ section }: { section: string }) {
       kind="office"
       actor={session.actor}
       section={section}
-      nav={OFFICE_NAV.filter((item) => available(item.href.slice(1)))}
+      nav={OFFICE_NAV.filter((item) => available(item.href.slice(1))).map((item) =>
+        item.href === "/technicians" ? { ...item, count: waiting } : item,
+      )}
+      alert={waiting && section !== "technicians" ? waitingAlert(waiting) : null}
       demo={demo}
       onLogout={session.logout}
       onTenant={session.setTenantId}

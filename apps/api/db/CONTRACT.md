@@ -573,21 +573,44 @@ Errors in order: `actor_unknown`, `actor_disabled`, `not_mobile_user`, `hash_inv
 #### `identity.pin_device_verify(p_device_id uuid, p_secret_hash text) returns boolean`
 True when the device exists, is `active` and the secret hash matches.
 
+#### `identity.pin_device_refusal(p_user uuid, p_device_id uuid, p_secret_hash text) returns text`
+Why a device of `p_user` that holds this secret hash may not sign in: `pending` (waiting for staff
+approval) or `locked` (declined, retired by approving another phone, or a PIN lockout). Null for an
+unknown device, another user's device, a wrong hash or an `active` device, so only the device's own
+user holding its own secret learns its state. `p_user` is the user who proved their phone number
+(OTP sign-in) or holds the session (step-up). The app calls it only after `pin_device_verify`
+returned false, to choose the refusal; it never lets a device in. Raises nothing.
+
 #### `identity.pin_device_lockout(p_device_id uuid, p_secret_hash text) returns integer`
 No actor: the device proves itself with its secret hash (0 when it does not). Marks the device
 `locked`, revokes every session bound to it, returns the count. Audit actor null,
 `identity.device_lockout`; event `security.alert` rule `pin_lockout`.
 
-#### `identity.pin_device_approve(p_actor uuid, p_user uuid, p_device_id uuid) returns void`
-Staff `technicians_edit`. The device becomes the single `active` one of the user; every other active
-device of the user is `locked` and its sessions revoked. `RD404 device_unknown` when the device does
-not belong to the user. Audit `identity.device_approved`.
+#### `identity.pin_device_approve(p_actor uuid, p_user uuid, p_device_id uuid) returns boolean`
+Staff `technicians_edit`. A `pending` device becomes the single `active` one of the user; every other
+`active` or `pending` device of the user is `locked` (the active ones lose their sessions), so a stale
+registration can never later retire the approved phone; returns true. A device that is already
+`active` returns false and writes nothing (no second audit row, `approved_at` kept). `RD404
+device_unknown` when the device does not belong to the user; `RD409 user_disabled` when the user is
+disabled; `RD409 device_not_pending` when it is `locked`, which only a fresh registration undoes.
+Decided under the user's device lock. Audit `identity.device_approved` once per approval, with
+`meta.locked` listing the devices it locked.
+
+#### `identity.pin_device_decline(p_actor uuid, p_user uuid, p_device_id uuid) returns boolean`
+Staff `technicians_edit`. A `pending` device becomes `locked`, so it can never sign in; the user's
+active device and sessions are untouched; returns true. A device that is already `locked` returns
+false and writes nothing. `RD404 device_unknown` when the device does not belong to the user; `RD409
+device_not_pending` when it is `active`. A disabled user's device can be declined. Decided under the
+user's device lock. Audit `identity.device_declined`, once per decline.
 
 #### `identity.pin_devices_list(p_actor uuid, p_user uuid default null) returns setof identity.device_t`
 Own devices, or any user's devices for staff `technicians_view`. Never the secret hash.
 
-#### `identity.pin_devices_pending(p_actor uuid) returns setof identity.device_t`
-Staff `technicians_view`: every `pending` device, oldest first.
+#### `identity.pin_devices_pending(p_actor uuid, p_user uuid default null, p_limit integer default 100) returns table(device_id uuid, user_id uuid, name text, platform text, created_at timestamptz, technician_name text, technician_phone text, technician_status text, total bigint)`
+Staff `technicians_view`: technicians' `pending` devices, oldest first, at most `p_limit` (1..100,
+else `RD400 limit_invalid`), optionally one technician's. Each row carries the technician's name,
+phone and status, and `total` counts every match beyond the page. Never the secret hash; no audit
+row (the same fields `install.technicians_list` shows).
 
 #### `identity.push_token_set(p_actor uuid, p_session uuid, p_token text) returns void`
 Stores the Expo push token (`^Expo(nent)?PushToken\[[A-Za-z0-9_-]{1,64}\]$`, `RD400 token_invalid`) of the device

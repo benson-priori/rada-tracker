@@ -45,6 +45,7 @@ GUARDED = {
     "identity.step_up_code",
     "identity.invite",
     "identity.phone_changed",
+    "identity.phone_approved",
     "billing.invoice_issued",
     "billing.invoice_due_soon",
     "billing.invoice_due",
@@ -98,6 +99,7 @@ TYPICAL = {
     "identity.step_up_code": {"code": "048213"},
     "identity.invite": {"name": "Wanjiru", "fleet": "Kencom Shuttles", "role": "manager", "link": INVITE_LINK},
     "identity.phone_changed": {"new_last3": "678"},
+    "identity.phone_approved": {},
     "security.alert": {"severity": "critical", "rule": "payment signature mismatch"},
     "tenancy.transfer_offer": {"name": "Wanjiru", "fleet": "Kencom Shuttles", "link": "https://app.rada.co.ke"},
     "tenancy.transfer_started_owner": {"fleet": "Kencom Shuttles"},
@@ -130,6 +132,8 @@ EXPECTED = {
     "with this number. The invite expires in 3 days.",
     "identity.phone_changed": "Rada: the phone number on your Rada account was changed to a number ending 678. "
     "If you did not do this, call Rada support at once.",
+    "identity.phone_approved": "Rada: the office approved your new phone. Open the Rada app on it and request a "
+    "sign-in code. Your old phone is signed out.",
     "security.alert": "Rada security alert (critical): payment signature mismatch. Check the staff panel now.",
     "tenancy.transfer_offer": "Rada: Wanjiru wants to hand the fleet Kencom Shuttles to you. "
     "Sign in at https://app.rada.co.ke to accept. The Rada office will call you to confirm.",
@@ -214,6 +218,7 @@ def test_the_identity_payment_and_security_messages_are_guarded_and_keep_their_w
     for key in ("identity.sign_in_code", "identity.phone_change_code", "identity.step_up_code"):
         assert CATALOGUE[key].keeps == ("Never share it with anyone.",)
     assert CATALOGUE["identity.phone_changed"].keeps == ("If you did not do this, call Rada support at once.",)
+    assert CATALOGUE["identity.phone_approved"].keeps == ("Your old phone is signed out.",)
     assert CATALOGUE["security.alert"].keeps == ("Check the staff panel now.",)
 
 
