@@ -13,7 +13,7 @@ from rada.identity.errors import Unauthenticated
 from rada.identity.pg_store import PgIdentityStore
 from rada.identity.store import MobileDevice, PendingPhone
 from tests.contract import RecordingDb, assert_matches_type, returns_columns, signatures
-from tests.identity.conftest import IP, STAFF_EMAIL, STAFF_PASSWORD, UA, sign_in
+from tests.identity.conftest import IP, PHONE, STAFF_EMAIL, STAFF_PASSWORD, UA, sign_in
 
 
 async def staff_login(identity, clock, secret):
@@ -154,6 +154,36 @@ async def test_a_declined_phone_is_locked_and_the_active_phone_is_kept(
             await decide(ops, tech, device)
         assert e.value.code == "phone_not_pending"
     assert (await identity.devices.pending(ops)).total == 0
+
+
+async def test_a_phone_that_may_not_sign_in_says_why_only_to_its_own_user_holding_its_secret(
+    identity, sms, store, clock, staff, staff_secret, owner
+):
+    phone = "+254701774319"
+    tech = store.seed_user("technician", phone=phone, role="in_house")
+    actor = await identity.actor_for((await sign_in(identity, sms, phone=phone)).access_token, None)
+    old = await identity.register_device(actor, "old phone", "android")
+    new = await identity.register_device(actor, "new phone", "android")
+
+    async def refusal(device_id, device_secret, who=phone) -> str:
+        clock.advance(hours=1)
+        with pytest.raises(Unauthenticated) as e:
+            await sign_in(identity, sms, phone=who, client="mobile", device_id=device_id, device_secret=device_secret)
+        return e.value.code
+
+    assert await refusal(new.device_id, new.device_secret) == "phone_pending"
+    assert await refusal(new.device_id, "rada_ds_" + "w" * 43) == "invalid_device"
+    assert await refusal(new.device_id, new.device_secret, who=PHONE) == "invalid_device", "another user's phone"
+    assert await refusal(uuid4(), new.device_secret) == "invalid_device"
+    assert await refusal(new.device_id, None) == "invalid_device"
+    assert await refusal(None, new.device_secret) == "invalid_device"
+
+    ops = await identity.actor_for((await staff_login(identity, clock, staff_secret)).access_token, None)
+    await identity.devices.decline(ops, tech, new.device_id)
+    assert await refusal(new.device_id, new.device_secret) == "phone_locked"
+    assert await refusal(new.device_id, "rada_ds_" + "w" * 43) == "invalid_device"
+    await identity.pin_lockout(old.device_id, old.device_secret)
+    assert await refusal(old.device_id, old.device_secret) == "phone_locked"
 
 
 async def test_approving_one_waiting_phone_locks_the_others(identity, sms, store, clock, staff, staff_secret):

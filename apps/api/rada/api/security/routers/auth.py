@@ -58,6 +58,12 @@ async def otp_send(body: OtpSendIn, request: Request, background: BackgroundTask
 
 @router.post("/auth/otp/verify", response_model=TokenPairOut, dependencies=[Depends(rate_limited("otp_verify"))])
 async def otp_verify(body: OtpVerifyIn, request: Request) -> TokenPairOut:
+    """Checks the code and opens a session; a wrong or expired code answers `401 invalid_code`. A mobile sign-in also
+    proves the phone with its device id and secret. An unknown phone, another person's phone or a wrong secret
+    answers `401 invalid_device`. To the phone's own user holding its own secret, a phone still waiting for the
+    office answers `401 phone_pending`, and a locked one (declined by the office, retired when another phone was
+    approved, or a PIN lockout) `401 phone_locked`, so the app can keep the first and forget the second. A correct
+    code is spent even when the phone is refused."""
     rt = runtime(request)
     await rt.limiter.enforce("otp_verify", {"phone": body.phone}, dimensions=frozenset({"phone"}))
     pair = await rt.identity.otp_verify(
@@ -109,6 +115,9 @@ async def step_up_send(request: Request, actor: Actor = Depends(current_actor)) 
 
 @router.post("/auth/step-up", response_model=StepUpOut, dependencies=[Depends(rate_limited("step_up"))])
 async def step_up(body: StepUpIn, request: Request, actor: Actor = Depends(current_actor)) -> StepUpOut:
+    """Opens a short step-up window for the session. With `method: device` the phone proves itself with its secret:
+    a session not on a phone or a wrong secret answers `401 invalid_device`, and a phone locked since the session
+    began `401 phone_locked`."""
     grant = await runtime(request).identity.step_up(
         actor, body.method, code=body.code, device_secret=body.device_secret
     )

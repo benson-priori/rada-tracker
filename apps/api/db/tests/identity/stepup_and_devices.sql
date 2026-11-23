@@ -1,5 +1,5 @@
 -- Step-up grants and SMS codes, and mobile device registration, verification, lockout, staff approval and decline.
-select plan(54);
+select plan(61);
 
 select tap.mk_user('owner_user') as owner \gset
 select tap.mk_user('technician') as tech \gset
@@ -41,11 +41,17 @@ select is(identity.pin_device_register(:'owner', :'s1', :'d1', tap.hash('ds-1'),
 select ok((select cooling_until from identity.users where id = :'owner') > now(), 'registering starts the cooling period');
 select ok(identity.pin_device_verify(:'d1', tap.hash('ds-1')), 'the device proves itself with its secret');
 select ok(not identity.pin_device_verify(:'d1', tap.hash('other')), 'a wrong secret does not');
+select is(identity.pin_device_refusal(:'owner', :'d1', tap.hash('ds-1')), null, 'an active device has nothing to refuse');
 
 select is(identity.pin_device_register(:'tech', :'s1', :'d2', tap.hash('ds-2'), 'tech phone', 'android'), 'active',
           'a technician registers a first device');
 select is(identity.pin_device_register(:'tech', :'s1', :'d3', tap.hash('ds-3'), 'second phone', 'android'), 'pending',
           'a second technician device waits for approval');
+select ok(not identity.pin_device_verify(:'d3', tap.hash('ds-3')), 'a waiting phone does not sign in');
+select is(identity.pin_device_refusal(:'tech', :'d3', tap.hash('ds-3')), 'pending', 'and says it waits to its own secret');
+select is(identity.pin_device_refusal(:'tech', :'d3', tap.hash('other')), null, 'but to no other secret');
+select is(identity.pin_device_refusal(:'owner', :'d3', tap.hash('ds-3')), null, 'nor to another user');
+select is(identity.pin_device_refusal(:'tech', gen_random_uuid(), tap.hash('ds-3')), null, 'nor for an unknown device');
 
 select tap.mk_user('technician') as tech2 \gset
 select gen_random_uuid() as d4 \gset
@@ -107,6 +113,7 @@ select tap.throws_hint(format('select identity.pin_device_decline(%L, %L, %L)', 
                        'RD403', 'permission_denied', 'finance cannot decline a waiting phone');
 select is(identity.pin_device_decline(:'ops', :'tech', :'d7'), true, 'declining a waiting phone reports a change');
 select is((select status from identity.devices where id = :'d7'), 'locked', 'the declined phone is locked');
+select is(identity.pin_device_refusal(:'tech', :'d7', tap.hash('ds-7')), 'locked', 'and says so to its own secret');
 select is((select status from identity.devices where id = :'d3'), 'active', 'and the active phone is untouched');
 select is(identity.pin_device_decline(:'ops', :'tech', :'d7'), false, 'declining it again changes nothing');
 select is((select count(*)::int from audit.log where what = 'identity.device_declined' and meta ->> 'device_id' = :'d7'),

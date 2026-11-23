@@ -51,12 +51,31 @@ async def test_mobile_step_up_uses_the_device_secret(identity, sms, clock, owner
     mobile = await sign_in(identity, sms, client="mobile", device_id=reg.device_id, device_secret=reg.device_secret)
     m_actor = await identity.actor_for(mobile.access_token, None)
     assert m_actor.device_id == reg.device_id
-    with pytest.raises(Unauthenticated):
+    with pytest.raises(Unauthenticated) as e:
         await identity.step_up(m_actor, "device", device_secret="rada_ds_" + "z" * 43)
+    assert e.value.code == "invalid_device"
     grant = await identity.step_up(m_actor, "device", device_secret=reg.device_secret)
     assert grant.until > clock.now()
-    with pytest.raises(Unauthenticated):
+    with pytest.raises(Unauthenticated) as e:
         await identity.step_up(actor, "device", device_secret=reg.device_secret)
+    assert e.value.code == "invalid_device"
+
+
+async def test_mobile_step_up_on_a_phone_locked_since_sign_in_says_so_only_to_its_secret(
+    identity, sms, clock, store, owner
+):
+    web = await sign_in(identity, sms)
+    reg = await identity.register_device(await identity.actor_for(web.access_token, None), "phone", "android")
+    clock.advance(hours=1)
+    mobile = await sign_in(identity, sms, client="mobile", device_id=reg.device_id, device_secret=reg.device_secret)
+    m_actor = await identity.actor_for(mobile.access_token, None)
+    store.devices[reg.device_id].status = "locked"
+    with pytest.raises(Unauthenticated) as e:
+        await identity.step_up(m_actor, "device", device_secret=reg.device_secret)
+    assert e.value.code == "phone_locked"
+    with pytest.raises(Unauthenticated) as e:
+        await identity.step_up(m_actor, "device", device_secret="rada_ds_" + "z" * 43)
+    assert e.value.code == "invalid_device"
 
 
 async def test_staff_step_up_uses_totp_and_rejects_replay(identity, store, clock, staff, staff_secret):

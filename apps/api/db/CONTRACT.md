@@ -573,6 +573,14 @@ Errors in order: `actor_unknown`, `actor_disabled`, `not_mobile_user`, `hash_inv
 #### `identity.pin_device_verify(p_device_id uuid, p_secret_hash text) returns boolean`
 True when the device exists, is `active` and the secret hash matches.
 
+#### `identity.pin_device_refusal(p_user uuid, p_device_id uuid, p_secret_hash text) returns text`
+Why a device of `p_user` that holds this secret hash may not sign in: `pending` (waiting for staff
+approval) or `locked` (declined, retired by approving another phone, or a PIN lockout). Null for an
+unknown device, another user's device, a wrong hash or an `active` device, so only the device's own
+user holding its own secret learns its state. `p_user` is the user who proved their phone number
+(OTP sign-in) or holds the session (step-up). The app calls it only after `pin_device_verify`
+returned false, to choose the refusal; it never lets a device in. Raises nothing.
+
 #### `identity.pin_device_lockout(p_device_id uuid, p_secret_hash text) returns integer`
 No actor: the device proves itself with its secret hash (0 when it does not). Marks the device
 `locked`, revokes every session bound to it, returns the count. Audit actor null,

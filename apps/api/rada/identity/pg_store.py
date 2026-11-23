@@ -213,6 +213,9 @@ class PgIdentityStore:
     async def pin_device_verify(self, device_id: UUID, secret_hash: str) -> bool:
         return bool(await self.db.call_value("identity.pin_device_verify", device_id, secret_hash))
 
+    async def pin_device_refusal(self, user_id: UUID, device_id: UUID, secret_hash: str) -> str | None:
+        return await self.db.call_value("identity.pin_device_refusal", user_id, device_id, secret_hash)
+
     async def pin_device_lockout(self, device_id: UUID, secret_hash: str) -> int:
         return int(await self.db.call_value("identity.pin_device_lockout", device_id, secret_hash) or 0)
 

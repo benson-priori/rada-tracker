@@ -571,6 +571,12 @@ class MemoryIdentityStore:
         d = self.devices.get(device_id)
         return d is not None and d.status == "active" and d.secret_hash == secret_hash
 
+    async def pin_device_refusal(self, user_id: UUID, device_id: UUID, secret_hash: str) -> str | None:
+        d = self.devices.get(device_id)
+        if d is None or d.user_id != user_id or d.secret_hash != secret_hash or d.status not in ("pending", "locked"):
+            return None
+        return d.status
+
     async def pin_device_lockout(self, device_id: UUID, secret_hash: str) -> int:
         d = self.devices.get(device_id)
         if d is None or d.secret_hash != secret_hash:

@@ -4,6 +4,7 @@ from uuid import UUID, uuid4
 
 from rada.core.errors import Conflict, Forbidden, NotFound, RadaError
 from rada.identity.actor import Actor
+from rada.identity.errors import Unauthenticated
 from rada.identity.store import PENDING_PAGE, IdentityStore, MobileDevice, PendingPhones
 from rada.identity.tokens import new_token, token_hash, token_kind
 
@@ -40,6 +41,10 @@ _PHONE_REFUSALS: dict[str, tuple[type[RadaError], str, str]] = {
 """The database names the technicians' phones devices, as it does trackers; the office API says phone, so a refusal
 about a phone is never mistaken for one about a tracker."""
 
+_SIGN_IN_REFUSALS = {"pending": "phone_pending", "locked": "phone_locked"}
+"""Why a phone that holds its own secret may not sign in: still waiting for the office, or locked for good (declined,
+retired when another phone was approved, or a PIN lockout). Anyone else hears only `invalid_device`."""
+
 
 class Devices:
     def __init__(self, store: IdentityStore):
@@ -59,10 +64,17 @@ class Devices:
             return 0
         return await self.store.pin_device_lockout(device_id, token_hash(device_secret))
 
-    async def verify(self, device_id: UUID, device_secret: str | None) -> bool:
-        if not device_secret or token_kind(device_secret) != "ds":
-            return False
-        return await self.store.pin_device_verify(device_id, token_hash(device_secret))
+    async def admit(self, user_id: UUID, device_id: UUID | None, device_secret: str | None) -> None:
+        """Lets in only an active phone presenting its own secret. Its own user holding that secret is told why
+        not (`phone_pending`, `phone_locked`); anyone else gets `invalid_device`, so the state of a phone is never
+        told to someone who does not hold it."""
+        if device_id is None or not device_secret or token_kind(device_secret) != "ds":
+            raise Unauthenticated(code="invalid_device")
+        secret_hash = token_hash(device_secret)
+        if await self.store.pin_device_verify(device_id, secret_hash):
+            return
+        refusal = await self.store.pin_device_refusal(user_id, device_id, secret_hash)
+        raise Unauthenticated(code=_SIGN_IN_REFUSALS.get(refusal or "", "invalid_device"))
 
     async def pending(self, actor: Actor, user_id: UUID | None = None, limit: int = PENDING_PAGE) -> PendingPhones:
         """The technicians' phones waiting for staff approval, oldest first, at most `limit`, or only `user_id`'s."""

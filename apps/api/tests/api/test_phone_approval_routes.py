@@ -78,7 +78,7 @@ async def test_the_office_approves_a_replacement_phone_and_the_technician_signs_
     old = await register(world, auth, "Old Android")
     new = await register(world, auth, "New Android")
     assert (old["status"], new["status"]) == ("active", "pending")
-    refused(await mobile_sign_in(world, phone, new), 401, "invalid_device")
+    refused(await mobile_sign_in(world, phone, new), 401, "phone_pending")
 
     ops = await staff_user(world, "ops")
     world.act_as(staff(ops, "ops"))
@@ -206,6 +206,7 @@ async def test_the_office_declines_a_waiting_phone_and_the_count_follows(world):
     assert [e["meta"] for e in r.json()["items"]] == [{"user_id": str(tech), "device_id": stranger["device_id"]}]
 
     world.act_as(None)
+    refused(await mobile_sign_in(world, phone, stranger), 401, "phone_locked")
     r = await mobile_sign_in(world, phone, old)
     assert r.status_code == 200, r.text
 

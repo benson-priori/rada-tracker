@@ -77,6 +77,7 @@ insert into expected(role, fn) values
     ('rada_api', 'identity.staff_phone_set(uuid,uuid,text)'),
     ('rada_api', 'identity.pin_device_register(uuid,uuid,uuid,text,text,text)'),
     ('rada_api', 'identity.pin_device_verify(uuid,text)'),
+    ('rada_api', 'identity.pin_device_refusal(uuid,uuid,text)'),
     ('rada_api', 'identity.pin_device_lockout(uuid,text)'),
     ('rada_api', 'identity.pin_device_approve(uuid,uuid,uuid)'),
     ('rada_api', 'identity.pin_device_decline(uuid,uuid,uuid)'),
