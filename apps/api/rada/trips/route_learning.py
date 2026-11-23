@@ -7,8 +7,9 @@ driving order: the first stop after the origin, the last before the destination,
 loop clearance is why a run out of a terminus and back to it can never pass a first checkpoint and be taken for a real
 run, however many loops it makes. The worker publishes the plan through
 `fleet.zone_routes_auto_publish`, which re-runs the tenant's last 28 days whenever the routes change. So a route already
-published keeps its checkpoints while the new path still passes them all in order, and its confidence while the new one
-is within a step of it: a week that drove the same roads sends the routes the database has, and nothing is published."""
+published keeps its checkpoints while the new path still passes them all in order and most runs still pass each one,
+though fewer than a new checkpoint needs, and with them the confidence it was learned with: a week that drove the same
+roads sends the routes the database has, and nothing is published."""
 
 import math
 from collections import defaultdict
@@ -40,9 +41,9 @@ MIDDLE = (3, 6)
 MIN_GAP_M = 200
 KEEP_M = 50
 SHARED = 0.8
+KEEP_SHARED = 0.7
 SHARED_M = 100
 SHARED_STEP_M = 25
-CONFIDENCE_STEP = 0.05
 MAX_ROUTES = 100
 TRIPS_PAGE = 500
 POSITIONS_PAGE = 5000
@@ -253,14 +254,18 @@ def _most_common(paths: Sequence[tuple[str, _Path]]) -> tuple[int, int]:
 
 
 class _Shared:
-    """Where nearly all of a run's sampled paths run together: a point is shared when at least `SHARED` of them pass
-    within `SHARED_M` of it. Each path is walked every `SHARED_STEP_M` into a grid of `SHARED_M` cells, so a check
-    reads nine cells per path instead of every segment. All paths share the origin's plane."""
+    """Where nearly all of a run's sampled paths run together: a point holds a new checkpoint when at least `SHARED`
+    of them pass within `SHARED_M` of it, and keeps a published one while at least `KEEP_SHARED` still do. With one
+    bar, a checkpoint at the edge moved every night that one run more or fewer took its road, and each move re-ran a
+    month of trips; a road that four in ten runs leave, as an evening way into town did, still loses its checkpoint.
+    Each path is walked every `SHARED_STEP_M` into a grid of `SHARED_M` cells, so a check reads nine cells per path
+    instead of every segment. All paths share the origin's plane."""
 
-    __slots__ = ("_grids", "_need")
+    __slots__ = ("_grids", "_keep", "_need")
 
     def __init__(self, paths: Sequence[_Path]):
         self._need = math.ceil(SHARED * len(paths))
+        self._keep = math.ceil(KEEP_SHARED * len(paths))
         self._grids = [self._grid(p) for p in paths]
 
     @staticmethod
@@ -271,9 +276,15 @@ class _Shared:
         return grid
 
     def holds(self, path: _Path, at: Fix) -> bool:
+        return self._near(path, at) >= self._need
+
+    def keeps(self, path: _Path, at: Fix) -> bool:
+        return self._near(path, at) >= self._keep
+
+    def _near(self, path: _Path, at: Fix) -> int:
         x, y = path.point(at)
         cx, cy = math.floor(x / SHARED_M), math.floor(y / SHARED_M)
-        near = sum(
+        return sum(
             1
             for grid in self._grids
             if any(
@@ -283,7 +294,6 @@ class _Shared:
                 for px, py in grid.get((cx + dx, cy + dy), ())
             )
         )
-        return near >= self._need
 
 
 class _Mark(NamedTuple):
@@ -348,12 +358,12 @@ def _passes(
     layout: Layout, path: _Path, checkpoints: Sequence[Fix], origin: Area, loop_max_m: float, shared: _Shared
 ) -> bool:
     """Whether a vehicle on `path` passes each of `checkpoints` within `KEEP_M`, in order, and none lies on a
-    terminus or inside the origin's loops or off the roads nearly all runs share, so a route published before still
-    fits the runs as driven now. A route learned under an older rule, with a checkpoint a loop could pass, fails here
-    and is relearned rather than kept."""
+    terminus or inside the origin's loops or where fewer than `KEEP_SHARED` of the runs pass, so a route published
+    before still fits the runs as driven now. A route learned under an older rule, with a checkpoint a loop could pass,
+    fails here and is relearned rather than kept."""
     prev = -1.0
     for c in checkpoints:
-        keep = layout.clear(*c, 0) and _beyond_loops(origin, *c, loop_max_m) and shared.holds(path, c)
+        keep = layout.clear(*c, 0) and _beyond_loops(origin, *c, loop_max_m) and shared.keeps(path, c)
         s = path.first_within(c, KEEP_M) if keep else None
         if s is None or s <= prev:
             return False
@@ -396,8 +406,10 @@ def learn(layout: Layout, run: Run, tracks: Mapping[UUID, Sequence[Fix]], loop_m
     """The run's route from its sampled trips' fixes, with no checkpoint within `loop_max_m` of the origin terminus.
     Its confidence is the share of tracks that follow the path, scaled down while the run has been seen on fewer than
     `FULL_DAYS` days. The first route the layout already has between the same ends whose checkpoints the path passes
-    keeps them, and keeps its confidence when the new one is within `CONFIDENCE_STEP`. None when no track has length,
-    or the path never clears the termini, or it leaves too few points beyond the origin's loops."""
+    keeps them and its confidence, which so changes only with the checkpoints. One trip more or fewer moves a run of
+    ten by a tenth, and the confidence only breaks a tie between two routes from one origin to the same terminus,
+    which a plan never has, so following it re-ran a month of trips for a change no verdict reads. None when no track
+    has length, or the path never clears the termini, or it leaves too few points beyond the origin's loops."""
     origin = layout.area(run.origin)
     paths = [
         (str(t.id), _Path(tracks[t.id], (origin.lat, origin.lon))) for t in run.sample if len(tracks.get(t.id, ())) >= 2
@@ -411,9 +423,7 @@ def learn(layout: Layout, run: Run, tracks: Mapping[UUID, Sequence[Fix]], loop_m
     confidence = round(support / len(paths) * min(1.0, run.days / FULL_DAYS), 3)
     before = layout.published(run.origin, run.destination)
     if kept := next((r for r in before if _passes(layout, path, r.checkpoints, origin, loop_max_m, shared)), None):
-        checkpoints = kept.checkpoints
-        if abs(round(confidence - kept.confidence, 3)) <= CONFIDENCE_STEP:
-            confidence = kept.confidence
+        checkpoints, confidence = kept.checkpoints, kept.confidence
     elif (fresh := _checkpoints(layout, path, origin, loop_max_m, shared)) is not None:
         checkpoints = fresh
     else:
