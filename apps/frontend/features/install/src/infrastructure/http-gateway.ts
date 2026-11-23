@@ -1,5 +1,6 @@
 import type { ApiTransport } from "@rada/api-client";
 import {
+  apiQueries,
   boundedPage,
   JobsOutSchema,
   numberedPage,
@@ -13,13 +14,18 @@ import type { InstallGateway } from "../application/ports/gateway";
 export function createInstallGateway(http: ApiTransport): InstallGateway {
   return {
     async list(params = {}, signal) {
-      const limit = params.limit ?? 100;
+      const query = apiQueries.jobs_list_jobs_get.parse({
+        limit: params.limit ?? 100,
+        ...(params.status ? { status: params.status } : {}),
+        ...(params.from ? { from: params.from } : {}),
+        ...(params.to ? { to: params.to } : {}),
+      });
       const response = await http.request(operationPath("jobs"), JobsOutSchema, {
-        query: { limit, ...(params.status ? { status: params.status } : {}) },
+        query,
         ...(signal ? { signal } : {}),
       });
 
-      return boundedPage(response.items, limit);
+      return boundedPage(response.items, query.limit ?? 100);
     },
   };
 }
@@ -35,6 +41,8 @@ export function createOfficeJobsGateway(http: ApiTransport): InstallGateway {
           ...(params.offset ? { offset: params.offset } : {}),
           ...(params.q ? { q: params.q } : {}),
           ...(params.status ? { status: params.status } : {}),
+          ...(params.from ? { from: params.from } : {}),
+          ...(params.to ? { to: params.to } : {}),
         },
         ...(signal ? { signal } : {}),
       });

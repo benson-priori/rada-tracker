@@ -5,16 +5,18 @@ import {
   IdentifyOutSchema,
   IdentifyReplyOutSchema,
   InstallInstallRequestSchema,
-  InstallJobPhotoSchema,
   InstallTechnicianSchema,
   JobChecksOutSchema,
   JobOutSchema,
+  JobPhotoOutSchema,
+  JobPhotosOutSchema,
   JobPositionsOutSchema,
   type ListParams,
   operationPath,
   pageQuery,
   pageSchema,
   PhoneFixInSchema,
+  ReturnInSchema,
   ScanInSchema,
   WindowOutSchema,
 } from "@rada/contracts";
@@ -87,8 +89,13 @@ export function createInstallOperations(http: ApiTransport) {
       http.request(operationPath("jobActivate", { jobId: id(jobId) }), JobOutSchema, {
         method: "POST",
       }),
+    returnJob: (jobId: string, reason: string) =>
+      http.request(operationPath("jobReturn", { jobId: id(jobId) }), JobOutSchema, {
+        method: "POST",
+        body: ReturnInSchema.parse({ reason: reason.trim() }),
+      }),
     uploadPhoto: (jobId: string, form: FormData, kind: "before" | "after") =>
-      http.request(operationPath("jobPhotos", { jobId: id(jobId) }), InstallJobPhotoSchema, {
+      http.request(operationPath("jobPhotos", { jobId: id(jobId) }), JobPhotoOutSchema, {
         method: "POST",
         body: form,
         query: { kind },
@@ -96,7 +103,7 @@ export function createInstallOperations(http: ApiTransport) {
     photos: (jobId: string, signal?: AbortSignal) =>
       http.request(
         operationPath("jobPhotosList", { jobId: id(jobId) }),
-        pageSchema(InstallJobPhotoSchema),
+        JobPhotosOutSchema,
         signalled(signal),
       ),
   };

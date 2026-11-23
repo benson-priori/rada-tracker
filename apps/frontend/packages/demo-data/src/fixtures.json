@@ -893,6 +893,7 @@
         "sats": 12,
         "sim_iccid": null,
         "sim_started_at": null,
+        "speed": 0,
         "time": "2026-10-27T07:42:00Z",
         "voltage_mv": 12600
       }

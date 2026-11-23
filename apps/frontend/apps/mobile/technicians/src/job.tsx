@@ -6,8 +6,11 @@ import {
   INSTALL_CHECK_KINDS,
   installationReadiness,
   type InstallCheckKind,
+  type InstallJob,
+  jobIsOpen,
+  RETURN_REASON_MAX,
 } from "@rada/install";
-import { useNativeMutation, useNativeQuery } from "@rada/native-runtime";
+import { useAppLocked, useNativeMutation, useNativeQuery } from "@rada/native-runtime";
 import { NativeButton, NativeCard, NativeError, NativeLabel } from "@rada/ui-native";
 import { usePreventRemove } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
@@ -27,6 +30,7 @@ import {
 
 import { type JobRoutes, useTechnicianSession } from "./context";
 import { captureEvidence, currentPhoneFix } from "./evidence";
+import { TrackerPanel } from "./tracker-live";
 const labels = {
   power: "Power & connection",
   ignition: "Ignition on, then off",
@@ -36,6 +40,7 @@ const labels = {
 
 export function JobScreen({ route, navigation }: NativeStackScreenProps<JobRoutes, "Job">) {
   const session = useTechnicianSession();
+  const { stepUp } = session;
   const operations = useMemo(() => createInstallOperations(session.http), [session.http]);
   const jobId = route.params.job.id;
   const current = useNativeQuery(
@@ -58,13 +63,16 @@ export function JobScreen({ route, navigation }: NativeStackScreenProps<JobRoute
   );
   const reloadJob = current.reload;
   const job = current.data?.job ?? route.params.job;
+  const visitOpen = jobIsOpen(job);
   const [imei, setImei] = useState(job.imei ?? "");
+  const [reason, setReason] = useState("");
   useEffect(() => {
     if (current.data) {
       setImei(current.data.job.imei ?? "");
     }
   }, [current.data]);
   const [scanning, setScanning] = useState(false);
+  const locked = useAppLocked();
   const [permission, requestPermission] = useCameraPermissions();
   const camera = useNativeMutation(
     useCallback(async () => {
@@ -103,11 +111,29 @@ export function JobScreen({ route, navigation }: NativeStackScreenProps<JobRoute
     ),
   );
   const activate = useNativeMutation(
-    useCallback(() => operations.activate(job.id), [operations, job.id]),
+    useCallback(async () => {
+      await stepUp();
+
+      return operations.activate(job.id);
+    }, [stepUp, operations, job.id]),
+  );
+  const jobReturn = useNativeMutation(
+    useCallback((why: string) => operations.returnJob(job.id, why), [operations, job.id]),
   );
   const pending =
-    camera.pending || scan.pending || check.pending || photo.pending || activate.pending;
-  const requiresReview = [scan.error, check.error, photo.error, activate.error].some(
+    camera.pending ||
+    scan.pending ||
+    check.pending ||
+    photo.pending ||
+    activate.pending ||
+    jobReturn.pending;
+  const requiresReview = [
+    scan.error,
+    check.error,
+    photo.error,
+    activate.error,
+    jobReturn.error,
+  ].some(
     (error) => error instanceof ApiError && (error.outcome === "unknown" || error.status === 409),
   );
   const blocked =
@@ -144,6 +170,7 @@ export function JobScreen({ route, navigation }: NativeStackScreenProps<JobRoute
     check.reset();
     photo.reset();
     activate.reset();
+    jobReturn.reset();
     reloadJob();
   };
   const confirmActivation = () =>
@@ -167,6 +194,29 @@ export function JobScreen({ route, navigation }: NativeStackScreenProps<JobRoute
         },
       ],
     );
+  const confirmReturn = () =>
+    Alert.alert(
+      `Return ${job.plate}?`,
+      "The job ends without activation and goes back to the office, which reads your reason and schedules the visit again.",
+      [
+        {
+          text: "Cancel",
+          style: "cancel",
+        },
+        {
+          text: "Return job",
+          style: "destructive",
+          onPress: () => {
+            void jobReturn.run(reason).then((result) => {
+              if (result.ok) {
+                setReason("");
+                reloadJob();
+              }
+            });
+          },
+        },
+      ],
+    );
 
   return (
     <KeyboardAvoidingView
@@ -175,11 +225,7 @@ export function JobScreen({ route, navigation }: NativeStackScreenProps<JobRoute
     >
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={styles.title}>{job.plate}</Text>
-        <Text style={styles.description}>
-          {job.status === "live"
-            ? "Installation is active."
-            : "Follow every step. Activation is confirmed only when the service accepts all evidence."}
-        </Text>
+        <Text style={styles.description}>{summary(job)}</Text>
         <NativeCard>
           <NativeLabel>1 · Scan the tracker</NativeLabel>
           <Text style={styles.description}>
@@ -192,22 +238,25 @@ export function JobScreen({ route, navigation }: NativeStackScreenProps<JobRoute
             maxLength={15}
             value={imei}
             onChangeText={setImei}
-            editable={!blocked && job.status !== "live"}
+            editable={!blocked && visitOpen}
           />
           <View style={styles.actions}>
             <NativeButton
               label="Scan label"
-              disabled={blocked || job.status === "live"}
+              disabled={blocked || !visitOpen}
               onPress={() => void camera.run(undefined)}
             />
             <NativeButton
               label="Confirm tracker"
-              disabled={blocked || !/^\d{15}$/.test(imei) || job.status === "live"}
+              disabled={blocked || !/^\d{15}$/.test(imei) || !visitOpen}
               onPress={() => void scanDevice()}
             />
           </View>
           <NativeError error={camera.error ?? scan.error} />
         </NativeCard>
+        {job.imei && job.status === "checks_running" ? (
+          <TrackerPanel key={job.imei} port={operations} jobId={job.id} />
+        ) : null}
         <NativeCard>
           <NativeLabel>2 · Installation evidence</NativeLabel>
           <Text style={styles.description}>
@@ -215,13 +264,13 @@ export function JobScreen({ route, navigation }: NativeStackScreenProps<JobRoute
           </Text>
           <NativeButton
             label={readiness.before ? "Before photo uploaded" : "Take before photo"}
-            disabled={blocked || readiness.before || !job.imei || job.status === "live"}
+            disabled={blocked || readiness.before || !job.imei || !visitOpen}
             onPress={() => void photo.run("before")}
           />
           <View style={styles.spacer} />
           <NativeButton
             label={readiness.after ? "After photo uploaded" : "Take after photo"}
-            disabled={blocked || readiness.after || !job.imei || job.status === "live"}
+            disabled={blocked || readiness.after || !job.imei || !visitOpen}
             onPress={() => void photo.run("after")}
           />
           <NativeError error={photo.error} />
@@ -245,7 +294,7 @@ export function JobScreen({ route, navigation }: NativeStackScreenProps<JobRoute
                 </View>
                 <NativeButton
                   label={until ? "Check again" : "Start"}
-                  disabled={blocked || !job.imei || job.status === "live"}
+                  disabled={blocked || !job.imei || !visitOpen}
                   onPress={() => void check.run(kind)}
                 />
               </View>
@@ -268,11 +317,40 @@ export function JobScreen({ route, navigation }: NativeStackScreenProps<JobRoute
                 ? "Activating…"
                 : "Activate installation"
           }
-          disabled={blocked || !readiness.ready || job.status === "live"}
+          disabled={blocked || !readiness.ready || !visitOpen}
           onPress={confirmActivation}
         />
+        {visitOpen ? (
+          <NativeCard>
+            <NativeLabel>Can't finish this install?</NativeLabel>
+            <Text style={styles.description}>
+              Return the job with the reason. Nothing is activated, and the office schedules the
+              visit again.
+            </Text>
+            <TextInput
+              accessibilityLabel="Why the install cannot be finished"
+              placeholder="For example: the owner was not there"
+              style={styles.input}
+              multiline
+              maxLength={RETURN_REASON_MAX}
+              value={reason}
+              onChangeText={setReason}
+              editable={!blocked}
+            />
+            <NativeError error={jobReturn.error} />
+            <NativeButton
+              label={jobReturn.pending ? "Returning…" : "Return job"}
+              disabled={blocked || !reason.trim()}
+              onPress={confirmReturn}
+            />
+          </NativeCard>
+        ) : null}
       </ScrollView>
-      <Modal visible={scanning} onRequestClose={() => setScanning(false)} animationType="slide">
+      <Modal
+        visible={scanning && !locked}
+        onRequestClose={() => setScanning(false)}
+        animationType="slide"
+      >
         <View style={styles.scanner}>
           <CameraView
             style={styles.flex}
@@ -292,6 +370,20 @@ export function JobScreen({ route, navigation }: NativeStackScreenProps<JobRoute
     </KeyboardAvoidingView>
   );
 }
+
+function summary(job: InstallJob) {
+  switch (job.status) {
+    case "live":
+      return "Installation is active.";
+    case "returned":
+      return `Returned: ${job.return_reason ?? "no reason recorded"}. The office will schedule it again.`;
+    case "cancelled":
+      return "This job was cancelled.";
+    default:
+      return "Follow every step. Activation is confirmed only when the service accepts all evidence.";
+  }
+}
+
 const styles = StyleSheet.create({
   flex: {
     flex: 1,

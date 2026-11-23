@@ -1,6 +1,13 @@
 import { colors } from "@rada/design-tokens";
-import { nativeScopeKey, useNativeSession } from "@rada/native-runtime";
-import { NativeAuthScreen, NativeButton, NativeError, NativeLoading } from "@rada/ui-native";
+import { nativeScopeKey, useAppLock, useNativeSession } from "@rada/native-runtime";
+import {
+  NativeAppLock,
+  NativeAuthScreen,
+  NativeButton,
+  NativeError,
+  NativeLoading,
+  NativeTrustNotice,
+} from "@rada/ui-native";
 import { NavigationContainer } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { Alert, StyleSheet, Text } from "react-native";
@@ -14,6 +21,7 @@ const Stack = createNativeStackNavigator<JobRoutes>();
 
 export default function App() {
   const session = useNativeSession("technician");
+  const lock = useAppLock(session, "Unlock Rada Fundi");
   const logout = () =>
     Alert.alert(
       "Sign out of Rada Fundi?",
@@ -33,6 +41,7 @@ export default function App() {
 
   return (
     <SafeAreaProvider>
+      <NativeTrustNotice trust={session.trust} />
       {session.locked ? (
         <SafeAreaView style={styles.locked}>
           <Text style={styles.title}>Your workspace is locked</Text>
@@ -50,25 +59,27 @@ export default function App() {
           </>
         )
       ) : (
-        <TechnicianContext.Provider key={nativeScopeKey(session.actor)} value={session}>
-          <NavigationContainer>
-            <Stack.Navigator
-              screenOptions={{
-                headerStyle: {
-                  backgroundColor: colors.night,
-                },
-                headerTintColor: "white",
-                headerTitle: "Rada Fundi",
-                headerRight: () => <NativeButton label="Sign out" onPress={logout} />,
-              }}
-            >
-              <Stack.Screen name="Jobs" component={JobsScreen} />
-              <Stack.Screen name="Job" component={JobScreen} />
-              <Stack.Screen name="Account" component={AccountScreen} />
-            </Stack.Navigator>
-          </NavigationContainer>
-          {session.loading ? <NativeLoading overlay /> : null}
-        </TechnicianContext.Provider>
+        <NativeAppLock lock={lock} title="Rada Fundi" onSignOut={logout}>
+          <TechnicianContext.Provider key={nativeScopeKey(session.actor)} value={session}>
+            <NavigationContainer>
+              <Stack.Navigator
+                screenOptions={{
+                  headerStyle: {
+                    backgroundColor: colors.night,
+                  },
+                  headerTintColor: "white",
+                  headerTitle: "Rada Fundi",
+                  headerRight: () => <NativeButton label="Sign out" onPress={logout} />,
+                }}
+              >
+                <Stack.Screen name="Jobs" component={JobsScreen} />
+                <Stack.Screen name="Job" component={JobScreen} />
+                <Stack.Screen name="Account" component={AccountScreen} />
+              </Stack.Navigator>
+            </NavigationContainer>
+            {session.loading ? <NativeLoading overlay /> : null}
+          </TechnicianContext.Provider>
+        </NativeAppLock>
       )}
     </SafeAreaProvider>
   );

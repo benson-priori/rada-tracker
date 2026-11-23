@@ -2,6 +2,7 @@ import { ApiError, type ApiRequest, type ApiTransport, type Decoder } from "@rad
 import { matchOperation, type Me, MeSchema, validateMutationBody } from "@rada/contracts";
 
 import fixtures from "./fixtures.json";
+import { createDemoInstall, sampleJobToday, scheduledWithin } from "./install";
 import { createDemoNoise } from "./noise";
 import { createDemoThresholds } from "./thresholds";
 import { createDemoZones } from "./zones";
@@ -15,7 +16,7 @@ export function demoActor(role: DemoRole): Me {
 }
 
 /** Development fixture adapter. App hosts prevent this mode in production. */
-export function createDemoTransport(role: DemoRole): ApiTransport {
+export function createDemoTransport(role: DemoRole, now: () => number = Date.now): ApiTransport {
   const data = JSON.parse(JSON.stringify(fixtures.data)) as Record<
     string,
     Record<string, unknown>[]
@@ -25,6 +26,10 @@ export function createDemoTransport(role: DemoRole): ApiTransport {
   const zones = createDemoZones(data.zones ?? []);
   const noise = createDemoNoise();
   const thresholds = createDemoThresholds();
+  if (role === "technician" && data.jobs?.[0]) {
+    data.jobs = [...data.jobs, sampleJobToday(data.jobs[0], now())];
+  }
+  const install = createDemoInstall(() => data.jobs ?? [], data.jobStatus?.[0], now);
 
   return {
     async request<T>(path: string, decoder: Decoder<T>, request: ApiRequest = {}): Promise<T> {
@@ -126,6 +131,9 @@ export function createDemoTransport(role: DemoRole): ApiTransport {
         value = noise.respond(operation.key, path, mutationBody(), request.query ?? {});
       } else if (thresholds.handles(operation.key)) {
         value = thresholds.respond(operation.key, mutationBody(), request.query ?? {});
+      } else if (install.handles(operation.key)) {
+        mutationBody();
+        value = install.respond(operation.key, path, request.query ?? {});
       } else if ((request.method ?? "GET") === "GET") {
         let records = data[operation.key] ?? [];
         if (operation.key === "staff" && request.query?.kind === "technician") {
@@ -142,6 +150,14 @@ export function createDemoTransport(role: DemoRole): ApiTransport {
         }
         if (operation.key === "officeJobs") {
           records = data.jobs ?? [];
+        }
+        if (operation.key === "jobs" || operation.key === "officeJobs") {
+          records = scheduledWithin(records, request.query ?? {});
+        }
+        if (operation.key === "jobs") {
+          records = [...records].sort(
+            (a, b) => Date.parse(String(a.scheduled_for)) - Date.parse(String(b.scheduled_for)),
+          );
         }
         if (operation.key === "reports" && request.query?.to) {
           records = records.filter((row) => String(row.day) <= String(request.query?.to));
@@ -223,9 +239,6 @@ export function createDemoTransport(role: DemoRole): ApiTransport {
             before: matching.length > limit ? Number(page.at(-1)?.id) : null,
           };
         }
-        if (operation.key === "jobStatus") {
-          value = data.jobStatus?.[0];
-        }
         if (operation.key === "jobGet") {
           value = data.jobs?.find((job) => job.id === path.split("/")[2]);
         }
@@ -300,6 +313,20 @@ export function createDemoTransport(role: DemoRole): ApiTransport {
               throw new ApiError(409, "photos_missing");
             }
             job.status = "live";
+          }
+          value = job;
+        } else if (operation.key === "jobReturn") {
+          const job = data.jobs?.find((item) => item.id === id);
+          if (!job) {
+            throw new ApiError(404, "not_found");
+          }
+          if (job.status !== "returned") {
+            if (job.status !== "scheduled" && job.status !== "checks_running") {
+              throw new ApiError(409, "job_state");
+            }
+            job.status = "returned";
+            job.return_reason = body.reason;
+            job.returned_at = "2026-10-27T08:05:00Z";
           }
           value = job;
         } else if (operation.key === "jobCheckBegin") {

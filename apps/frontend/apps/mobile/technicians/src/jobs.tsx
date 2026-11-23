@@ -1,13 +1,19 @@
 import type { ListParams } from "@rada/contracts";
 import { colors } from "@rada/design-tokens";
 import { formatDate, formatTime } from "@rada/format";
-import { createInstallGateway, type InstallJob } from "@rada/install";
+import {
+  createInstallGateway,
+  type InstallJob,
+  type JobDateChoice,
+  jobDateRange,
+} from "@rada/install";
 import { NativeButton, NativeCard, NativePagedList } from "@rada/ui-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { memo, useCallback, useMemo } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import { type ListRenderItem, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { type JobRoutes, useTechnicianSession } from "./context";
+import { JobFilters, type JobStatusChoice, jobStatusLabel } from "./job-filters";
 const JobCard = memo(function JobCard({
   job,
   open,
@@ -24,7 +30,7 @@ const JobCard = memo(function JobCard({
       <NativeCard>
         <View style={styles.row}>
           <Text style={styles.plate}>{job.plate}</Text>
-          <Text style={styles.tag}>{job.status.replaceAll("_", " ")}</Text>
+          <Text style={styles.tag}>{jobStatusLabel(job.status)}</Text>
         </View>
         <Text style={styles.detail}>
           {formatDate(job.scheduled_for)} · from {formatTime(job.scheduled_for)}
@@ -43,9 +49,26 @@ export function JobsScreen({ navigation }: NativeStackScreenProps<JobRoutes, "Jo
   const account = useCallback(() => navigation.navigate("Account"), [navigation]);
   const session = useTechnicianSession();
   const gateway = useMemo(() => createInstallGateway(session.http), [session.http]);
+  const [status, setStatus] = useState<JobStatusChoice>("all");
+  const [dates, setDates] = useState<{
+    choice: JobDateChoice;
+    range: ReturnType<typeof jobDateRange>;
+  }>({ choice: "any", range: {} });
+  const chooseDate = useCallback(
+    (choice: JobDateChoice) => setDates({ choice, range: jobDateRange(choice, new Date()) }),
+    [],
+  );
   const load = useCallback(
-    (params: ListParams, signal: AbortSignal) => gateway.list(params, signal),
-    [gateway],
+    (params: ListParams, signal: AbortSignal) =>
+      gateway.list(
+        {
+          ...params,
+          ...(status === "all" ? {} : { status }),
+          ...dates.range,
+        },
+        signal,
+      ),
+    [gateway, status, dates],
   );
   const open = useCallback(
     (job: InstallJob) =>
@@ -74,6 +97,12 @@ export function JobsScreen({ navigation }: NativeStackScreenProps<JobRoutes, "Jo
           <Text style={styles.detail}>
             Jobs assigned to you, for the fleets you are allowed to serve.
           </Text>
+          <JobFilters
+            status={status}
+            date={dates.choice}
+            onStatus={setStatus}
+            onDate={chooseDate}
+          />
         </View>
       }
     />
