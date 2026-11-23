@@ -1526,3 +1526,76 @@ test("the demo keeps the owner's choice over the fleet's value and the fleet's o
   assert.equal(followed.owner, null);
   assert.equal(followed.shown, false);
 });
+
+test("the phone list opens counted pages by offset, linked pages by cursor and leaves capped reads alone", async () => {
+  const { nextStep, pageRequest, pageSummary, settledSteps } = await load(
+    "packages/ui-native/src/paging.ts",
+  );
+  const counted = contracts.numberedPage([], 112);
+  assert.deepEqual(pageRequest(25, "", []), { limit: 25 });
+  const second = nextStep(counted, [], 25);
+  assert.deepEqual(second, { offset: 25 });
+  assert.deepEqual(pageRequest(25, "KDA", [second]), { limit: 25, q: "KDA", offset: 25 });
+  assert.equal(pageSummary(counted, [second], 25), "Showing 26–50 of 112");
+  const fifth = [25, 50, 75, 100].map((offset) => ({ offset }));
+  assert.equal(nextStep(counted, fifth, 25), null);
+  assert.equal(pageSummary(counted, fifth, 25), "Showing 101–112 of 112");
+  assert.equal(settledSteps(counted, fifth, 25), null);
+  assert.deepEqual(settledSteps(contracts.numberedPage([], 60), fifth, 25), [
+    { offset: 25 },
+    { offset: 50 },
+  ]);
+  assert.deepEqual(settledSteps(contracts.numberedPage([], 0), [second], 25), []);
+  assert.equal(pageSummary(contracts.numberedPage([], 0), [], 25), "No results");
+
+  const linked = { items: [], next_cursor: "opaque-2" };
+  const cursor = nextStep(linked, [], 25);
+  assert.deepEqual(cursor, { cursor: "opaque-2" });
+  assert.deepEqual(pageRequest(25, "", [cursor]), { limit: 25, cursor: "opaque-2" });
+  assert.equal(pageSummary(linked, [cursor], 25), "Page 2");
+  assert.equal(nextStep({ items: [], next_cursor: null }, [cursor], 25), null);
+  assert.equal(settledSteps(linked, [cursor], 25), null);
+
+  const capped = contracts.boundedPage([{}], 100);
+  assert.equal(nextStep(capped, [], 100), null);
+  assert.equal(settledSteps(capped, [], 100), null);
+  assert.equal(pageSummary(capped, [], 100), "1 result shown");
+  assert.equal(pageSummary(null, [second], 25), "");
+});
+
+test("sample mode counts and pages the fleet and Hesabu as the API does", async () => {
+  const owner = createOwnerServices(createDemoTransport("owner"));
+  const ids = (rows, key) => rows.map((row) => row[key]);
+  const size = 3;
+
+  const vehicles = fixtures.data.vehicles;
+  const fleet = [
+    await owner.fleet.list({ limit: size }),
+    await owner.fleet.list({ limit: size, offset: size }),
+  ];
+  assert.deepEqual(
+    fleet.map((page) => page.total),
+    [vehicles.length, vehicles.length],
+  );
+  assert.equal(fleet[0].items.length, size);
+  assert.deepEqual(ids([...fleet[0].items, ...fleet[1].items], "id"), ids(vehicles, "id"));
+
+  const rows = fixtures.data.hesabu;
+  const takings = [
+    await owner.payments.list({ limit: size }),
+    await owner.payments.list({ limit: size, offset: size }),
+  ];
+  assert.deepEqual(
+    takings.map((page) => page.total),
+    [rows.length, rows.length],
+  );
+  assert.ok(takings[0].day);
+  assert.equal(takings[1].day, takings[0].day);
+  assert.deepEqual(
+    ids([...takings[0].items, ...takings[1].items], "vehicle_id"),
+    ids(rows, "vehicle_id"),
+  );
+  const found = await owner.payments.list({ limit: size, q: rows[1].plate });
+  assert.equal(found.total, 1);
+  assert.equal(found.items[0].vehicle_id, rows[1].vehicle_id);
+});

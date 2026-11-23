@@ -8,7 +8,7 @@ import type {
   PositionOut,
   VehicleOut,
 } from "@rada/contracts";
-import { isOperationAvailable } from "@rada/contracts";
+import { DEFAULT_PAGE_SIZE, isOperationAvailable } from "@rada/contracts";
 import { colors } from "@rada/design-tokens";
 import { createFleetGateway, createFleetPositionsGateway } from "@rada/fleet";
 import {
@@ -141,6 +141,7 @@ export function FleetScreen(): ReactElement {
     <NativePagedList
       searchLabel="Search vehicle plates"
       searchMaxLength={16}
+      pageSize={DEFAULT_PAGE_SIZE}
       load={load}
       rowKey={vehicleKey}
       renderItem={render}
@@ -242,6 +243,7 @@ export function AlertsScreen() {
   return (
     <NativePagedList
       revision={revision}
+      pageSize={DEFAULT_PAGE_SIZE}
       load={load}
       rowKey={alertKey}
       renderItem={render}
@@ -364,13 +366,18 @@ export function MoneyScreen() {
     <>
       <NativePagedList
         revision={revision}
+        searchLabel="Search plates"
+        searchMaxLength={16}
+        pageSize={DEFAULT_PAGE_SIZE}
         load={load}
         rowKey={hesabuKey}
         renderItem={render}
         header={
           <ScreenHeading
             title="Every shilling in view."
-            description="Review cash before following up on an estimated shortfall."
+            description={
+              operatingDay ? `Operating day · ${operatingDay}. ${cashAdvice}` : cashAdvice
+            }
           />
         }
       />
@@ -381,6 +388,7 @@ export function MoneyScreen() {
   );
 }
 const hesabuKey = (row: HesabuRowOut) => row.vehicle_id;
+const cashAdvice = "Review cash before following up on an estimated shortfall.";
 
 const styles = StyleSheet.create({
   heading: {

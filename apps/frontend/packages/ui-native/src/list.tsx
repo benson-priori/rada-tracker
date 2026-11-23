@@ -1,7 +1,7 @@
 import type { ListParams, Page } from "@rada/contracts";
 import { colors } from "@rada/design-tokens";
 import { useNativeQuery } from "@rada/native-runtime";
-import { type ReactElement, useCallback, useState } from "react";
+import { type ReactElement, useCallback, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
@@ -14,6 +14,7 @@ import {
 
 import { NativeError } from "./auth";
 import { NativeButton } from "./controls";
+import { nextStep, pageRequest, type PageStep, pageSummary, settledSteps } from "./paging";
 
 export function NativePagedList<T>({
   load,
@@ -23,6 +24,7 @@ export function NativePagedList<T>({
   revision = 0,
   searchLabel,
   searchMaxLength = 100,
+  pageSize = 100,
 }: {
   load: (params: ListParams, signal: AbortSignal) => Promise<Page<T>>;
   renderItem: ListRenderItem<T>;
@@ -31,36 +33,39 @@ export function NativePagedList<T>({
   revision?: number;
   searchLabel?: string;
   searchMaxLength?: number;
+  pageSize?: number;
 }) {
+  const list = useRef<FlatList<T>>(null);
   const [draft, setDraft] = useState("");
   const [search, setSearch] = useState("");
-  const [history, setHistory] = useState<string[]>([]);
-  const cursor = history.at(-1);
+  const [steps, setSteps] = useState<PageStep[]>([]);
   const query = useNativeQuery(
     useCallback(
       (signal: AbortSignal) => {
         void revision;
 
-        return load(
-          {
-            limit: 100,
-            ...(search ? { q: search } : {}),
-            ...(cursor
-              ? {
-                  cursor,
-                }
-              : {}),
-          },
-          signal,
-        );
+        return load(pageRequest(pageSize, search, steps), signal);
       },
-      [load, cursor, revision, search],
+      [load, pageSize, revision, search, steps],
     ),
   );
-  const next = query.data?.next_cursor;
+  const settled = query.data ? settledSteps(query.data, steps, pageSize) : null;
+  if (settled) {
+    setSteps(settled);
+  }
+  const next = query.data ? nextStep(query.data, steps, pageSize) : null;
+  const go = (target: PageStep[]) => {
+    setSteps(target);
+    list.current?.scrollToOffset({ offset: 0, animated: false });
+  };
+  const submitSearch = () => {
+    go([]);
+    setSearch(draft.trim());
+  };
 
   return (
     <FlatList
+      ref={list}
       data={query.data?.items ?? []}
       renderItem={renderItem}
       keyExtractor={rowKey}
@@ -81,18 +86,9 @@ export function NativePagedList<T>({
                 maxLength={searchMaxLength}
                 autoCapitalize="characters"
                 returnKeyType="search"
-                onSubmitEditing={() => {
-                  setHistory([]);
-                  setSearch(draft.trim());
-                }}
+                onSubmitEditing={submitSearch}
               />
-              <NativeButton
-                label="Search"
-                onPress={() => {
-                  setHistory([]);
-                  setSearch(draft.trim());
-                }}
-              />
+              <NativeButton label="Search" onPress={submitSearch} />
             </View>
           ) : null}
           <NativeError error={query.error} />
@@ -109,20 +105,18 @@ export function NativePagedList<T>({
         <View style={styles.footer}>
           <NativeButton
             label="Previous"
-            disabled={!history.length || query.loading}
-            onPress={() => setHistory((value) => value.slice(0, -1))}
+            disabled={!steps.length || query.loading}
+            onPress={() => go(steps.slice(0, -1))}
           />
-          <Text style={styles.page}>
-            {query.data?.bounded
-              ? `${query.data.items.length} ${query.data.items.length === 1 ? "result" : "results"} shown`
-              : `Page ${history.length + 1}`}
+          <Text style={styles.page} accessibilityLiveRegion="polite">
+            {pageSummary(query.data, steps, pageSize)}
           </Text>
           <NativeButton
             label="Next"
             disabled={!next || query.loading}
             onPress={() => {
               if (next) {
-                setHistory((value) => [...value, next]);
+                go([...steps, next]);
               }
             }}
           />
@@ -166,6 +160,8 @@ const styles = StyleSheet.create({
     paddingVertical: 18,
   },
   page: {
+    flexShrink: 1,
+    textAlign: "center",
     color: colors.muted,
     fontSize: 11,
   },
