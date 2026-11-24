@@ -1,7 +1,7 @@
 -- alerts.job_trip_payment_alerts: which trips are considered, the missing payment target, the three reasons to
 -- wait, the two judgements, one notification per kind per vehicle per operating day, the ratio, idempotency across
 -- runs, every error code and the wrong role.
-select plan(31);
+select plan(34);
 
 select tap.mk_tenant('Rules A') as a \gset
 select tap.mk_tenant('Rules B') as b \gset
@@ -166,6 +166,34 @@ select alerts.job_trip_payment_alerts();
 reset role;
 select is((select count(*) from alerts.alerts where kind = 'payment_target_missing' and vehicle_id = :'v2'), 2::bigint,
           'another run in the same lapse raises nothing new');
+
+select tap.mk_tenant('Rules C') as c \gset
+select tap.mk_user('owner_user') as owner_c \gset
+select tap.mk_member(:'c', :'owner_c', 'owner');
+select (fleet.vehicle_create(:'owner_c', :'c', 'KDC 101C', null)).id as vc \gset
+select fleet.vehicle_set_payment_target(:'owner_c', :'c', :'vc', 'till', '800100');
+update fleet.vehicle_payment_targets set effective_from = now() - interval '3 days' where vehicle_id = :'vc';
+insert into fleet.zone_sets(tenant_id, status, version, published_at, origin)
+values (:'c', 'published', 1, now() - interval '1 day', 'auto');
+select pg_temp.trip('tc1', :'c', :'vc', '60 minutes', 'arrived') as tc1 \gset
+select pg_temp.trip('tc2', :'c', :'vc', '65 minutes', 'short_turn', 1000, 5000) as tc2 \gset
+set role rada_worker;
+select is((select row(no_payment, low_payment)::text from alerts.job_trip_payment_alerts()), '(1,1)',
+          'a tenant whose first automatic zones are a day old still gets its trips judged');
+reset role;
+select is((select count(*) from alerts.notifications n join alerts.alerts x on x.id = n.alert_id
+           where x.dedupe_key in ('no_payment:' || :'tc1', 'low_payment:' || :'tc2')), 0::bigint,
+          'inside the 3-day hold neither no_payment nor low_payment notifies anyone');
+update fleet.zone_sets set published_at = published_at - interval '3 days' where tenant_id = :'c';
+update alerts.alerts set raised_at = raised_at - interval '3 days', last_seen_at = last_seen_at - interval '3 days'
+where tenant_id = :'c';
+select pg_temp.trip('tc3', :'c', :'vc', '45 minutes', 'arrived') as tc3 \gset
+set role rada_worker;
+select alerts.job_trip_payment_alerts();
+reset role;
+select is((select count(*) from alerts.notifications n join alerts.alerts x on x.id = n.alert_id
+           where x.dedupe_key = 'no_payment:' || :'tc3'), 1::bigint,
+          'after the hold the first no_payment notifies, although a held one came earlier that operating day');
 set role rada_api;
 select throws_ok('select * from alerts.job_trip_payment_alerts()', '42501', null, 'the api cannot run the rule job');
 reset role;

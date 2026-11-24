@@ -5,6 +5,8 @@ that `test_no_secret_literals_in_owned_code` would have to exempt.
 """
 
 import re
+import shutil
+import subprocess
 import tomllib
 import typing
 from pathlib import Path
@@ -17,6 +19,12 @@ from rada.core.settings import Settings
 ROOT = Path(__file__).resolve().parents[4]
 SECRET_NAME = re.compile(r"(secret|token|password|passkey|api_key|apikey|pepper|credential|ping_key|_key$)", re.I)
 NOT_A_SECRET = frozenset({"breached_password_checker"})
+SESSION_DOCS = re.compile(
+    r"docs/(handoffs|reviews)/"
+    r"|apps/frontend/docs/(reviews/|HANDOFF-|CHECKPOINT-|REMAINING-SPRINTS\.md$|(SPRINT-\d+-)?VERIFICATION\.md$)"
+    r"|apps/frontend/apps/web/[^/]+/AGENTS\.md$"
+    r"|apps/frontend/frontend\.zip$"
+)
 HEX32 = "0123456789abcdef" * 2
 
 
@@ -112,10 +120,57 @@ def test_gitleaks_rule_catches_sample(rule, sample):
     assert rules[rule].search(sample), f"{rule} does not match the sample"
 
 
+def allowlisted(secret: str) -> bool:
+    cfg = tomllib.loads((ROOT / ".gitleaks.toml").read_text(encoding="utf-8"))
+    return any(re.search(regex, secret) for regex in cfg["allowlist"]["regexes"])
+
+
+def test_the_allowlist_excuses_the_bash_password_placeholder_and_never_a_literal_password():
+    rule = gitleaks_rules()["rada-postgres-dsn-with-password"]
+    script = (ROOT / "deploy" / "local-postgres.sh").read_text(encoding="utf-8")
+    placeholders = [m.group() for m in rule.finditer(script) if "${PW[" in m.group()]
+    literal = rule.search("postgresql://" + "rada_admin" + ":" + "hunter22" + "@127.0.0.1:5433/rada")
+    assert len(placeholders) == 5 and all(allowlisted(p) for p in placeholders)
+    assert literal and not allowlisted(literal.group())
+
+
 def test_gitleaks_allowlist_does_not_cover_source_dirs():
     cfg = tomllib.loads((ROOT / ".gitleaks.toml").read_text(encoding="utf-8"))
     for path in cfg["allowlist"]["paths"]:
         assert not path.startswith(("apps/api/rada", "rada", "apps/api/tests", "tests")), path
+
+
+def test_gitleaksignore_excuses_only_single_findings():
+    lines = (ROOT / ".gitleaksignore").read_text(encoding="utf-8").splitlines()
+    entries = [line for line in lines if line.strip() and not line.startswith("#")]
+    assert entries
+    for entry in entries:
+        assert re.fullmatch(r"[0-9a-f]{40}:[\w./-]+:[a-z0-9-]+:\d+", entry), entry
+
+
+def git(*args: str) -> list[str]:
+    run = subprocess.run(["git", "-C", str(ROOT), *args], capture_output=True, text=True, check=True)
+    return run.stdout.splitlines()
+
+
+def test_session_docs_stay_on_the_device():
+    if shutil.which("git") is None or not (ROOT / ".git").exists():
+        pytest.skip("not a git checkout")
+    assert [path for path in git("ls-files") if SESSION_DOCS.match(path)] == []
+    samples = [
+        "docs/handoffs/BOARD.md",
+        "docs/reviews/2026-11-01-security.md",
+        "apps/frontend/docs/reviews/2026-11-01-security.md",
+        "apps/frontend/docs/HANDOFF-2026-11-01.md",
+        "apps/frontend/docs/CHECKPOINT-2026-11-01.md",
+        "apps/frontend/docs/REMAINING-SPRINTS.md",
+        "apps/frontend/docs/VERIFICATION.md",
+        "apps/frontend/docs/SPRINT-07-VERIFICATION.md",
+        "apps/frontend/apps/web/owner/AGENTS.md",
+        "apps/frontend/frontend.zip",
+    ]
+    assert all(SESSION_DOCS.match(path) for path in samples)
+    assert git("check-ignore", "--no-index", *samples) == samples
 
 
 def test_no_secret_literals_in_owned_code():

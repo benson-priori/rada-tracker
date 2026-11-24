@@ -1,0 +1,130 @@
+"""Response shapes of the trip history. An allowlist over the procedure's row: the tenant, the tracker and the engine's
+internals (far point, versions) stay out, and so does the route key from the list; only a trip's own page carries it,
+to ask `GET /routes/{route_key}/norms` for the usual trip. Money is the procedure's, null, never 0, when the caller may
+not see it."""
+
+from collections.abc import Sequence
+from datetime import datetime
+from typing import Literal
+from uuid import UUID
+
+from rada.api.security.models import ResponseModel
+from rada.trips.models import Trip, TripCheckpoint, TripsPage
+
+TripStatus = Literal["live", "done", "short"]
+CloseReason = Literal[
+    "arrived",
+    "short_turn",
+    "turned_back",
+    "long_stop",
+    "gap",
+    "returned_to_origin",
+    "off_route_end",
+    "timeout",
+    "stale",
+]
+"""Every reason either engine version closes a trip for, and the stale job's, as `trips.trips` checks them, like the
+nullable counters below. A live trip has no reason."""
+TripReason = Literal[
+    "low_checkpoints",
+    "missing_last_checkpoint",
+    "too_short",
+    "too_long",
+    "km_out_of_range",
+    "returned_to_origin",
+    "off_route_end",
+    "timeout",
+    "gap",
+]
+"""Each reason a version 2 trip is Partial for, as `trips.trips` checks them; a Completed trip has none."""
+
+
+class TripOut(ResponseModel):
+    id: UUID
+    vehicle_id: UUID
+    plate: str
+    status: TripStatus
+    started_at: datetime
+    ended_at: datetime | None
+    start_zone: str | None
+    end_zone: str | None
+    via: list[str]
+    distance_m: int | None
+    duration_s: int | None
+    max_speed: int | None
+    stops: int | None
+    close_reason: CloseReason | None
+    stale_close: bool
+    expected_cents: int | None
+    taken_cents: int | None
+
+    @classmethod
+    def of(cls, t: Trip) -> "TripOut":
+        return cls(
+            id=t.id,
+            vehicle_id=t.vehicle_id,
+            plate=t.plate,
+            status=t.status,
+            started_at=t.started_at,
+            ended_at=t.ended_at,
+            start_zone=t.start_zone,
+            end_zone=t.end_zone,
+            via=t.via or [],
+            distance_m=t.distance_m,
+            duration_s=t.duration_s,
+            max_speed=t.max_speed,
+            stops=t.stops,
+            close_reason=t.close_reason,
+            stale_close=t.stale_close,
+            expected_cents=t.expected_cents,
+            taken_cents=t.taken_cents,
+        )
+
+
+class CheckpointOut(ResponseModel):
+    """`idx` is the checkpoint's place on the route from 1; `passed_at` is null if the trip never passed it, and
+    `counted` says the passage is in the in-order run that `checkpoints_passed` counts."""
+
+    idx: int
+    lat: float
+    lon: float
+    passed_at: datetime | None
+    counted: bool
+
+    @classmethod
+    def of(cls, c: TripCheckpoint) -> "CheckpointOut":
+        return cls(idx=c.idx, lat=c.lat, lon=c.lon, passed_at=c.passed_at, counted=c.counted)
+
+
+class TripDetailOut(TripOut):
+    """One trip as its own page shows it: the list's fields and what judged it. `checkpoints` are the learned route's
+    as the trip was judged against them, in route order; a live trip, or one no learned route judged, has none and
+    null counts. `route_key` is null while the trip has no route yet."""
+
+    route_key: str | None
+    checkpoints_passed: int | None
+    checkpoints_total: int | None
+    reasons: list[TripReason]
+    checkpoints: list[CheckpointOut]
+
+    @classmethod
+    def of_trip(cls, t: Trip, checkpoints: Sequence[TripCheckpoint]) -> "TripDetailOut":
+        return cls(
+            **TripOut.of(t).model_dump(),
+            route_key=t.route_key,
+            checkpoints_passed=t.checkpoints_passed,
+            checkpoints_total=t.checkpoints_total,
+            reasons=t.reasons,
+            checkpoints=[CheckpointOut.of(c) for c in checkpoints],
+        )
+
+
+class TripsOut(ResponseModel):
+    """Newest first. `before` is the next page's cursor, null on the last page."""
+
+    items: list[TripOut]
+    before: UUID | None
+
+    @classmethod
+    def of(cls, page: TripsPage) -> "TripsOut":
+        return cls(items=[TripOut.of(t) for t in page.trips], before=page.before)

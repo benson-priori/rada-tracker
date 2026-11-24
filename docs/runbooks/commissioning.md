@@ -120,25 +120,26 @@ $R devices commissioned --actor "$A" <IMEI>
 | shows only in `devices rejected` | IMEI not in stock, or typed wrongly and accepted elsewhere |
 | no GPS fix | vehicle under a roof; move it into open sky and retry |
 | ignition not seen | the ignition wire is not on the tracker's ignition input |
-| ICCID attestation mismatch | the SIM in the tracker is not the one in inventory: positions are quarantined until Ops clears it (below) |
+| ICCID attestation mismatch | the SIM in the tracker is not the one in inventory: flagged in Office and `show`, positions keep counting (below) |
 
 ### An ICCID attestation mismatch
 
-The tracker reported a SIM that is not the inventory SIM. A good match later never lifts the quarantine; only
-staff do, and the audit log records which SIM they kept. `devices list` marks the row `QUARANTINED`; `show` gives
-both ICCIDs:
+The listener asks every tracker for its SIM (`getimeiccid`) once each time it connects. When the reported SIM is
+not the inventory SIM, Rada flags it and keeps its positions (flag only, the user's decision 2026-11-08). Office
+shows a "SIM changed" panel on the tracker; `show` gives both ICCIDs:
 ```
-$R devices show --actor "$A" <IMEI>      # quarantined YES, inventory SIM, reported SIM, SIM matches NO
+$R devices show --actor "$A" <IMEI>      # quarantined no, inventory SIM, reported SIM, SIM matches NO
 ```
 - **The reported SIM is the right one** (the installer fitted a new SIM and its ICCID matches the label photo):
-  `$R devices clear-quarantine --actor "$A" <IMEI> --accept-iccid`. It becomes the inventory SIM;
-  `iccid_in_use` means another device holds it, so find out which before going on.
+  `$R devices clear-quarantine --actor "$A" <IMEI> --accept-iccid --expected-iccid <the reported SIM from show>`.
+  It becomes the inventory SIM. `attestation_changed` means the tracker reported another SIM after your `show`, so
+  nothing was written: run `show` again and decide on the SIM it gives now. `iccid_in_use` means another device
+  holds it, so find out which before going on.
+  In Office this is "Use reported SIM" on the tracker, behind the same authenticator check.
 - **The inventory SIM is the right one:** refit it, wait for the tracker to reconnect, and check that `show` now
-  says `SIM matches   yes`. Then `$R devices clear-quarantine --actor "$A" <IMEI>`.
-- **Nobody can account for the swap:** leave it quarantined and tell the user. A tracker whose SIM changed
-  without a job is a tamper signal, not paperwork.
-
-Positions stored while it was quarantined stay flagged either way.
+  says `SIM matches   yes`. Nothing else to clear.
+- **Nobody can account for the swap:** tell the user and the security track. A tracker whose SIM changed
+  without a job is a tamper signal, not paperwork, and its positions keep counting until someone acts.
 
 ## Follow-up
 

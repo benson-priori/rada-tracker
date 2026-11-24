@@ -78,7 +78,8 @@ def test_canary_run_reports_failure_as_exit_code_1(capsys, monkeypatch):
 @pytest.mark.parametrize(("used", "code"), [(0, 0), (250, 2)])
 def test_sms_budget_exits_2_when_paging_so_systemd_keeps_failure_for_a_broken_check(used, code, monkeypatch, capsys):
     async def fake_check():
-        return sms_budget.OtpShare(date(2026, 10, 23), 50_000, 500, used * 80, used)
+        reserve = sms_budget.SecurityReserve(5, 2500, 25)
+        return sms_budget.OtpShare(date(2026, 10, 23), 50_000, 500, used * 80, used, reserve)
 
     monkeypatch.setenv("RADA_LOG_FORMAT", "text")
     monkeypatch.setattr(sms_budget, "check", fake_check)
@@ -94,3 +95,19 @@ def test_sms_budget_that_cannot_read_exits_1(monkeypatch, capsys):
     monkeypatch.setattr(sms_budget, "check", broken)
     assert ops_cli.cmd_ops_sms_budget(argparse.Namespace()) == 1
     assert "unreadable" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("action", ["lint", "migrate"])
+def test_a_db_command_refuses_a_tree_without_migrations(action, tmp_path, monkeypatch, capsys):
+    """A release's venv has no db/ of its own: without RADA_DB_DIR, lint and migrate would pass having read nothing."""
+    (tmp_path / "migrations").mkdir()
+    monkeypatch.setenv("RADA_DB_DIR", str(tmp_path))
+    from rada.core import settings as settings_mod
+
+    settings_mod.settings.cache_clear()
+    try:
+        rc = cli.main(["db", action])
+    finally:
+        settings_mod.settings.cache_clear()
+    assert rc == 1
+    assert "migrations holds no .sql file" in capsys.readouterr().err

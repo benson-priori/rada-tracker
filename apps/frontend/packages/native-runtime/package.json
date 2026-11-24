@@ -10,12 +10,18 @@
     "@rada/api-client": "*",
     "@rada/contracts": "*",
     "@rada/demo-data": "*",
+    "expo-constants": "~58.0.16",
+    "expo-device": "~58.0.5",
+    "expo-local-authentication": "~58.0.3",
+    "expo-notifications": "~58.1.9",
+    "expo-screen-capture": "~58.0.6",
     "expo-secure-store": "~58.0.2",
+    "react-native-ssl-public-key-pinning": "^1.2.6",
     "zod": "^4.1.0"
   },
   "peerDependencies": {
+    "expo": "^58.0.0",
     "react": "^19.0.0",
-    "react-native": ">=0.80.0",
-    "expo": "^58.0.0"
+    "react-native": ">=0.80.0"
   }
 }

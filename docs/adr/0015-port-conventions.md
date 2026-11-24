@@ -132,10 +132,11 @@ re-records them with secrets scrubbed.
 ### Selection
 
 `RADA_SMS_GATEWAY=africastalking|fake`, `RADA_GEOCODER=nominatim|google|fake`,
-`RADA_PAYMENT_SOURCES=daraja,fake` (comma list), `RADA_PUSH_GATEWAY=none|fake` (`fcm` after MVP),
+`RADA_PAYMENT_SOURCES=daraja,fake` (comma list; `none` alone switches payments off), `RADA_PUSH_GATEWAY=none|fake` (`fcm` after MVP),
 `RADA_TOTP_VERIFIER=rfc6238|fake`, `RADA_BREACHED_PASSWORD_CHECKER=hibp|fake`. Defaults are the
 fakes so a half-configured process can never talk to a real provider by accident; production sets
-every name explicitly in `/etc/rada/env`. Unknown names fail at start-up with the valid list.
+every name explicitly in `/etc/rada/env`, and refuses a fake where it would hide a missing control
+(the breach checker, the geocoder, the payment source). Unknown names fail at start-up with the valid list.
 Per-tenant parameters (sender id, shortcode, callback secret) are arguments to port methods, never
 adapter configuration, so one adapter instance serves every tenant.
 

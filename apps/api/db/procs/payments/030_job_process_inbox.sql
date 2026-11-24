@@ -27,7 +27,9 @@
 --     would lock trips in crossed order and deadlock, rolling back the inbox phase with them. The pass that
 --     does not get the lock still accepts inbox rows and leaves the placing to the other.
 --  6. A payment still pending a day after trans_time (a tracker that stopped reporting) becomes unmatched, so it
---     reaches the hand-assignment list rather than waiting for ever.
+--     reaches the hand-assignment list rather than waiting for ever. When the tracker's data does come and the
+--     cursor is p_settle past it, it is placed as a pending one is (payments_expired_loose); with no trip found only
+--     its reason changes, to no trip around that time, so it is never taken again and not counted twice.
 --  7. A non-positive amount, or a trans_time outside payments.trans_time_plausible of when the body arrived, is
 --     stored rejected with a reason rather than matched, because a payment that cannot be placed in time cannot be
 --     trusted to a trip.
@@ -174,12 +176,24 @@ begin
     v_placer := pg_try_advisory_xact_lock(hashtextextended('payments.job_process_inbox', 0));
 
     for v_row in
-        select p.id, p.vehicle_id, p.trans_time, p.amount_cents
+        select p.id, p.vehicle_id, p.trans_time, p.amount_cents, p.state
         from payments.payments p
-        join trips.engine_states s on s.vehicle_id = p.vehicle_id
-        where v_placer and p.state = 'pending' and s.cursor_time is not null and p.trans_time <= s.cursor_time - p_settle
+        where v_placer
+          and p.id = any (array(
+              select w.id from (
+                  select q.id, q.trans_time from payments.payments q
+                  join trips.engine_states s on s.vehicle_id = q.vehicle_id
+                  where q.state = 'pending' and q.trans_time <= s.cursor_time - p_settle
+                  union all
+                  select q.id, q.trans_time from payments.payments q
+                  join trips.engine_states s on s.vehicle_id = q.vehicle_id
+                  where q.state = 'unmatched' and q.trip_id is null and q.reason = 'no trip data for that time'
+                    and q.trans_time <= s.cursor_time - p_settle) w
+              order by w.trans_time
+              limit p_limit))
+          and (p.state = 'pending'
+               or (p.state = 'unmatched' and p.trip_id is null and p.reason = 'no trip data for that time'))
         order by p.trans_time
-        limit p_limit
         for update of p skip locked
     loop
         v_trip := null;
@@ -198,7 +212,9 @@ begin
         if v_trip is null then
             update payments.payments p set state = 'unmatched', reason = 'no trip around that time', updated_at = now()
             where p.id = v_row.id;
-            v_unmatched := v_unmatched + 1;
+            if v_row.state = 'pending' then
+                v_unmatched := v_unmatched + 1;
+            end if;
         else
             update payments.payments p set state = 'matched', trip_id = v_trip, reason = null, updated_at = now()
             where p.id = v_row.id;

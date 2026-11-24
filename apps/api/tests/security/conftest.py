@@ -7,6 +7,7 @@ import pytest
 from fastapi import APIRouter, Depends, FastAPI
 from pydantic import SecretStr
 
+from rada.adapters.sms.wording import SeedWordings
 from rada.adapters.totp import port as totp
 from rada.api.security.app import install_security
 from rada.api.security.deps import (
@@ -112,7 +113,7 @@ def world():
     clock, sms, breach = FakeClock(), FakeSms(), FakeBreachChecker()
     store = MemoryIdentityStore(clock)
     settings = make_settings()
-    identity = Identity(store, sms, settings, clock=clock, breach_checker=breach)
+    identity = Identity(store, sms, settings, clock=clock, breach_checker=breach, wordings=SeedWordings())
     t1, t2 = uuid4(), uuid4()
     v1, v2 = uuid4(), uuid4()
     vehicles = {(t1, v1): "KDK 412B", (t2, v2): "KDN 630C"}

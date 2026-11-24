@@ -21,7 +21,7 @@ set -a; . /etc/rada/env; set +a
 psql "$RADA_DB_WORKER_DSN" -c 'select * from telemetry.partition_status()'
 ```
 For the managed cluster, read disk use on its DigitalOcean page. For the local Postgres phase,
-`du -sh /var/lib/postgresql/16/main`.
+`du -sh /var/lib/postgresql/16/rada` (Rada's dedicated cluster; `main` belongs to other apps).
 
 ## Fix, in order of safety
 

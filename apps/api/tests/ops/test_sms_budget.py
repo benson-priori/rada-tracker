@@ -8,7 +8,7 @@ import pytest
 
 from rada.alerts.models import BudgetStatus
 from rada.ops import sms_budget
-from rada.ops.sms_budget import OtpShare
+from rada.ops.sms_budget import OtpShare, SecurityReserve
 
 BOOTSTRAP = UUID("00000000-0000-4000-8000-000000000001")
 SEEDED = (50_000, 500, 50, 70, 80)
@@ -29,6 +29,9 @@ QUIET = BudgetStatus(
     otp_reserved_cents=0,
     otp_reserved_count=0,
     otp_share_pct=80,
+    security_reserve_pct=5,
+    security_reserve_cents=2500,
+    security_reserve_messages=25,
 )
 
 
@@ -75,6 +78,19 @@ def test_the_summary_names_both_limits_and_no_phone_or_key():
     assert text.startswith("sms budget PAGE") and "500 messages" in text and "50000 cents" in text
 
 
+def test_the_summary_names_the_security_reserve():
+    share = OtpShare.of(QUIET)
+    assert share.reserve == SecurityReserve(5, 2500, 25) and not share.reserve.holds_none
+    assert share.summary().endswith("security texts keep 5 % of the day (2500 cents, 25 messages)")
+
+
+@pytest.mark.parametrize(("cents", "messages"), [(0, 25), (2500, 0), (0, 0)])
+def test_a_reserve_the_floors_leave_empty_is_named_but_never_pages(cents, messages):
+    share = OtpShare.of(status(security_reserve_cents=cents, security_reserve_messages=messages))
+    assert share.reserve.holds_none and not share.paging
+    assert share.summary().startswith("sms budget ok") and "holds no message at today's limits" in share.summary()
+
+
 class Broken:
     async def call_one(self, fn, *args):
         raise ConnectionError('connect to "10.0.0.5" as "rada_worker" password=hunter2')
@@ -104,7 +120,15 @@ class TestAgainstPostgres:
         pings = Pings()
         share = await sms_budget.check(db=self.worker, ping=pings)
         assert (share.budget_cents, share.message_cap, share.otp_cents, share.paging) == (50_000, 500, 0, False)
+        assert share.reserve == SecurityReserve(5, 2500, 25)
         assert pings.sent == [("sms-budget", "success", share.summary())]
+
+    async def test_at_a_one_message_cap_the_reserve_holds_none_and_the_check_still_succeeds(self):
+        await self.fresh_day(50_000, 1, 1, 70, 80)
+        pings = Pings()
+        share = await sms_budget.check(db=self.worker, ping=pings)
+        assert share.reserve.messages == 0 and share.reserve.holds_none
+        assert pings.sent[-1][:2] == ("sms-budget", "success") and "holds no message" in pings.sent[-1][2]
 
     async def test_otp_reservations_past_half_the_messages_page(self):
         await self.fresh_day(100_000, 10, 50, 70, 80)

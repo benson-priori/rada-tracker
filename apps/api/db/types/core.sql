@@ -18,3 +18,13 @@ do $$ begin
         advertised_at timestamptz
     );
 exception when duplicate_object then null; end $$;
+do $$ begin
+    create type core.sms_wording_t as (
+        key text,
+        text text,
+        version integer,
+        guarded boolean,
+        updated_at timestamptz,
+        updated_by uuid
+    );
+exception when duplicate_object then null; end $$;

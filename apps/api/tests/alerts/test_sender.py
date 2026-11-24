@@ -14,17 +14,18 @@ import pytest
 
 from rada.adapters.clock.fake import FakeClock
 from rada.adapters.errors import AdapterError
+from rada.adapters.push import FakePushGateway
 from rada.adapters.sms.decorators import with_cost_reporting, with_retry
 from rada.adapters.sms.fake import FakeSmsGateway
 from rada.adapters.sms.meter import BudgetExceeded, MeterUnavailable
 from rada.adapters.sms.pg_meter import PgCostMeter
 from rada.adapters.sms.port import SmsIndeterminate, SmsPermanent, SmsResult, SmsTemporary
+from rada.adapters.sms.wording import CATALOGUE, RenderRefused, SeedWordings, Template
 from rada.alerts import sender as sender_module
 from rada.alerts.models import Claimed
 from rada.alerts.notices import Notices
 from rada.alerts.sender import FaultStep, NoticeSender, SendRun, max_claim
 from rada.alerts.store import AlertsStore
-from rada.alerts.templates import render
 from rada.core.errors import Conflict, DbUnavailable, Invalid, error_code
 from rada.fleet.store import FleetStore
 from tests.contract import RecordingDb
@@ -63,6 +64,7 @@ def worker_db(rows: list[dict[str, Any]], **script: Any) -> RecordingDb:
 
 def sender(db: RecordingDb, gateway: Any = None, **kw: Any) -> NoticeSender:
     kw.setdefault("send_deadline", 5.0)
+    kw.setdefault("wordings", SeedWordings())
     return NoticeSender(Notices(db), gateway or FakeSmsGateway(), FakeClock(), **kw)  # type: ignore[arg-type]
 
 
@@ -109,7 +111,11 @@ async def test_a_notice_goes_claim_begin_send_render_send_mark_in_that_order():
     assert db.args_of("alerts.notification_claim_batch") == ("worker-1", 10, 120)
     assert db.args_of("alerts.notification_begin_send") == (1, TOKEN + 1)
     [sms] = gateway.sent
-    assert (sms.to, sms.body, sms.idempotency_key) == (PHONE, render("install.vehicle_live", PARAMS), "ntf:1")
+    assert (sms.to, sms.body, sms.idempotency_key) == (
+        PHONE,
+        CATALOGUE["install.vehicle_live"].seeded.render(PARAMS),
+        "ntf:1",
+    )
     assert marks(db) == [(1, TOKEN + 1, "sent", None, None, "fake", sms.result.provider_id)]
     assert result == SendRun(1, False, {"sent": 1}, {}, 0, 0, {})
 
@@ -175,6 +181,39 @@ async def test_a_notice_that_cannot_be_written_is_failed_after_begin_send_and_no
     await run(sender(db, gateway))
     assert [fn for fn, _ in db.calls][1:] == ["alerts.notification_begin_send", "alerts.notification_mark"]
     assert marks(db) == [(1, TOKEN + 1, "failed", code, None)]
+    assert gateway.sent == []
+
+
+class Reworded:
+    def __init__(self, text: str = "Rada: {plate} is live. Open the Rada app.", fault: Exception | None = None):
+        self.text, self.fault, self.keys = text, fault, []
+
+    async def template(self, key: str) -> Template:
+        self.keys.append(key)
+        if self.fault:
+            raise self.fault
+        return CATALOGUE[key].template(self.text)
+
+
+async def test_the_wording_the_reader_gives_is_the_one_sent():
+    db, gateway, wordings = worker_db([row()]), FakeSmsGateway(), Reworded()
+    await run(sender(db, gateway, wordings=wordings))
+    assert wordings.keys == ["install.vehicle_live"]
+    assert [sms.body for sms in gateway.sent] == ["Rada: KDA 123X is live. Open the Rada app."]
+
+
+@pytest.mark.parametrize(
+    ("fault", "outcome", "code"),
+    [
+        (RenderRefused("no wording for this template", "template_unknown"), "failed", "template_unknown"),
+        (DbUnavailable("down"), "retry", "db_unavailable"),
+        (RuntimeError("reader bug"), "retry", "runtime_error"),
+    ],
+)
+async def test_a_wording_read_that_fails_is_failed_when_refused_and_retried_otherwise(fault, outcome, code):
+    db, gateway = worker_db([row()]), FakeSmsGateway()
+    await run(sender(db, gateway, wordings=Reworded(fault=fault)))
+    assert marks(db) == [(1, TOKEN + 1, outcome, code, None)]
     assert gateway.sent == []
 
 
@@ -352,7 +391,7 @@ async def test_nothing_logged_carries_the_destination_the_claim_token_or_the_bod
     )
     db = worker_db([row(1), row(2), row(3), row(4)], **{"alerts.notification_mark": lambda *a: marked(a[2])})
     await run(sender(db, gateway, concurrency=1))
-    body = render("install.vehicle_live", PARAMS)
+    body = CATALOGUE["install.vehicle_live"].seeded.render(PARAMS)
     events = {r.__dict__.get("event") for r in caplog.records}
     assert {"alerts.notice_marked"} <= events
     for record in caplog.records:
@@ -431,7 +470,7 @@ def test_a_sender_refuses_settings_that_cannot_work(kw):
 
 async def raise_alerts(api_db, notices: Notices, n: int) -> tuple[UUID, UUID, str]:
     owner, tenant = await owner_and_tenant(api_db)
-    vehicle = await FleetStore(api_db).vehicle_create(owner, tenant, f"kd{digits(3)}s")
+    vehicle = await FleetStore(api_db).vehicle_create(owner, tenant, f"kd{digits(6)}s")
     for _ in range(n):
         await notices.raise_alert(
             tenant,
@@ -445,7 +484,7 @@ async def raise_alerts(api_db, notices: Notices, n: int) -> tuple[UUID, UUID, st
     return owner, tenant, vehicle.plate
 
 
-COVERED = {"concurrency": 5, "send_deadline": 5.0}
+COVERED = {"concurrency": 5, "send_deadline": 5.0, "wordings": SeedWordings()}
 """5 sends of at most 5 s each, 24 times over in a 120 s lease: a claim of 100 fits."""
 
 
@@ -516,3 +555,71 @@ def test_every_fault_step_the_sender_records_is_exported():
         if isinstance(c, ast.Constant) and isinstance(c.value, str)
     }
     assert recorded == set(get_args(FaultStep))
+
+
+DEVICE = f"ExponentPushToken[{uuid4().hex[:22]}]"
+
+
+ALERT = uuid4()
+
+
+def push_row(n: int = 1, alert: UUID | None = ALERT) -> dict[str, Any]:
+    return {**row(n), "channel": "push", "destination": DEVICE, "alert_id": alert}
+
+
+async def test_a_push_notice_goes_to_the_push_gateway_and_is_marked_with_its_name():
+    db, sms, push = worker_db([push_row()]), Scripted(), FakePushGateway()
+    result = await run(sender(db, sms, push=push))
+    [sent] = push.sent
+    body = CATALOGUE["install.vehicle_live"].seeded.render(PARAMS)
+    assert (sent.device_token, sent.title, sent.body, sent.idempotency_key) == (DEVICE, "Rada", body, "ntf:1")
+    assert sent.data == (("alert_id", str(ALERT)),)
+    assert sms.sent == []
+    assert marks(db) == [(1, TOKEN + 1, "sent", None, None, "fake", sent.result.provider_id)]
+    assert result.outcomes == {"sent": 1}
+
+
+async def test_a_push_notice_with_no_alert_sends_no_data():
+    db, push = worker_db([push_row(alert=None)]), FakePushGateway()
+    await run(sender(db, Scripted(), push=push))
+    [sent] = push.sent
+    assert sent.data == ()
+
+
+async def test_a_push_notice_with_no_push_gateway_is_failed_push_disabled_and_nothing_is_sent():
+    db, sms = worker_db([push_row()]), Scripted()
+    await run(sender(db, sms))
+    assert sms.sent == []
+    assert marks(db) == [(1, TOKEN + 1, "failed", "push_disabled", None)]
+
+
+async def test_a_device_the_provider_says_is_gone_is_failed_and_its_token_disabled():
+    db, push = worker_db([push_row()], **{"identity.push_token_disable": True}), FakePushGateway()
+    push.fail_next("permanent", code="device_not_registered")
+    await run(sender(db, Scripted(), push=push))
+    assert marks(db) == [(1, TOKEN + 1, "failed", "device_not_registered", None)]
+    assert db.args_of("identity.push_token_disable") == (DEVICE, "device_not_registered")
+
+
+async def test_a_token_disable_that_fails_is_logged_without_the_token_and_the_row_still_failed(caplog):
+    db, push = worker_db([push_row()], **{"identity.push_token_disable": down}), FakePushGateway()
+    push.fail_next("permanent", code="device_not_registered")
+    await run(sender(db, Scripted(), push=push))
+    assert marks(db) == [(1, TOKEN + 1, "failed", "device_not_registered", None)]
+    (line,) = [r for r in caplog.records if r.__dict__.get("event") == "alerts.push_token_disable_failed"]
+    assert DEVICE not in line.getMessage() + " ".join(str(v) for v in line.__dict__.values())
+
+
+async def test_push_credentials_the_provider_refuses_park_the_notice():
+    db, push = worker_db([push_row()]), FakePushGateway()
+    push.fail_next("permanent", code="invalid_credentials")
+    await run(sender(db, Scripted(), push=push))
+    assert marks(db) == [(1, TOKEN + 1, "parked", "invalid_credentials", None)]
+    assert not any(fn == "identity.push_token_disable" for fn, _ in db.calls)
+
+
+async def test_an_sms_notice_goes_to_sms_even_with_a_push_gateway_set():
+    db, sms, push = worker_db([row()]), Scripted(), FakePushGateway()
+    await run(sender(db, sms, push=push))
+    assert (len(sms.sent), push.sent) == (1, [])
+    assert marks(db) == [(1, TOKEN + 1, "sent", None, None, "scripted", "p-1")]

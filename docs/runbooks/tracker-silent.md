@@ -67,8 +67,9 @@ stock; do not re-accept a retired IMEI to make the alert stop.
 
 `device.duplicate_session` means two peers used the same IMEI. The listener keeps the newest and closes the
 older, which is right for a reconnect through a NAT change, and suspicious if the two peers persist. Check
-the ICCID attestation result for that device: a mismatch quarantines its positions. If attestation failed,
-treat it as a possible spoof, keep the quarantine and tell the security track.
+the ICCID attestation result for that device: a mismatch is flagged (`SIM matches NO`) but does not quarantine its
+positions. If attestation failed, treat it as a possible spoof and tell the security track at once, since its
+positions keep counting.
 
 ## Verification
 

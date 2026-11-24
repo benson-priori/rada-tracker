@@ -26,7 +26,7 @@ begin
        or p_lon is null or p_lon not between -180 and 180
        or p_name is null or char_length(p_name) > 80
        or p_name ~ '[\x01-\x1f\x7f-\x9f\x061c\x200b-\x200f\x2028-\x202e\x2060-\x2069\xfeff]'
-       or p_kind is null or p_kind not in ('stage', 'road', 'suburb', 'town', 'poi', 'area', 'unknown')
+       or p_kind is null or p_kind not in ('stage', 'road', 'suburb', 'town', 'poi', 'area', 'fuel', 'car_wash', 'garage', 'unknown')
        or p_ttl_seconds is null or p_ttl_seconds not between 1 and 31536000 then
         raise exception 'a place is a provider, a cell, a point on the earth, a name of at most 80 printable '
                         'characters, a known kind and a ttl of 1..31536000 seconds'

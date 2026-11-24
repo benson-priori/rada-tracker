@@ -15,8 +15,13 @@ class PaymentsStore:
     async def list_for_day(self, actor: UUID, tenant: UUID, day: date, vehicle: UUID | None = None) -> list[Payment]:
         return from_rows(Payment, await self.db.call("payments.list_for_day", actor, tenant, day, vehicle))
 
-    async def unmatched_list(self, actor: UUID, tenant: UUID | None = None, limit: int = 100) -> list[Payment]:
-        return from_rows(Payment, await self.db.call("payments.unmatched_list", actor, tenant, limit))
+    async def unmatched_list(
+        self, actor: UUID, tenant: UUID | None = None, limit: int = 100, offset: int = 0, q: str | None = None
+    ) -> list[Payment]:
+        return from_rows(Payment, await self.db.call("payments.unmatched_list", actor, tenant, limit, offset, q))
+
+    async def unmatched_count(self, actor: UUID, tenant: UUID | None = None, q: str | None = None) -> int:
+        return int(await self.db.call_value("payments.unmatched_count", actor, tenant, q))
 
     async def assign_unmatched(self, actor: UUID, tenant: UUID, payment: UUID, trip: UUID, reason: str) -> Payment:
         row = await self.db.call_one("payments.assign_unmatched", actor, tenant, payment, trip, reason)
@@ -47,5 +52,16 @@ class PaymentsStore:
         )
         return from_row(CashHandin, row)
 
-    async def hesabu(self, actor: UUID, tenant: UUID, day: date) -> list[Hesabu]:
-        return from_rows(Hesabu, await self.db.call("payments.hesabu", actor, tenant, day))
+    async def hesabu(
+        self,
+        actor: UUID,
+        tenant: UUID,
+        day: date,
+        limit: int | None = None,
+        offset: int = 0,
+        q: str | None = None,
+    ) -> list[Hesabu]:
+        return from_rows(Hesabu, await self.db.call("payments.hesabu", actor, tenant, day, limit, offset, q))
+
+    async def hesabu_count(self, actor: UUID, tenant: UUID, day: date, q: str | None = None) -> int:
+        return int(await self.db.call_value("payments.hesabu_count", actor, tenant, day, q))

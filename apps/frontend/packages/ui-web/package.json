@@ -14,8 +14,9 @@
   "dependencies": {
     "@rada/api-client": "*",
     "@rada/contracts": "*",
+    "@rada/design-tokens": "*",
     "@rada/format": "*",
-    "zod": "^4.1.0",
-    "@rada/design-tokens": "*"
+    "maplibre-gl": "6.15.0",
+    "zod": "^4.1.0"
   }
 }

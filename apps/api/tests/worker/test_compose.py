@@ -1,4 +1,5 @@
 import asyncio
+import inspect
 import json
 import os
 import re
@@ -9,9 +10,12 @@ import pytest
 from pydantic import ValidationError
 
 from rada.adapters.clock import FakeClock
+from rada.adapters.errors import AdapterConfigError
 from rada.adapters.geocoder import cell_for
 from rada.adapters.payments import select_one
+from rada.adapters.push import ExpoPush, FakePushGateway
 from rada.adapters.retry import NO_RETRY
+from rada.adapters.sms.fake import FakeSmsGateway
 from rada.alerts.models import Claimed
 from rada.alerts.sender import SendRun
 from rada.core.errors import DbUnavailable, NotFound
@@ -26,6 +30,7 @@ from rada.worker.compose import (
     default_name,
     engine_zones,
     inbox_sources,
+    one_send_each_batch,
     places_batch,
     send_counts,
 )
@@ -35,6 +40,8 @@ from tests.trips.test_runner import IMEI_1, IMEI_2, IMEI_3, TENANT_A, V1, V2, V3
 from tests.worker.support import AT, PHONE, records, sample
 
 WORKER_NAME = re.compile(r"^[A-Za-z0-9:_.-]{1,64}$")
+RESERVED = {"allowed": True, "refusal": None, "spent_cents": 0, "messages": 0, "retry_after": None}
+STAFF_PHONE = "+254712000009"
 
 
 def claimed(n: int = 1) -> dict:
@@ -51,13 +58,8 @@ def worker_db(rows: list[dict]) -> RecordingDb:
         {
             "alerts.notification_claim_batch": rows,
             "alerts.notification_begin_send": None,
-            "alerts.sms_budget_reserve_notice": {
-                "allowed": True,
-                "refusal": None,
-                "spent_cents": 0,
-                "messages": 0,
-                "retry_after": None,
-            },
+            "alerts.sms_budget_reserve_notice": RESERVED,
+            "alerts.sms_budget_reserve_security": RESERVED,
             "alerts.sms_budget_settle": None,
             "alerts.notification_mark": "sent",
         },
@@ -79,6 +81,25 @@ def sender_loop(sup: Supervisor) -> Loop:
     return loop_named(sup, "sender")
 
 
+THRESHOLDS = {
+    "version": 1,
+    "zone_debounce_pings": 2,
+    "stopped_below_kmh": 5,
+    "first_checkpoint_window_s": 600,
+    "confirm_travel_m": 1000,
+    "timeout_fallback_s": 10800,
+    "min_sats": 4,
+    "max_hdop": None,
+    "jump_kmh": 180,
+    "jump_min_m": 200,
+    "max_gap_s": 1800,
+    "stop_min_s": 20,
+    "checkpoint_radius_m": 100,
+    "checkpoint_ratio_completed": 0.8,
+}
+"""The starting thresholds migration 0054 seeds."""
+
+
 def engine_db(io: str | None = None) -> RecordingDb:
     rows = rows_of(IMEI_1, journey())
     if io is not None:
@@ -90,21 +111,36 @@ def engine_db(io: str | None = None) -> RecordingDb:
             "fleet.zone_set_for_engine": [],
             "trips.engine_state_get": [],
             "telemetry.positions_since": rows,
+            "trips.thresholds_active": THRESHOLDS,
         },
     )
 
 
-def test_the_defaults_compose_a_sender_loop_an_engine_loop_the_places_consumer_and_every_job():
+def thresholds_reads(db: RecordingDb) -> int:
+    return sum(fn == "trips.thresholds_active" for fn, _ in db.calls)
+
+
+def test_the_defaults_compose_a_sender_loop_an_engine_loop_the_three_consumers_and_every_job():
     sup = built()
-    assert sup.names[:3] == ["sender", "engine", "outbox:worker.places"]
-    assert set(sup.names[3:]) == {
+    assert sup.names[:5] == [
+        "sender",
+        "engine",
+        "outbox:worker.places",
+        "outbox:worker.phone_notice",
+        "outbox:worker.security_notice",
+    ]
+    assert set(sup.names[5:]) == {
         "payments.job_process_inbox",
         "payments.inbox_sweep",
         "payments.job_invariants",
         "alerts.job_trip_payment_alerts",
+        "alerts.job_tracker_silent",
         "alerts.job_notifications_sweep",
         "alerts.job_release_stale_sms_reservations",
+        "alerts.push_receipts",
         "trips.job_close_stale_trips",
+        "trips.job_engine_behind",
+        "trips.rerun_late_records",
         "core.outbox_backlog",
         "billing.job_issue_invoices",
         "billing.job_apply_receipts",
@@ -112,6 +148,7 @@ def test_the_defaults_compose_a_sender_loop_an_engine_loop_the_places_consumer_a
         "billing.job_invariants",
         "billing.verify_pull",
         "telemetry.job_ensure_partitions",
+        "trips.learn_routes",
         "trips.job_refresh_expected_takings",
         "alerts.job_prune",
         "core.job_prune_events",
@@ -128,6 +165,26 @@ def test_the_defaults_compose_a_sender_loop_an_engine_loop_the_places_consumer_a
 def test_the_pull_job_reads_the_statement_source_with_one_attempt_a_page():
     (runner,) = [p for p in built().parts if p.name == "billing.verify_pull"]
     assert runner.job.run.__self__.source.policy == NO_RETRY
+
+
+def production(**kw) -> Settings:
+    return Settings(environment="production", geocoder="none", _env_file=None, **kw)
+
+
+def composed(s: Settings) -> Supervisor:
+    """The start-up path: compose builds the payment sources and the statement source from settings."""
+    return compose(s, RecordingDb("rada_worker"), Metrics("worker"), clock=FakeClock(AT))
+
+
+def test_production_with_payments_off_starts_and_pulls_the_empty_statement():
+    (runner,) = [p for p in composed(production(payment_sources=["none"])).parts if p.name == "billing.verify_pull"]
+    assert runner.job.run.__self__.source.name == "none"
+
+
+def test_production_on_the_default_fake_payment_source_refuses_to_start():
+    with pytest.raises(AdapterConfigError) as e:
+        composed(production())
+    assert e.value.code == "fake_payment_source_in_production"
 
 
 def closed_turn_back(event_id: int, trip, tenant, vehicle) -> dict:
@@ -169,6 +226,107 @@ async def test_the_places_loop_registers_at_the_head_names_through_the_place_cac
     assert observed[10].startswith("Grid ")
     assert db.args_of("fleet.place_cache_put")[6] == observed[10]
     assert db.args_of("core.events_ack") == ("worker.places", 41)
+
+
+def phone_changed(event_id: int, user) -> dict:
+    payload = {"user_id": str(user), "old_last3": "678", "new_last3": "432"}
+    return {
+        "id": event_id,
+        "aggregate": f"user:{user}",
+        "type": "identity.phone_changed",
+        "payload": json.dumps(payload),
+        "created_at": AT,
+    }
+
+
+def security_alert(event_id: int, staff) -> dict:
+    payload = {"rule": "sms_wording_changed", "severity": "high", "notify": [str(staff)]}
+    return {
+        "id": event_id,
+        "aggregate": "security:sms_wording_changed",
+        "type": "security.alert",
+        "payload": json.dumps(payload),
+        "created_at": AT,
+    }
+
+
+def noticed_db(user, staff, rows: list[dict] | None = None) -> RecordingDb:
+    """Each consumer claims its own stream: the old-number notice event 43, the security alert event 44."""
+    streams = {"worker.phone_notice": [phone_changed(43, user)], "worker.security_notice": [security_alert(44, staff)]}
+    db = worker_db(rows or [])
+    db.script |= {
+        "core.events_claim": lambda consumer, _limit: streams.get(consumer, []),
+        "core.events_claim_unparked": [],
+        "identity.phone_change_notice": {"old_phone": PHONE, "new_phone": "+254798765432", "completed_at": AT},
+        "identity.security_alert_recipients": [{"user_id": staff, "phone": STAFF_PHONE}],
+    }
+    return db
+
+
+async def test_the_phone_notice_loop_tells_the_old_number_through_the_security_gateway_and_acks_it():
+    user = uuid4()
+    db = noticed_db(user, uuid4())
+    security = FakeSmsGateway()
+    sup = compose(Settings(), db, Metrics("worker"), clock=FakeClock(AT), sources={}, security_gateway=security)
+    lp = loop_named(sup, "outbox:worker.phone_notice")
+    assert await lp.run_once(asyncio.Event()) == Settings().worker_outbox_interval_seconds
+    assert db.args_of("core.events_register") == ("worker.phone_notice", "head")
+    assert db.args_of("identity.phone_change_notice") == (user,)
+    assert db.args_of("core.sms_wording_get") == ("identity.phone_changed",)
+    assert [(s.to, s.idempotency_key) for s in security.sent] == [(PHONE, "phone_changed:43")]
+    assert db.args_of("core.events_ack") == ("worker.phone_notice", 43)
+
+
+async def test_only_the_old_number_warning_and_security_alerts_send_through_the_security_gateway():
+    staff = uuid4()
+    db = noticed_db(uuid4(), staff, [claimed()])
+    notices, security = FakeSmsGateway(), FakeSmsGateway()
+    sup = compose(
+        Settings(), db, Metrics("worker"), clock=FakeClock(AT), sources={}, gateway=notices, security_gateway=security
+    )
+    for name in ("sender", "outbox:worker.phone_notice", "outbox:worker.security_notice"):
+        await loop_named(sup, name).run_once(asyncio.Event())
+    assert [s.idempotency_key for s in notices.sent] == ["ntf:1"]
+    assert [(s.to, s.idempotency_key) for s in security.sent] == [
+        (PHONE, "phone_changed:43"),
+        (STAFF_PHONE, f"security_alert:44:{staff}"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("consumer", "key"),
+    [("worker.phone_notice", "phone_changed:43"), ("worker.security_notice", "security_alert:44:{staff}")],
+)
+async def test_the_configured_security_gateway_reserves_through_the_workers_security_entry_only(consumer, key):
+    staff = uuid4()
+    db = noticed_db(uuid4(), staff)
+    await loop_named(built(db=db), f"outbox:{consumer}").run_once(asyncio.Event())
+    key = key.format(staff=staff)
+    assert db.args_of("alerts.sms_budget_reserve_security")[0] == key
+    assert db.args_of("alerts.sms_budget_settle")[::2] == (key, "accepted")
+    assert "alerts.sms_budget_reserve_notice" not in {fn for fn, _ in db.calls}
+
+
+async def test_a_closing_worker_closes_the_gateways_it_composed_and_leaves_a_passed_one_to_its_caller(monkeypatch):
+    made: dict[str, list[FakeSmsGateway]] = {"notice": [], "security": []}
+
+    def select(s, *, meter, purpose, clock):
+        made[purpose].append(FakeSmsGateway())
+        return made[purpose][-1]
+
+    monkeypatch.setattr("rada.adapters.sms.select", select)
+    await built().close()
+    passed = FakeSmsGateway()
+    db = RecordingDb("rada_worker")
+    await compose(Settings(), db, Metrics("worker"), clock=FakeClock(AT), sources={}, security_gateway=passed).close()
+    assert {p: [g.closed for g in gs] for p, gs in made.items()} == {"notice": [True, True], "security": [True]}
+    assert passed.closed is False
+
+
+def test_the_phone_notice_claims_only_what_fits_half_a_step():
+    assert one_send_each_batch(Settings()) == 5
+    assert one_send_each_batch(Settings(worker_outbox_batch=3)) == 3
+    assert one_send_each_batch(Settings(worker_step_timeout_seconds=20)) == 1
 
 
 async def test_a_trip_the_database_does_not_know_is_parked_after_the_configured_attempts_and_the_stream_goes_on():
@@ -232,6 +390,7 @@ async def test_a_sender_pass_claims_as_this_worker_and_sends_through_the_durable
     assert fns == [
         "alerts.notification_claim_batch",
         "alerts.notification_begin_send",
+        "core.sms_wording_get",
         "alerts.sms_budget_reserve_notice",
         "alerts.sms_budget_settle",
         "alerts.notification_mark",
@@ -266,6 +425,22 @@ async def test_an_engine_pass_feeds_each_listed_vehicle_its_segment_with_the_con
     assert db.args_of("telemetry.positions_since") == (IMEI_1, work(V1, TENANT_A, IMEI_1)["after"], 300)
     assert db.args_of("trips.engine_apply")[0] == V1
     assert sample(ops, "rada_worker_items_total", loop="engine", outcome="applied") == 1
+
+
+async def test_an_engine_pass_writes_under_version_2_on_the_thresholds_read_once_for_the_pass():
+    db = engine_db()
+    lp = loop_named(built(db=db), "engine")
+    await lp.run_once(asyncio.Event())
+    assert db.args_of("trips.engine_apply")[4] == 2
+    assert thresholds_reads(db) == 1
+
+
+async def test_an_engine_pass_with_no_work_never_reads_the_thresholds():
+    db = engine_db()
+    db.script["trips.engine_work_list"] = []
+    lp = loop_named(built(db=db), "engine")
+    assert await lp.run_once(asyncio.Event()) == 10.0
+    assert thresholds_reads(db) == 0
 
 
 @pytest.mark.parametrize(("io", "delay"), [(None, 0.0), ("{not json", 10.0)])
@@ -326,7 +501,7 @@ def test_every_engine_outcome_has_its_series_at_zero_from_start():
 
 async def test_the_engine_reads_a_tenants_published_zones_and_an_empty_set_when_it_has_none():
     stage = {"id": str(uuid4()), "name": "Kencom", "lat": -1.28, "lon": 36.82, "radius_m": 80, "main": True}
-    row = {"zone_set_id": uuid4(), "version": 3, "zones": json.dumps([stage])}
+    row = {"zone_set_id": uuid4(), "version": 3, "zones": json.dumps([stage]), "routes": "[]"}
     published = await engine_zones(FleetLookups(RecordingDb("rada_worker", {"fleet.zone_set_for_engine": [row]})))(
         TENANT_A
     )
@@ -355,9 +530,22 @@ def test_a_worker_name_outside_the_claim_grammar_is_refused_at_start_up():
         ({"worker_step_timeout_seconds": 70}, "sender_pass_exceeds_step_timeout"),
         ({"worker_sms_reservation_stale_seconds": 120}, "sms_reservation_window_shorter_than_send"),
         ({"worker_step_timeout_seconds": 19}, "places_lookup_exceeds_step_timeout"),
+        (
+            {"worker_tracker_silent_minutes": 60, "worker_tracker_parked_minutes": 59},
+            "tracker_parked_shorter_than_silent",
+        ),
+        ({"worker_tracker_silent_minutes": 60, "worker_tracker_parked_minutes": 60}, None),
+        ({"worker_engine_vehicle_budget_seconds": 55}, None),
+        ({"worker_engine_vehicle_budget_seconds": 56}, "engine_vehicle_budget_exceeds_step_timeout"),
+        ({"db_worker_statement_timeout_ms": 62_000}, "engine_vehicle_budget_exceeds_step_timeout"),
+        (
+            {"worker_engine_vehicle_budget_seconds": 600, "worker_step_timeout_seconds": 844},
+            "engine_vehicle_budget_exceeds_step_timeout",
+        ),
+        ({"worker_engine_vehicle_budget_seconds": 600, "worker_step_timeout_seconds": 844.5}, None),
     ],
 )
-def test_unsafe_sender_or_places_settings_are_refused_with_their_code_first(kw, code):
+def test_unsafe_worker_settings_are_refused_with_their_code_first(kw, code):
     s = Settings(**kw)
     if code is None:
         check(s)
@@ -377,6 +565,29 @@ def test_jobs_can_be_switched_off_by_name_and_an_unknown_name_stops_start_up(cap
     assert line.jobs == ["alerts.job_prune", "telemetry.job_apply_retention"]
     with pytest.raises(ValueError, match=re.escape("worker_jobs_off_unknown: alerts.job_purne")):
         built(Settings(worker_jobs_off="alerts.job_purne"))
+
+
+def test_the_sender_and_the_receipts_job_share_one_push_gateway():
+    sup = built(Settings(push_gateway="fake", _env_file=None))
+    sender = inspect.getclosurevars(sender_loop(sup).step).nonlocals["sender"]
+    (runner,) = [p for p in sup.parts if p.name == "alerts.push_receipts"]
+    assert isinstance(sender.push, FakePushGateway)
+    assert runner.job.run.__self__._ask.__self__ is sender.push
+
+
+async def test_the_expo_client_is_closed_with_the_worker():
+    sup = built(Settings(push_gateway="expo", _env_file=None))
+    (close,) = [c for c in sup.closers if isinstance(getattr(c, "__self__", None), ExpoPush)]
+    await close()
+
+
+def test_without_a_push_gateway_the_receipts_job_is_still_scheduled_and_can_be_switched_off():
+    sup = built(Settings(push_gateway="none", _env_file=None))
+    sender = inspect.getclosurevars(sender_loop(sup).step).nonlocals["sender"]
+    assert sender.push is None
+    assert "alerts.push_receipts" in sup.names
+    off = built(Settings(push_gateway="none", worker_jobs_off="alerts.push_receipts", _env_file=None))
+    assert "alerts.push_receipts" not in off.names
 
 
 def test_the_sweeper_judges_only_the_inbox_sources_it_has_an_adapter_for():

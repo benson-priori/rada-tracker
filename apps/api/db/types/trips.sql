@@ -30,3 +30,12 @@ exception when duplicate_object then null; end $$;
 do $$ begin
     alter type trips.trip_t add attribute close_reason text;
 exception when duplicate_column then null; end $$;
+do $$ begin
+    alter type trips.trip_t add attribute reasons text[];
+    alter type trips.trip_t add attribute threshold_version integer;
+    alter type trips.trip_t add attribute departure_odometer_m bigint;
+    alter type trips.trip_t add attribute arrival_odometer_m bigint;
+    alter type trips.trip_t add attribute km_source text;
+    alter type trips.trip_t add attribute checkpoints_passed smallint;
+    alter type trips.trip_t add attribute checkpoints_total smallint;
+exception when duplicate_column then null; end $$;

@@ -25,6 +25,7 @@ DEADSNAKES_FPR="F23C5A6CF475977595C89F51BA6932366A755776"
 
 log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*"; }
 die() { log "ERROR: $*"; exit 1; }
+has_word() { awk -v want="$1" '{for (i = 1; i <= NF; i++) if ($i == want) found = 1} END {exit !found}'; }
 
 [ "$(id -u)" = 0 ] || die "run as root"
 # shellcheck disable=SC1091
@@ -70,7 +71,8 @@ add_key_from_keyserver() {
     gpg --no-default-keyring --keyring "/tmp/kr-$$.gpg" --export "$fpr" > "$out"
     rm -f "/tmp/kr-$$.gpg" "/tmp/kr-$$.gpg~"
   fi
-  gpg --show-keys --with-colons "$out" | grep -q "^fpr:*:$fpr:" || die "key fingerprint mismatch for $out"
+  gpg --show-keys --with-colons "$out" | awk -F: -v want="$fpr" '$1 == "fpr" && $10 == want {found = 1} END {exit !found}' \
+    || die "key fingerprint mismatch for $out"
 }
 
 add_key_from_url() {
@@ -78,7 +80,7 @@ add_key_from_url() {
   if [ ! -s "$out" ]; then
     curl -1sLf "$url" | gpg --dearmor -o "$out"
   fi
-  fpr="$(gpg --show-keys --with-colons "$out" | awk -F: '/^fpr/ {print $10; exit}')"
+  fpr="$(gpg --show-keys --with-colons "$out" | awk -F: '$1 == "fpr" && fpr == "" {fpr = $10} END {print fpr}')"
   if [ -n "$expected" ]; then
     [ "$fpr" = "$expected" ] || die "key fingerprint mismatch for $out: got $fpr, expected $expected"
   else
@@ -124,7 +126,7 @@ CHECKLIST
 fi
 
 SSH_PORT="${RADA_SSH_PORT:-22}"
-API_HOSTNAME="${RADA_API_HOSTNAME:-api.rada.priori.co.ke}"
+API_HOSTNAME="${RADA_API_HOSTNAME:-api.radatrack.veripay.ke}"
 UPSTREAM_DNS="${RADA_UPSTREAM_DNS:-67.207.67.2,67.207.67.3}"
 DNS1="${UPSTREAM_DNS%%,*}"
 DNS2="${UPSTREAM_DNS##*,}"
@@ -135,7 +137,7 @@ DB_HOSTPORT="${DB_HOSTPORT%%\?*}"
 DB_HOST="${DB_HOSTPORT%%:*}"
 DB_PORT="${DB_HOSTPORT##*:}"
 [ "$DB_PORT" = "$DB_HOST" ] && DB_PORT=5432
-if printf '%s' "$DB_HOST" | grep -Eq '^[0-9.]*$'; then DB_HOST="db.invalid"; fi
+if [[ $DB_HOST =~ ^[0-9.]*$ ]]; then DB_HOST="db.invalid"; fi
 SENTRY_HOST=""
 if [ -n "${RADA_SENTRY_DSN:-}" ]; then SENTRY_HOST="${RADA_SENTRY_DSN#*@}"; SENTRY_HOST="${SENTRY_HOST%%/*}"; fi
 GRAFANA_HOST=""
@@ -174,7 +176,7 @@ SSHD_EFFECTIVE="$(sshd -T)"
 for want in "port $SSH_PORT" "passwordauthentication no" "kbdinteractiveauthentication no" \
   "permitrootlogin (without-password|prohibit-password)" "authenticationmethods publickey" "allowtcpforwarding no" \
   "allowagentforwarding no" "allowstreamlocalforwarding no" "x11forwarding no" "permittunnel no"; do
-  printf '%s\n' "$SSHD_EFFECTIVE" | grep -Eqx "$want" \
+  grep -Eqx "$want" <<<"$SSHD_EFFECTIVE" \
     || die "sshd does not apply '$want'; a file read before 00-rada.conf sets it (check /etc/ssh/sshd_config and sshd_config.d)"
 done
 systemctl reload ssh 2>/dev/null || systemctl reload sshd
@@ -189,7 +191,7 @@ install -m 0644 "$HERE/unattended-upgrades-rada.conf" /etc/apt/apt.conf.d/52rada
 printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' > /etc/apt/apt.conf.d/20auto-upgrades
 
 log "dnsmasq as the only resolver, answering only allowlisted names and filling nftables sets from the answers"
-dnsmasq --version | grep -q nftset || die "this dnsmasq build has no nftset support"
+dnsmasq --version | has_word nftset || die "this dnsmasq build has no nftset support"
 install -d /etc/systemd/resolved.conf.d
 printf '[Resolve]\nDNS=127.0.0.1\nDNSStubListener=no\n' > /etc/systemd/resolved.conf.d/rada.conf
 systemctl restart systemd-resolved
@@ -220,7 +222,7 @@ log "caddy (admin API on a socket only the caddy user can reach)"
 install -d /etc/systemd/system/caddy.service.d
 install -m 0644 "$HERE/caddy-rada.conf" /etc/systemd/system/caddy.service.d/rada.conf
 systemctl daemon-reload
-sed "s/api\.rada\.priori\.co\.ke/$API_HOSTNAME/g" "$HERE/Caddyfile" > /etc/caddy/Caddyfile
+sed "s/api\.radatrack\.veripay\.ke/$API_HOSTNAME/g" "$HERE/Caddyfile" > /etc/caddy/Caddyfile
 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile || die "Caddyfile invalid"
 systemctl enable --quiet caddy
 systemctl restart caddy

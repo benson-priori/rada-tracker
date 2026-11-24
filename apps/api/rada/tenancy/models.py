@@ -21,12 +21,13 @@ class Tenant:
 
 @dataclass(frozen=True, slots=True)
 class TenantFilter:
-    """Staff listing: `q` is a case-insensitive name prefix; `limit` 1 to 500, 100 when unset."""
+    """Staff listing: `q` is any part of the name, any case; `limit` 1 to 500, 100 when unset; `offset` skips rows."""
 
     kind: TenantKind | None = None
     status: TenantStatus | None = None
     q: str | None = None
     limit: int | None = None
+    offset: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -44,6 +45,8 @@ class Member:
 
 @dataclass(frozen=True, slots=True)
 class Transfer:
+    """The phones are returned in full; the API hides a phone the viewer may not see (see `TransferOut.of`)."""
+
     id: UUID
     tenant_id: UUID
     from_user: UUID
@@ -55,3 +58,9 @@ class Transfer:
     confirmed_at: datetime | None
     completed_at: datetime | None
     expires_at: datetime
+    expired: bool
+    fleet_name: str
+    from_name: str | None
+    from_phone: str | None
+    to_name: str | None
+    to_phone: str | None

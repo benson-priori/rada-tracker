@@ -82,8 +82,18 @@ class WorkerMetrics:
 
     def loop_started(self, loop: str, outcomes: Sequence[str] = ()) -> None:
         self.loop_failures.labels(loop)
+        self.items_started(loop, outcomes)
+
+    def items_started(self, loop: str, outcomes: Sequence[str]) -> None:
+        """Creates the outcomes' series at 0, so `increase()` sees the first one."""
         for outcome in outcomes:
             self.items.labels(loop, outcome)
+
+    def tally(self, loop: str, outcomes: Sequence[str]) -> Callable[[str], None]:
+        """Counts one item a call, for a service that counts as it handles each item rather than a loop a step. The
+        outcomes' series start at 0, so `increase()` sees the first one."""
+        self.items_started(loop, outcomes)
+        return lambda outcome: self.items.labels(loop, outcome).inc()
 
     def consumer_started(self, consumer: str) -> None:
         self.outbox_parked.labels(consumer)

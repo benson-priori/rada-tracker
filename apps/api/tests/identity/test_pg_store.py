@@ -1,16 +1,20 @@
 """The Postgres identity store against the published procedures, same scenarios as the memory store. Skips while a
 procedure is not published; runs against the local throwaway database only."""
 
+import secrets
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
 
+from rada.adapters.sms.wording import SeedWordings
 from rada.core.errors import RadaError
 from rada.core.outbox import Outbox
-from rada.identity import tokens
+from rada.identity import passwords, tokens
 from rada.identity.pg_store import PgIdentityStore
 from rada.identity.service import Identity
+from rada.identity.sessions import TokenPair
+from rada.identity.staff import PendingLogin
 from rada.identity.testing import FakeBreachChecker, FakeSms
 from tests.events import collect_until
 from tests.identity.conftest import settings_for_tests
@@ -58,7 +62,9 @@ async def test_otp_issue_and_verify_roundtrip(pg, api_db):
 
 async def test_session_lifecycle_with_rotation_and_reuse(pg, api_db):
     user = await seed_owner(api_db, "+254712000002")
-    identity = Identity(pg, FakeSms(), settings_for_tests(), breach_checker=FakeBreachChecker())
+    identity = Identity(
+        pg, FakeSms(), settings_for_tests(), breach_checker=FakeBreachChecker(), wordings=SeedWordings()
+    )
     pair = await identity.sessions.create(
         user, "web", device_id=None, trusted=False, ip="41.90.1.2", user_agent="pytest"
     )
@@ -120,3 +126,24 @@ async def test_support_grant_requires_owner_and_staff_permission(pg, api_db):
     assert await pg.support_grant_active(BOOTSTRAP, tenant) is None
     with pytest.raises(RadaError):
         await pg.support_grant_create(uuid4(), tenant, until)
+
+
+async def test_a_password_only_staff_user_signs_in_without_the_totp_step(pg, api_db, admin):
+    email = f"pwonly-{uuid4().hex[:12]}@tap.invalid"
+    staff = await api_db.call_value("identity.user_create", BOOTSTRAP, "staff", None, email, "Password Only", "ops")
+    password = secrets.token_urlsafe(18)
+    await admin.execute(
+        "update identity.users set password_hash = $1 where id = $2", passwords.hash_password(password), staff
+    )
+    identity = Identity(
+        pg, FakeSms(), settings_for_tests(), breach_checker=FakeBreachChecker(), wordings=SeedWordings()
+    )
+    assert isinstance(await identity.staff_login(email, password, ip="41.90.1.2", user_agent="pytest"), PendingLogin)
+    await admin.execute("select identity.staff_password_only_set($1, $2, true)", BOOTSTRAP, staff)
+    pair = await identity.staff_login(email, password, ip="41.90.1.2", user_agent="pytest")
+    assert isinstance(pair, TokenPair) and pair.kind == "staff"
+    actor = await identity.actor_for(pair.access_token, None)
+    assert actor is not None and actor.user_id == staff and actor.kind == "staff"
+    with pytest.raises(RadaError) as e:
+        await api_db.call_one("identity.staff_password_only_set", BOOTSTRAP, staff, False)
+    assert "permission denied" in str(e.value)

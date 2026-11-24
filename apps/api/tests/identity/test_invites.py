@@ -8,6 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from rada.adapters.sms import BudgetExceeded
+from rada.adapters.sms.wording import RenderRefused
 from rada.core.errors import Forbidden, Invalid, NotFound, StepUpRequired
 from rada.core.settings import Settings
 from rada.identity.actor import Actor, Membership
@@ -15,7 +16,6 @@ from rada.identity.errors import TooManyAttempts, Unavailable
 from rada.identity.invites import (
     ACCEPT_PER_USER_PER_HOUR,
     SEND_PER_TENANT_PER_DAY,
-    SMS_BODY,
     TOKEN,
     Invites,
     may_invite,
@@ -23,7 +23,7 @@ from rada.identity.invites import (
 )
 from rada.identity.store import InviteNames
 from rada.identity.testing import FakeSms
-from tests.identity.conftest import OTHER_PHONE, settings_for_tests
+from tests.identity.conftest import OTHER_PHONE, StoredWordings, settings_for_tests
 from tests.identity.invite_store import MemoryInviteStore
 
 APP = "https://app.rada.example"
@@ -58,8 +58,8 @@ def invites_store(clock, tenant, owner_id):
 
 
 @pytest.fixture
-def invites(invites_store, store, sms, clock):
-    return Invites(invites_store, store, sms, clock, settings())
+def invites(invites_store, store, sms, clock, wordings):
+    return Invites(invites_store, store, sms, clock, settings(), wordings)
 
 
 def invitee(invites_store, phone=INVITEE) -> Actor:
@@ -76,7 +76,7 @@ async def invite(invites, owner, sms, phone=INVITEE, role="manager", scope=None)
     return token_of(sms)
 
 
-async def test_the_sms_is_the_approved_wording_with_the_token_in_the_link_fragment(invites, owner, sms):
+async def test_the_sms_is_the_approved_wording_with_the_token_in_the_link_fragment(invites, owner, sms, wordings):
     result = await invites.create(owner, INVITEE, "manager")
     assert sms.sent == []
     assert await result.send() == "sent"
@@ -90,7 +90,7 @@ async def test_the_sms_is_the_approved_wording_with_the_token_in_the_link_fragme
             f"Open {APP}/invite#{token} and sign in with this number. The invite expires in 3 days.",
         }
     ]
-    assert SMS_BODY.startswith("Rada: {name} invited you to {fleet} as {role}. Open {link} and sign in")
+    assert wordings.read == ["identity.invite"]
 
 
 async def test_only_the_sha256_of_the_token_is_stored_and_it_never_shows_in_a_repr(invites, invites_store, owner, sms):
@@ -205,7 +205,7 @@ def test_an_invite_never_grants_more_than_the_inviter_holds(owner):
 
 
 async def test_an_unset_app_url_refuses_before_anything_is_written(invites_store, store, sms, clock, owner):
-    invites = Invites(invites_store, store, sms, clock, settings(None))
+    invites = Invites(invites_store, store, sms, clock, settings(None), StoredWordings())
     with pytest.raises(Unavailable) as e:
         await invites.create(owner, INVITEE, "viewer")
     assert e.value.code == "web_app_url_unset"
@@ -247,8 +247,30 @@ async def test_a_long_or_hostile_name_keeps_the_sms_to_two_segments(invites, inv
     assert "N" * 28 not in body and "F" * 28 not in body
 
 
+async def test_the_invite_goes_out_in_the_words_staff_saved(invites, owner, sms, wordings):
+    wordings.saved["identity.invite"] = (
+        "Rada: {name} has asked you to join {fleet} as {role}. Open {link} and sign in with this number. "
+        "The invite lasts 3 days."
+    )
+    result = await invites.create(owner, INVITEE, "viewer")
+    assert await result.send() == "sent"
+    assert sms.sent[-1]["body"] == (
+        "Rada: Test Owner has asked you to join Kamau Transport as viewer. "
+        f"Open {APP}/invite#{token_of(sms)} and sign in with this number. The invite lasts 3 days."
+    )
+
+
+async def test_an_invite_whose_sms_cannot_render_is_never_written(invites, invites_store, owner, sms, wordings):
+    wordings.refuse = True
+    with pytest.raises(RenderRefused):
+        await invites.create(owner, INVITEE, "viewer")
+    assert invites_store.rows == {} and sms.sent == []
+
+
 async def test_a_spent_sms_budget_is_reported_and_raises_the_alert(invites_store, store, clock, owner):
-    invites = Invites(invites_store, store, FakeSms(fail=BudgetExceeded("daily_budget")), clock, settings())
+    invites = Invites(
+        invites_store, store, FakeSms(fail=BudgetExceeded("daily_budget")), clock, settings(), StoredWordings()
+    )
     result = await invites.create(owner, INVITEE, "viewer")
     assert await result.send() == "budget_exhausted"
     assert [a["rule"] for a in store.alerts] == ["sms_budget_exhausted"]

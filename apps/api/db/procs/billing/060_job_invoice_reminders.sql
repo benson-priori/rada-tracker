@@ -7,9 +7,14 @@
 -- nothing is sent or paused without a way to pay).
 -- Invariants:
 --  1. Accounts are taken by next_action_at, for update skip locked, skipping any set aside until its retry_at. Each is
---     its own subtransaction. One that raises is rolled back alone and set aside in billing.account_errors
---     with job remind, its SQLSTATE and hint, retried after an hour, doubling to a day, with next_action_at moved to
---     the retry. Nothing it calls has an exception handler, so a page opens at most 50 subtransactions.
+--     its own subtransaction, and its reminder and pause count only once it ends. A lock waits at most 1s (the
+--     function's lock_timeout, restored when it returns). One that meets a held lock or a deadlock is rolled back
+--     alone and skipped: no error row, not counted in taken, and next_action_at untouched, so the page comes back
+--     short, the repeat stops, and the next run takes it again. One that raises anything else is rolled back alone
+--     and set aside in billing.account_errors with job remind, its SQLSTATE and hint, retried after an hour,
+--     doubling to a day, with next_action_at moved to the retry. That write waits under the same cap, so a staff
+--     set_aside_clear holding the row past it fails the pass. A cancel is never caught. Nothing it calls has an
+--     exception handler, so a page opens at most 50 subtransactions.
 --  2. Reminders follow one invoice per account: the open one due first, then the oldest. Only the latest step due
 --     past its reminded_step is sent, and reminded_step jumps to it, so downtime or a later due date gives one SMS
 --     and never repeats a step. The template follows the step's sign, and the dedupe key its offset.
@@ -26,6 +31,7 @@ create or replace function billing.job_invoice_reminders(p_limit integer default
 returns table(taken integer, reminded integer, paused integer, set_aside integer)
 language plpgsql volatile
 security definer set search_path = pg_catalog, billing
+set lock_timeout = '1s'
 as $$
 declare
     v_days integer[];
@@ -41,6 +47,8 @@ declare
     v_blocked boolean;
     v_hint text;
     v_retry timestamptz;
+    v_sent integer;
+    v_halted integer;
     v_taken integer := 0;
     v_reminded integer := 0;
     v_paused integer := 0;
@@ -71,6 +79,8 @@ begin
         end if;
         v_taken := v_taken + 1;
         begin
+            v_sent := 0;
+            v_halted := 0;
             select * into v_account from billing.accounts a where a.tenant_id = v_tenant;
             select * into v_inv
             from billing.invoices i
@@ -98,7 +108,7 @@ begin
                                                   v_params, 'invoice:' || v_inv.id::text || ':d' || v_step::text,
                                                   'info', interval '7 days');
                     update billing.invoices i set reminded_step = v_step where i.id = v_inv.id;
-                    v_reminded := v_reminded + 1;
+                    v_sent := 1;
                 end if;
             end if;
 
@@ -125,7 +135,7 @@ begin
                                                   'account:' || v_tenant::text || ':paused:' || v_pause_for::text
                                                   || ':' || extract(epoch from p_as_of)::bigint,
                                                   'warning', interval '7 days');
-                    v_paused := v_paused + 1;
+                    v_halted := 1;
                 elsif found then
                     v_blocked := true;
                 end if;
@@ -138,7 +148,11 @@ begin
                 where a.tenant_id = v_tenant;
             end if;
             delete from billing.account_errors e where e.tenant_id = v_tenant and e.job = 'remind';
-        exception when others then
+            v_reminded := v_reminded + v_sent;
+            v_paused := v_paused + v_halted;
+        exception when lock_not_available or deadlock_detected then
+            v_taken := v_taken - 1;
+        when others then
             get stacked diagnostics v_hint = pg_exception_hint;
             insert into billing.account_errors as e (tenant_id, job, sqlstate, hint, retry_at)
             values (v_tenant, 'remind', SQLSTATE, left(nullif(v_hint, ''), 200), now() + interval '1 hour')

@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
+from rada.adapters.sms.wording import Wordings
 from rada.adapters.totp import Rfc6238Verifier
 from rada.core.errors import Forbidden, Invalid
 from rada.core.settings import Settings
@@ -10,6 +11,7 @@ from rada.identity.devices import DeviceRegistration, Devices
 from rada.identity.errors import Unauthenticated
 from rada.identity.otp import Otp, OtpSendResult
 from rada.identity.phone_change import PhoneChange, PhoneChangeStarted
+from rada.identity.phones import normalise_phone
 from rada.identity.ports import BreachedPasswordChecker, Clock, SmsSender, TotpVerifier
 from rada.identity.secretbox import SecretBox
 from rada.identity.sessions import Sessions, TokenPair
@@ -40,6 +42,13 @@ def otp_pepper(settings: Settings) -> bytes:
     return pepper
 
 
+def on_screen_phones(settings: Settings) -> frozenset[str]:
+    try:
+        return frozenset(normalise_phone(phone) for phone in settings.otp_on_screen_phones)
+    except ValueError as e:
+        raise RuntimeError("RADA_OTP_ON_SCREEN_PHONES takes Kenyan phone numbers, comma-separated") from e
+
+
 def totp_box(settings: Settings) -> SecretBox:
     if settings.totp_key is None:
         raise RuntimeError("RADA_TOTP_KEY is required to start the API")
@@ -56,6 +65,7 @@ class Identity:
         clock: Clock | None = None,
         totp_verifier: TotpVerifier | None = None,
         breach_checker: BreachedPasswordChecker | None = None,
+        wordings: Wordings,
     ):
         pepper = otp_pepper(settings)
         box = totp_box(settings)
@@ -63,12 +73,12 @@ class Identity:
         verifier = totp_verifier or Rfc6238Verifier()
         self.store = store
         self.sessions = Sessions(store, self.clock)
-        self.otp = Otp(store, sms, self.clock, pepper)
-        self.stepup = StepUp(store, sms, self.clock, pepper, verifier, box)
-        self.staff = Staff(store, self.clock, box, verifier, breach_checker or RefuseBreachCheck(), self.sessions)
+        self.otp = Otp(store, sms, self.clock, pepper, wordings, on_screen_phones(settings))
         self.devices = Devices(store)
+        self.stepup = StepUp(store, sms, self.clock, pepper, verifier, box, wordings, self.devices)
+        self.staff = Staff(store, self.clock, box, verifier, breach_checker or RefuseBreachCheck(), self.sessions)
         self.support = Support(store, self.clock)
-        self.phone = PhoneChange(store, sms, self.clock, pepper)
+        self.phone = PhoneChange(store, sms, self.clock, pepper, wordings)
 
     async def otp_send(self, phone: str, ip: str) -> OtpSendResult:
         return await self.otp.send(phone, ip)
@@ -89,8 +99,7 @@ class Identity:
         if verified.kind == "staff":
             raise Unauthenticated(code="invalid_code")
         if client == "mobile":
-            if device_id is None or not await self.devices.verify(device_id, device_secret):
-                raise Unauthenticated(code="invalid_device")
+            await self.devices.admit(verified.user_id, device_id, device_secret)
             return await self.sessions.create(
                 verified.user_id, "mobile", device_id=device_id, trusted=False, ip=ip, user_agent=user_agent
             )
@@ -98,7 +107,7 @@ class Identity:
             verified.user_id, "web", device_id=None, trusted=trusted, ip=ip, user_agent=user_agent
         )
 
-    async def staff_login(self, email: str, password: str, *, ip: str, user_agent: str) -> PendingLogin:
+    async def staff_login(self, email: str, password: str, *, ip: str, user_agent: str) -> PendingLogin | TokenPair:
         return await self.staff.login(email, password, ip=ip, user_agent=user_agent)
 
     async def staff_totp(self, login_token: str, code: str, *, ip: str, user_agent: str) -> TokenPair:
@@ -184,6 +193,12 @@ class Identity:
 
     async def pin_lockout(self, device_id: UUID, device_secret: str) -> int:
         return await self.devices.lockout(device_id, device_secret)
+
+    async def push_token_set(self, actor: Actor, token: str) -> None:
+        await self.store.push_token_set(actor.user_id, actor.session_id, token)
+
+    async def push_token_clear(self, actor: Actor) -> bool:
+        return await self.store.push_token_clear(actor.user_id, actor.session_id)
 
     async def profile(self, actor: Actor) -> Profile:
         return await self.store.user_profile(actor.user_id)

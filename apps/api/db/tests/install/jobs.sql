@@ -1,6 +1,6 @@
 -- The install workflow end to end: a request, a scheduled job, the scan with each of its refusals, the field
 -- checks and photos, and job_activate as one transaction. Then the honest failure path, job_return.
-select plan(47);
+select plan(62);
 
 select tap.mk_tenant('A') as a \gset
 select tap.mk_tenant('B') as b \gset
@@ -25,6 +25,22 @@ select tap.mk_device(:'d2', null, null, 'KDA 002A');
 select tap.mk_device(:'d3', :'b', 'assigned', 'KDB 001B');
 select tap.mk_device(:'d4', :'a', 'assigned', 'KDA 004A');
 update devices.devices set quarantined = true where imei = :'d4';
+select tap.mk_device(tap.luhn_imei('35400239601500'), :'b', 'retired') as b_retired \gset
+select tap.mk_device(tap.luhn_imei('35400239601600'), :'b', 'assigned') as b_quarantined \gset
+update devices.devices set quarantined = true where imei = :'b_quarantined';
+select tap.mk_device(tap.luhn_imei('35400239601700'), :'b', 'assigned', 'KDB 002B') as b_fitted \gset
+insert into fleet.vehicles(tenant_id, plate) values (:'b', 'KDB 002B') returning id as vb \gset
+insert into fleet.vehicle_devices(tenant_id, vehicle_id, imei, effective_from)
+values (:'b', :'vb', :'b_fitted', now() - interval '1 day');
+create function pg_temp.scan_refusal(p_actor uuid, p_job uuid, p_imei text) returns text language plpgsql as $$
+declare v_code text; v_hint text; v_msg text;
+begin
+    perform install.job_scan(p_actor, p_job, p_imei);
+    return 'accepted';
+exception when others then
+    get stacked diagnostics v_code = returned_sqlstate, v_hint = pg_exception_hint, v_msg = message_text;
+    return v_code || '/' || coalesce(v_hint, '') || '/' || v_msg;
+end $$;
 
 select (install.request_create(:'owner_a', :'a', 'kda 001a', '+254711222333', 'gate code 4')).id as req \gset
 select is((install.request_row(:'req')).status, 'new', 'a request starts as new');
@@ -44,6 +60,19 @@ select tap.throws_hint(format('select * from install.job_create(%L, %L, %L, now(
 
 select is((select count(*) from install.jobs_list(:'tech')), 1::bigint, 'the technician sees their job');
 select is((select count(*) from install.jobs_list(:'tech_other')), 0::bigint, 'another technician sees nothing');
+select is((select count(*) from install.jobs_list(:'tech_other', jsonb_build_object('technician_id', :'tech'))), 0::bigint,
+          'naming the first technician changes nothing for the list');
+select is(install.jobs_count(:'tech_other', jsonb_build_object('technician_id', :'tech')), 0::bigint, 'nor for the count');
+select is(install.jobs_count(:'tech'), 1::bigint, 'the count reaches the technician''s own job');
+select is(install.jobs_count(:'ops', '{"limit": 1, "offset": 5}'), 1::bigint, 'staff count every job, and the page is ignored');
+select is((select count(*) from install.jobs_list(:'ops', '{"offset": 1}')), 0::bigint, 'an offset reaches a later page');
+select is(install.jobs_count(:'ops', jsonb_build_object('q', lower(replace((install.request_row(:'req')).plate, ' ', '')))), 1::bigint,
+          'q finds the plate in any case, spaces ignored');
+select is(install.jobs_count(:'ops', '{"q": "%"}'), 0::bigint, 'and a % in q matches only itself');
+select tap.throws_hint(format('select install.jobs_count(%L, %L)', :'owner_a', '{}'), 'RD403', 'permission_denied', 'a count refuses an owner');
+select tap.throws_hint(format('select install.jobs_count(%L, %L)', :'ops', '{"colour": "red"}'), 'RD400', 'filter_invalid', 'an unknown key is refused');
+select tap.throws_hint(format('select install.jobs_count(%L, %L)', :'ops', '{"q": "12345678901234567"}'), 'RD400', 'filter_invalid', 'as is a search over 16 characters');
+select tap.throws_hint(format('select * from install.jobs_list(%L, %L)', :'ops', '{"offset": -1}'), 'RD400', 'filter_invalid', 'and a negative offset');
 select tap.throws_hint(format('select install.job_get(%L, %L)', :'tech_other', :'job'),
                        'RD404', 'job_not_found', 'and cannot read it by id');
 
@@ -52,7 +81,16 @@ select tap.throws_hint(format('select * from install.job_scan(%L, %L, %L)', :'te
 select tap.throws_hint(format('select * from install.job_scan(%L, %L, %L)', :'tech', :'job', '354002396099999'),
                        'RD404', 'device_unknown', 'a tracker outside inventory is refused');
 select tap.throws_hint(format('select * from install.job_scan(%L, %L, %L)', :'tech', :'job', :'d3'),
-                       'RD403', 'device_wrong_fleet', 'a tracker of another fleet is refused');
+                       'RD404', 'device_unknown', 'a tracker of another fleet reads as unknown');
+select pg_temp.scan_refusal(:'tech', :'job', '354002396099999') as unknown_refusal \gset
+select is(pg_temp.scan_refusal(:'tech', :'job', :'d3'), :'unknown_refusal',
+          'with the same code, hint and message as one outside inventory');
+select is(pg_temp.scan_refusal(:'tech', :'job', :'b_retired'), :'unknown_refusal',
+          'so another fleet''s retired unit does not read as retired');
+select is(pg_temp.scan_refusal(:'tech', :'job', :'b_quarantined'), :'unknown_refusal',
+          'nor its quarantined one as faulty');
+select is(pg_temp.scan_refusal(:'tech', :'job', :'b_fitted'), :'unknown_refusal',
+          'nor its fitted one as installed');
 select tap.throws_hint(format('select * from install.job_scan(%L, %L, %L)', :'tech', :'job', :'d4'),
                        'RD409', 'device_faulty', 'a quarantined tracker is refused');
 select is((install.job_scan(:'tech', :'job', :'d1')).status, 'checks_running', 'a good scan starts the checks');

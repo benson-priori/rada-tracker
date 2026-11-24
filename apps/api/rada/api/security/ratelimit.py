@@ -35,6 +35,12 @@ CLASSES: dict[str, tuple[Rule, ...]] = {
     "phone_verify": (Rule("phone_verify_user", 10, 600, "user"), Rule("phone_verify_ip", 30, 600, "ip")),
     "webhook": (Rule("webhook_ip", 600, 60, "ip"),),
     "export": (Rule("export_user", 10, 3600, "user"), Rule("export_ip", 60, 3600, "ip")),
+    "job_scan": (Rule("job_scan_user", 20, 600, "user"), Rule("job_scan_ip", 60, 600, "ip")),
+    "job_identify": (Rule("job_identify_user", 10, 300, "user"), Rule("job_identify_ip", 30, 300, "ip")),
+    "job_photo": (Rule("job_photo_user", 20, 600, "user"), Rule("job_photo_ip", 60, 600, "ip")),
+    "transfer_start": (Rule("transfer_start_user", 3, 86400, "user"), Rule("transfer_start_ip", 10, 3600, "ip")),
+    "phone_approve": (Rule("phone_approve_user", 10, 3600, "user"), Rule("phone_approve_ip", 30, 3600, "ip")),
+    "phone_decline": (Rule("phone_decline_user", 30, 3600, "user"), Rule("phone_decline_ip", 60, 3600, "ip")),
     "api": (Rule("api_ip", 600, 60, "ip"), Rule("api_user", 300, 60, "user"), Rule("api_tenant", 3000, 60, "tenant")),
 }
 FAIL_CLOSED = frozenset(
@@ -49,6 +55,13 @@ FAIL_CLOSED = frozenset(
         "webhook",
         "phone_change",
         "phone_verify",
+        "job_scan",
+        "job_photo",
+        "job_identify",
+        "export",
+        "transfer_start",
+        "phone_approve",
+        "phone_decline",
     }
 )
 REQUEST_DIMENSIONS = frozenset({"ip"})
@@ -214,14 +227,22 @@ class RateLimiter:
                 hit = await self.store.rate_limit_hit(key, rule.window_seconds, limit)
             except Exception:
                 log.exception("rate limit store failed for class %s", class_name)
+                await self._alert_store_down(class_name)
                 if class_name in FAIL_CLOSED:
                     return Decision(False, 30, rule.name)
-                if self.sink is not None:
-                    await self.sink.security_alert("rate_limit_store_down", "high", class_name, {})
                 continue
             if not hit.allowed:
                 return Decision(False, max(hit.retry_after, 1), rule.name)
         return Decision(True)
+
+    async def _alert_store_down(self, class_name: str) -> None:
+        """A failing sink must not turn a fail-closed refusal into a 500, nor stop a fail-open class serving."""
+        if self.sink is None:
+            return
+        try:
+            await self.sink.security_alert("rate_limit_store_down", "high", class_name, {})
+        except Exception:
+            log.exception("rate limit store-down alert failed for class %s", class_name)
 
     async def enforce(
         self, class_name: str, values: dict[str, str], *, dimensions: frozenset[str] | None = None

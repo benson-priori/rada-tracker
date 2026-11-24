@@ -91,10 +91,15 @@ Every scheduled job is idempotent; that is what makes the early retry and an ove
 | `payments.inbox_sweep` | every 5 min, repeated while the page was full and something was judged | a second mark is `RD409 inbox_state`, so a verdict is recorded once |
 | `payments.job_invariants` | every 15 min | read only; failing checks set `rada_payments_invariant_ok{name}` to 0 |
 | `alerts.job_trip_payment_alerts` | every 5 min | dedupe keys; serialised on an advisory lock |
+| `alerts.job_tracker_silent` | every 5 min, repeated while a call considered 500 | a dedupe key per silence |
 | `alerts.job_notifications_sweep` | every 60 s, repeated while a count is 5000 | skips locked rows |
 | `alerts.job_release_stale_sms_reservations` | every 5 min, 15 min window (F7) | releases each reservation once |
+| `alerts.push_receipts` | every 5 min, 300 tickets sent 15 min to 24 h ago, asked 1000 at a time, repeated while the page was full and a receipt was kept | a receipt is kept once per ticket (repeat changes nothing); a ticket Expo has no receipt for yet stays due |
 | `alerts.job_prune` | daily 00:40 UTC, keep 90 days, repeated while a kind's count is 10 000 | deletes terminal rows only |
 | `trips.job_close_stale_trips` | hourly, 6 h | skips trips being written; a close is announced once |
+| `trips.job_engine_behind` | every 5 min, 30 min, repeated while a call raised 100 | one alert per stall: `behind_alerted_at` is set where null in the raising statement and cleared once the engine catches up |
+| `trips.rerun_late_records` | every 60 s, a page of 50 days that rested 2 min after their last late record, each within `worker_rerun_day_budget_seconds` (60 s), the call's timeout the page at its budgets plus 90 s, repeated while the page was full and a day was rebuilt | a day over its budget times out and is sent to the back of the list, as a failed apply is; each day tried counts in `rada_worker_items_total{loop="rerun"}` by outcome (`rebuilt`, `skipped`, `failed`, `timeout`), every series at 0 from the start; the apply checks the window's revision under the vehicle's locks, so a race is refused as `rerun_stale` or `engine_moved` and the day is listed again; a rebuilt trip that starts when a stored one did keeps its id |
+| `trips.learn_routes` | daily 00:20 UTC, one tenant a call, each within `worker_route_learning_budget_seconds` (600 s), repeated while a tenant is waiting, up to 500 calls, none started from 02:00 UTC | routes equal to the newest set's publish nothing and queue no re-run; a version published meanwhile is `routes_stale` and learned again next pass; a tenant over its budget times out and the pass moves on; each tenant learned counts in `rada_worker_items_total{loop="route_learning"}` by outcome (`published`, `unchanged`, `stale`, `failed`, `timeout`), every series at 0 from the start |
 | `trips.job_refresh_expected_takings` | daily 00:30 UTC, repeated while 1 000 trips were stamped, up to 100 calls | replaces the window; a stamped trip matches its cell, so the repeats converge |
 | `core.job_prune_events` | daily 00:50 UTC, keep 7 days, repeated while 10 000 were deleted | keeps unacked and parked events |
 | `telemetry.job_ensure_partitions` | daily 00:10 UTC, 3 months | creates only what is missing; exports `partition_status` |
@@ -110,7 +115,7 @@ Every scheduled job is idempotent; that is what makes the early retry and an ove
 | `billing.job_apply_receipts` | every 60 s, a page of 50, repeated while receipts, unwinds and set-asides filled it | a receipt is unique per payment; an unwind happens once |
 | `billing.job_invoice_reminders` | every 30 min, a page of 50, repeated while 50 accounts were taken | `reminded_step` only moves forward, and a notice has a dedupe key |
 | `billing.job_invariants` | every 15 min | read only; sets `rada_billing_invariant_failing{check}` over a fixed set of names |
-| `billing.verify_pull` | every 5 min: each paybill's range pulled page by page (one attempt a page, no page asked for after 30 s), then `billing.job_verify_receipts` repeated while 50 accounts filled its page, at most 10 calls | a line is stored once by TransID and the pulled-through mark only moves forward. A range that failed or was cut short keeps its old mark and is pulled again whole on the next run: no resume offset, an accepted restart that `statement_pull_late_30m` pages on if it never completes |
+| `billing.verify_pull` | every 5 min: each paybill's range pulled page by page (one attempt a page, no page asked for after 30 s, and a page not answered in 15 s cancelled; the ranges share the 30 s, quickest on the last run first, so one cut short goes last on the next run and one never reached goes first, and a paybill whose pull failed or whose page went unanswered goes after the rest on the next run, unless that run never asked it, so one that needs the whole 30 s cannot keep it from being asked again), then `billing.job_verify_receipts` repeated while 50 accounts filled its page, at most 10 calls | a line is stored once by TransID and the pulled-through mark only moves forward. A range that failed or was cut short keeps its old mark and is pulled again whole on the next run: no resume offset, an accepted restart that `statement_pull_late_30m` pages on if it never completes |
 
 ### 3. Loops
 
@@ -124,7 +129,12 @@ newer than its idle interval plus its step timeout. Each loop creates its bounde
   (`worker_engine_page`, at most 1000, because each batch's engine run is synchronous on the event loop the sender
   shares). `more` needs a full page in which some vehicle advanced, so failing vehicles never keep the loop hot. A
   vehicle whose batch fails is set aside (`trips.engine_attempt_failed`) and goes to the back of the list, so
-  vehicles that fail every time cannot starve the rest. An outage raises out of the pass, so the loop backs off
+  vehicles that fail every time cannot starve the rest. A vehicle's batch has a budget
+  (`worker_engine_vehicle_budget_seconds`, 50 s); one over it fails as `vehicle_budget_exceeded` and is set aside
+  the same way. `compose.check` refuses a budget that, with the runner's 4 calls outside it (the work list, the
+  engine, the tenant's zones and the set-aside) at the worker's command timeout, reaches the step timeout
+  (`engine_vehicle_budget_exceeds_step_timeout`), or the step's cancel would skip the set-aside. An outage raises
+  out of the pass, so the loop backs off
   instead of counting `failed` per vehicle. A tenant with no published zone set runs on an empty one
   (`compose.engine_zones`). Its outcomes are the runner's
   (`applied`, `state_reset`, `nothing_new`, `cursor_behind`, `failed`). The engine and sender bulkheads, 4 each,
@@ -185,8 +195,10 @@ Billing has no consumer until it exists in the database.
 `run_worker`:
 1. configures observability (`process = worker`);
 2. opens the `rada_worker` pool (`statement_timeout_ms` from settings, so `command_timeout` is 61 s);
-3. composes adapters: `sms.select(settings, meter=PgCostMeter(db), purpose="notice")`, `payments.select(settings)`
-   for the sweeper, and `geocoder.select(settings, store=PgPlaceStore(db))` for learned places;
+3. composes adapters: two SMS gateways on one `PgCostMeter(db)`, `sms.select(settings, meter=..., purpose="notice")`
+   for notifications and `purpose="security"` for the old-number notice and security alerts (they may use the notice
+   share's reserve; nothing else binds `security`), `payments.select(settings)` for the sweeper, and
+   `geocoder.select(settings, store=PgPlaceStore(db))` for learned places;
 4. builds services, jobs and loops, and starts the ops server on `RADA_OPS_PORT`;
 5. serves until SIGTERM or SIGINT.
 Startup never migrates.

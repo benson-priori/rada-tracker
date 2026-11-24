@@ -131,6 +131,10 @@ class Notices:
             args += (provider, provider_ref)
         return str(await self.db.call_value("alerts.notification_mark", *args))
 
+    async def push_token_disable(self, token: str, reason: str) -> bool:
+        """Stops sending to a device token the push provider reported gone. True when a live token was disabled."""
+        return bool(await self.db.call_value("identity.push_token_disable", token, reason))
+
 
 def _json(value: dict[str, Any]) -> str:
     return json.dumps(value, separators=(",", ":"), allow_nan=False, default=str)

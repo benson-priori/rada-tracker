@@ -7,6 +7,7 @@ from typing import Any
 from rada.adapters.clock import FakeClock
 from rada.adapters.geocoder.pg_store import PgPlaceStore
 from rada.adapters.payments import FakePaymentSource
+from rada.adapters.push import FakePushGateway
 from rada.alerts.jobs import AlertsJobs
 from rada.billing.jobs import BillingJobs
 from rada.core.maintenance import CoreJobs
@@ -47,6 +48,7 @@ def table(db: Any, s: Settings | None = None) -> tuple[dict[str, Job], Metrics]:
         billing=BillingJobs(db),
         statements=FakePaymentSource(),
         identity=IdentityJobs(db),
+        push=FakePushGateway(),
     )
     return {j.name: j for j in scheduled(s or Settings(), svc, db, wm, FakeClock(AT))}, ops
 

@@ -25,12 +25,12 @@ fetches a fresh token once.
 
 | Setting | Required | Notes |
 |---|---|---|
-| `RADA_PAYMENT_SOURCES` | yes | comma list, for example `daraja,fake`; default `fake` |
+| `RADA_PAYMENT_SOURCES` | yes | comma list, for example `daraja,fake`; default `fake`. `none` switches payments off and stands alone: no caller passes the origin check, the statement is empty, and registration and status are refused. Production refuses `fake` at start-up (`fake_payment_source_in_production`), since it trusts any caller on the host |
 | `RADA_DARAJA_ENVIRONMENT` | no | `sandbox` (default) or `production` |
 | `RADA_DARAJA_CONSUMER_KEY`, `RADA_DARAJA_CONSUMER_SECRET` | yes for this adapter | from the Daraja app; never in code, docs or fixtures |
-| `RADA_DARAJA_IP_ALLOWLIST` | no | comma list of IPs or CIDRs that may post callbacks; overrides the built-in Safaricom list |
+| `RADA_DARAJA_IP_ALLOWLIST` | no | comma list of IPs or CIDRs that may post callbacks; overrides the built-in Safaricom list. Public networks only, at most /24 (IPv4) or /48 (IPv6): anything else stops the source and env-check with `invalid_allowlist` |
 | `RADA_DARAJA_INITIATOR_NAME`, `RADA_DARAJA_SECURITY_CREDENTIAL` | for `status()` only | the B2C/API initiator and its pre-encrypted credential (see below) |
-| `RADA_DARAJA_STATUS_RESULT_URL`, `RADA_DARAJA_STATUS_TIMEOUT_URL` | for `status()` only | our public callback URLs for the asynchronous status result |
+| `RADA_DARAJA_CALLBACK_BASE_URL` | for `status()` and `radactl adapters daraja-urls` | where Safaricom reaches the API, e.g. `https://api.<host>`: https, no query or fragment, none of the refused words. With `RADA_DARAJA_WEBHOOK_KEY` it builds every callback URL; a bad one stops start-up (`bad_callback_base_url`) |
 | `RADA_PAYMENTS_MAX_AMOUNT_CENTS` | no | default 50 000 000 (KES 500 000); larger amounts are rejected as `amount_out_of_range` |
 
 ## Callback URL rule the provider enforces
@@ -38,15 +38,29 @@ fetches a fresh token once.
 Safaricom rejects C2B and status callback URLs that contain the words `mpesa`, `m-pesa`, `safaricom`, `exe`,
 `cmd`, `sql` or `query`, and requires https on a public hostname. The adapter checks this before any network
 call and raises `invalid_callback_url` with the offending words. The platform plan's path
-`/mpesa/c2b/{shortcode}/{secret}` therefore cannot be registered. The paths proposed to the app and security
-sessions (see `docs/handoffs/requests-to-app.md`) are:
+`/mpesa/c2b/{shortcode}/{secret}` therefore cannot be registered. The paths, served by
+`rada/api/routers/payment_webhooks.py` only when `RADA_PAYMENT_SOURCES` names `daraja`, are:
 
-| Purpose | Path |
-|---|---|
-| Confirmation | `POST /payments/c2b/{shortcode}/{secret}` |
-| Validation | `POST /payments/c2b/{shortcode}/{secret}/validate` |
-| Status result | `POST /payments/status/result/{secret}` |
-| Status timeout | `POST /payments/status/timeout/{secret}` |
+| Purpose | Path | Secret |
+|---|---|---|
+| Confirmation | `POST /payments/c2b/{shortcode}/{secret}` | `c2b_path_secret(key, shortcode)` |
+| Validation | `POST /payments/c2b/{shortcode}/{secret}/validate` | the same |
+| Billing confirmation (Rada's own paybill) | `POST /payments/billing/{shortcode}/{secret}` | `billing_path_secret(key, shortcode)` |
+| Billing validation | `POST /payments/billing/{shortcode}/{secret}/validate` | the same |
+| Status result | `POST /payments/status/result/{secret}` | `status_path_secret(key, "result")` |
+| Status timeout | `POST /payments/status/timeout/{secret}` | `status_path_secret(key, "timeout")` |
+| Pull callback | `POST /payments/pull/{secret}` | `pull_path_secret(key)` |
+
+`key` is `RADA_DARAJA_WEBHOOK_KEY`; each secret is 64 hex characters, an HMAC-SHA256 of the door's purpose, so a
+new till needs no env edit and one door's secret never opens another. An unset key closes every door (404),
+and a wrong secret or origin gets the same 404. A confirmation is stored before it is judged, with the door's
+shortcode (`payments.inbox.door_shortcode`); a body paid to another shortcode is kept as `mismatch` /
+`shortcode_mismatch`, never credited. `payments.inbox_mark_parsed` checks it, so it holds whoever judges the row, the
+webhook or the sweeper. The paths come
+from one table, `CALLBACK_PATHS` in `rada/adapters/payments/daraja.py`, which both the routes and the URL builder
+read. `radactl adapters daraja-urls [--c2b <shortcode>]... [--billing <shortcode>]...` prints every URL with its
+secret, to stdout only: run it on the host that registers them, never into a log or a note. Status queries build
+their own two URLs, so no setting holds a secret in plain text.
 
 ## Sandbox set-up (the user does this once)
 
@@ -76,12 +90,59 @@ sessions (see `docs/handoffs/requests-to-app.md`) are:
    dates, the number and the callback URL are kept only as present, and each payer number in the answer is
    scrubbed. This is the check of the open points under "Pull Transactions".
 
-Production go-live checklist: production app and credentials, `RADA_DARAJA_ENVIRONMENT=production`, a shortcode
-per vehicle till or per SACCO paybill registered through our app with the owner's consent, the default IP
-allowlist (no override), `TransactionStatus` enabled on the production app for the nightly reversal watch, and
-an initiator on each organisation whose payments are watched (see "Whose transactions the initiator can query").
-For billing: Pull Transactions approved by Safaricom on Rada's paybill and registered once (see "Pull
-Transactions", registration step); until then no real tenant money is taken.
+## Production go-live (checked 2026-11-02; nothing here switches payments on)
+
+Payments stay off until the user says so in the session doing the switch. `/etc/rada/env` keeps
+`RADA_PAYMENT_SOURCES=none` until then; production refuses `fake` at start-up.
+
+**Blockers for the sessions, before any user step that touches Safaricom:**
+- **Public webhook routes: BUILT 2026-11-02 night and APPROVED by ops-and-security-4's code read, with every
+  finding closed; uncommitted.**
+  `rada/api/routers/payment_webhooks.py` serves every path in the table above, mounted only when
+  `RADA_PAYMENT_SOURCES` names `daraja`. Green on PG: the routes and the intake, tests/api, tests/security and
+  tests/adapters/payments; after the door-shortcode column (0052), the routes with tests/payments, and the billing
+  races with the worker's inbox. Before any registration, the user sets `RADA_DARAJA_WEBHOOK_KEY` (32 to 256 of
+  `A-Z a-z 0-9 + / = _ . ~ -`; any other shape stops start-up) in `/etc/rada/env`, and
+  `RADA_DARAJA_CALLBACK_BASE_URL` for status queries and `radactl adapters daraja-urls`.
+  The status doors' secrets are derived from the key too (2026-11-02 night, ops-and-security-3's decision).
+- **The Pull sandbox recordings (set-up step 7) come first.** They settle the open points under "Pull
+  Transactions" before billing money depends on them. Step 6's (token, registration, status) were recorded on
+  2026-10-23.
+- **Tenants' tills and paybills:** the reversal watch needs an initiator per owning organisation, which is not built
+  (see "Whose transactions the initiator can query"). Rada's own billing paybill needs only one initiator.
+
+**The user's steps, in order.** Secrets go only into `/etc/rada/env`, typed by the user, and never into chat, email,
+a doc or a session.
+1. **Shortcode.** Have Rada's billing paybill and admin access to its M-Pesa Organisation Portal.
+2. **API operator (the initiator).** In that portal, go to Operators, pick the shortcode, and add an operator with
+   access channel API.
+3. **Production app.** On the Daraja portal, run Go Live for the shortcode with that operator's username, with C2B
+   (register URL) and Transaction Status. Apply for Pull Transactions on the billing paybill; Safaricom must approve
+   it.
+4. **Security credential.** Encrypt the operator's password with the portal's tool and Safaricom's production
+   certificate.
+5. **Fill `/etc/rada/env`.**
+   - The user types `RADA_DARAJA_CONSUMER_KEY`, `RADA_DARAJA_CONSUMER_SECRET`, `RADA_DARAJA_INITIATOR_NAME`,
+     `RADA_DARAJA_SECURITY_CREDENTIAL` and `RADA_DARAJA_WEBHOOK_KEY`.
+   - A session may set `RADA_DARAJA_CALLBACK_BASE_URL` (no secret in it).
+   - A session may set `RADA_DARAJA_ENVIRONMENT=production`.
+   - Leave `RADA_DARAJA_IP_ALLOWLIST` empty, so the built-in list applies, with no sandbox override.
+   - `radactl ops env-check` must pass.
+6. **Nominated number for Pull.** Choose the organisation's Safaricom number as it is registered in the portal.
+7. **Register each shortcode once.** In production a shortcode registers only once, and a wrong URL means a support
+   ticket with Safaricom.
+   - A session prepares the exact URLs: host `api.radatrack.veripay.ke` and the paths in the table. The adapter refuses
+     the words in the rule above before any call.
+   - The user approves in that session.
+   - Then run `register` for C2B and `pull_register` for Pull (registration step under "Pull Transactions").
+8. **First live payment, then the switch.** The switch is `RADA_PAYMENT_SOURCES=daraja` and a restart. Pay one small
+   real amount into the paybill and check four things:
+   - the confirmation arrives and the origin check accepts it (nginx sets `X-Real-IP`, `deploy/nginx/rada-api.conf`);
+   - a pulled line verifies it within one `billing.verify_pull` run (about 5 minutes);
+   - a `status()` query answers `completed`;
+   - the points above that are marked "record it from the first production query" get recorded.
+
+Until Pull is approved and registered, no real tenant money is taken.
 
 ## Confirmation and validation payloads
 
@@ -127,7 +188,7 @@ Responses the app must return, built by `ack_payload`:
 
 ## Origin verification
 
-`verify_origin(meta)` accepts only when `meta.client_ip` (the address Caddy sets in `X-Real-IP`, resolved by the
+`verify_origin(meta)` accepts only when `meta.client_ip` (the address nginx sets in `X-Real-IP`, resolved by the
 security track's `webhook_guard`) is inside the allowlist. The built-in list is the set of Safaricom callback
 addresses published in the Daraja documentation and developer forum as of 2026-10-16:
 
@@ -144,7 +205,7 @@ hour through the payment feed lag gauge. Review the list quarterly and after any
 ## Transaction status (asynchronous)
 
 `status(trans_id, shortcode)` submits a `TransactionStatusQuery` and returns `PaymentStatus(state="pending",
-query_ref=ConversationID)`. The answer arrives later on `RADA_DARAJA_STATUS_RESULT_URL` (or the timeout URL) as
+query_ref=ConversationID)`. The answer arrives later on the status result URL (or the timeout URL) as
 
 ```json
 {"Result": {"ResultType": 0, "ResultCode": 0, "ResultDesc": "...", "OriginatorConversationID": "...",
@@ -187,7 +248,8 @@ they invented.
 
 The port is `StatementSource.pull(shortcode, start, end, offset=0) -> StatementPage`, separate from
 `PaymentSource` because only Daraja keeps a statement. `select_statement_source(settings)` gives Daraja when
-`RADA_PAYMENT_SOURCES` names it, otherwise the fake, and refuses at start-up when neither is named. It is wrapped in
+`RADA_PAYMENT_SOURCES` names it, otherwise the fake, otherwise `none` (an empty statement), and refuses at start-up
+when none of them is named. It is wrapped in
 `RetryingStatementSource`: a pull changes nothing, so a lost answer is temporary and asked again
 (`READ_ERRORS`), unlike a lost answer to a registration.
 
@@ -232,7 +294,7 @@ every 5 minutes after its pulls). The time is not part of the match.
 3. With the production credentials, run once:
    `await source.pull_register(shortcode, nominated_number, callback_url)`.
    - The number is accepted as `07...`, `01...` or `254...` and sent in the `254` form.
-   - The callback URL passes the same rule as the C2B URLs. Use `https://api.rada.priori.co.ke/payments/pull/<secret>`
+   - The callback URL passes the same rule as the C2B URLs. Use `https://api.radatrack.veripay.ke/payments/pull/<secret>`
      (no route serves it yet).
    - `PullRegistration.already` is true when Safaricom answers that the shortcode was registered before, which is
      as good as new.

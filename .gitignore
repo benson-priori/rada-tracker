@@ -10,3 +10,14 @@ __pycache__/
 *.egg-info/
 .ruff_cache/
 node_modules/
+# Agentic session docs live on the device only, never in git.
+docs/handoffs/
+docs/reviews/
+apps/frontend/docs/reviews/
+apps/frontend/docs/HANDOFF-*.md
+apps/frontend/docs/CHECKPOINT-*.md
+apps/frontend/docs/REMAINING-SPRINTS.md
+apps/frontend/docs/VERIFICATION.md
+apps/frontend/docs/SPRINT-*-VERIFICATION.md
+apps/frontend/apps/web/*/AGENTS.md
+apps/frontend/frontend.zip

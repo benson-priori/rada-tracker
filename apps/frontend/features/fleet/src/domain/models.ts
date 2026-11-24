@@ -1,1 +1,1 @@
-export type { FleetVehicle } from "@rada/contracts";
+export type { VehicleOut } from "@rada/contracts";

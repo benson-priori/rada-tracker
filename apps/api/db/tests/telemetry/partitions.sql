@@ -1,6 +1,6 @@
 -- Partition maintenance: status, idempotent creation, default-partition guard, retention drops, the bounded
 -- device-events prune, role gates.
-select plan(20);
+select plan(21);
 
 select date_trunc('month', now() at time zone 'UTC')::date as month0 \gset
 
@@ -48,6 +48,12 @@ select throws_ok('select telemetry.retention_cut(13)', '42501', null, 'the cut-o
 reset role;
 select is((select string_agg(value::text, ',' order by value) from telemetry.device_events where imei = '354002395635202'),
           '5,7', 'an event at the cut-off and a recent one are kept: the same whole-month boundary as the partition drop');
+select is((select format('%s %s %s', am.amname, a.attname, array_to_string(c.reloptions, ','))
+           from pg_index i join pg_class c on c.oid = i.indexrelid join pg_am am on am.oid = c.relam
+                join pg_attribute a on a.attrelid = i.indrelid and a.attnum = i.indkey[0]
+           where i.indexrelid = 'telemetry.device_events_by_time'::regclass),
+          'brin time autosummarize=on',
+          'the prune''s page has a summarised BRIN on time, so a day with nothing old does not read every event');
 set role rada_worker;
 select throws_ok('select * from telemetry.positions limit 1', '42501', null, 'rada_worker cannot read positions directly');
 reset role;

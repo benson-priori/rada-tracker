@@ -1,3 +1,5 @@
+import json
+import secrets
 from collections.abc import Mapping
 from datetime import timedelta
 from pathlib import Path
@@ -32,8 +34,8 @@ from tests.adapters.sandbox import (
 )
 
 CASSETTES = Path(__file__).parent / "cassettes" / "daraja"
-STATUS_URL = "https://api.rada.priori.co.ke/payments/status/result/s3cr3t"
-TIMEOUT_URL = "https://api.rada.priori.co.ke/payments/status/timeout/s3cr3t"
+CALLBACK_BASE = "https://api.rada.priori.co.ke"
+WEBHOOK_KEY = secrets.token_urlsafe(32)
 SANDBOX_ACCOUNT_FIELDS = (
     "ShortCode",
     "PartyA",
@@ -43,6 +45,8 @@ SANDBOX_ACCOUNT_FIELDS = (
     "SecurityCredential",
     "NominatedNumber",
     "CallBackURL",
+    "ResultURL",
+    "QueueTimeOutURL",
     "StartDate",
     "EndDate",
 )
@@ -51,14 +55,13 @@ SANDBOX_NOMINATED = "0722000000"
 
 
 def make_source(transport: ReplayTransport, clock: FakeClock | None = None, **kw: Any) -> DarajaPaymentSource:
+    kw = {"webhook_key": WEBHOOK_KEY, "callback_base_url": CALLBACK_BASE, **kw}
     return DarajaPaymentSource(
         "not-a-real-consumer-key",
         "not-a-real-consumer-secret",
         "sandbox",
         initiator_name="testapi",
         security_credential="not-a-real-credential",
-        status_result_url=STATUS_URL,
-        status_timeout_url=TIMEOUT_URL,
         clock=clock or FakeClock(),
         transport=transport,
         **kw,
@@ -250,6 +253,25 @@ async def test_status_query_is_asynchronous_and_returns_pending_with_a_query_ref
     st = await src.status(TRANS_ID, SHORTCODE)
     assert st.state == "pending" and st.query_ref == "AG_20261016_0000a1b2c3" and st.amount_cents is None
     assert t.exhausted()
+    sent = json.loads(t.played[-1].content)
+    assert sent["ResultURL"] == f"{CALLBACK_BASE}/payments/status/result/{dj.status_path_secret(WEBHOOK_KEY, 'result')}"
+    assert sent["QueueTimeOutURL"] == (
+        f"{CALLBACK_BASE}/payments/status/timeout/{dj.status_path_secret(WEBHOOK_KEY, 'timeout')}"
+    )
+
+
+@pytest.mark.parametrize("missing", ["webhook_key", "callback_base_url"])
+async def test_status_without_the_webhook_key_or_the_callback_base_is_not_configured(missing):
+    src = make_source(ReplayTransport(), **{missing: None})
+    with pytest.raises(PaymentPermanent) as e:
+        await src.status(TRANS_ID, SHORTCODE)
+    assert e.value.code == "status_not_configured"
+
+
+def test_a_callback_base_safaricom_would_refuse_stops_the_source_at_start_up():
+    with pytest.raises(AdapterConfigError) as e:
+        make_source(ReplayTransport(), callback_base_url="https://mpesa.rada.example")
+    assert e.value.code == "bad_callback_base_url"
 
 
 async def test_status_requires_initiator_configuration():
@@ -292,11 +314,35 @@ def test_ip_allowlist_defaults_to_the_published_ranges_and_can_be_overridden():
     src = make_source(ReplayTransport())
     assert all(src.verify_origin(RequestMeta(ip)) for ip in dj.DEFAULT_IP_ALLOWLIST)
     assert src.verify_origin(RequestMeta("196.201.214.1")) is False and src.origin_rejected == 1
-    custom = make_source(ReplayTransport(), ip_allowlist=["10.0.0.0/8", "127.0.0.1"])
-    assert custom.verify_origin(RequestMeta("10.1.2.3")) and custom.verify_origin(RequestMeta("127.0.0.1"))
+    custom = make_source(ReplayTransport(), ip_allowlist=["196.201.215.0/24", "2c0f:fe38:2000::/48", "41.90.64.10"])
+    assert custom.verify_origin(RequestMeta("196.201.215.9")) and custom.verify_origin(RequestMeta("41.90.64.10"))
+    assert custom.verify_origin(RequestMeta("2c0f:fe38:2000::1"))
     assert custom.verify_origin(RequestMeta("196.201.214.200")) is False
     with pytest.raises(PaymentPermanent):
         make_source(ReplayTransport(), ip_allowlist=["not-an-ip"])
+
+
+@pytest.mark.parametrize(
+    "network",
+    [
+        "0.0.0.0/0",
+        "::/0",
+        "196.0.0.0/8",
+        "196.201.0.0/23",
+        "2c0f:fe38::/32",
+        "10.0.0.0/8",
+        "192.168.1.0/24",
+        "100.64.0.0/10",
+        "127.0.0.1",
+        "::1",
+        "fc00::/64",
+        "::ffff:10.0.0.1",
+    ],
+)
+def test_the_allowlist_refuses_a_private_loopback_or_wide_network_so_no_neighbour_passes_as_safaricom(network):
+    with pytest.raises(PaymentPermanent) as e:
+        make_source(ReplayTransport(), ip_allowlist=["196.201.214.200", network])
+    assert e.value.code == "invalid_allowlist"
 
 
 def test_select_builds_every_named_source_and_refuses_unknown_or_unconfigured_ones():
@@ -310,19 +356,22 @@ def test_select_builds_every_named_source_and_refuses_unknown_or_unconfigured_on
     assert e.value.code == "missing_setting"
     with pytest.raises(AdapterConfigError) as e:
         select_one(Settings(_env_file=None), "paypal")
-    assert "daraja, fake, sms_forwarder" in str(e.value)
+    assert "daraja, fake, none, sms_forwarder" in str(e.value)
     with pytest.raises(AdapterConfigError):
         select(Settings(payment_sources=[], _env_file=None))
     configured = Settings(
         payment_sources=["daraja"],
         daraja_consumer_key="k-not-real",
         daraja_consumer_secret="s-not-real",
-        daraja_ip_allowlist="127.0.0.1, 10.0.0.0/8",
+        daraja_ip_allowlist="41.90.64.10, 196.201.215.0/24",
         _env_file=None,
     )
     d = select(configured)["daraja"]
     assert d.name == "daraja" and d.inner.client.base_url.host == "sandbox.safaricom.co.ke"
-    assert d.verify_origin(RequestMeta("10.2.3.4")) is True
+    assert d.verify_origin(RequestMeta("196.201.215.4")) is True
+    with pytest.raises(PaymentPermanent) as e:
+        select(configured.model_copy(update={"daraja_ip_allowlist": "41.90.64.10, 0.0.0.0/0"}))
+    assert e.value.code == "invalid_allowlist", "env-check builds the source the same way, so it reports this too"
 
 
 def test_every_selected_source_gets_the_amount_ceiling_so_no_caller_can_forget_it():
@@ -402,8 +451,8 @@ async def _record(scenario: str, s: dict[str, str]) -> None:
         "sandbox",
         initiator_name=s.get("RADA_DARAJA_INITIATOR_NAME"),
         security_credential=s.get("RADA_DARAJA_SECURITY_CREDENTIAL"),
-        status_result_url=STATUS_URL,
-        status_timeout_url=TIMEOUT_URL,
+        webhook_key=WEBHOOK_KEY,
+        callback_base_url=CALLBACK_BASE,
         transport=t,
     )
     nominated = s.get("RADA_DARAJA_PULL_NOMINATED_NUMBER", SANDBOX_NOMINATED)

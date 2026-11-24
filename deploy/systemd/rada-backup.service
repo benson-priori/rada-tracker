@@ -5,6 +5,8 @@ After=network-online.target nftables.service dnsmasq.service
 [Service]
 Type=oneshot
 EnvironmentFile=/etc/rada/env
+EnvironmentFile=-/etc/rada/backup.env
+EnvironmentFile=-/opt/rada/current/release.env
 WorkingDirectory=/opt/rada/current
 ExecStart=/opt/rada/current/.venv/bin/radactl ops backup
 User=rada

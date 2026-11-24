@@ -5,15 +5,20 @@ worker safe. Daily times are UTC; Nairobi is UTC+3 all year.
 """
 
 import asyncio
+import functools
 import logging
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import UTC, datetime, time, timedelta
+from typing import Protocol
 
 from rada.adapters.clock.port import Clock
 from rada.adapters.geocoder.pg_store import PgPlaceStore
 from rada.adapters.payments import StatementSource
+from rada.adapters.push import PushGateway
 from rada.alerts.jobs import AlertsJobs
-from rada.alerts.models import Pruned, Sweep
+from rada.alerts.models import Pruned, Sweep, TrackerSilentRun
+from rada.alerts.receipts import PushReceiptsJob
 from rada.billing.jobs import BillingJobs
 from rada.billing.models import IssueRun, ReceiptsRun, RemindersRun
 from rada.core.db import Db
@@ -22,14 +27,19 @@ from rada.core.outbox import backlog
 from rada.core.settings import Settings
 from rada.devices.jobs import DeviceJobs
 from rada.fleet.jobs import FleetJobs
+from rada.fleet.lookups import FleetLookups
 from rada.identity.jobs import CountersPruned, IdentityJobs
 from rada.payments.intake import InboxSweeper
 from rada.payments.jobs import PaymentsJobs
 from rada.trips.engine_store import EngineStore
-from rada.trips.models import Refreshed
+from rada.trips.engines import EngineChoice
+from rada.trips.learning_job import OUTCOMES as LEARNING_OUTCOMES, LearningRun, RouteLearningJob
+from rada.trips.models import EngineBehind, Refreshed
+from rada.trips.rerun import OUTCOMES as RERUN_OUTCOMES, PgRerun, RerunJob
+from rada.worker.learning import LearningSources
 from rada.worker.metrics import WorkerMetrics, replace
 from rada.worker.pull import StatementPull
-from rada.worker.scheduler import Job
+from rada.worker.scheduler import JOB_TIMEOUT_S, Job
 from rada.worker.timing import Daily, Every
 
 log = logging.getLogger("rada.worker.jobs")
@@ -37,6 +47,12 @@ log = logging.getLogger("rada.worker.jobs")
 DAILY_JITTER_S = 60.0
 SWEEP_PAGE = 5000
 """`alerts.job_notifications_sweep` handles at most this many rows of each case per call."""
+SILENT_PAGE = 500
+"""The `tracker_silent` alerts `alerts.job_tracker_silent` raises at most per call. Each fans out to the tenant's alert
+managers in the same transaction, so the page stays under the database's cap of 1000."""
+ENGINE_BEHIND_PAGE = 100
+"""The `trip_engine_behind` alerts `trips.job_engine_behind` raises at most per call; a full page runs it again, and
+vehicles already alerted are skipped, so the repeats reach the whole fleet."""
 PRUNE_PAGE = 10_000
 """The rows a daily batch job writes at most per call: the deletes of `core.job_prune_events`,
 `alerts.job_prune` and `identity.job_prune_rate_limits` (of each kind), `telemetry.job_prune_device_events`,
@@ -50,6 +66,21 @@ STAMP_PAGE = 1_000
 `trips.vehicle_days` row, and the call holds the placing pass's lock, until it commits, so the page stays small."""
 STAMP_REPEATS = 100
 """Calls of `trips.job_refresh_expected_takings` in one nightly run: up to 100,000 trips stamped, in short holds."""
+LEARNING_PAGE = 1
+"""Tenants per call of `trips.learn_routes`. The call's timeout is the page's budgets plus its own two reads (the
+listing and the thresholds), so a tenant's budget, which times that tenant out and moves the pass on, always ends
+before the timeout, which would leave the pass on the same tenant every night."""
+LEARNING_REPEATS = 500
+"""Calls of `trips.learn_routes` in one nightly run at most. The job remembers the last tenant done, so a list longer
+than one night carries on the next night."""
+LEARNING_UNTIL = time(2, 0)
+"""No tenant is started after 02:00 UTC (05:00 in Nairobi): the plan's CPU and the re-runs a publish queues share the
+worker with the trip engine, so they keep to the night, and the rest of the list waits for the next one."""
+RERUN_LOOP = "rerun"
+"""The `loop` label of `rada_worker_items_total` under which `trips.rerun_late_records` counts each day it tries, by
+`RERUN_OUTCOMES`. Ops alerts on `timeout`, a day over its budget."""
+LEARNING_LOOP = "route_learning"
+"""The same for each tenant `trips.learn_routes` learns, by `LEARNING_OUTCOMES`."""
 BILLING_PAGE = 50
 """`p_limit` of every billing job, its cap (billing spec 6, L7): each row of a page takes one subtransaction id, and
 50 stays inside the backend's cache of 64, so a page never makes every snapshot in the cluster look further."""
@@ -108,6 +139,8 @@ class Services:
     billing: BillingJobs
     statements: StatementSource
     identity: IdentityJobs
+    engines: EngineChoice | None = None
+    push: PushGateway | None = None
 
 
 def every(seconds: float) -> dict[str, object]:
@@ -122,6 +155,17 @@ def scheduled(s: Settings, svc: Services, db: Db, metrics: WorkerMetrics, clock:
     grace = timedelta(seconds=s.worker_payment_alert_grace_seconds)
     lookback = timedelta(seconds=s.worker_payment_alert_lookback_seconds)
     pull = StatementPull(svc.billing, svc.statements, clock, BILLING_PAGE)
+    settle = timedelta(seconds=s.worker_rerun_settle_seconds)
+    budget = timedelta(seconds=s.worker_rerun_day_budget_seconds)
+    rerun = RerunJob(PgRerun(db), limit=s.worker_rerun_batch, settle=settle, budget=budget, engines=svc.engines)
+    learning_budget = timedelta(seconds=s.worker_route_learning_budget_seconds)
+    learning = RouteLearningJob(
+        LearningSources(svc.fleet, FleetLookups(db), svc.engine, PgRerun(db)),
+        clock,
+        limit=LEARNING_PAGE,
+        budget=learning_budget,
+    )
+    receipts = PushReceiptsJob(svc.alerts, svc.push, limit=s.worker_push_receipts_batch)
 
     async def process_inbox(stop: asyncio.Event) -> object:
         return await svc.payments.process_inbox(limit=s.worker_inbox_batch)
@@ -137,6 +181,13 @@ def scheduled(s: Settings, svc: Services, db: Db, metrics: WorkerMetrics, clock:
             grace=grace, lookback=lookback, low_ratio=s.worker_payment_alert_low_ratio
         )
 
+    async def tracker_silent(stop: asyncio.Event) -> object:
+        return await svc.alerts.tracker_silent(
+            silent_for=timedelta(minutes=s.worker_tracker_silent_minutes),
+            parked_for=timedelta(minutes=s.worker_tracker_parked_minutes),
+            limit=SILENT_PAGE,
+        )
+
     async def notifications_sweep(stop: asyncio.Event) -> object:
         return await svc.alerts.notifications_sweep()
 
@@ -147,6 +198,11 @@ def scheduled(s: Settings, svc: Services, db: Db, metrics: WorkerMetrics, clock:
 
     async def close_stale_trips(stop: asyncio.Event) -> object:
         return await svc.engine.close_stale_trips(older_than=timedelta(hours=s.worker_stale_trip_hours))
+
+    async def engine_behind(stop: asyncio.Event) -> object:
+        return await svc.engine.engine_behind(
+            behind_for=timedelta(minutes=s.worker_engine_behind_minutes), limit=ENGINE_BEHIND_PAGE
+        )
 
     async def outbox_backlog(stop: asyncio.Event) -> object:
         return await export_backlog(db, metrics, clock)
@@ -215,6 +271,12 @@ def scheduled(s: Settings, svc: Services, db: Db, metrics: WorkerMetrics, clock:
         Job("payments.job_invariants", invariants, **every(s.worker_invariants_interval_seconds)),
         Job("alerts.job_trip_payment_alerts", payment_alerts, **every(s.worker_payment_alerts_interval_seconds)),
         Job(
+            "alerts.job_tracker_silent",
+            tracker_silent,
+            repeat_while=silent_full,
+            **every(s.worker_tracker_silent_interval_seconds),
+        ),
+        Job(
             "alerts.job_notifications_sweep",
             notifications_sweep,
             repeat_while=sweep_full,
@@ -225,7 +287,26 @@ def scheduled(s: Settings, svc: Services, db: Db, metrics: WorkerMetrics, clock:
             release_reservations,
             **every(s.worker_sms_reservations_interval_seconds),
         ),
+        Job(
+            "alerts.push_receipts",
+            receipts.run_once,
+            repeat_while=lambda run: run.more,
+            **every(s.worker_push_receipts_interval_seconds),
+        ),
         Job("trips.job_close_stale_trips", close_stale_trips, **every(s.worker_stale_trips_interval_seconds)),
+        Job(
+            "trips.job_engine_behind",
+            engine_behind,
+            repeat_while=behind_full,
+            **every(s.worker_engine_behind_interval_seconds),
+        ),
+        Job(
+            "trips.rerun_late_records",
+            counting(rerun.run_once, metrics, RERUN_LOOP, RERUN_OUTCOMES),
+            repeat_while=lambda run: run.more,
+            timeout=JOB_TIMEOUT_S + rerun.longest,
+            **every(s.worker_rerun_interval_seconds),
+        ),
         Job("core.outbox_backlog", outbox_backlog, **every(s.worker_backlog_interval_seconds)),
         Job(
             "billing.job_issue_invoices",
@@ -249,6 +330,14 @@ def scheduled(s: Settings, svc: Services, db: Db, metrics: WorkerMetrics, clock:
         Job("billing.verify_pull", pull.run, **every(s.worker_billing_pull_interval_seconds)),
         Job("telemetry.job_ensure_partitions", ensure_partitions, **daily(0, 10)),
         Job(
+            "trips.learn_routes",
+            counting(learning.run_once, metrics, LEARNING_LOOP, LEARNING_OUTCOMES),
+            timeout=LEARNING_PAGE * learning_budget.total_seconds() + 2 * JOB_TIMEOUT_S,
+            repeat_while=lambda run: learning_more(run, clock.now()),
+            repeat_max=LEARNING_REPEATS,
+            **daily(0, 20),
+        ),
+        Job(
             "trips.job_refresh_expected_takings",
             expected_takings,
             repeat_while=stamped_full,
@@ -267,8 +356,39 @@ def scheduled(s: Settings, svc: Services, db: Db, metrics: WorkerMetrics, clock:
     ]
 
 
+class Counted(Protocol):
+    @property
+    def outcomes(self) -> Mapping[str, int]: ...
+
+
+def counting[R: Counted](
+    step: Callable[[asyncio.Event], Awaitable[R]], metrics: WorkerMetrics, loop: str, outcomes: Sequence[str]
+) -> Callable[[asyncio.Event], Awaitable[R]]:
+    """`step`, with each call's items counted by outcome under `loop` in `rada_worker_items_total`, every outcome's
+    series at 0 from the start. A call the job's timeout cuts off counts none of its items; the job's failure counts
+    the call."""
+    metrics.items_started(loop, outcomes)
+
+    @functools.wraps(step)
+    async def run(stop: asyncio.Event) -> R:
+        result = await step(stop)
+        metrics.counted(loop, result.outcomes)
+        return result
+
+    return run
+
+
 def sweep_full(run: Sweep) -> bool:
     return SWEEP_PAGE in (run.requeued, run.unknown, run.expired)
+
+
+def silent_full(run: TrackerSilentRun) -> bool:
+    """A full page means more silences may be waiting, even when an overlapping run raised some of them first."""
+    return run.considered >= SILENT_PAGE
+
+
+def behind_full(run: EngineBehind) -> bool:
+    return run.raised >= ENGINE_BEHIND_PAGE
 
 
 def pruned_full(run: Pruned) -> bool:
@@ -285,6 +405,11 @@ def stamped_full(run: Refreshed) -> bool:
 
 def page_full(deleted: int) -> bool:
     return deleted >= PRUNE_PAGE
+
+
+def learning_more(run: LearningRun, now: datetime) -> bool:
+    """A full page, and the night has room for the next tenant: none starts at `LEARNING_UNTIL` or after."""
+    return run.more and now.astimezone(UTC).time() < LEARNING_UNTIL
 
 
 def issue_full(run: IssueRun) -> bool:

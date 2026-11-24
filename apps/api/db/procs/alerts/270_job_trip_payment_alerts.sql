@@ -7,7 +7,8 @@
 -- Invariants:
 --  1. A trip is considered when it is a paid run (trips.is_paid_run), of an active tenant whose package has both
 --     alerts and payments (the alerts carry takings), ended between now() - p_lookback and now() - p_grace, and has
---     not raised no_payment or low_payment yet. A tenant without them raises nothing and is not counted; the
+--     not raised no_payment or low_payment yet, and is not a history trip (trips.is_history: nobody paid through
+--     Rada before Rada served the vehicle). A tenant without them raises nothing and is not counted; the
 --     lookback stops a backfill when it upgrades. The package is read once per tenant with such a trip, never once
 --     per trip: feature_enabled runs several queries, and per trip a run at 1,000 tenants took 100 s.
 --  2. A trip with no payment target in force when it started is skipped, and counted on every run. Its vehicle gets
@@ -25,6 +26,10 @@
 --  5. Runs serialise on a transaction advisory lock; a run that finds it held returns zeros.
 --  6. A trip still waiting when it leaves the lookback is never judged, on purpose: the alert would be news to
 --     nobody after a long outage, and the waiting count is what ops watch.
+--  7. While a tenant's first automatic zone set is younger than alerts.settings.auto_zones_hold_days, its
+--     no_payment and low_payment alerts are raised but notify nobody: the termini they are judged against were
+--     learned, not drawn, and the owner gets those days to see the trips and correct the zones before any SMS. An
+--     alert raised during the hold never counts as the day's first, so the first one after it still notifies.
 create or replace function alerts.job_trip_payment_alerts(p_grace interval default interval '30 minutes',
                                                           p_lookback interval default interval '12 hours',
                                                           p_low_ratio numeric default 0.5)
@@ -41,6 +46,7 @@ declare
     v_ended text;
     v_lapsed uuid;
     v_key text;
+    v_hold interval;
 begin
     if p_grace is null or p_lookback is null or p_grace not between interval '5 minutes' and interval '6 hours'
        or p_lookback not between interval '1 hour' and interval '48 hours' or p_lookback <= p_grace then
@@ -66,6 +72,7 @@ begin
            or not exists (select 1 from payments.inbox j
                           where j.received_at > i.received_at and j.status not in ('new', 'parsed')));
     select max(i.received_at) into v_latest from payments.inbox i;
+    select make_interval(days => s.auto_zones_hold_days) into v_hold from alerts.settings s where s.id;
 
     for v_t in
         with candidate as materialized (
@@ -74,18 +81,21 @@ begin
             from trips.trips t
             where t.ended_at between now() - p_lookback and now() - p_grace
               and t.status <> 'live' and trips.is_paid_run(t.close_reason)
+              and not trips.is_history(t.vehicle_id, t.started_at)
               and not exists (select 1 from alerts.alerts a
                               where a.tenant_id = t.tenant_id
                                 and a.dedupe_key in ('no_payment:' || t.id::text, 'low_payment:' || t.id::text))
         ), gated as materialized (
-            select tn.id
+            select tn.id,
+                   (select min(zs.published_at) from fleet.zone_sets zs
+                    where zs.tenant_id = tn.id and zs.origin = 'auto') + v_hold as held_until
             from tenancy.tenants tn
             where tn.id in (select c.tenant_id from candidate c) and tn.status = 'active'
               and coalesce(billing.feature_enabled(tn.id, 'alerts'), false)
               and coalesce(billing.feature_enabled(tn.id, 'payments'), false)
         )
         select t.id, t.tenant_id, t.vehicle_id, t.started_at, t.ended_at, t.operating_day, t.route_key,
-               t.expected_cents, t.taken_cents, v.plate
+               t.expected_cents, t.taken_cents, v.plate, coalesce(g.held_until > now(), false) as held, g.held_until
         from candidate t
         join gated g on g.id = t.tenant_id
         join fleet.vehicles v on v.id = t.vehicle_id
@@ -137,9 +147,10 @@ begin
             v_t.vehicle_id, v_t.id,
             jsonb_build_object('route_key', v_t.route_key, 'ended_at', v_t.ended_at,
                                'taken_cents', v_t.taken_cents, 'expected_cents', v_t.expected_cents),
-            not exists (select 1 from alerts.alerts a
+            not v_t.held and not exists (select 1 from alerts.alerts a
                         where a.tenant_id = v_t.tenant_id and a.kind = v_kind and a.vehicle_id = v_t.vehicle_id
-                          and a.operating_day = v_t.operating_day));
+                          and a.operating_day = v_t.operating_day
+                          and (v_t.held_until is null or a.raised_at >= v_t.held_until)));
         if v_kind = 'no_payment' then
             no_payment := no_payment + 1;
         else

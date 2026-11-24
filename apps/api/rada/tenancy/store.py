@@ -24,9 +24,21 @@ class TenancyStore:
         """Newest first."""
         return from_rows(Tenant, await self.db.call("tenancy.tenants_list", actor, jsonb(filter)))
 
+    async def tenants_count(self, actor: UUID, filter: TenantFilter | None = None) -> int:
+        """How many tenants the filter reaches, across all pages."""
+        return await self.db.call_value("tenancy.tenants_count", actor, jsonb(filter))
+
     async def tenant_set_status(self, actor: UUID, tenant: UUID, status: TenantStatus) -> None:
         """Members keep their rows; every tenant procedure refuses a fleet that is not active."""
         await self.db.call_value("tenancy.tenant_set_status", actor, tenant, status)
+
+    async def customer_update(
+        self, actor: UUID, tenant: UUID, name: str, owner_name: str, owner_email: str | None
+    ) -> Tenant:
+        """Staff edit the fleet name and the owner's name and email; the owner's phone is never touched."""
+        return from_row(
+            Tenant, await self.db.call_one("tenancy.customer_update", actor, tenant, name, owner_name, owner_email)
+        )
 
     async def members_list(self, actor: UUID, tenant: UUID) -> list[Member]:
         """The active members, owner first."""
@@ -46,6 +58,13 @@ class TenancyStore:
         """The owner proposes; the target accepts and staff confirm, in either order. The caller asserts step-up."""
         return from_row(Transfer, await self.db.call_one("tenancy.ownership_transfer_start", actor, tenant, to_user))
 
+    async def ownership_transfer_start_by_phone(self, actor: UUID, tenant: UUID, phone: str) -> Transfer:
+        """The owner hands the fleet to the holder of a phone number, which is created as an owner user when new.
+        The actor is checked as the owner before the phone is resolved. The caller asserts step-up and no cooling."""
+        return from_row(
+            Transfer, await self.db.call_one("tenancy.ownership_transfer_start_by_phone", actor, tenant, phone)
+        )
+
     async def ownership_transfer_accept(self, actor: UUID, transfer: UUID) -> Transfer:
         """The target accepts; the caller asserts step-up."""
         return from_row(Transfer, await self.db.call_one("tenancy.ownership_transfer_accept", actor, transfer))
@@ -61,3 +80,7 @@ class TenancyStore:
     async def ownership_transfers_list(self, actor: UUID, tenant: UUID) -> list[Transfer]:
         """Newest first."""
         return from_rows(Transfer, await self.db.call("tenancy.ownership_transfers_list", actor, tenant))
+
+    async def ownership_transfers_for_me(self, actor: UUID) -> list[Transfer]:
+        """The open, unexpired transfers addressed to the actor, newest first. Works before they are a member."""
+        return from_rows(Transfer, await self.db.call("tenancy.ownership_transfers_for_me", actor))

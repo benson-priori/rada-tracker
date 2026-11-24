@@ -4,7 +4,9 @@ import json
 import logging
 import os
 import shutil
+import stat
 import subprocess
+import tarfile
 import time
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
@@ -24,6 +26,7 @@ PG_BIN_CANDIDATES = (Path("/usr/lib/postgresql/16/bin"), Path(r"C:\Program Files
 DRILL_PREFIX = "rada_drill_"
 COUNTS_FN = "core.table_counts"
 RESTORE_CHECKS = ("core.assert_rada_owned", "core.assert_no_public_execute")
+_READ_NOFOLLOW = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
 
 
 @dataclass
@@ -37,6 +40,10 @@ class Manifest:
     counts: dict[str, int] = field(default_factory=dict)
     counts_available: bool = False
     roles_file: str = ""
+    objects_file: str = ""
+    objects_sha256: str = ""
+    objects_count: int = 0
+    objects_bytes: int = 0
 
     def dump(self, path: Path) -> None:
         path.write_text(json.dumps(asdict(self), indent=2, sort_keys=True), encoding="utf-8")
@@ -44,6 +51,14 @@ class Manifest:
     @classmethod
     def load(cls, path: Path) -> "Manifest":
         return cls(**json.loads(path.read_text(encoding="utf-8")))
+
+
+@dataclass(frozen=True)
+class ObjectsArchive:
+    path: Path
+    sha256: str
+    count: int
+    bytes: int
 
 
 @dataclass(frozen=True)
@@ -74,7 +89,12 @@ class DrillResult:
                 else "relation list only (core.table_counts missing)"
             )
             where = ", on the live cluster (outbox delivery was held while it copied)" if self.live_cluster else ""
-            return f"restore drill ok: {self.database} restored in {self.seconds:.0f}s, {how} match{where}"
+            photos = (
+                f", {self.manifest.objects_count} photos match"
+                if self.manifest.objects_file
+                else ", no photo archive in this backup"
+            )
+            return f"restore drill ok: {self.database} restored in {self.seconds:.0f}s, {how} match{photos}{where}"
         parts = []
         if self.restore_errors:
             parts.append(f"{self.restore_errors} pg_restore error line(s)")
@@ -241,6 +261,77 @@ def dump_roles(path: Path, dsn: str, s: Settings | None = None) -> Path | None:
     return path
 
 
+def archive_objects(path: Path, s: Settings) -> ObjectsArchive | None:
+    """Pack the photo store into one uncompressed tar beside the dump, best effort.
+
+    It runs after the dump, so every photo a dumped record names is already on disk; a photo written meanwhile is
+    only an extra file. Only regular files are packed, never through a symlink, and dot files are left out: they
+    are the store's health probes and half-written uploads. A missing or unreadable store is logged and recorded as
+    no archive rather than failing the backup, for the same reason as `dump_roles`. A memory store has nothing to
+    keep.
+    """
+    if s.object_store != "disk":
+        log.info("photo archive skipped", extra={"object_store": s.object_store})
+        return None
+    root = Path(s.object_dir)
+    count = size = 0
+    try:
+        if not root.is_dir():
+            raise FileNotFoundError(f"{root} is not a directory")
+        with tarfile.open(path, "w", format=tarfile.PAX_FORMAT) as tar:
+            for here, dirs, files in os.walk(root, onerror=_raise):
+                dirs[:] = sorted(d for d in dirs if not d.startswith("."))
+                for name in sorted(files):
+                    if name.startswith("."):
+                        continue
+                    full = Path(here) / name
+                    try:
+                        if not stat.S_ISREG(full.lstat().st_mode):
+                            continue
+                        with os.fdopen(os.open(full, _READ_NOFOLLOW), "rb") as f:
+                            info = tar.gettarinfo(arcname=full.relative_to(root).as_posix(), fileobj=f)
+                            if not info.isreg():
+                                continue
+                            tar.addfile(info, f)
+                    except FileNotFoundError:
+                        continue
+                    count += 1
+                    size += info.size
+    except OSError as e:
+        path.unlink(missing_ok=True)
+        log.error("photo archive failed", extra={"error": f"{type(e).__name__}: {e}"[:200], "dir": str(root)})
+        return None
+    return ObjectsArchive(path, sha256_of(path), count, size)
+
+
+def _raise(e: OSError) -> None:
+    raise e
+
+
+def check_objects(manifest: Manifest, beside: Path, identity: Path) -> tuple[str, ...]:
+    """Compare the backup's photo archive with its manifest: checksum and number of photos."""
+    if not manifest.objects_file:
+        return ()
+    path = beside.with_name(manifest.objects_file)
+    decrypted = False
+    if not path.exists():
+        encrypted = path.with_suffix(path.suffix + ".age")
+        if not encrypted.exists():
+            return (f"photo archive {path.name} not found next to its manifest",)
+        path, decrypted = _age_decrypt(encrypted, identity), True
+    try:
+        if sha256_of(path) != manifest.objects_sha256:
+            return (f"photo archive {path.name} does not match the manifest checksum",)
+        with tarfile.open(path, "r:") as tar:
+            count = sum(1 for m in tar if m.isreg())
+        if count != manifest.objects_count:
+            return (f"photo archive: manifest {manifest.objects_count} photos, archive {count}",)
+        return ()
+    finally:
+        if decrypted:
+            path.unlink(missing_ok=True)
+
+
 def require_encrypted_upload(s: Settings) -> None:
     """ADR-0022: a dump leaves the host only encrypted to the age recipient."""
     if s.backup_remote and not s.backup_age_recipient:
@@ -252,9 +343,15 @@ async def backup(
 ) -> BackupResult:
     """Dump the database with its owners and privileges. Without them a restore hands every object to the
     restoring admin, which bypasses row level security, so every security-definer procedure would run with RLS
-    off, and the `revoke ... from public` in grants.sql would be lost with nothing to show it."""
+    off, and the `revoke ... from public` in grants.sql would be lost with nothing to show it.
+
+    The dump cannot run as the owner: `force row level security` binds the owner too, and pg_dump refuses a table
+    the policy would filter. It runs as `RADA_DB_BACKUP_DSN`, a role with BYPASSRLS and `pg_read_all_data` and
+    nothing else, kept in `/etc/rada/backup.env` so no other process holds it. The counts stay with the owner,
+    the only role that may call `core.table_counts`."""
     s = s or settings()
     owner_dsn = os.environ.get("RADA_DB_OWNER_DSN") or s.db_admin_dsn
+    dump_dsn = os.environ.get("RADA_DB_BACKUP_DSN") or owner_dsn
     out_dir = Path(out_dir or s.backup_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     stamp = label or datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
@@ -267,13 +364,14 @@ async def backup(
         r = run_pg(
             "pg_dump",
             ["--format=custom", "--compress=6", f"--file={dump_path}"],
-            owner_dsn,
+            dump_dsn,
             s,
         )
         if r.returncode != 0:
             dump_path.unlink(missing_ok=True)
             raise RuntimeError(f"pg_dump failed: {trim(r.stderr)}")
-        roles_path = dump_roles(out_dir / f"rada-{stamp}.roles.sql", owner_dsn, s)
+        objects = archive_objects(out_dir / f"rada-{stamp}.objects.tar", s)
+        roles_path = dump_roles(out_dir / f"rada-{stamp}.roles.sql", dump_dsn, s)
         manifest = Manifest(
             created_at=datetime.now(UTC).isoformat(timespec="seconds"),
             database=database_of(owner_dsn),
@@ -284,21 +382,21 @@ async def backup(
             counts=counts or {},
             counts_available=counts is not None,
             roles_file=roles_path.name if roles_path else "",
+            objects_file=objects.path.name if objects else "",
+            objects_sha256=objects.sha256 if objects else "",
+            objects_count=objects.count if objects else 0,
+            objects_bytes=objects.bytes if objects else 0,
         )
         manifest.dump(manifest_path)
-        final_dump, final_manifest = dump_path, manifest_path
-        final_roles = roles_path
+        files = [p for p in (dump_path, manifest_path, roles_path, objects and objects.path) if p is not None]
         if s.backup_age_recipient:
-            final_dump = _age_encrypt(dump_path, s.backup_age_recipient)
-            final_manifest = _age_encrypt(manifest_path, s.backup_age_recipient)
-            if roles_path is not None:
-                final_roles = _age_encrypt(roles_path, s.backup_age_recipient)
+            files = [_age_encrypt(p, s.backup_age_recipient) for p in files]
+        final_dump, final_manifest = files[0], files[1]
         uploaded = False
         if upload and s.backup_remote:
             prefix = f"{s.backup_remote.rstrip('/')}/{stamp[:4]}"
-            for f in (final_dump, final_manifest, final_roles):
-                if f is not None:
-                    _rclone("copy", str(f), prefix)
+            for f in files:
+                _rclone("copy", str(f), prefix)
             _rclone("delete", "--min-age", f"{s.backup_keep_days}d", s.backup_remote)
             uploaded = True
         prune_local(out_dir, 2 if uploaded else s.backup_keep_days)
@@ -309,6 +407,7 @@ async def backup(
                 "bytes": manifest.dump_bytes,
                 "uploaded": uploaded,
                 "counts": manifest.counts_available,
+                "photos": manifest.objects_count if manifest.objects_file else None,
             },
         )
         return BackupResult(final_dump, final_manifest, manifest, uploaded)
@@ -370,7 +469,8 @@ async def restore_drill(
     identity_file: Path = Path("/etc/rada/backup.key"),
 ) -> DrillResult:
     """Restore the newest dump into a throwaway database, compare it with the manifest, and run the database's
-    own restore checks on the copy (`RESTORE_CHECKS`).
+    own restore checks on the copy (`RESTORE_CHECKS`). The photo archive's checksum and photo count are checked
+    against the manifest too; the photos themselves are restored by hand (`docs/runbooks/restore.md`).
 
     The restore keeps the dump's owners and privileges, so the restoring role must be able to `SET ROLE
     rada_owner`, and every `rada_*` role must exist on the target cluster.
@@ -411,6 +511,7 @@ async def restore_drill(
             dump_path = _age_decrypt(encrypted, identity_file)
         if sha256_of(dump_path) != manifest.dump_sha256:
             raise RuntimeError(f"dump {dump_path.name} does not match the manifest checksum")
+        photo_faults = check_objects(manifest, manifest_path, identity_file)
 
         for leftover in list_databases(admin_dsn, s):
             if leftover.startswith(DRILL_PREFIX):
@@ -429,7 +530,7 @@ async def restore_drill(
             )
             errors = [line for line in r.stderr.splitlines() if "error" in line.lower()]
             restored = await table_counts(target_dsn)
-            faults = await restore_faults(target_dsn)
+            faults = photo_faults + await restore_faults(target_dsn)
             mismatches: dict[str, tuple[int, int | None]] = {}
             counts_checked = manifest.counts_available and restored is not None
             if counts_checked:

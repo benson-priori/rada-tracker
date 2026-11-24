@@ -1,9 +1,9 @@
 # First test drive: one real tracker on the new listener
 
 Goal: a Teltonika FMB140/150 already configured for the existing droplet on TCP 5027 sends records to the new
-`rada-listener` backed by a PostgreSQL 16 running on the droplet itself, with a one-command way back to the
-legacy `fmb-listener`. Nothing here needs the managed cluster, Caddy or the API. The user decides when each
-step runs; nothing is pointed at the droplet until then.
+`rada-listener` backed by a dedicated PostgreSQL 16 cluster (`16/rada` on 5433) running on the droplet itself,
+with a one-command way back to the legacy `fmb-listener`. Nothing here needs the managed cluster, Caddy or the
+API. The user decides when each step runs; nothing is pointed at the droplet until then.
 
 Time budget: 45 minutes including the drive. Tracker data loss risk: none (the tracker buffers in flash while
 no listener ACKs; a stopped listener costs nothing but delay).
@@ -87,11 +87,13 @@ view. And the three adapter selections can all be `fake` (`RADA_SMS_GATEWAY`, `R
 bash /root/rada-src/deploy/bootstrap-droplet.sh
 ```
 Minimal profile: Python 3.13 from deadsnakes, the `rada` user and `/opt/rada`, then `deploy/local-postgres.sh`
-(PostgreSQL 16 on 127.0.0.1, the admin role `rada_admin`, DSNs written into `/etc/rada/env`; the other four roles
-and the `rada` database come from `radactl db init` in step 2, as on the managed cluster). The legacy
+(a dedicated PostgreSQL 16 cluster, `16/rada` on 127.0.0.1:5433, started as `postgresql@16-rada`; the droplet's
+`main` cluster serves other apps and the script never writes its config, restarts it or adds roles to it; the
+admin role `rada_admin`, DSNs written into `/etc/rada/env`; the other four roles and the `rada` database come
+from `radactl db init` in step 2, as on the managed cluster). The legacy
 `fmb-listener` keeps running throughout; port 5027 is untouched until step 2.
 
-Check: `pg_isready -h 127.0.0.1` says accepting; `systemctl is-active fmb-listener` says active;
+Check: `pg_isready -h 127.0.0.1 -p 5433` says accepting; `systemctl is-active fmb-listener` says active;
 `grep RADA_DB_ /etc/rada/env` shows five DSNs.
 
 ### 2. Deploy the new listener (5 min)
@@ -176,13 +178,13 @@ resumes. Data already in PostgreSQL stays there; the legacy files are exactly as
 | `deploy.sh` stops at `requirements.lock is missing` | lock not generated or source dir incomplete | `radactl ops lock` on the laptop, re-copy |
 | pip hash mismatch or "no matching distribution" | lock older than `pyproject.toml`, or Python is not 3.13 | regenerate the lock, re-copy; `python3.13 --version`; never install without hashes |
 | `deploy.sh` stops after "checking /etc/rada/env" with `FAIL <KEY>: ...` lines | a key in the env file is malformed, misspelt, missing or invalid (the lines name keys, never values) | fix each named key in `/etc/rada/env` and never paste the file anywhere; `/opt/rada/releases/test-drive-1/.venv/bin/radactl ops env-check` re-checks it; then deploy again |
-| `radactl db init` fails with authentication | DSNs not written or `pg_hba` differs | `grep RADA_DB_ /etc/rada/env`; `sudo -u postgres psql -c '\du'` |
+| `radactl db init` fails with authentication | DSNs not written or `pg_hba` differs | `grep RADA_DB_ /etc/rada/env`; `sudo -u postgres psql -p 5433 -c '\du'` |
 | `radactl db init` says "this admin cannot alter ...: PostgreSQL 16 needs the ADMIN option" | the roles were made by hand or by an older `local-postgres.sh` | re-run `bash /root/rada-src/deploy/local-postgres.sh` (it grants them to `rada_admin` with that option), then deploy again |
 | `radactl db migrate` fails | migration problem | read the named file in the error; the legacy listener is still running, nothing was switched yet |
-| gate fails, auto-rollback to `fmb-listener` | listener could not start or reach Postgres | `journalctl -u rada-listener -n 50`; check `RADA_DB_LISTENER_DSN`; `pg_isready` |
+| gate fails, auto-rollback to `fmb-listener` | listener could not start or reach Postgres | `journalctl -u rada-listener -n 50`; check `RADA_DB_LISTENER_DSN`; `pg_isready -h 127.0.0.1 -p 5433` |
 | tracker never shows in the journal | wrong IMEI in stock, or tracker still pointed elsewhere | `$R devices rejected --actor "$A"`; `ss -tlnp 'sport = :5027'` |
 | ACK lines but `positions` empty | records rejected (clock) | `rada_listener_rejected_records_total` in metrics; tracker time more than 5 min ahead of the server |
-| the droplet feels slow | 2 GB shared with Business Central | `free -m`; PostgreSQL `shared_buffers` is an eighth of RAM; stop the test early rather than starve the other app |
+| the droplet feels slow | 2 GB shared with Business Central | `free -m`; two PostgreSQL clusters run: Rada's (`shared_buffers` a 32nd of RAM) and `main`; stop the test early rather than starve the other app |
 
 ## After the drive
 

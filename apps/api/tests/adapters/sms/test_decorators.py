@@ -119,6 +119,15 @@ async def test_a_non_string_body_is_refused_before_anything_is_reserved():
     assert meter.reserved == {} and meter.spent_cents == 0 and fake.sent == []
 
 
+async def test_closing_a_wrapped_gateway_closes_the_gateway_inside():
+    clock = FakeClock(NAIROBI_0100_UTC)
+    inner = FakeSmsGateway()
+    meter = MemoryCostMeter(daily_budget_cents=250, clock=clock)
+    g = with_cost_reporting(with_retry(inner, RetryPolicy(attempts=3, jitter=0), clock), meter, purpose="notice")
+    await g.aclose()
+    assert inner.closed is True
+
+
 def test_select_refuses_an_in_process_meter_in_production():
     memory = MemoryCostMeter(daily_budget_cents=1000)
     with pytest.raises(AdapterConfigError) as e:
@@ -169,6 +178,21 @@ def test_the_free_sandbox_may_run_on_a_memory_meter_or_none_outside_production()
     sandbox = at_settings("dev", "sandbox")
     assert isinstance(select(sandbox), RetryingSms)
     assert isinstance(select(sandbox, meter=MemoryCostMeter(daily_budget_cents=1000), purpose="otp"), MeteredSms)
+
+
+def test_the_sandbox_under_production_still_needs_the_durable_meter_and_never_bills():
+    """The first deploy runs RADA_ENVIRONMENT=production on AT's sandbox until the user has a live account."""
+    sandbox = at_settings("production", "sandbox")
+    with pytest.raises(AdapterConfigError) as e:
+        select(sandbox)
+    assert e.value.code == "meterless_gateway"
+    with pytest.raises(AdapterConfigError) as e:
+        select(sandbox, meter=MemoryCostMeter(daily_budget_cents=1000), purpose="otp")
+    assert e.value.code == "memory_meter"
+    g = select(sandbox, meter=DurableMeter(), purpose="otp")
+    while hasattr(g, "inner"):
+        g = g.inner
+    assert isinstance(g, AfricasTalkingSms) and g.environment == "sandbox" and not g.billable
 
 
 async def test_the_health_only_gateway_checks_health_and_can_never_send():

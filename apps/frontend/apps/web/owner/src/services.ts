@@ -1,16 +1,30 @@
+import { createAlertCommands, createAlertsGateway } from "@rada/alerts";
 import type { ApiTransport } from "@rada/api-client";
-import { createFleetGateway, createFleetPositionsGateway } from "@rada/fleet";
-import { createTripsGateway } from "@rada/trips";
-import { createAlertsGateway, createAlertCommands } from "@rada/alerts";
-import { createReportsGateway } from "@rada/reports";
-import { createPaymentsGateway, createPaymentCommands, createUnmatchedPaymentsGateway, createCashReadGateway } from "@rada/payments";
-import { createMembersGateway } from "@rada/tenancy";
+import {
+  createFleetGateway,
+  createFleetPositionsGateway,
+  createVehicleEditor,
+  createZoneEditor,
+} from "@rada/fleet";
 import { createIdentityGateway } from "@rada/identity";
+import {
+  createCashReadGateway,
+  createPaymentCommands,
+  createPaymentsGateway,
+  createUnmatchedPaymentsGateway,
+} from "@rada/payments";
+import { createReportsGateway } from "@rada/reports";
+import { createMembersGateway, createTransfersGateway } from "@rada/tenancy";
+import { createFleetNoiseGateway, createTripsGateway } from "@rada/trips";
+
 export function createOwnerServices(http: ApiTransport) {
   return {
     fleet: createFleetGateway(http),
     positions: createFleetPositionsGateway(http),
+    zoneEditor: createZoneEditor(http),
+    vehicleEditor: createVehicleEditor(http),
     trips: createTripsGateway(http),
+    noise: createFleetNoiseGateway(http),
     alerts: createAlertsGateway(http),
     alertCommands: createAlertCommands(http),
     reports: createReportsGateway(http),
@@ -18,8 +32,10 @@ export function createOwnerServices(http: ApiTransport) {
     paymentCommands: createPaymentCommands(http),
     unmatched: createUnmatchedPaymentsGateway(http),
     members: createMembersGateway(http),
+    transfers: createTransfersGateway(http),
     identity: createIdentityGateway(http),
-    cash: createCashReadGateway(http)
+    cash: createCashReadGateway(http),
   };
 }
+
 export type OwnerServices = ReturnType<typeof createOwnerServices>;

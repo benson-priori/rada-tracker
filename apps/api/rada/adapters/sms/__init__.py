@@ -113,7 +113,7 @@ def select(
                 "a gateway that can spend money needs a durable CostMeter",
             )
     if meter is not None and purpose is None:
-        raise AdapterConfigError("missing_purpose", "a metered gateway needs purpose='otp' or purpose='notice'")
+        raise AdapterConfigError("missing_purpose", "a metered gateway needs purpose 'otp', 'notice' or 'security'")
     gateway = with_retry(adapter, retry, clock)
     if meter is not None and purpose is not None:
         gateway = with_cost_reporting(gateway, meter, settings.sms_unit_cost_cents, purpose=purpose)

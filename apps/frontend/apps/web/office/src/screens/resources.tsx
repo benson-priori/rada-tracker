@@ -1,347 +1,631 @@
 "use client";
 
-import { useCallback, useState } from "react";
-import { Button, EmptyState, Metric, PageTitle, Panel, StatusPill } from "@rada/ui-web";
-import { ErrorNotice, Modal, Records, useResource } from "@rada/ui-web/client";
-import { formatDate, formatMoney, formatTime } from "@rada/format";
-import type { Customer, ListParams } from "@rada/contracts";
-import type { OfficeServices } from "../services";
+import { auditActionLabel, auditActorLabel, auditDetails, auditTenantLabel } from "@rada/audit";
+import type { FleetOut, ListParams, Me, TrackerOut, UserOut } from "@rada/contracts";
+import { accountKindLabel, formatDate, formatMoney, formatTime } from "@rada/format";
+import {
+  Button,
+  DetailList,
+  EmptyState,
+  Metric,
+  PageTitle,
+  Panel,
+  Spinner,
+  StatusPill,
+} from "@rada/ui-web";
+import { DataTable, ErrorNotice, Modal, Records, useResource } from "@rada/ui-web/client";
+import { type ReactNode, useCallback, useState } from "react";
 
-export function Overview({
-  services
-}: {
-  services: OfficeServices;
-}) {
-  const overdue = useResource(useCallback((signal: AbortSignal) => services.customers.list({
-    status: "overdue",
-    limit: 5
-  }, signal), [services]));
-  const requests = useResource(useCallback((signal: AbortSignal) => services.install.requests({
-    limit: 5
-  }, signal), [services]));
-  
-  return <>
-    <PageTitle eyebrow="RADA OFFICE" title="Keep the business moving." description="Customer accounts, installations and the work that needs attention." />
-    <div className="metric-grid">
-      <Metric label="Workspace" value="Operations" hint="Your permitted staff actions" />
-      <Metric label="Overdue accounts shown" value={overdue.data?.items.length ?? "—"} hint="Up to five accounts" />
-      <Metric label="Installation requests shown" value={requests.data?.items.length ?? "—"} hint="Current page of requests" />
-      <Metric label="Account access" value="Scoped" hint="Based on your assigned role" />
-    </div>
-    <div className="two-columns">
-      <Panel>
-        <div className="panel-heading">
-          <div>
-            <h2>Needs attention</h2>
-            <span>Overdue customer accounts</span>
-          </div>
-          <a href="/customers">All customers →</a>
-        </div>
-        {overdue.error ? <ErrorNotice error={overdue.error} retry={overdue.reload} /> : overdue.data?.items.length ? overdue.data.items.map(customer => <article className="alert-row" key={customer.id}>
-          <span className="alert-icon">!</span>
-          <div>
-            <h3>
-              {customer.name}
-            </h3>
-            <p>
-              {customer.contact_name ?? "Customer contact"} · {customer.vehicle_count} vehicles</p>
-            <StatusPill status={customer.status} />
-          </div>
-        </article>) : <EmptyState title="No overdue accounts to show" detail="Accounts requiring a billing follow-up will appear here." />}
-      </Panel>
-      <Panel>
-        <div className="panel-heading">
-          <div>
-            <h2>Installation desk</h2>
-            <span>Owner requests for tracker fitting</span>
-          </div>
-          <a href="/installations">Open desk →</a>
-        </div>
-        {requests.error ? <ErrorNotice error={requests.error} retry={requests.reload} /> : requests.data?.items.slice(0, 4).map(request => <article className="alert-row" key={request.id}>
-          <span className="alert-icon">↗</span>
-          <div>
-            <h3>
-              {request.plate}
-            </h3>
-            <p>
-              {request.notes ?? "No fitting notes"}
-            </p>
-            <StatusPill status={request.status} />
-          </div>
-        </article>)}
-      </Panel>
-    </div>
-  </>;
-}
-export function Customers({
-  services
-}: {
-  services: OfficeServices;
-}) {
-  const [selected, setSelected] = useState<Customer | null>(null);
-  const load = useCallback((params: ListParams, signal: AbortSignal) => services.customers.list(params, signal), [services]);
-  return <>
-    <PageTitle eyebrow="CUSTOMERS" title="A clear view of every account." description="Find a customer and review their fleet, package and account status." />
-    <Records title="Customer accounts" load={load} rowKey={row => row.id} columns={[{
-      key: "name",
-      label: "Customer",
-      cell: row => <button type="button" className="text-button" onClick={() => setSelected(row)}>
-        {row.name}
-      </button>
-    }, {
-      key: "contact",
-      label: "Contact",
-      cell: row => <>
-        {row.contact_name ?? "Not available"}
-        <small>
-          {row.phone_masked}
-        </small>
-      </>
-    }, {
-      key: "package",
-      label: "Package",
-      cell: row => row.package_code
-    }, {
-      key: "vehicles",
-      label: "Vehicles",
-      cell: row => row.vehicle_count
-    }, {
-      key: "status",
-      label: "Status",
-      cell: row => <StatusPill status={row.status} />
-    }, {
-      key: "joined",
-      label: "Joined",
-      cell: row => formatDate(row.created_at)
-    }]} />
-    {selected ? <Modal title={selected.name} onClose={() => setSelected(null)}>
-      <dl className="detail-list">
-        <div>
-          <dt>Contact</dt>
-          <dd>
-            {selected.contact_name}
-          </dd>
-        </div>
-        <div>
-          <dt>Phone</dt>
-          <dd>
-            {selected.phone_masked}
-          </dd>
-        </div>
-        <div>
-          <dt>Package</dt>
-          <dd>
-            {selected.package_code}
-          </dd>
-        </div>
-        <div>
-          <dt>Vehicles</dt>
-          <dd>
-            {selected.vehicle_count}
-          </dd>
-        </div>
-      </dl>
-      <div className="form-actions">
-        <Button onClick={() => setSelected(null)}>Done</Button>
+import type { OfficeServices } from "../services";
+import { CustomerDetails } from "./customer-details";
+import { fleetKindLabel, OnboardCustomer } from "./onboarding";
+import { PhoneApprovalsPanel } from "./phone-approvals";
+import { AddStaff, StaffActions } from "./staff-admin";
+import { StockAdd } from "./stock-add";
+import { TrackerDetails } from "./tracker-details";
+
+export function Overview({ services }: { services: OfficeServices }) {
+  const customers = useResource(
+    useCallback((signal: AbortSignal) => services.customers.list({ limit: 5 }, signal), [services]),
+  );
+  const trackers = useResource(
+    useCallback(
+      (signal: AbortSignal) => services.devices.list({ limit: 5, status: "tamper" }, signal),
+      [services],
+    ),
+  );
+
+  return (
+    <>
+      <PageTitle
+        eyebrow="RADA OFFICE"
+        title="Keep the business moving."
+        description="Customer accounts and trackers that need an operations review."
+      />
+      <div className="metric-grid">
+        <Metric
+          label="Customer accounts shown"
+          value={customers.data?.items.length ?? "—"}
+          hint="First five results, not the total"
+        />
+        <Metric
+          label="Trackers needing attention"
+          value={trackers.data?.items.length ?? "—"}
+          hint="Up to five trackers flagged for tamper"
+        />
+        <Metric label="Workspace" value="Operations" hint="Actions follow your staff permissions" />
       </div>
-    </Modal> : null}
-  </>;
+      <div className="two-columns">
+        <Panel>
+          <div className="panel-heading">
+            <h2>Customer accounts</h2>
+            <a href="/customers">All customers →</a>
+          </div>
+          {customers.loading ? (
+            <div className="loading-area">
+              <Spinner />
+            </div>
+          ) : customers.error ? (
+            <ErrorNotice error={customers.error} retry={customers.reload} />
+          ) : !customers.data?.items.length ? (
+            <EmptyState
+              title="No customers yet"
+              detail="Customers appear here once they are onboarded."
+            />
+          ) : (
+            customers.data.items.map((customer) => (
+              <article className="alert-row" key={customer.id}>
+                <div>
+                  <h3>{customer.name}</h3>
+                  <p>{fleetKindLabel(customer.kind)}</p>
+                  <StatusPill status={customer.status} />
+                </div>
+              </article>
+            ))
+          )}
+        </Panel>
+        <Panel>
+          <div className="panel-heading">
+            <h2>Tracker follow-up</h2>
+            <a href="/devices">Open inventory →</a>
+          </div>
+          {trackers.loading ? (
+            <div className="loading-area">
+              <Spinner />
+            </div>
+          ) : trackers.error ? (
+            <ErrorNotice error={trackers.error} retry={trackers.reload} />
+          ) : trackers.data?.items.length ? (
+            trackers.data.items.map((tracker) => (
+              <article className="alert-row" key={tracker.imei}>
+                <div>
+                  <h3>{tracker.plate ?? tracker.imei}</h3>
+                  <p>
+                    {tracker.model} · {formatTime(tracker.last_seen)}
+                  </p>
+                  <StatusPill status={tracker.quarantined ? "quarantined" : tracker.status} />
+                </div>
+              </article>
+            ))
+          ) : (
+            <EmptyState
+              title="No tamper reports to show"
+              detail="Review the inventory for connection and SIM status."
+            />
+          )}
+        </Panel>
+      </div>
+    </>
+  );
 }
-export function Packages({
-  services
-}: {
-  services: OfficeServices;
-}) {
-  const resource = useResource(useCallback((signal: AbortSignal) => services.packages.list({
-    limit: 100
-  }, signal), [services]));
-  return <>
-    <PageTitle eyebrow="PACKAGES" title="Simple packages. Clear terms." description="Current prices and scheduled terms for your service packages." />
-    {resource.error ? <ErrorNotice error={resource.error} retry={resource.reload} /> : <div className="package-grid">
-      {resource.data?.items.map(item => <Panel className="package-card" key={item.code}>
-        <StatusPill status={item.active ? "active" : "inactive"} />
-        <h2>
-          {item.name}
-        </h2>
-        <div className="package-price">
-          {formatMoney(item.price_cents)}
+
+export function Customers({ services, actor }: { services: OfficeServices; actor: Me }) {
+  const [selected, setSelected] = useState<FleetOut | null>(null);
+  const [onboarding, setOnboarding] = useState(false);
+  const [status, setStatus] = useState("");
+  const [revision, setRevision] = useState(0);
+  const canEdit = actor.permissions.includes("customers_edit");
+  const load = useCallback(
+    (params: ListParams, signal: AbortSignal) => {
+      void revision;
+
+      return services.customers.list({ ...params, ...(status ? { status } : {}) }, signal);
+    },
+    [services, status, revision],
+  );
+  const closed = (changed: boolean) => {
+    setSelected(null);
+    setOnboarding(false);
+    if (changed) {
+      setRevision((value) => value + 1);
+    }
+  };
+
+  return (
+    <>
+      <PageTitle
+        eyebrow="CUSTOMERS"
+        title="A clear view of every account."
+        description="Search customer fleets, onboard new ones and review their ownership and account status."
+      >
+        {canEdit ? <Button onClick={() => setOnboarding(true)}>Onboard customer</Button> : null}
+      </PageTitle>
+      <Records
+        title="Customer accounts"
+        paging="numbered"
+        load={load}
+        rowKey={(row) => row.id}
+        searchMaxLength={120}
+        toolbar={
+          <label>
+            Account status
+            <select value={status} onChange={(event) => setStatus(event.target.value)}>
+              <option value="">All statuses</option>
+              <option value="active">Active</option>
+              <option value="suspended">Suspended</option>
+              <option value="closed">Closed</option>
+            </select>
+          </label>
+        }
+        columns={[
+          {
+            key: "name",
+            label: "Customer",
+            cell: (row) => (
+              <button type="button" className="text-button" onClick={() => setSelected(row)}>
+                {row.name}
+              </button>
+            ),
+          },
+          { key: "kind", label: "Business type", cell: (row) => fleetKindLabel(row.kind) },
+          { key: "status", label: "Status", cell: (row) => <StatusPill status={row.status} /> },
+          { key: "created", label: "Joined", cell: (row) => formatDate(row.created_at) },
+        ]}
+      />
+      {selected ? (
+        <CustomerDetails
+          customer={selected}
+          services={services}
+          canEdit={canEdit}
+          canSetNoise={actor.permissions.includes("platform_settings")}
+          onClose={closed}
+        />
+      ) : null}
+      {onboarding ? <OnboardCustomer services={services} onClose={closed} /> : null}
+    </>
+  );
+}
+
+export function Packages({ services }: { services: OfficeServices }) {
+  const resource = useResource(
+    useCallback(
+      (signal: AbortSignal) =>
+        services.packages.list(
+          {
+            limit: 100,
+          },
+          signal,
+        ),
+      [services],
+    ),
+  );
+
+  return (
+    <>
+      <PageTitle
+        eyebrow="PACKAGES"
+        title="Simple packages. Clear terms."
+        description="Current prices and scheduled terms for your service packages."
+      />
+      {resource.error ? (
+        <ErrorNotice error={resource.error} retry={resource.reload} />
+      ) : (
+        <div className="package-grid">
+          {resource.data?.items.map((item) => (
+            <Panel className="package-card" key={item.code}>
+              <StatusPill status={item.active ? "active" : "inactive"} />
+              <h2>{item.name}</h2>
+              <div className="package-price">{formatMoney(item.price_cents)}</div>
+              <small>per vehicle · {item.period_days ?? "—"} day period</small>
+              <ul>
+                {item.features.map((feature) => (
+                  <li key={feature}>{feature.replaceAll("_", " ")}</li>
+                ))}
+              </ul>
+              {item.next_from ? (
+                <p>
+                  Scheduled price: {formatMoney(item.next_price_cents)} from{" "}
+                  {formatDate(item.next_from)}
+                </p>
+              ) : null}
+            </Panel>
+          ))}
         </div>
-        <small>per vehicle · {item.period_days ?? "—"} day period</small>
-        <ul>
-          {item.features.map(feature => <li key={feature}>
-            {feature.replaceAll("_", " ")}
-          </li>)}
-        </ul>
-        {item.next_from ? <p>Scheduled price: {formatMoney(item.next_price_cents)} from {formatDate(item.next_from)}
-        </p> : null}
-      </Panel>)}
-    </div>}
-  </>;
+      )}
+    </>
+  );
 }
-export function Devices({
-  services
-}: {
-  services: OfficeServices;
-}) {
-  const load = useCallback((params: ListParams, signal: AbortSignal) => services.devices.list(params, signal), [services]);
-  return <>
-    <PageTitle eyebrow="TRACKERS & INVENTORY" title="Every device, in view." description="Review fitting status, last reports and quarantined devices." />
-    <Records title="Tracker inventory" load={load} rowKey={row => row.imei} columns={[{
-      key: "imei",
-      label: "IMEI",
-      cell: row => <strong>
-        {row.imei}
-      </strong>
-    }, {
-      key: "model",
-      label: "Model",
-      cell: row => row.model
-    }, {
-      key: "plate",
-      label: "Vehicle",
-      cell: row => row.plate ?? "Not fitted"
-    }, {
-      key: "status",
-      label: "Inventory",
-      cell: row => <StatusPill status={row.status} />
-    }, {
-      key: "online",
-      label: "Connection",
-      cell: row => <StatusPill status={row.quarantined ? "quarantined" : row.online ? "online" : "offline"} />
-    }, {
-      key: "seen",
-      label: "Last report",
-      cell: row => formatTime(row.last_seen)
-    }]} />
-  </>;
+
+export function Devices({ services, actor }: { services: OfficeServices; actor: Me }) {
+  const canEdit = actor.permissions.includes("inventory_edit");
+  const [selected, setSelected] = useState<TrackerOut | null>(null);
+  const [adding, setAdding] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const changed = useCallback(() => setRevision((value) => value + 1), []);
+  const [status, setStatus] = useState("");
+  const [rejected, setRejected] = useState(false);
+  const load = useCallback(
+    (params: ListParams, signal: AbortSignal) =>
+      services.devices.list({ ...params, ...(status ? { status } : {}) }, signal),
+    [services, status],
+  );
+  const refused = useResource(
+    useCallback((signal: AbortSignal) => services.devices.rejected(signal), [services]),
+  );
+
+  return (
+    <>
+      <PageTitle
+        eyebrow="TRACKERS & INVENTORY"
+        title="Every device, in view."
+        description="Connection health, SIM attestation, commissioning and the command trail."
+      >
+        {canEdit ? <Button onClick={() => setAdding(true)}>Add tracker</Button> : null}
+        <Button className="ghost" onClick={() => setRejected((value) => !value)}>
+          {rejected ? "Show inventory" : "Rejected connections"}
+        </Button>
+      </PageTitle>
+      {rejected ? (
+        <Panel>
+          <div className="panel-heading">
+            <h2>Rejected connections</h2>
+            <Button className="ghost" onClick={refused.reload}>
+              Refresh
+            </Button>
+          </div>
+          {refused.loading ? (
+            <div className="loading-area">
+              <Spinner />
+            </div>
+          ) : refused.error ? (
+            <ErrorNotice error={refused.error} retry={refused.reload} />
+          ) : (
+            <DataTable
+              rows={refused.data?.items ?? []}
+              rowKey={(row) => row.imei}
+              columns={[
+                { key: "imei", label: "IMEI", cell: (row) => row.imei },
+                { key: "attempts", label: "Attempts", cell: (row) => row.attempts },
+                { key: "first", label: "First attempt", cell: (row) => formatDate(row.first_seen) },
+                { key: "last", label: "Last attempt", cell: (row) => formatTime(row.last_seen) },
+              ]}
+            />
+          )}
+        </Panel>
+      ) : (
+        <Records
+          key={status}
+          title="Tracker inventory"
+          paging="numbered"
+          searchMaxLength={16}
+          searchPlaceholder="IMEI or plate…"
+          load={load}
+          revision={revision}
+          rowKey={(row) => row.imei}
+          toolbar={
+            <label>
+              Inventory status
+              <select value={status} onChange={(event) => setStatus(event.target.value)}>
+                <option value="">All statuses</option>
+                {["stock", "assigned", "online", "offline", "tamper", "retired"].map((value) => (
+                  <option key={value} value={value}>
+                    {value}
+                  </option>
+                ))}
+              </select>
+            </label>
+          }
+          columns={[
+            {
+              key: "imei",
+              label: "IMEI",
+              cell: (row) => (
+                <button type="button" className="text-button" onClick={() => setSelected(row)}>
+                  {row.imei}
+                </button>
+              ),
+            },
+            { key: "model", label: "Model", cell: (row) => row.model },
+            { key: "plate", label: "Vehicle", cell: (row) => row.plate ?? "Not fitted" },
+            {
+              key: "status",
+              label: "Inventory",
+              cell: (row) => <StatusPill status={row.status} />,
+            },
+            {
+              key: "online",
+              label: "Connection",
+              cell: (row) => (
+                <StatusPill
+                  status={row.quarantined ? "quarantined" : row.online ? "online" : "offline"}
+                />
+              ),
+            },
+            {
+              key: "sim",
+              label: "SIM check",
+              cell: (row) =>
+                row.sim_matches === null
+                  ? "Not verified"
+                  : row.sim_matches
+                    ? "Matched"
+                    : "Mismatch",
+            },
+            { key: "seen", label: "Last report", cell: (row) => formatTime(row.last_seen) },
+          ]}
+        />
+      )}
+      {adding ? (
+        <StockAdd
+          services={services}
+          onClose={() => setAdding(false)}
+          onAdded={(tracker) => {
+            setAdding(false);
+            changed();
+            setRejected(false);
+            setSelected(tracker);
+          }}
+        />
+      ) : null}
+      {selected ? (
+        <TrackerDetails
+          key={selected.imei}
+          tracker={selected}
+          services={services}
+          canEdit={canEdit}
+          onChanged={changed}
+          onClose={() => setSelected(null)}
+        />
+      ) : null}
+    </>
+  );
 }
-export function Installations({
-  services
-}: {
-  services: OfficeServices;
-}) {
-  const load = useCallback((params: ListParams, signal: AbortSignal) => services.jobs.list(params, signal), [services]);
-  return <>
-    <PageTitle eyebrow="INSTALLATION DESK" title="From request to live tracker." description="Follow assigned jobs through fitting, live checks and activation." />
-    <Records title="Installation jobs" load={load} rowKey={row => row.id} columns={[{
-      key: "plate",
-      label: "Vehicle",
-      cell: row => <strong>
-        {row.plate}
-      </strong>
-    }, {
-      key: "when",
-      label: "Scheduled",
-      cell: row => `${formatDate(row.scheduled_for)} · ${formatTime(row.scheduled_for)}`
-    }, {
-      key: "device",
-      label: "Tracker",
-      cell: row => row.imei ?? "Not scanned yet"
-    }, {
-      key: "status",
-      label: "Progress",
-      cell: row => <StatusPill status={row.status} />
-    }, {
-      key: "active",
-      label: "Activated",
-      cell: row => formatDate(row.activated_at)
-    }]} />
-  </>;
+
+export function Installations({ services }: { services: OfficeServices }) {
+  const load = useCallback(
+    (params: ListParams, signal: AbortSignal) => services.jobs.list(params, signal),
+    [services],
+  );
+
+  return (
+    <>
+      <PageTitle
+        eyebrow="INSTALLATION DESK"
+        title="From request to live tracker."
+        description="Follow assigned jobs through fitting, live checks and activation."
+      />
+      <Records
+        title="Installation jobs"
+        paging="numbered"
+        searchMaxLength={16}
+        searchPlaceholder="Plate or IMEI…"
+        load={load}
+        rowKey={(row) => row.id}
+        columns={[
+          {
+            key: "plate",
+            label: "Vehicle",
+            cell: (row) => <strong>{row.plate}</strong>,
+          },
+          {
+            key: "when",
+            label: "Scheduled",
+            cell: (row) => `${formatDate(row.scheduled_for)} · ${formatTime(row.scheduled_for)}`,
+          },
+          {
+            key: "device",
+            label: "Tracker",
+            cell: (row) => row.imei ?? "Not scanned yet",
+          },
+          {
+            key: "status",
+            label: "Progress",
+            cell: (row) => <StatusPill status={row.status} />,
+          },
+          {
+            key: "active",
+            label: "Activated",
+            cell: (row) => formatDate(row.activated_at),
+          },
+        ]}
+      />
+    </>
+  );
 }
-export function Technicians({
-  services
-}: {
-  services: OfficeServices;
-}) {
-  const load = useCallback((params: ListParams, signal: AbortSignal) => services.install.technicians(params, signal), [services]);
-  return <>
-    <PageTitle eyebrow="TECHNICIANS" title="The team in the field." description="Registered technicians, their device status and the fleets they may serve." />
-    <Records title="Technicians" search={false} load={load} rowKey={row => row.user_id} columns={[{
-      key: "name",
-      label: "Technician",
-      cell: row => <strong>
-        {row.name ?? "Technician"}
-      </strong>
-    }, {
-      key: "role",
-      label: "Role",
-      cell: row => row.role?.replaceAll("_", " ")
-    }, {
-      key: "employer",
-      label: "Employer",
-      cell: row => row.employer
-    }, {
-      key: "scope",
-      label: "Fleet access",
-      cell: row => row.fleets_allowed === null ? "All permitted fleets" : `${row.fleets_allowed.length} assigned fleets`
-    }, {
-      key: "device",
-      label: "Phone",
-      cell: row => <StatusPill status={row.has_device ? "active" : "pending"} />
-    }, {
-      key: "status",
-      label: "Account",
-      cell: row => <StatusPill status={row.active ? "active" : "inactive"} />
-    }]} />
-  </>;
+
+export function Technicians({ services, actor }: { services: OfficeServices; actor: Me }) {
+  const load = useCallback(
+    (params: ListParams, signal: AbortSignal) => services.identity.technicians(params, signal),
+    [services],
+  );
+
+  return (
+    <>
+      <PageTitle
+        eyebrow="TECHNICIANS"
+        title="The people in the field."
+        description="Technician identities, their account status and the replacement phones waiting for your approval."
+      />
+      <PhoneApprovalsPanel
+        services={services}
+        canApprove={actor.permissions.includes("technicians_edit")}
+      />
+      <UserDirectory title="Technician accounts" load={load} />
+    </>
+  );
 }
-export function Staff({
-  services
-}: {
-  services: OfficeServices;
-}) {
-  const load = useCallback((params: ListParams, signal: AbortSignal) => services.identity.staff(params, signal), [services]);
-  return <>
-    <PageTitle eyebrow="STAFF" title="Office access, clearly assigned." description="Staff membership and assigned roles." />
-    <Records title="Staff accounts" search={false} load={load} rowKey={row => row.user_id} columns={[{
-      key: "name",
-      label: "Person",
-      cell: row => <strong>
-        {row.name ?? "Staff member"}
-      </strong>
-    }, {
-      key: "role",
-      label: "Role",
-      cell: row => row.role
-    }, {
-      key: "contact",
-      label: "Contact",
-      cell: row => row.phone_masked ?? "Not available"
-    }, {
-      key: "status",
-      label: "Status",
-      cell: row => <StatusPill status={row.status} />
-    }]} />
-  </>;
+
+export function Staff({ services, actor }: { services: OfficeServices; actor: Me }) {
+  const [adding, setAdding] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const canManage = actor.permissions.includes("staff_manage");
+  const load = useCallback(
+    (params: ListParams, signal: AbortSignal) => {
+      void revision;
+
+      return services.identity.staff(params, signal);
+    },
+    [services, revision],
+  );
+
+  return (
+    <>
+      <PageTitle
+        eyebrow="STAFF"
+        title="Office access, clearly assigned."
+        description="Review staff roles, account status and authentication setup."
+      />
+      {canManage ? (
+        <div className="rada-page-actions">
+          <Button onClick={() => setAdding(true)}>Add staff</Button>
+        </div>
+      ) : null}
+      <UserDirectory
+        title="Staff accounts"
+        load={load}
+        actions={(row, close) => (
+          <StaffActions
+            staff={row}
+            services={services}
+            actor={actor}
+            onDone={() => {
+              close();
+              setRevision((value) => value + 1);
+            }}
+          />
+        )}
+      />
+      {adding ? (
+        <AddStaff
+          services={services}
+          actorId={actor.user_id}
+          onClose={() => setAdding(false)}
+          onAdded={() => setRevision((value) => value + 1)}
+        />
+      ) : null}
+    </>
+  );
 }
-export function Audit({
-  services
+
+function UserDirectory({
+  title,
+  load,
+  actions,
 }: {
-  services: OfficeServices;
+  title: string;
+  actions?: (row: UserOut, close: () => void) => ReactNode;
+  load: (
+    params: ListParams,
+    signal: AbortSignal,
+  ) => ReturnType<OfficeServices["identity"]["staff"]>;
 }) {
-  const load = useCallback((params: ListParams, signal: AbortSignal) => services.audit.list(params, signal), [services]);
-  return <>
-    <PageTitle eyebrow="ACTIVITY & AUDIT" title="A record you can follow." description="Review who changed what and when." />
-    <Records title="Audit log" load={load} rowKey={row => row.id} columns={[{
-      key: "at",
-      label: "When",
-      cell: row => `${formatDate(row.at)} · ${formatTime(row.at)}`
-    }, {
-      key: "actor",
-      label: "Who",
-      cell: row => row.actor_label
-    }, {
-      key: "action",
-      label: "Action",
-      cell: row => row.action.replaceAll("_", " ")
-    }, {
-      key: "subject",
-      label: "Subject",
-      cell: row => row.subject
-    }, {
-      key: "reference",
-      label: "Reference",
-      cell: row => row.request_id ?? "—"
-    }]} />
-  </>;
+  const [selected, setSelected] = useState<UserOut | null>(null);
+
+  return (
+    <>
+      <Records
+        title={title}
+        paging="numbered"
+        load={load}
+        rowKey={(row) => row.id}
+        searchMaxLength={120}
+        columns={[
+          {
+            key: "name",
+            label: "Person",
+            cell: (row) => (
+              <button type="button" className="text-button" onClick={() => setSelected(row)}>
+                {row.name ?? "Unnamed account"}
+              </button>
+            ),
+          },
+          {
+            key: "role",
+            label: "Role",
+            cell: (row) => <StatusPill status={row.role ?? row.kind} />,
+          },
+          {
+            key: "contact",
+            label: "Contact",
+            cell: (row) => row.email ?? row.phone ?? "Not available",
+          },
+          {
+            key: "totp",
+            label: "Authenticator",
+            cell: (row) => (row.has_totp ? "Configured" : "Not configured"),
+          },
+          { key: "status", label: "Status", cell: (row) => <StatusPill status={row.status} /> },
+        ]}
+      />
+      {selected ? (
+        <Modal title={selected.name ?? "Account details"} onClose={() => setSelected(null)}>
+          <DetailList
+            items={[
+              { label: "Account type", value: accountKindLabel(selected.kind) },
+              {
+                label: "Role",
+                value: selected.role ? <StatusPill status={selected.role} /> : null,
+              },
+              { label: "Phone", value: selected.phone },
+              { label: "Email", value: selected.email },
+              { label: "Password", value: selected.has_password ? "Configured" : "Not configured" },
+              {
+                label: "Authenticator",
+                value: selected.has_totp ? "Configured" : "Not configured",
+              },
+              { label: "Security cooling ends", value: formatDate(selected.cooling_until) },
+              { label: "Created", value: formatDate(selected.created_at) },
+            ]}
+          />
+          {actions ? actions(selected, () => setSelected(null)) : null}
+        </Modal>
+      ) : null}
+    </>
+  );
+}
+
+export function Audit({ services }: { services: OfficeServices }) {
+  const load = useCallback(
+    (params: ListParams, signal: AbortSignal) => services.audit.list(params, signal),
+    [services],
+  );
+
+  return (
+    <>
+      <PageTitle
+        eyebrow="ACTIVITY & AUDIT"
+        title="A record you can follow."
+        description="Review who changed what and when."
+      />
+      <Records
+        title="Audit log"
+        paging="keyset"
+        load={load}
+        rowKey={(row) => String(row.id)}
+        searchMaxLength={64}
+        searchPlaceholder="Action, like device."
+        columns={[
+          {
+            key: "at",
+            label: "When",
+            cell: (row) => `${formatDate(row.at)} · ${formatTime(row.at)}`,
+          },
+          { key: "actor", label: "Who", cell: (row) => auditActorLabel(row.actor) },
+          { key: "action", label: "Action", cell: (row) => auditActionLabel(row.what) },
+          { key: "tenant", label: "Fleet", cell: (row) => auditTenantLabel(row.tenant) },
+          { key: "details", label: "Details", cell: (row) => auditDetails(row.meta) },
+        ]}
+      />
+    </>
+  );
 }

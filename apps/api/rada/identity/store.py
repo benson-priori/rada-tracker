@@ -114,6 +114,45 @@ class Contact:
 
 
 @dataclass(frozen=True, slots=True)
+class MobileDevice:
+    """A registered phone, never its secret hash (`identity.device_t`)."""
+
+    device_id: UUID
+    user_id: UUID
+    name: str
+    platform: str
+    status: str
+    created_at: datetime
+    approved_at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class PendingPhone:
+    """A technician's phone waiting for staff approval, with the technician who registered it
+    (`identity.pin_devices_pending` without its `total`)."""
+
+    device_id: UUID
+    user_id: UUID
+    name: str
+    platform: str
+    created_at: datetime
+    technician_name: str
+    technician_phone: str | None
+    technician_status: str
+
+
+@dataclass(frozen=True, slots=True)
+class PendingPhones:
+    items: list[PendingPhone]
+    total: int
+    """Every waiting phone that matched, including those beyond `items`."""
+
+
+PENDING_PAGE = 100
+"""The most waiting phones one read returns, the bound `identity.pin_devices_pending` enforces."""
+
+
+@dataclass(frozen=True, slots=True)
 class Profile:
     user_id: UUID
     kind: str
@@ -181,6 +220,8 @@ class IdentityStore(Protocol):
 
     async def staff_login_pending_consume(self, token_hash: str) -> UUID | None: ...
 
+    async def staff_password_only(self, user_id: UUID) -> bool: ...
+
     async def staff_totp_get(self, user_id: UUID) -> TotpRecord | None: ...
 
     async def staff_totp_accept(self, user_id: UUID, counter: int) -> bool: ...
@@ -205,9 +246,23 @@ class IdentityStore(Protocol):
 
     async def pin_device_verify(self, device_id: UUID, secret_hash: str) -> bool: ...
 
+    async def pin_device_refusal(self, user_id: UUID, device_id: UUID, secret_hash: str) -> str | None: ...
+
     async def pin_device_lockout(self, device_id: UUID, secret_hash: str) -> int: ...
 
-    async def pin_device_approve(self, actor: UUID, user_id: UUID, device_id: UUID) -> None: ...
+    async def pin_device_approve(self, actor: UUID, user_id: UUID, device_id: UUID) -> bool: ...
+
+    async def pin_device_decline(self, actor: UUID, user_id: UUID, device_id: UUID) -> bool: ...
+
+    async def pin_devices_list(self, actor: UUID, user_id: UUID | None = None) -> list[MobileDevice]: ...
+
+    async def pin_devices_pending(
+        self, actor: UUID, user_id: UUID | None = None, limit: int = PENDING_PAGE
+    ) -> PendingPhones: ...
+
+    async def push_token_set(self, actor: UUID, session_id: UUID, token: str) -> None: ...
+
+    async def push_token_clear(self, actor: UUID, session_id: UUID) -> bool: ...
 
     async def support_grant_create(self, actor: UUID, tenant_id: UUID, until: datetime) -> SupportGrant: ...
 

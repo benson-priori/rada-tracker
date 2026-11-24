@@ -1,8 +1,10 @@
 """HTTP auth routes. Enforces REVIEW R2.1, R2.2, R2.3, R2.5, R4.2 and threat-model deltas 1, 8, 13, 15."""
 
-from uuid import uuid4
+import logging
+from uuid import UUID, uuid4
 
 from rada.adapters.totp import port as totp
+from rada.identity.service import on_screen_phones
 from tests.security.conftest import (
     MEMBER_PHONE,
     OTHER_OWNER_PHONE,
@@ -10,6 +12,7 @@ from tests.security.conftest import (
     STAFF_EMAIL,
     STAFF_PASSWORD,
     bearer,
+    make_settings,
     otp_login,
     staff_login,
 )
@@ -21,6 +24,21 @@ async def test_otp_send_is_generic_and_sends_nothing_for_unknown(client, world):
     assert known.status_code == unknown.status_code == 202
     assert known.json() == unknown.json() == {"status": "sent_if_registered"}
     assert len(world.sms.sent) == 1 and world.sms.sent[0]["to"] == OWNER_PHONE
+
+
+async def test_an_on_screen_phone_gets_its_code_in_the_reply_and_the_code_signs_in(client, world, caplog):
+    world.identity.otp.on_screen_phones = on_screen_phones(
+        make_settings(otp_on_screen_phones="0712 345 678, +254700000999")
+    )
+    with caplog.at_level(logging.DEBUG):
+        listed = await client.post("/auth/otp/send", json={"phone": OWNER_PHONE})
+        other = await client.post("/auth/otp/send", json={"phone": OTHER_OWNER_PHONE})
+    code = listed.json()["code"]
+    assert listed.status_code == 202 and code == world.sms.sent[0]["body"].split("Rada code: ")[1][:6]
+    assert other.json() == {"status": "sent_if_registered"} and len(world.sms.sent) == 2
+    assert code not in caplog.text and "otp_send on_screen phone_last3=678" in caplog.text
+    r = await client.post("/auth/otp/verify", json={"phone": OWNER_PHONE, "code": code})
+    assert r.status_code == 200 and r.json()["kind"] == "web"
 
 
 async def test_otp_login_then_me(client, world):
@@ -110,6 +128,18 @@ async def test_staff_login_uniform_401_and_totp_required(client, world):
     assert r.status_code == 200 and r.json()["kind"] == "staff"
     me = await client.get("/me", headers=bearer(r.json()))
     assert me.json()["kind"] == "staff" and me.json()["role"] == "ops"
+
+
+async def test_password_only_staff_login_answers_with_the_session(client, world):
+    world.store.users[world.staff].password_only = True
+    r = await client.post("/auth/staff/login", json={"email": STAFF_EMAIL, "password": "definitely wrong one"})
+    assert r.status_code == 401 and r.json()["error"]["code"] == "invalid_credentials"
+    r = await client.post("/auth/staff/login", json={"email": STAFF_EMAIL, "password": STAFF_PASSWORD})
+    assert r.status_code == 200
+    body = r.json()
+    assert body["totp_required"] is False and body["kind"] == "staff" and "login_token" not in body
+    me = await client.get("/me", headers=bearer(body))
+    assert me.status_code == 200 and me.json()["kind"] == "staff"
 
 
 async def test_step_up_flow_and_gate(client, world):
@@ -224,3 +254,59 @@ async def test_other_tenant_owner_cannot_select_my_tenant(client, world):
     assert r.status_code == 403 and r.json()["error"]["code"] == "tenant_forbidden"
     r = await client.get("/me", headers=bearer(other, world.t2))
     assert r.status_code == 200 and r.json()["tenant_id"] == str(world.t2)
+
+
+async def _mobile_session(client, world, phone=OWNER_PHONE):
+    web = await otp_login(client, world, phone=phone)
+    reg = (
+        await client.post("/devices/register", json={"name": "phone", "platform": "android"}, headers=bearer(web))
+    ).json()
+    world.clock.advance(hours=1)
+    mobile = await otp_login(
+        client, world, phone=phone, client="mobile", device_id=reg["device_id"], device_secret=reg["device_secret"]
+    )
+    return await _refreshed(client, web), reg, mobile
+
+
+async def _refreshed(client, session, device_secret=None):
+    headers = {"X-Device-Secret": device_secret} if device_secret else {}
+    r = await client.post("/auth/refresh", json={"refresh_token": session["refresh_token"]}, headers=headers)
+    assert r.status_code == 200
+    return r.json()
+
+
+def _expo_token():
+    return f"ExponentPushToken[{uuid4().hex[:22]}]"
+
+
+async def test_push_token_is_set_only_from_the_callers_own_mobile_session(client, world):
+    web, reg, mobile = await _mobile_session(client, world)
+    token = _expo_token()
+    assert (await client.put("/me/push-token", json={"token": token})).status_code == 401
+    r = await client.put("/me/push-token", json={"token": token}, headers=bearer(web))
+    assert r.status_code == 403 and r.json()["error"]["code"] == "not_mobile_session"
+    for body in ({"token": "https://evil.example/x"}, {"token": "ExponentPushToken[]"}, {}):
+        assert (await client.put("/me/push-token", json=body, headers=bearer(mobile))).status_code == 400
+    r = await client.put("/me/push-token", json={"token": token, "device_id": str(uuid4())}, headers=bearer(mobile))
+    assert r.status_code == 400 and r.json()["error"]["code"] == "invalid"
+    for _ in range(2):
+        assert (await client.put("/me/push-token", json={"token": token}, headers=bearer(mobile))).status_code == 204
+    assert world.store.push_tokens == {UUID(reg["device_id"]): token}
+    assert [w for _, w, _ in world.store.audit].count("identity.push_token_set") == 1
+
+
+async def test_push_token_moves_to_the_phone_that_sends_it_and_clears_on_sign_out(client, world):
+    _, mine, owner = await _mobile_session(client, world)
+    _, theirs, other = await _mobile_session(client, world, phone=OTHER_OWNER_PHONE)
+    owner = await _refreshed(client, owner, mine["device_secret"])
+    token = _expo_token()
+    assert (await client.put("/me/push-token", json={"token": token}, headers=bearer(owner))).status_code == 204
+    assert (await client.put("/me/push-token", json={"token": token}, headers=bearer(other))).status_code == 204
+    assert world.store.push_tokens == {UUID(theirs["device_id"]): token}
+    moved = [m for _, w, m in world.store.audit if w == "identity.push_token_set"][-1]
+    assert moved["moved_from"] == mine["device_id"]
+    assert (await client.delete("/me/push-token")).status_code == 401
+    for _ in range(2):
+        assert (await client.delete("/me/push-token", headers=bearer(other))).status_code == 204
+    assert world.store.push_tokens == {}
+    assert [w for _, w, _ in world.store.audit].count("identity.push_token_cleared") == 1

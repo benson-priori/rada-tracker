@@ -48,6 +48,9 @@ S = {
     "staff_manage": "super",
     "audit_view_all": "super",
     "platform_settings": "super ops",
+    "legacy_import": "super",
+    "stage_catalogue": "super ops",
+    "engine_thresholds": "super",
 }
 
 TECH = {"jobs_mine": "in_house contractor", "jobs_execute": "in_house contractor"}
@@ -116,6 +119,7 @@ def test_step_up_and_cooling_sets():
         "technicians_edit",
         "password_change",
         "platform_settings",
+        "engine_thresholds",
     }
     assert money_people_access == policy.STEP_UP
 
@@ -214,6 +218,28 @@ def test_a_vehicle_scoped_manager_cannot_reach_unmatched_money():
     assert holders == {"owner", "manager"}, "a conductor (member) or viewer never reaches unmatched money"
 
 
+def test_a_vehicle_scoped_manager_cannot_redraw_the_fleets_zones():
+    """Sprint Z review of the zone routes (2026-10-30): zones are fleet-wide geometry that every trip is recognised
+    under, so a manager limited to some vehicles reads them but never edits or publishes them."""
+    tenant = uuid4()
+
+    def manager(scope):
+        return Actor(
+            user_id=uuid4(),
+            kind="owner_user",
+            session_id=uuid4(),
+            tenant_id=tenant,
+            role="manager",
+            vehicle_scope=scope,
+        )
+
+    assert manager(None).can("zones_edit")
+    for scope in (frozenset({"KDK 412B"}), frozenset()):
+        scoped = manager(scope)
+        assert not scoped.can("zones_edit"), scope
+        assert scoped.can("fleet_view"), "the published zones stay readable"
+
+
 def test_step_up_and_cooling_predicates():
     now = _now()
     a = Actor(
@@ -278,6 +304,6 @@ async def test_the_database_seed_matches_policy_exactly(api_db):
         raise
     seeded = {(r["kind"], r["role"], r["permission"]) for r in rows}
     mine = set(policy.seed_rows())
-    assert len(seeded) == 89, f"expected 89 seeded cells, got {len(seeded)}"
+    assert len(seeded) == 93, f"expected 93 seeded cells, got {len(seeded)}"
     assert sorted(mine - seeded) == [], "cells the application grants but the database does not seed"
     assert sorted(seeded - mine) == [], "cells the database seeds but the application does not grant"

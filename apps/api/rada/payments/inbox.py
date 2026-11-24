@@ -29,14 +29,25 @@ class PaymentsInbox:
         self.db = db
 
     async def append(
-        self, source: InboxSource, raw: bytes, headers: Mapping[str, str] | None = None, peer: str | None = None
+        self,
+        source: InboxSource,
+        raw: bytes,
+        headers: Mapping[str, str] | None = None,
+        peer: str | None = None,
+        door_shortcode: str | None = None,
     ) -> int:
         """`peer` is the address `webhook_guard` judged, `client_ip(request, settings)`, never the socket peer: behind
         Caddy that is 127.0.0.1, and `PaymentIntake.judge` checks the origin on the stored value again, so every real
-        confirmation would be marked `mismatch`."""
-        return int(await self.db.call_value("payments.inbox_append", source, raw, jsonb(kept_headers(headers)), peer))
+        confirmation would be marked `mismatch`. `door_shortcode` is the shortcode in the Daraja path the body came in
+        on; the row keeps it, so whoever judges the body, a body paid to another shortcode is a mismatch."""
+        return int(
+            await self.db.call_value(
+                "payments.inbox_append", source, raw, jsonb(kept_headers(headers)), peer, door_shortcode
+            )
+        )
 
-    async def mark_parsed(self, inbox_id: int, message: PaymentMessage) -> None:
+    async def mark_parsed(self, inbox_id: int, message: PaymentMessage) -> str:
+        """The database's verdict: `parsed`, or `mismatch` when the row's door names another shortcode."""
         parsed = {
             "amount_cents": message.amount_cents,
             "trans_time": message.trans_time_utc.astimezone(UTC),
@@ -44,7 +55,7 @@ class PaymentsInbox:
             "account_ref": message.account_ref or None,
             "payer_masked": message.msisdn_masked or None,
         }
-        await self.db.call_value("payments.inbox_mark_parsed", inbox_id, message.trans_id, jsonb(parsed))
+        return str(await self.db.call_value("payments.inbox_mark_parsed", inbox_id, message.trans_id, jsonb(parsed)))
 
     async def mark_unparseable(self, inbox_id: int, error: str) -> None:
         await self.db.call_value("payments.inbox_mark_unparseable", inbox_id, error[:ERROR_MAX])

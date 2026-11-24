@@ -65,7 +65,7 @@ data["packages"] = [model(billing, "Package", code=code, name=name, rank=i, sort
     ("plus", "Plus", 130000, ["Live positions", "Automatic trips", "Alerts"]),
     ("assurance", "Assurance", 190000, ["Live positions", "Automatic trips", "M-Pesa per trip", "Hesabu", "Reports"]),
 ])]
-data["devices"] = [model(devices, "Device", imei=str(352093089634510+i), model="FMB150", status="fitted" if i < 4 else "stock", tenant_id=uid(1) if i < 4 else None, plate=plates[i] if i < 4 else None, online=i != 3, quarantined=False, last_seen=NOW, firmware="03.27.10", profile="PSV standard v4") for i in range(6)]
+data["devices"] = [model(devices, "Device", imei=str(352093089634510+i), model="FMB150", status=("online" if i != 3 else "offline") if i < 4 else "stock", tenant_id=uid(1) if i < 4 else None, plate=plates[i] if i < 4 else None, online=i != 3, quarantined=False, last_seen=NOW, firmware="03.27.10", profile="PSV standard v4") for i in range(6)]
 data["customers"] = [{"id": uid(1+i), "name": name, "contact_name": contact, "phone_masked": "+2547•••••678", "package_code": "assurance", "vehicle_count": count, "status": status, "created_at": NOW, "version": 1} for i, (name, contact, count, status) in enumerate([("Kawangware Line Partners", "James Kamau", 4, "active"), ("City Shuttle SACCO", "Mary Njeri", 12, "trial"), ("Kikuyu Express", "Peter Mwangi", 8, "overdue")])]
 data["members"] = [{"user_id": uid(600+i), "name": name, "phone_masked": "+2547•••••678", "role": role, "status": "active", "vehicle_scope": None, "version": 1} for i, (name, role) in enumerate([("James Kamau", "owner"), ("Mary Njeri", "manager"), ("Peter Mwangi", "viewer")])]
 data["staff"] = [dict(member, role=["super", "ops", "finance"][i]) for i, member in enumerate(data["members"])]
@@ -76,6 +76,18 @@ owner = {"user_id": uid(600), "kind": "owner_user", "role": "owner", "tenant_id"
 office = dict(owner, kind="staff", role="super", tenant_id=None, memberships=[], permissions=["overview", "customers_view", "customers_edit", "packages_view", "packages_edit", "inventory_view", "inventory_edit", "technicians_view", "technicians_edit", "staff_manage", "audit_view_all"])
 technician = dict(owner, user_id=uid(900), kind="technician", role="in_house", tenant_id=None, memberships=[], permissions=["jobs_mine", "jobs_execute"])
 cash = model(pay, "CashHandin", id=uid(750), tenant_id=uid(1), vehicle_id=uid(10), plate=plates[0], operating_day="2026-10-27", amount_cents=0, version=0)
+# The served HTTP projections intentionally omit domain-only fields.
+data["customers"] = [{"id": row["id"], "name": row["name"], "kind": "group", "owner_user_id": owner["user_id"], "status": "suspended" if row["status"] == "overdue" else "active", "created_at": NOW} for row in data["customers"]]
+data["members"] = [{"user_id": row["user_id"], "name": row["name"], "phone": "+254712345678", "role": row["role"], "vehicle_scope": row["vehicle_scope"], "since": NOW} for row in data["members"]]
+data["staff"] = [{"id": row["user_id"], "name": row["name"], "phone": None, "email": f"staff{i}@example.invalid", "kind": "staff", "role": row["role"], "status": "active", "has_password": True, "has_totp": True, "cooling_until": None, "created_at": NOW} for i, row in enumerate(data["staff"])]
+data["technicianUsers"] = [{"id": technician["user_id"], "name": "John Otieno", "phone": "+254712345678", "email": None, "kind": "technician", "role": None, "status": "active", "has_password": False, "has_totp": False, "cooling_until": None, "created_at": NOW}]
+for row in data["devices"]:
+    row["sim_matches"] = None if row["attested_iccid"] is None else row["sim_iccid"] == row["attested_iccid"]
+data["invites"] = [{"id": uid(950), "phone": "+254700123456", "role": "viewer", "vehicle_scope": [data["vehicles"][0]["plate"]], "invited_by": owner["user_id"], "expires_at": "2026-11-01T09:00:00Z", "created_at": NOW}]
+data["rejectedDevices"] = [{"imei": "352093089634511", "peer": "192.0.2.10", "attempts": 3, "first_seen": NOW, "last_seen": NOW}]
+data["deviceCommands"] = [{"id": 1, "imei": data["devices"][0]["imei"], "command": "getinfo", "status": "answered", "source": "staff", "created_at": NOW, "sent_at": NOW, "answered_at": NOW, "response": "Device responded"}]
+data["vehicleDays"] = [{"vehicle_id": row["id"], "plate": row["plate"], "day": data["reports"][-1]["day"], "trips": 6, "km_m": 82000, "km_source": "gps", "expected_cents": 150000, "taken_cents": 140000, "cash_cents": 10000, "cents_per_km": 1707} for row in data["vehicles"]]
+
 target = ROOT / "packages/demo-data/src/fixtures.json"
 target.write_text(json.dumps({"actors": {"owner": owner, "office": office, "technician": technician}, "data": data, "cashHandin": cash}, indent=2) + "\n")
 print("Created deterministic development fixtures.")

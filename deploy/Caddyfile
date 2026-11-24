@@ -3,7 +3,7 @@
 	admin unix//run/caddy/admin.sock
 }
 
-api.rada.priori.co.ke {
+api.radatrack.veripay.ke {
 	encode zstd gzip
 
 	header {

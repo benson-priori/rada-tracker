@@ -3,10 +3,12 @@
 -- Parameters: p_actor, p_code_hash.
 -- Raises: RD403 actor_unknown, actor_disabled; RD400 hash_invalid.
 -- Invariants: outcomes ok (phone replaced, 24 h cooling period, audit and event identity.phone_changed), wrong,
--- expired, locked (5 wrong, 30 minutes), phone_in_use (taken meanwhile). Neither the audit row nor the event
+-- expired, locked (5 wrong, 30 minutes), phone_in_use (taken meanwhile). With no code pending (none begun, or the
+-- change completed) every code is expired, and nothing is counted or changed. Neither the audit row nor the event
 -- carries a full number, only the last three digits: the outbox is read by the worker and is not a privacy
 -- boundary. The number that was replaced stays on identity.phone_changes, where only a procedure reaches it, so
--- the notice to the old number is still possible (identity.phone_change_notice, read by the worker).
+-- the notice to the old number is still possible (identity.phone_change_notice, read by the worker); a code sent
+-- after the change cannot remove it, only the user's next change can.
 create or replace function identity.phone_change_complete(p_actor uuid, p_code_hash text)
 returns text
 language plpgsql volatile
@@ -22,7 +24,7 @@ begin
         raise exception 'code hash must be 64 hex chars' using errcode = 'RD400', hint = 'hash_invalid';
     end if;
     select * into v_c from identity.phone_changes c where c.user_id = p_actor for update;
-    if v_c.user_id is null then
+    if v_c.user_id is null or v_c.code_hash is null then
         return 'expired';
     end if;
     if v_c.locked_until is not null and v_c.locked_until > now() then

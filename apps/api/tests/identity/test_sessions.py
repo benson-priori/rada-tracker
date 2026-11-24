@@ -49,13 +49,11 @@ async def test_refresh_reuse_revokes_session_and_alerts(identity, sms, store, ow
     assert any(w == "identity.refresh_reuse" for _, w, _ in store.audit)
 
 
-async def test_idle_timeout_for_untrusted_web_is_30_minutes_and_slides(identity, sms, clock, owner):
+async def test_untrusted_web_has_no_idle_logout_within_12_hours(identity, sms, clock, owner):
     pair = await sign_in(identity, sms)
-    for _ in range(3):
-        clock.advance(minutes=10)
-        new = await identity.refresh(pair.refresh_token, ip=IP, user_agent=UA)
-        pair = new
-    clock.advance(minutes=31)
+    clock.advance(hours=6)
+    pair = await identity.refresh(pair.refresh_token, ip=IP, user_agent=UA)
+    clock.advance(hours=6, minutes=1)
     with pytest.raises(Unauthenticated):
         await identity.refresh(pair.refresh_token, ip=IP, user_agent=UA)
 

@@ -3,9 +3,10 @@ import asyncio
 import sys
 from collections.abc import Awaitable, Callable
 
-from rada.adapters import breach, geocoder, payments, push, sms, totp
-from rada.adapters.errors import AdapterError, HealthResult
+from rada.adapters import breach, geocoder, objects, payments, push, sms, totp
+from rada.adapters.errors import AdapterConfigError, AdapterError, HealthResult
 from rada.adapters.geocoder.pg_store import PgPlaceStore
+from rada.adapters.payments import daraja
 from rada.adapters.sms.pg_meter import PgCostMeter
 from rada.adapters.startup import Checkable, check_all
 from rada.core.db import Db
@@ -30,6 +31,7 @@ def selected_adapters(s: Settings, db: Db | None = None) -> list[Checkable]:
     if hasattr(verifier, "healthcheck"):
         adapters.append(verifier)
     adapters.append(breach.select(s))
+    adapters.append(objects.select(s))
     if db is not None:
         adapters.append(PgCostMeter(db))
     return adapters
@@ -69,8 +71,27 @@ def cmd_adapters_check(args: argparse.Namespace) -> int:
     return 0 if all(r.ok for r in results) else 1
 
 
+def cmd_adapters_daraja_urls(args: argparse.Namespace) -> int:
+    """To stdout and nowhere else: each URL carries its path secret."""
+    s = settings()
+    key = s.daraja_webhook_key.get_secret_value() if s.daraja_webhook_key else ""
+    try:
+        base = daraja.callback_base(s.daraja_callback_base_url)
+        if not base:
+            raise AdapterConfigError("missing_setting", "RADA_DARAJA_CALLBACK_BASE_URL is not set")
+        urls = daraja.callback_urls(base, key, args.c2b, args.billing)
+    except AdapterError as e:
+        print(f"error: {e.code}: {e}", file=sys.stderr)
+        return 1
+    for label, url in urls:
+        print(f"{label:<28} {url}")
+    return 0
+
+
 def add_adapter_commands(sub) -> dict[tuple[str, str], Callable[[argparse.Namespace], int]]:
-    parser = sub.add_parser("adapters", help="external adapters: SMS, payments, geocoder, push, TOTP, breach check")
+    parser = sub.add_parser(
+        "adapters", help="external adapters: SMS, payments, geocoder, push, TOTP, breach check, photo store"
+    )
     actions = parser.add_subparsers(dest="action", required=True)
     check = actions.add_parser("check", help="run healthcheck() on every selected adapter; exit 1 if any is unhealthy")
     check.add_argument("--timeout", type=float, default=10.0, help="seconds allowed per adapter")
@@ -80,4 +101,11 @@ def add_adapter_commands(sub) -> dict[tuple[str, str], Callable[[argparse.Namesp
         action="store_false",
         help="skip the SMS budget and the place cache, which need the worker database",
     )
-    return {("adapters", "check"): cmd_adapters_check}
+    urls = actions.add_parser(
+        "daraja-urls",
+        help="print every Daraja callback URL with its path secret, to stdout only: run it on the host that "
+        "registers them and paste the output nowhere else",
+    )
+    urls.add_argument("--c2b", action="append", default=[], metavar="SHORTCODE", help="a tenant's shortcode; repeat")
+    urls.add_argument("--billing", action="append", default=[], metavar="SHORTCODE", help="Rada's own paybill")
+    return {("adapters", "check"): cmd_adapters_check, ("adapters", "daraja-urls"): cmd_adapters_daraja_urls}

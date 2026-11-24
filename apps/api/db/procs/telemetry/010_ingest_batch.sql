@@ -9,9 +9,13 @@
 -- only from rows inserted in this call, in time order, starting from latest.ignition, exactly as the old
 -- store.save_records; latest never moves backwards; a quarantined device stores rows flagged quarantined and
 -- emits no event; implausible times are counted as rejected, never raised, so a tracker with a broken clock
--- still gets its ACK.
+-- still gets its ACK. An unquarantined row inserted at or before the engine cursor of the vehicle linked at that time
+-- is one the live engine never reads (it reads after its cursor), so its operating day goes on trips.rerun_queue,
+-- keeping the earliest late time, bumping the row's revision and making a back-fill's day-bounded row run to now.
+-- The cursor is never past latest.time, so a batch
+-- wholly after latest skips that lookup and the in-order path costs nothing more.
 -- Flow: validate -> raw_packets -> one statement inserting positions and ignition edges from the inserted rows
--- -> clock_backwards flag -> latest upsert -> devices.last_seen -> telemetry.received event.
+-- -> clock_backwards flag -> rerun queue -> latest upsert -> devices.last_seen -> telemetry.received event.
 create or replace function telemetry.ingest_batch(p_imei text, p_peer text, p_raw bytea, p_records jsonb,
     out inserted integer, out duplicates integer, out rejected integer, out quarantined boolean)
 language plpgsql volatile
@@ -98,6 +102,17 @@ begin
         values (p_imei, v_dev.tenant_id, v_min, 'clock_backwards',
                 floor(extract(epoch from v_latest.time - v_min))::bigint)
         on conflict (imei, time, kind) do nothing;
+    end if;
+    if inserted > 0 and not v_dev.quarantined and v_latest.time is not null and v_min <= v_latest.time then
+        insert into trips.rerun_queue as q (vehicle_id, day, late_from)
+        select d.vehicle_id, core.operating_day(v_min), v_min
+        from fleet.vehicle_devices d
+        join trips.engine_states s on s.vehicle_id = d.vehicle_id
+        where d.imei = p_imei and d.effective_from <= v_min and (d.effective_to is null or d.effective_to > v_min)
+          and s.cursor_time >= v_min
+        on conflict (vehicle_id, day) do update
+            set late_from = least(q.late_from, excluded.late_from), revision = q.revision + 1, touched_at = now(),
+                day_bounded = false;
     end if;
     insert into telemetry.latest as l (imei, tenant_id, time, received_at, lat, lon, alt, angle, sats, speed,
                                        ignition, io, quarantined)

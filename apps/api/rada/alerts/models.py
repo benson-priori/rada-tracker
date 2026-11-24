@@ -119,10 +119,29 @@ class PaymentAlertRun:
 
 
 @dataclass(frozen=True, slots=True)
+class TrackerSilentRun:
+    raised: int
+    considered: int
+
+
+@dataclass(frozen=True, slots=True)
 class Pruned:
     notifications: int
     reservations: int
     reports: int
+
+
+@dataclass(frozen=True, slots=True)
+class PushReceiptDue:
+    notification_id: int
+    ticket: str
+
+
+@dataclass(frozen=True, slots=True)
+class PushReceiptRecorded:
+    result: str
+    notification_id: int | None
+    token_disabled: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,6 +160,9 @@ class BudgetStatus:
     otp_reserved_cents: int
     otp_reserved_count: int
     otp_share_pct: int
+    security_reserve_pct: int
+    security_reserve_cents: int
+    security_reserve_messages: int
 
     @property
     def notice_spent_cents(self) -> int:

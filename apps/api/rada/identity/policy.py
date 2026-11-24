@@ -41,6 +41,9 @@ STAFF_PERMISSIONS = frozenset(
         "fleet_view_granted",
         "password_change",
         "platform_settings",
+        "legacy_import",
+        "stage_catalogue",
+        "engine_thresholds",
     }
 )
 
@@ -84,6 +87,7 @@ STAFF_ROLES: Mapping[str, frozenset[str]] = {
         "technicians_edit",
         "fleet_view_granted",
         "platform_settings",
+        "stage_catalogue",
     },
     "finance": _STAFF_BASE | {"customer_package_edit", "customer_billing_edit", "packages_view"},
     "support": _STAFF_BASE | {"inventory_view", "technicians_view", "fleet_view_granted"},
@@ -111,12 +115,13 @@ STEP_UP = frozenset(
         "technicians_edit",
         "password_change",
         "platform_settings",
+        "engine_thresholds",
     }
 )
 
 COOLING = frozenset({"payment_target_edit", "ownership_transfer"})
 
-UNSCOPED_ONLY = frozenset({"payments_assign"})
+UNSCOPED_ONLY = frozenset({"payments_assign", "zones_edit"})
 
 MAX_SUPER_ADMINS = 2
 

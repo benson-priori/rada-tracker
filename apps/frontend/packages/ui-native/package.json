@@ -9,12 +9,13 @@
   "peerDependencies": {
     "react": "^19.0.0",
     "react-native": ">=0.80.0",
-    "react-native-safe-area-context": "^5.6.0"
+    "react-native-safe-area-context": "5.10.1"
   },
   "dependencies": {
     "@rada/design-tokens": "*",
     "@rada/api-client": "*",
     "@rada/contracts": "*",
-    "@rada/native-runtime": "*"
+    "@rada/native-runtime": "*",
+    "@rada/format": "*"
   }
 }

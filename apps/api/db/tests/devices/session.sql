@@ -1,5 +1,5 @@
 -- Tracker sessions: accept, reject and count, online and offline transitions, peer guard, boot reset, role gates.
-select plan(29);
+select plan(30);
 
 select tap.mk_tenant('A') as a \gset
 select tap.luhn_imei('35400239563100') as d1 \gset
@@ -49,11 +49,16 @@ select is((select count(*) from devices.devices where online), 0::bigint, 'boot_
 select is((select status from devices.commands where id = :'cmd2'), 'timeout', 'boot_reset times out in-flight commands');
 select is((select meta->>'commands_timed_out' from audit.log where what = 'devices.boot_reset' order by id desc limit 1), '1', 'boot_reset is audited with counts');
 
-update devices.rejected_connections set last_seen = now() - interval '40 days' where imei in (:'unknown', '!malformed');
+update devices.rejected_connections set last_seen = now() - interval '40 days' where imei = '!malformed';
+update devices.rejected_connections set last_seen = now() - interval '50 days' where imei = :'unknown';
 select tap.throws_hint('select devices.job_prune_rejected(now() - interval ''30 days'', 0)', 'RD400', 'limit_invalid',
                        'the rejected prune refuses a limit under 1');
 set role rada_worker;
 select is(devices.job_prune_rejected(now() - interval '30 days', 1), 1, 'the rejected prune deletes at most the limit of stale rows');
+reset role;
+select is((select string_agg(imei, ',') from devices.rejected_connections where imei in (:'unknown', '!malformed')),
+          '!malformed', 'the stalest goes first');
+set role rada_worker;
 select is(devices.job_prune_rejected(now() - interval '30 days', 1), 1, 'and the other on the next call');
 select is(devices.job_prune_rejected(now() - interval '30 days'), 0, 'then nothing stale is left');
 reset role;

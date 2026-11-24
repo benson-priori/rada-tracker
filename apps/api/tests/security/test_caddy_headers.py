@@ -53,4 +53,4 @@ def test_upstream_is_loopback_with_timeouts():
 
 def test_no_plaintext_site_block():
     assert not re.search(r"^http://", TEXT, re.M)
-    assert "api.rada.priori.co.ke {" in TEXT
+    assert "api.radatrack.veripay.ke {" in TEXT

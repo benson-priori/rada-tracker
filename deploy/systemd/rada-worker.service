@@ -6,6 +6,7 @@ StartLimitIntervalSec=0
 
 [Service]
 EnvironmentFile=/etc/rada/env
+EnvironmentFile=-/opt/rada/current/release.env
 Environment=RADA_OPS_PORT=9103
 WorkingDirectory=/opt/rada/current
 ExecStart=/opt/rada/current/.venv/bin/radactl worker run
@@ -38,6 +39,7 @@ SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM
 CapabilityBoundingSet=
 MemoryMax=512M
+OOMScoreAdjust=300
 TasksMax=256
 LimitNOFILE=4096
 

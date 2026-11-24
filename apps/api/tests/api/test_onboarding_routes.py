@@ -94,6 +94,9 @@ async def test_staff_routes_gate_on_staff_and_step_up_where_the_policy_says(worl
     tech_id = r.json()["id"]
     r = await world.client.get("/staff/users", params={"kind": "technician", "q": tech["phone"]})
     assert [u["id"] for u in r.json()["items"]] == [tech_id]
+    assert r.json()["total"] == 1
+    r = await world.client.get("/staff/users", params={"kind": "technician", "q": tech["phone"], "offset": 1})
+    assert (r.json()["items"], r.json()["total"]) == ([], 1)
     boss = {"kind": "staff", "email": new_email(), "name": "Not Allowed", "role": "super"}
     refused(await world.client.post("/staff/users", json=boss), 403, "permission_denied")
 
@@ -118,9 +121,17 @@ async def test_staff_routes_gate_on_staff_and_step_up_where_the_policy_says(worl
     assert (await world.client.get(f"/staff/fleets/{tenant}")).json()["status"] == "active"
 
     world.act_as(staff(ops, "ops"))
+    whole = (await world.client.get("/staff/fleets", params={"limit": 1})).json()
+    assert len(whole["items"]) == 1
+    assert whole["total"] >= 1
+    r = await world.client.get("/staff/fleets", params={"limit": 1, "offset": whole["total"]})
+    assert (r.json()["items"], r.json()["total"]) == ([], whole["total"])
     suspend = {"status": "suspended"}
     refused(await world.client.post(f"/staff/fleets/{tenant}/status", json=suspend), 403, "step_up_required")
+    edit = {"name": "Renamed Fleet", "owner_name": "New Owner", "owner_email": "Owner@Example.com"}
+    refused(await world.client.patch(f"/staff/fleets/{tenant}", json=edit), 403, "step_up_required")
     world.act_as(staff(ops, "ops", step_up=True))
+    assert (await world.client.patch(f"/staff/fleets/{tenant}", json=edit)).json()["name"] == "Renamed Fleet"
     assert (await world.client.post(f"/staff/fleets/{tenant}/status", json=suspend)).status_code == 204
     assert (await world.client.get(f"/staff/fleets/{tenant}")).json()["status"] == "suspended"
 
@@ -245,7 +256,7 @@ class SlowSms(FakeSms):
 
 
 async def test_a_slow_invite_sms_answers_pending_and_still_goes(world, monkeypatch):
-    monkeypatch.setattr(team, "SMS_WAIT_S", 0.05)
+    monkeypatch.setattr(team.INVITE_SMS, "wait_s", 0.05)
     slow = SlowSms()
     world.app.state.services.invites.sms = slow
     owner, tenant = await fleet(world)
@@ -254,7 +265,7 @@ async def test_a_slow_invite_sms_answers_pending_and_still_goes(world, monkeypat
     r = await world.client.post("/team/invites", json={"phone": phone, "role": "viewer"})
     assert r.status_code == 201, r.text
     assert r.json()["sms"] == "pending" and slow.sent == []
-    await asyncio.gather(*team._sending)
+    await asyncio.gather(*team.INVITE_SMS.sending)
     assert [m["to"] for m in slow.sent] == [phone]
 
 
@@ -263,13 +274,13 @@ async def test_a_pending_invite_sms_that_fails_later_is_logged(world, monkeypatc
         await asyncio.sleep(0.3)
         raise RuntimeError("alert write failed")
 
-    monkeypatch.setattr(team, "SMS_WAIT_S", 0.05)
+    monkeypatch.setattr(team.INVITE_SMS, "wait_s", 0.05)
     monkeypatch.setattr(invites, "deliver", fails_late)
     owner, tenant = await fleet(world)
     world.act_as(member(owner, tenant, "owner"))
     r = await world.client.post("/team/invites", json={"phone": new_phone(), "role": "viewer"})
     assert r.status_code == 201 and r.json()["sms"] == "pending", r.text
-    await asyncio.gather(*team._sending, return_exceptions=True)
+    await asyncio.gather(*team.INVITE_SMS.sending, return_exceptions=True)
     [failed] = [rec for rec in caplog.records if rec.getMessage().startswith("invite_sms_failed")]
     assert failed.getMessage() == f"invite_sms_failed invite={r.json()['invite']['id']}" and failed.exc_info
 
@@ -287,3 +298,28 @@ async def test_a_malformed_invite_token_gets_the_same_answer_as_an_unknown_one(w
         ]
     ]
     assert answers == [(404, "invite_not_found")] * 3
+
+
+async def test_staff_role_and_alert_phone_need_step_up_and_staff_manage(world):
+    target = await staff_user(world, "support")
+    changes = [
+        (f"/staff/users/{target}/role", {"role": "finance"}),
+        (f"/staff/users/{target}/alert-phone", {"phone": new_phone()}),
+    ]
+
+    ops = await staff_user(world, "ops")
+    world.act_as(staff(ops, "ops", step_up=True))
+    for path, body in changes:
+        refused(await world.client.put(path, json=body), 403, "permission_denied")
+
+    boss = await staff_user(world, "super")
+    world.act_as(staff(boss, "super"))
+    for path, body in changes:
+        refused(await world.client.put(path, json=body), 403, "step_up_required")
+
+    world.act_as(staff(boss, "super", step_up=True))
+    assert (await world.client.put(changes[0][0], json=changes[0][1])).status_code == 204
+    assert (await world.client.get(f"/staff/users/{target}")).json()["role"] == "finance"
+    assert (await world.client.put(changes[1][0], json=changes[1][1])).status_code == 204
+    assert (await world.client.get(f"/staff/users/{target}")).json()["phone"] == changes[1][1]["phone"]
+    assert (await world.client.put(changes[0][0], json={"role": "root"})).status_code == 400

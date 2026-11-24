@@ -126,6 +126,7 @@ select is(
                         'identity.job_prune_rate_limits', 'identity.otp_issue', 'identity.otp_verify',
                         'identity.phone_change_begin', 'identity.phone_change_complete',
                         'identity.pin_device_lockout', 'identity.pin_device_register', 'identity.pin_devices_list',
+                        'identity.push_token_clear', 'identity.push_token_disable', 'identity.push_token_set',
                         'identity.rate_limit_hit', 'identity.revoke_sessions_of', 'identity.session_create',
                         'identity.session_refresh', 'identity.session_revoke', 'identity.sessions_list',
                         'identity.sessions_revoke_all', 'identity.staff_login_pending_consume',
@@ -140,8 +141,11 @@ select is(
        and prosrc not like '%visible_device(%'
        and prosrc not like '%visible_vehicle(%'
        and prosrc not like '%visible_job(%'
+       and prosrc not like '%jobs_scope(%'
+       and prosrc not like '%unmatched_access(%'
        and prosrc not like '%visible_alert(%'
        and prosrc not like '%visible_learned_place(%'
+       and prosrc not like '%visible_trip(%'
        and prosrc not like '%assert_billing_reader(%'
        and prosrc not like '%visible_invoice(%'
        and prosrc not like '%approver_actions(%'),

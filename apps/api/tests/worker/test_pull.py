@@ -4,8 +4,8 @@ from datetime import timedelta
 
 import pytest
 
-from rada.adapters.clock import FakeClock
-from rada.adapters.payments import FakePaymentSource, StatementLine, StatementPage
+from rada.adapters.clock import FakeClock, SystemClock
+from rada.adapters.payments import FakePaymentSource, PaymentTemporary, StatementLine, StatementPage
 from rada.billing.models import PullRange, StatementStored, VerifyRun
 from rada.core.errors import Invalid
 from rada.worker.pull import PULL_BUDGET_S, VERIFY_REPEATS, StatementPull
@@ -62,6 +62,42 @@ class Paced:
         if self.stop is not None:
             self.stop.set()
         return page
+
+
+class Slow:
+    """A statement source that answers each pull for `shortcode` after the next of `delays` in real seconds, or never
+    for None, and passes every other pull on at once."""
+
+    def __init__(self, inner, shortcode, *delays):
+        self.inner, self.shortcode, self.delays = inner, shortcode, list(delays)
+        self.asked = []
+
+    async def pull(self, shortcode, start, end, offset=0):
+        self.asked.append((shortcode, offset))
+        if shortcode == self.shortcode:
+            delay = self.delays.pop(0)
+            if delay is None:
+                await asyncio.Event().wait()
+            await asyncio.sleep(delay)
+        return await self.inner.pull(shortcode, start, end, offset)
+
+
+class Stuck:
+    """A statement source whose every pull for `shortcode` takes `seconds` on the clock and then fails with `error`,
+    or with no error is never answered, and that passes every other pull on."""
+
+    def __init__(self, inner, clock, shortcode, seconds, error=None):
+        self.inner, self.clock, self.shortcode, self.seconds, self.error = inner, clock, shortcode, seconds, error
+        self.asked = []
+
+    async def pull(self, shortcode, start, end, offset=0):
+        self.asked.append((shortcode, offset))
+        if shortcode != self.shortcode:
+            return await self.inner.pull(shortcode, start, end, offset)
+        self.clock.advance(self.seconds)
+        if self.error is not None:
+            raise self.error
+        await asyncio.Event().wait()
 
 
 class Fixed:
@@ -160,6 +196,96 @@ async def test_no_page_is_asked_for_once_the_budget_is_spent_and_a_range_cut_sho
     assert billing.named("verify_receipts") == [(50,)]
     assert (counts["cut_short"], counts["pages"]) == (2, 1)
     assert [(r.shortcode, r.pages) for r in records(caplog, "billing.pull_truncated")] == [(PAYBILL, 1), (OTHER, 0)]
+
+
+async def test_a_hung_page_is_cancelled_at_the_page_timeout_and_the_next_paybill_is_pulled_in_the_same_run(
+    caplog, monkeypatch
+):
+    monkeypatch.setattr("rada.worker.pull.PULL_BUDGET_S", 0.2)
+    monkeypatch.setattr("rada.worker.pull.PAGE_TIMEOUT_S", 0.1)
+    src = Slow(statement(1, shortcode=OTHER), PAYBILL, None)
+    billing = Billing([PullRange(PAYBILL, START, AT), PullRange(OTHER, START, AT)])
+    async with asyncio.timeout(5):
+        counts = await StatementPull(billing, src, SystemClock(), 50).run(asyncio.Event())
+    assert billing.named("statement_pulled") == [(OTHER, AT)]
+    assert billing.named("verify_receipts") == [(50,)]
+    assert (counts["cut_short"], counts["pulled"]) == (1, 1)
+    assert [(r.shortcode, r.pages) for r in records(caplog, "billing.pull_truncated")] == [(PAYBILL, 0)]
+
+
+async def test_a_paybill_cut_short_goes_last_on_the_next_run(monkeypatch):
+    monkeypatch.setattr("rada.worker.pull.PULL_BUDGET_S", 0.2)
+    monkeypatch.setattr("rada.worker.pull.PAGE_TIMEOUT_S", 0.1)
+    src = Slow(statement(1, shortcode=OTHER), PAYBILL, None, 0.05)
+    billing = Billing([PullRange(PAYBILL, START, AT), PullRange(OTHER, START, AT)])
+    pull = StatementPull(billing, src, SystemClock(), 50)
+    async with asyncio.timeout(5):
+        await pull.run(asyncio.Event())
+        src.asked.clear()
+        counts = await pull.run(asyncio.Event())
+    assert src.asked == [(OTHER, 0), (OTHER, 1), (PAYBILL, 0)]
+    assert billing.named("statement_pulled") == [(OTHER, AT), (OTHER, AT), (PAYBILL, AT)]
+    assert (counts["cut_short"], counts["pulled"]) == (0, 2)
+
+
+async def test_two_paybills_each_needing_most_of_the_budget_are_both_marked_within_two_runs():
+    clock = FakeClock(AT)
+    inner = statement(10, page_size=1)
+    for i in range(10):
+        inner.post_to_statement(OTHER, f"TJO{i:07d}", 150_000, AT - timedelta(minutes=30), "123456")
+    src = Paced(inner, clock, seconds=PULL_BUDGET_S / 15)
+    billing = Billing([PullRange(PAYBILL, START, AT), PullRange(OTHER, START, AT)])
+    pull = loop(billing, src, clock)
+    for _ in range(2):
+        await pull.run(asyncio.Event())
+    assert sorted(c[0] for c in billing.named("statement_pulled")) == [PAYBILL, OTHER]
+
+
+@pytest.mark.parametrize("error", [PaymentTemporary("read_timeout", "no answer in time"), None], ids=["fails", "hangs"])
+async def test_a_paybill_whose_page_fails_or_hangs_goes_after_one_still_moving_even_one_that_took_longer(
+    monkeypatch, error
+):
+    monkeypatch.setattr("rada.worker.pull.PAGE_TIMEOUT_S", 0.05)
+    clock = FakeClock(AT)
+    paced = Paced(statement(8, shortcode=OTHER, page_size=1), clock, seconds=PULL_BUDGET_S / 10)
+    src = Stuck(paced, clock, PAYBILL, PULL_BUDGET_S / 3, error)
+    billing = Billing([PullRange(PAYBILL, START, AT), PullRange(OTHER, START, AT)])
+    pull = loop(billing, src, clock)
+    async with asyncio.timeout(5):
+        await pull.run(asyncio.Event())
+        assert billing.named("statement_pulled") == []
+        src.asked.clear()
+        counts = await pull.run(asyncio.Event())
+    assert src.asked == [(OTHER, i) for i in range(9)] + [(PAYBILL, 0)]
+    assert billing.named("statement_pulled") == [(OTHER, AT)]
+    assert (counts["pulled"], counts["cut_short" if error is None else "pull_failed"]) == (1, 1)
+
+
+async def test_a_stuck_paybill_goes_by_its_time_again_once_a_page_of_it_is_answered():
+    clock = FakeClock(AT)
+    paced = Paced(statement(8, shortcode=OTHER, page_size=1), clock, seconds=PULL_BUDGET_S / 10)
+    src = Stuck(paced, clock, PAYBILL, PULL_BUDGET_S / 3, PaymentTemporary("read_timeout", "no answer in time"))
+    billing = Billing([PullRange(PAYBILL, START, AT), PullRange(OTHER, START, AT)])
+    pull = loop(billing, src, clock)
+    await pull.run(asyncio.Event())
+    src.shortcode = None
+    for _ in range(2):
+        src.asked.clear()
+        await pull.run(asyncio.Event())
+    assert src.asked[0] == (PAYBILL, 0)
+
+
+async def test_a_stuck_paybill_behind_one_that_needs_more_than_the_budget_is_still_asked_and_marked_once_it_answers():
+    clock = FakeClock(AT)
+    paced = Paced(statement(40, shortcode=OTHER, page_size=1), clock, seconds=PULL_BUDGET_S / 10)
+    src = Stuck(paced, clock, PAYBILL, PULL_BUDGET_S / 3, PaymentTemporary("read_timeout", "no answer in time"))
+    billing = Billing([PullRange(PAYBILL, START, AT), PullRange(OTHER, START, AT)])
+    pull = loop(billing, src, clock)
+    await pull.run(asyncio.Event())
+    src.shortcode = None
+    for _ in range(2):
+        await pull.run(asyncio.Event())
+    assert billing.named("statement_pulled") == [(PAYBILL, AT)]
 
 
 async def test_a_stop_asks_for_no_more_pages_marks_nothing_and_skips_the_verification():

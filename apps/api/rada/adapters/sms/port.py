@@ -82,6 +82,8 @@ class SmsGateway(Protocol):
 
     async def healthcheck(self) -> HealthResult: ...
 
+    async def aclose(self) -> None: ...
+
 
 _KENYAN_MOBILE = re.compile(r"^(?:\+?254|0)?([17]\d{8})$")
 _COST = re.compile(r"^\s*([A-Z]{3})\s+(\d+(?:\.\d+)?)\s*$")

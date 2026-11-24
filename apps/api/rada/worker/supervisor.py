@@ -3,6 +3,7 @@ import logging
 from collections.abc import Sequence
 from typing import Protocol
 
+from rada.adapters.closing import Closer, close_all
 from rada.worker.metrics import WorkerMetrics
 
 log = logging.getLogger("rada.worker.supervisor")
@@ -29,14 +30,20 @@ class Supervisor:
     """Starts every loop and job in its own task, answers readiness, and stops them. A part is alive while its task
     runs and the part says it is on time (a loop's heartbeat). Stopping sets the stop event, so no service starts a
     new item, gives the work in flight `grace` seconds, then cancels what is left: every interruption is safe by
-    construction (ADR-0034 section 5)."""
+    construction (ADR-0034 section 5). Once the parts are done, `close` closes the adapters they used (`closers`)."""
 
-    def __init__(self, parts: Sequence[Runnable], metrics: WorkerMetrics):
+    def __init__(
+        self,
+        parts: Sequence[Runnable],
+        metrics: WorkerMetrics,
+        closers: Sequence[Closer] = (),
+    ):
         names = [p.name for p in parts]
         if len(set(names)) != len(names):
             raise ValueError("duplicate_part_name")
         self.parts = list(parts)
         self.metrics = metrics
+        self.closers = list(closers)
         self.stopping = asyncio.Event()
         self._tasks: dict[str, asyncio.Task[None]] = {}
         for part in self.parts:
@@ -70,6 +77,12 @@ class Supervisor:
         if not stop.is_set():
             ended = sorted(name for name, task in self._tasks.items() if task.done())
             raise PartEnded(f"worker_part_ended: {', '.join(ended)}")
+
+    async def close(self) -> None:
+        """Closes the adapters through `close_all`, all at once and within its bound; called after `stop`, or
+        without it when the parts never started. One that fails or hangs is logged with only its error type, and the
+        rest still close."""
+        await close_all(self.closers, "worker")
 
     async def stop(self, grace: float) -> bool:
         """True when every part finished within `grace`; False when some had to be cancelled."""

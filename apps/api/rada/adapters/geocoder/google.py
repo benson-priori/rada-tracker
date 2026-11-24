@@ -20,6 +20,7 @@ from rada.adapters import http
 from rada.adapters.errors import AdapterConfigError, HealthResult
 from rada.adapters.geocoder.port import (
     ERRORS,
+    LANDMARK_KINDS,
     GeocoderError,
     GeocoderPermanent,
     GeocoderTemporary,
@@ -33,11 +34,18 @@ BASE_URL = "https://maps.googleapis.com"
 ALLOW = frozenset({"maps.googleapis.com"})
 GEOCODE_PATH = "/maps/api/geocode/json"
 RESULT_TYPES = "bus_station|transit_station|route|neighborhood|sublocality|locality|point_of_interest|establishment"
+"""Geocoding address types only. A petrol station, car wash or garage comes back under
+`point_of_interest|establishment` with `gas_station` and the rest still in the result's own `types`, which
+`classify` reads; the Places API types are not accepted here, and an unknown filter value would come back as
+INVALID_REQUEST, which this adapter treats as permanent."""
 HEALTH_POINT = (-1.286389, 36.817223)
 
 TEMPORARY_STATUSES = frozenset({"OVER_QUERY_LIMIT", "UNKNOWN_ERROR", "OVER_DAILY_LIMIT"})
 PERMANENT_STATUSES = frozenset({"REQUEST_DENIED", "INVALID_REQUEST"})
 KIND_BY_TYPE: tuple[tuple[str, PlaceKind], ...] = (
+    ("gas_station", "fuel"),
+    ("car_wash", "car_wash"),
+    ("car_repair", "garage"),
     ("bus_station", "stage"),
     ("transit_station", "stage"),
     ("route", "road"),
@@ -60,8 +68,11 @@ def classify(types: Sequence[str]) -> PlaceKind:
 
 
 def pick_name(result: Mapping[str, Any], kind: PlaceKind) -> str:
+    """A landmark is named by its own first address line ("Shell Westlands"), everything else by the component that
+    matches its kind. Reverse geocoding lists a landmark's components street number first, so reading them in order
+    would name a petrol station after a house number."""
     components = result.get("address_components")
-    if isinstance(components, Sequence):
+    if isinstance(components, Sequence) and kind not in LANDMARK_KINDS:
         wanted = {"road": "route", "suburb": "sublocality", "town": "locality"}.get(kind)
         for component in components:
             if isinstance(component, Mapping):

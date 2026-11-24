@@ -147,6 +147,13 @@ def test_ping_is_a_noop_without_a_key_and_validates_the_slug():
         h.ping("../admin", s=s)
 
 
+def test_ping_is_a_noop_with_an_empty_key_as_env_example_ships_it(http_recorder):
+    """`RADA_HEALTHCHECKS_PING_KEY=` reads as an empty secret, not None; posting it hits `//slug` and gets a 400."""
+    s = Settings(healthchecks_ping_key="", healthchecks_base_url=http_recorder.url)
+    assert h.ping("nightly-backup", "start", s=s) is False
+    assert http_recorder.hits == []
+
+
 def test_ping_posts_start_success_and_fail_to_the_configured_base(http_recorder):
     s = Settings(healthchecks_ping_key="k3y", healthchecks_base_url=http_recorder.url)
     assert h.ping("nightly-backup", "start", s=s) is True

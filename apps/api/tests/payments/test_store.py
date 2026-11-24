@@ -43,13 +43,17 @@ async def exercise_api(db: RecordingDb) -> None:
     await s.list_for_day(ACTOR, TENANT, DAY)
     await s.list_for_day(ACTOR, TENANT, DAY, VEHICLE)
     await s.unmatched_list(ACTOR)
-    await s.unmatched_list(ACTOR, TENANT, 20)
+    await s.unmatched_list(ACTOR, TENANT, 20, 40, "kda")
+    await s.unmatched_count(ACTOR)
+    await s.unmatched_count(ACTOR, TENANT, "kda")
     await s.assign_unmatched(ACTOR, TENANT, PAYMENT, TRIP, "conductor confirmed on the phone")
     await s.mark_reversed(ACTOR, PAYMENT, "reversed by Safaricom")
     await s.cash_handin_get(ACTOR, TENANT, VEHICLE, DAY)
     await s.cash_handin_set(ACTOR, TENANT, VEHICLE, DAY, 250000, note=None, expected_version=None)
     await s.cash_handin_set(ACTOR, TENANT, VEHICLE, DAY, 240000, note="corrected", expected_version=1)
     await s.hesabu(ACTOR, TENANT, DAY)
+    await s.hesabu(ACTOR, TENANT, DAY, 20, 40, "kda")
+    await s.hesabu_count(ACTOR, TENANT, DAY, "kda")
 
 
 def published(role: str) -> set[str]:
@@ -108,8 +112,20 @@ def test_credential_headers_never_reach_the_inbox():
 async def test_the_inbox_stores_raw_bytes_and_filtered_headers():
     db = RecordingDb("rada_api")
     await PaymentsInbox(db).append("daraja_c2b", b"\x00raw", {"authorization": "Basic x", "X-Forwarded-For": "1.2.3.4"})
-    source, raw, headers, peer = db.args_of("payments.inbox_append")
-    assert (source, raw, json.loads(headers), peer) == ("daraja_c2b", b"\x00raw", {"x-forwarded-for": "1.2.3.4"}, None)
+    source, raw, headers, peer, door = db.args_of("payments.inbox_append")
+    assert (source, raw, json.loads(headers), peer, door) == (
+        "daraja_c2b",
+        b"\x00raw",
+        {"x-forwarded-for": "1.2.3.4"},
+        None,
+        None,
+    )
+
+
+async def test_a_daraja_body_is_stored_with_the_door_it_came_in_on():
+    db = RecordingDb("rada_api")
+    await PaymentsInbox(db).append("daraja_billing", b"{}", {}, "196.201.214.200", "4001234")
+    assert db.args_of("payments.inbox_append")[3:] == ("196.201.214.200", "4001234")
 
 
 async def test_a_cash_correction_states_the_note_and_the_version_it_read():

@@ -12,5 +12,5 @@ export const colors = {
   warningSoft: "#fff3d1",
   danger: "#b42318",
   dangerSoft: "#fde8e6",
-  info: "#1d4ed8"
+  info: "#1d4ed8",
 } as const;

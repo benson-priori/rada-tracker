@@ -7,7 +7,9 @@ from uuid import uuid4
 import pytest
 
 from rada.core.errors import Invalid
-from rada.identity.jobs import CountersPruned, IdentityJobs
+from rada.identity.jobs import AlertRecipient, CountersPruned, IdentityJobs, PhoneChangeNotice
+from rada.identity.users import IdentityUsers
+from tests.api.world import BOOTSTRAP, new_email, new_phone
 from tests.contract import RecordingDb, assert_matches_returns, grants
 
 JOBS = {"identity.job_prune_rate_limits", "identity.job_prune_login_events"}
@@ -32,6 +34,47 @@ async def test_every_call_is_on_the_contract_for_the_worker():
 
 def test_the_counters_match_the_procedure():
     assert_matches_returns(CountersPruned, "identity.job_prune_rate_limits")
+
+
+async def test_the_old_number_read_is_on_the_contract_and_no_change_on_file_reads_as_none():
+    assert_matches_returns(PhoneChangeNotice, "identity.phone_change_notice")
+    user = uuid4()
+    db = RecordingDb("rada_worker", {"identity.phone_change_notice": []})
+    assert await IdentityJobs(db).phone_change_notice(user) is None
+    assert db.args_of("identity.phone_change_notice") == (user,)
+
+
+async def test_the_security_alert_recipients_read_is_on_the_contract_and_none_means_the_supers():
+    assert_matches_returns(AlertRecipient, "identity.security_alert_recipients")
+    users = [uuid4(), uuid4()]
+    db = RecordingDb("rada_worker", {"identity.security_alert_recipients": []})
+    j = IdentityJobs(db)
+    assert await j.security_alert_recipients(None) == []
+    assert db.args_of("identity.security_alert_recipients") == (None,)
+    await j.security_alert_recipients(tuple(users))
+    assert db.args_of("identity.security_alert_recipients") == (users,)
+
+
+async def test_the_recipients_are_the_active_staff_named_or_every_active_super(worker_db, api_db, admin):
+    people = IdentityUsers(api_db)
+    ops = await people.user_create(BOOTSTRAP, "staff", None, new_email(), "Ops On Call", "ops")
+    phone = new_phone()
+    await admin.execute("update identity.users set phone = $2 where id = $1", ops, phone)
+    quiet = await people.user_create(BOOTSTRAP, "staff", None, new_email(), "Ops No Phone", "ops")
+    gone = await people.user_create(BOOTSTRAP, "staff", None, new_email(), "Ops Gone", "ops")
+    await admin.execute("update identity.users set status = 'disabled' where id = $1", gone)
+    owner = await people.user_create(BOOTSTRAP, "owner_user", new_phone(), None, "Fleet Owner", None)
+
+    found = await IdentityJobs(worker_db).security_alert_recipients([gone, owner, uuid4(), quiet, ops])
+    assert found == sorted([AlertRecipient(ops, phone), AlertRecipient(quiet, None)], key=lambda r: r.user_id)
+    assert await IdentityJobs(worker_db).security_alert_recipients([]) == []
+    supers = await admin.fetch(
+        "select id, phone from identity.users where kind = 'staff' and status = 'active' and staff_role = 'super' "
+        "order by id"
+    )
+    assert await IdentityJobs(worker_db).security_alert_recipients(None) == [
+        AlertRecipient(r["id"], r["phone"]) for r in supers
+    ]
 
 
 async def test_rate_limit_hits_and_budgets_go_a_page_at_a_time_and_a_live_window_stays(worker_db, admin):

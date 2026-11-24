@@ -1,6 +1,6 @@
 import re
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
@@ -8,7 +8,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 from rada.identity.actor import normalise_plate
 from rada.identity.phones import normalise_phone
 
-_PLATE = re.compile(r"^K[A-Z]{2} \d{3}[A-Z]$")
+_PLATE = re.compile(r"(K[A-Z]{2}) ?(\d{3}[A-Z])")
 _EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,189}\.[^@\s]{2,24}$")
 
 
@@ -28,10 +28,10 @@ def _phone(value: str) -> str:
 
 
 def _plate(value: str) -> str:
-    plate = normalise_plate(value)
-    if not _PLATE.match(plate):
+    m = _PLATE.fullmatch(normalise_plate(value))
+    if not m:
         raise ValueError("plate_invalid")
-    return plate
+    return f"{m[1]} {m[2]}"
 
 
 def _email(value: str) -> str:
@@ -48,6 +48,7 @@ OtpCode = Annotated[str, Field(pattern=r"^\d{6}$")]
 TotpCode = Annotated[str, Field(pattern=r"^\d{6}$")]
 Password = Annotated[str, Field(min_length=12, max_length=128)]
 Cents = Annotated[int, Field(ge=0, le=10**13)]
+Version = Annotated[int, Field(ge=1, le=2**31 - 1)]
 ShortText = Annotated[str, Field(min_length=1, max_length=200)]
 Name = Annotated[str, Field(min_length=1, max_length=80)]
 RefreshToken = Annotated[str, Field(pattern=r"^rada_rt_[A-Za-z0-9_-]{43}$")]
@@ -98,6 +99,10 @@ class DeviceRegisterIn(StrictModel):
     platform: Literal["android", "ios"]
 
 
+class PushTokenIn(StrictModel):
+    token: Annotated[str, Field(pattern=r"^Expo(nent)?PushToken\[[A-Za-z0-9_-]{1,64}\]$")]
+
+
 class PhoneChangeIn(StrictModel):
     phone: PhoneE164
 
@@ -108,6 +113,10 @@ class PhoneVerifyIn(StrictModel):
 
 class AcceptedOut(ResponseModel):
     status: Literal["sent_if_registered"] = "sent_if_registered"
+
+
+class OtpSentOut(AcceptedOut):
+    code: OtpCode | None = None
 
 
 class PhoneChangeOut(ResponseModel):
@@ -142,6 +151,12 @@ class PendingLoginOut(ResponseModel):
     totp_required: Literal[True] = True
 
 
+class StaffSignedInOut(TokenPairOut):
+    """A password-only staff user's sign-in: the session itself, with no TOTP step."""
+
+    totp_required: Literal[False] = False
+
+
 class StepUpOut(ResponseModel):
     until: datetime
 
@@ -171,6 +186,21 @@ class DeviceOut(ResponseModel):
 class SupportGrantOut(ResponseModel):
     grant_id: UUID
     until: datetime
+
+
+class AuditEntryOut(ResponseModel):
+    id: int
+    at: datetime
+    actor: UUID | None
+    tenant: UUID | None
+    what: str
+    meta: dict[str, Any]
+
+
+class AuditPageOut(ResponseModel):
+    items: list[AuditEntryOut]
+    before: int | None
+    """The id to pass as `before` for the next page; null when this page was not full."""
 
 
 class MembershipOut(ResponseModel):

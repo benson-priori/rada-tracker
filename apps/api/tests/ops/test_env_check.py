@@ -15,11 +15,20 @@ PW = "Aa1Bb2Cc3Dd4Ee5Ff6"
 TOTP_KEY = base64.b64encode(bytes(range(32))).decode()
 REMOTE_DSN = "postgresql://doadmin:{pw}@db.example:25060/{db}?sslmode=verify-full&sslrootcert=/etc/rada/do-ca.crt"
 NOT_IN_THE_ENV_FILE = {
+    "RADA_DB_BACKUP_DSN",
     "RADA_DEPLOY_BASE",
     "RADA_DEPLOY_ENV_FILE",
     "RADA_SYSTEMD_DIR",
     "RADA_EGRESS_HELPER",
     "RADA_TAILSCALE_FIREWALL_TRIAL",
+    "RADA_NGINX_CONF_DIR",
+    "RADA_ACME_ROOT",
+    "RADA_API_BASE_URL",
+    "RADA_WEB_ORIGIN",
+    "RADA_SESSION_KEY",
+    "RADA_CLIENT_IP_KEY_ID",
+    "RADA_CLIENT_IP_KEY",
+    "RADA_CLIENT_IP_SOURCE",
 }
 
 
@@ -79,6 +88,21 @@ def test_the_first_test_drive_env_passes():
         **{key: value for key, value in GOOD.items() if key.startswith("RADA_DB_")},
     }
     assert env_check.check_text(env_set(example, drive)) == []
+
+
+AT_SANDBOX = {
+    "RADA_ENVIRONMENT": "production",
+    "RADA_SMS_GATEWAY": "africastalking",
+    "RADA_AT_ENVIRONMENT": "sandbox",
+    "RADA_AT_USERNAME": "sandbox",
+    "RADA_AT_API_KEY": "not-a-real-key",
+    "RADA_SMS_SENDER_ID": "",
+}
+
+
+def test_production_on_the_africas_talking_sandbox_without_a_sender_id_passes():
+    """The first deploy: the user has only AT sandbox access, so no sender ID until the live account."""
+    assert faults(**AT_SANDBOX) == []
 
 
 def test_every_rada_key_the_deploy_tree_reads_is_known():
@@ -293,6 +317,20 @@ def test_the_invite_link_base_is_https_with_no_trailing_slash(url):
     assert found.startswith("RADA_WEB_APP_URL: is invalid")
 
 
+@pytest.mark.parametrize("key", ["RADA_WEB_APP_URL", "RADA_MAP_STYLE_URL"])
+def test_a_local_http_address_the_settings_allow_is_refused_on_a_host(key):
+    api = {
+        "RADA_UNITS": "'rada-listener rada-api'",
+        "RADA_OTP_PEPPER": PW,
+        "RADA_TOTP_KEY": TOTP_KEY,
+        "RADA_WEB_APP_URL": "https://app.rada.example",
+    }
+    assert faults(**api) == []
+    assert faults(**api | {key: "http://localhost:8080/styles/dev"}) == [
+        f"{key}: must be https on a host; a local http address is for a laptop"
+    ]
+
+
 def test_adapter_selection_is_checked_only_when_a_unit_composes_adapters():
     sms = {"RADA_SMS_GATEWAY": "africastalking"}
     assert faults(**sms) == []
@@ -301,8 +339,16 @@ def test_adapter_selection_is_checked_only_when_a_unit_composes_adapters():
         "adapters: missing_setting: RADA_AT_USERNAME and RADA_AT_API_KEY are required when "
         "RADA_SMS_GATEWAY=africastalking"
     ]
-    found = faults(RADA_UNITS="rada-worker", RADA_ENVIRONMENT="production")
-    assert [fault.split(":")[1].strip() for fault in found] == ["fake_breach_checker_in_production"]
+    production = {"RADA_UNITS": "rada-worker", "RADA_ENVIRONMENT": "production", "RADA_PAYMENT_SOURCES": "none"}
+    fakes = {"fake_geocoder_in_production", "fake_breach_checker_in_production"}
+    found = faults(**production)
+    assert len(found) == 1 and found[0].split(":")[1].strip() in fakes
+    found = faults(**production, RADA_GEOCODER="none") + faults(**production, RADA_BREACHED_PASSWORD_CHECKER="hibp")
+    assert {fault.split(":")[1].strip() for fault in found} == fakes
+    assert faults(**production, RADA_GEOCODER="none", RADA_BREACHED_PASSWORD_CHECKER="hibp") == []
+    fixed = {**production, "RADA_GEOCODER": "none", "RADA_BREACHED_PASSWORD_CHECKER": "hibp"}
+    found = faults(**{**fixed, "RADA_PAYMENT_SOURCES": "fake"})
+    assert [fault.split(":")[1].strip() for fault in found] == ["fake_payment_source_in_production"]
 
 
 @pytest.mark.parametrize(
@@ -310,6 +356,7 @@ def test_adapter_selection_is_checked_only_when_a_unit_composes_adapters():
     [
         ({"RADA_WORKER_STEP_TIMEOUT_SECONDS": "10"}, "places_lookup_exceeds_step_timeout"),
         ({"RADA_WORKER_SENDER_BATCH": "500"}, "sender_claim_exceeds_lease"),
+        ({"RADA_WORKER_ENGINE_VEHICLE_BUDGET_SECONDS": "60"}, "engine_vehicle_budget_exceeds_step_timeout"),
     ],
 )
 def test_the_workers_own_start_up_rules_are_checked_by_code_without_the_values(setting, code):

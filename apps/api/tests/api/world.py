@@ -83,10 +83,10 @@ def refused(r: httpx.Response, status: int, code: str) -> None:
     assert r.json()["error"]["code"] == code, r.text
 
 
-async def sign_in(world: World, phone: str) -> dict[str, str]:
+async def sign_in(world: World, phone: str, **body) -> dict[str, str]:
     r = await world.client.post("/auth/otp/send", json={"phone": phone})
     assert r.status_code == 202, r.text
-    r = await world.client.post("/auth/otp/verify", json={"phone": phone, "code": code_in(world.otp)})
+    r = await world.client.post("/auth/otp/verify", json={"phone": phone, "code": code_in(world.otp), **body})
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
 

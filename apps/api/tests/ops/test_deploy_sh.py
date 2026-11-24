@@ -1,4 +1,5 @@
 import os
+import re
 import subprocess
 import sys
 
@@ -7,11 +8,23 @@ import pytest
 from tests.ops.conftest import REPO
 
 HARNESS = REPO / "deploy" / "tests" / "deploy_harness.sh"
-DEPLOY_SCRIPTS = ("deploy.sh", "bootstrap-droplet.sh", "local-postgres.sh", "rada-egress", "rada-firewall")
-SCRIPTS = [*(REPO / "deploy" / n for n in DEPLOY_SCRIPTS), HARNESS]
+WEB_MODES_ROOT = REPO / "deploy" / "tests" / "web_modes_root.sh"
+FAKE_FRONTEND = REPO / "deploy" / "tests" / "fake_frontend.sh"
+DEPLOY_SCRIPTS = (
+    "deploy.sh",
+    "bootstrap-droplet.sh",
+    "local-postgres.sh",
+    "rada-egress",
+    "rada-firewall",
+    "pack-web.sh",
+    "nginx-rada.sh",
+    "smoke-web.sh",
+    "fetch-web-artefact.sh",
+)
+SCRIPTS = [*(REPO / "deploy" / n for n in DEPLOY_SCRIPTS), HARNESS, WEB_MODES_ROOT]
 
 
-@pytest.mark.parametrize("script", SCRIPTS, ids=lambda p: p.name)
+@pytest.mark.parametrize("script", [*SCRIPTS, FAKE_FRONTEND], ids=lambda p: p.name)
 def test_deploy_scripts_parse(bash, script):
     r = subprocess.run([bash, "-n", str(script)], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
@@ -31,6 +44,15 @@ def test_workflow_has_no_carriage_returns():
     assert b"\r" not in (REPO / ".github" / "workflows" / "ci.yml").read_bytes(), (
         "ci.yml has CRLF; every `run:` block would pass \\r to bash"
     )
+
+
+def test_ci_shellchecks_every_deploy_script():
+    workflow = (REPO / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    runs = re.findall(r"^\s*- run: shellcheck (.+)$", workflow, re.MULTILINE)
+    assert len(runs) == 1, "expected one shellcheck step in ci.yml"
+    checked = set(runs[0].split())
+    expected = {p.relative_to(REPO).as_posix() for p in [*SCRIPTS, FAKE_FRONTEND]}
+    assert not expected - checked, f"ci.yml's shellcheck step misses {sorted(expected - checked)}"
 
 
 def test_the_bash_we_found_is_not_the_wsl_stub(bash):
@@ -89,20 +111,28 @@ def test_a_full_commit_sha_is_accepted_from_git(bash):
     assert check_release(bash, SHA, "") == "accepted"
 
 
-MIGRATE = """set -euo pipefail
-log() { :; }
+DB_HELPERS = "/^migrate() {/,/^}/p;/^require_db_tree() {/,/^}/p;/^db_radactl() {/,/^}/p"
+MIGRATE = f"""set -euo pipefail
+log() {{ :; }}
+die() {{ echo "$*" >&2; exit 1; }}
 ENV_FILE=/etc/rada/env
-eval "$(sed -n '/^migrate() {/,/^}/p' "$1")"
+APP_DIR=apps/api
+eval "$(sed -n '{DB_HELPERS}' "$1")"
 migrate "$2"
 """
 RADACTL_STUB = '#!/usr/bin/env bash\necho "$* as ${RADA_DB_ADMIN_DSN:-unset}" >> "$(dirname "$0")/calls"\n'
+DB_DIR_STUB = '#!/usr/bin/env bash\necho "$* in ${RADA_DB_DIR:-unset}" >> "$(dirname "$0")/calls"\n'
 ADMIN_DSN = "postgresql://doadmin:pw@db.example:25060/defaultdb?sslmode=verify-full"
 OWNER_DSN = "postgresql://doadmin:pw@db.example:25060/rada?sslmode=verify-full"
 
 
 def migrate(
-    bash: str, tmp_path, script: str = MIGRATE, stub: str = RADACTL_STUB, **dsns: str
+    bash: str, tmp_path, script: str = MIGRATE, stub: str = RADACTL_STUB, sql: bool = True, **dsns: str
 ) -> tuple[subprocess.CompletedProcess, list[str]]:
+    migrations = tmp_path / "apps" / "api" / "db" / "migrations"
+    migrations.mkdir(parents=True)
+    if sql:
+        (migrations / "0001_init.sql").write_text("select 1;\n")
     bin_dir = tmp_path / ".venv" / "bin"
     bin_dir.mkdir(parents=True)
     (bin_dir / "radactl").write_bytes(stub.encode())
@@ -125,6 +155,21 @@ def test_every_deploy_runs_init_as_the_cluster_admin_then_migrates_as_the_owner(
     assert calls == [f"db init as {ADMIN_DSN}", f"db lint as {ADMIN_DSN}", f"db migrate as {OWNER_DSN}"]
 
 
+def test_every_radactl_db_call_reads_the_release_db_tree(bash, tmp_path):
+    r, calls = migrate(bash, tmp_path, stub=DB_DIR_STUB, RADA_DB_ADMIN_DSN=ADMIN_DSN, RADA_DB_OWNER_DSN=OWNER_DSN)
+    tree = (tmp_path / "apps" / "api" / "db").as_posix()
+    assert r.returncode == 0, r.stderr
+    assert calls == [f"db init in {tree}", f"db lint in {tree}", f"db migrate in {tree}"]
+
+
+def test_a_release_without_migrations_stops_the_deploy_before_any_database_call(bash, tmp_path):
+    """The venv has no db/ tree of its own, so without the release's SQL, lint and migrate would pass having done
+    nothing."""
+    r, calls = migrate(bash, tmp_path, sql=False, RADA_DB_ADMIN_DSN=ADMIN_DSN, RADA_DB_OWNER_DSN=OWNER_DSN)
+    assert r.returncode != 0 and "holds no .sql file" in r.stderr
+    assert calls == []
+
+
 @pytest.mark.parametrize("missing", ["RADA_DB_ADMIN_DSN", "RADA_DB_OWNER_DSN"])
 def test_a_missing_database_dsn_stops_the_deploy_before_any_database_call(bash, tmp_path, missing):
     dsns = {"RADA_DB_ADMIN_DSN": ADMIN_DSN, "RADA_DB_OWNER_DSN": OWNER_DSN}
@@ -141,10 +186,12 @@ def test_the_release_is_checked_before_anything_changes():
     assert 'rm -rf "$target"' in body[: body.index("fetch_release")]
 
 
-CHECK_THEN_MIGRATE = """set -euo pipefail
-log() { :; }
+CHECK_THEN_MIGRATE = f"""set -euo pipefail
+log() {{ :; }}
+die() {{ echo "$*" >&2; exit 1; }}
 ENV_FILE=/etc/rada/env
-eval "$(sed -n '/^check_env() {/,/^}/p;/^migrate() {/,/^}/p' "$1")"
+APP_DIR=apps/api
+eval "$(sed -n '/^check_env() {{/,/^}}/p;{DB_HELPERS}' "$1")"
 check_env "$2"
 migrate "$2"
 """
@@ -163,3 +210,40 @@ def test_every_deploy_checks_the_env_file_before_it_migrates():
     text = DEPLOY_SH.read_text(encoding="utf-8")
     body = text[text.index("do_deploy() {") :]
     assert body.index('check_env "$target"') < body.index('migrate "$target"')
+
+
+@pytest.mark.parametrize("script", SCRIPTS, ids=lambda p: p.name)
+def test_deploy_scripts_never_pipe_into_grep_q(script):
+    """Under pipefail, `cmd | grep -q` fails whenever grep quits at the first match before cmd has written all its
+    output: cmd dies of SIGPIPE (141) and the pipeline reads as no match. awk reads to the end."""
+    text = script.read_text(encoding="utf-8")
+    assert "set -euo pipefail" in text
+    assert re.findall(r"\|\s*grep(?:\s+-\w+)*\s+(?:-\w*q\w*|--quiet|--silent)\b", text) == []
+
+
+HAS_WORD = """set -euo pipefail
+eval "$(sed -n '/^has_word() {/p' "$1")"
+printf '%s\\n' "$3" | has_word "$2" && echo found || echo absent
+"""
+
+
+@pytest.mark.parametrize(
+    ("word", "output", "expected"),
+    [
+        ("nftset", "Compile time options: IPv6 GNU-getopt ipset nftset auth DNSSEC", "found"),
+        ("nftset", "Compile time options: IPv6 GNU-getopt no-ipset no-nftset auth DNSSEC", "absent"),
+        ("nftset", "", "absent"),
+    ],
+)
+def test_bootstrap_matches_dnsmasq_options_as_whole_words(bash, word, output, expected):
+    """dnsmasq lists a missing compile option as `no-<name>`, so a substring match passes a build without nftset."""
+    script = REPO / "deploy" / "bootstrap-droplet.sh"
+    r = subprocess.run(
+        [bash, "-c", HAS_WORD, "has_word", str(script), word, output], capture_output=True, text=True, timeout=30
+    )
+    assert r.stdout.strip() == expected, r.stdout + r.stderr
+
+
+def test_bootstrap_checks_dnsmasq_with_has_word():
+    text = (REPO / "deploy" / "bootstrap-droplet.sh").read_text(encoding="utf-8")
+    assert "dnsmasq --version | has_word nftset || die" in text

@@ -10,13 +10,15 @@ from rada.identity.tokens import new_token, token_hash, token_kind
 ACCESS_SECONDS = 15 * 60
 PENDING_LOGIN_SECONDS = 120
 
+# Idle logout is off for now: idle equals the absolute lifetime. To turn it back on, untrusted web was 30 minutes
+# and staff 15 minutes.
 LIFETIMES: dict[tuple[str, bool], tuple[int, int]] = {
-    ("web", False): (30 * 60, 12 * 3600),
+    ("web", False): (12 * 3600, 12 * 3600),
     ("web", True): (30 * 86400, 30 * 86400),
     ("mobile", False): (30 * 86400, 90 * 86400),
     ("mobile", True): (30 * 86400, 90 * 86400),
-    ("staff", False): (15 * 60, 12 * 3600),
-    ("staff", True): (15 * 60, 12 * 3600),
+    ("staff", False): (12 * 3600, 12 * 3600),
+    ("staff", True): (12 * 3600, 12 * 3600),
 }
 
 

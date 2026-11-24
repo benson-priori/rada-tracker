@@ -258,6 +258,7 @@ def status(**over) -> JobDeviceStatus:
         "sats": 8,
         "ignition": 0,
         "voltage_mv": None,
+        "speed": 0,
         "power_started_at": T0,
         "ignition_started_at": T0,
         "gps_started_at": T0,

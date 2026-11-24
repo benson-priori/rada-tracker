@@ -37,6 +37,10 @@ class FleetStore:
         rows = await self.db.call("fleet.vehicles_list", actor, tenant, jsonb(filter))
         return from_rows(Vehicle, rows)
 
+    async def vehicles_count(self, actor: UUID, tenant: UUID, filter: VehicleFilter | None = None) -> int:
+        """How many vehicles the filter reaches; its `limit` and `offset` make no difference."""
+        return await self.db.call_value("fleet.vehicles_count", actor, tenant, jsonb(filter))
+
     async def vehicle_update(
         self,
         actor: UUID,

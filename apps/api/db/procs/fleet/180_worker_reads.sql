@@ -56,9 +56,17 @@ end $$;
 -- Parameters: p_tenant.
 -- Raises: nothing.
 -- Invariants: zero rows when the tenant has never published; zones is a JSON array of
--- {"id", "name", "lat", "lon", "radius_m", "main"}, and version is what a trip records so it stays explainable.
+-- {"id", "name", "lat", "lon", "radius_m", "main", "kind"}, where kind is terminus, stage, night, garage, car_wash
+-- or fuel (0062), so the engine can end a run that enters a service place as that kind of noise; routes is the
+-- set's learned routes (fleet.zone_routes_json),
+-- and version is what a trip records so it stays explainable.
+do $$ begin
+    if pg_get_function_result(to_regprocedure('fleet.zone_set_for_engine(uuid)')) not like '%routes%' then
+        drop function fleet.zone_set_for_engine(uuid);
+    end if;
+end $$;
 create or replace function fleet.zone_set_for_engine(p_tenant uuid)
-returns table(zone_set_id uuid, version integer, zones jsonb)
+returns table(zone_set_id uuid, version integer, zones jsonb, routes jsonb)
 language plpgsql stable
 security definer set search_path = pg_catalog, fleet
 as $$
@@ -67,9 +75,11 @@ begin
     return query
         select s.id, s.version,
                coalesce((select jsonb_agg(jsonb_build_object('id', z.id, 'name', z.name, 'lat', z.lat, 'lon', z.lon,
-                                                             'radius_m', z.radius_m, 'main', z.main)
+                                                             'radius_m', z.radius_m, 'main', z.main,
+                                                             'kind', z.kind)
                                           order by z.main desc, z.name)
-                         from fleet.zones z where z.zone_set_id = s.id), '[]'::jsonb)
+                         from fleet.zones z where z.zone_set_id = s.id), '[]'::jsonb),
+               fleet.zone_routes_json(s.id)
         from fleet.zone_sets s
         where s.tenant_id = p_tenant and s.status = 'published'
         order by s.version desc

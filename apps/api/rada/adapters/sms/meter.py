@@ -8,13 +8,14 @@ from rada.adapters.validation import IDEMPOTENCY_KEY_RULE, idempotency_key_ok
 from rada.core.opday import operating_day, operating_day_bounds
 
 Outcome = Literal["accepted", "rejected", "temporary", "permanent", "indeterminate"]
-Purpose = Literal["otp", "notice"]
-PURPOSES: frozenset[str] = frozenset({"otp", "notice"})
+Purpose = Literal["otp", "notice", "security"]
+PURPOSES: frozenset[str] = frozenset({"otp", "notice", "security"})
 OUTCOMES: frozenset[str] = frozenset({"accepted", "rejected", "temporary", "permanent", "indeterminate"})
 SPENT_OUTCOMES: frozenset[str] = frozenset({"accepted", "indeterminate"})
 MAX_CENTS_PER_MESSAGE = 100_000
 NOTICE_SHARE_PCT = range(10, 91)
 OTP_SHARE_PCT = range(50, 91)
+SECURITY_RESERVE_PCT = range(1, 21)
 
 
 class BudgetExceeded(SmsTemporary):
@@ -39,6 +40,11 @@ class CostMeter(Protocol):
     measured on notices' own use, the day's total less OTP, so spend that arrived with no reservation
     counts as notices and never eats the OTP reserve. An `otp` may use only its own share, so a login
     flood cannot silence every notice for the day. Both are checked after the budget and the cap.
+
+    A `security` text (the warning to an old number, a security alert) may use the whole notice share, while a
+    `notice` stops at the share less the security reserve, both measured on the same non-OTP use, so an owner-alert
+    storm always leaves room for a warning and a warning never eats OTP's reserve. Only the worker's composition
+    sends as `security`; the purpose is never read from a payload, a request or a setting.
     """
 
     async def reserve(self, key: str, estimated_cents: int, purpose: Purpose) -> None: ...
@@ -84,6 +90,7 @@ class MemoryCostMeter:
         clock: Clock | None = None,
         notice_share_pct: int = 70,
         otp_share_pct: int = 80,
+        security_reserve_pct: int = 5,
     ):
         if type(notice_share_pct) is not int or notice_share_pct not in NOTICE_SHARE_PCT:
             raise AdapterConfigError(
@@ -97,6 +104,18 @@ class MemoryCostMeter:
                 "the OTP share must be a whole percent from 50 to 90, so notices always keep a reserve",
                 detail={"otp_share_pct": otp_share_pct},
             )
+        if (
+            type(security_reserve_pct) is not int
+            or security_reserve_pct not in SECURITY_RESERVE_PCT
+            or security_reserve_pct >= notice_share_pct
+        ):
+            raise AdapterConfigError(
+                "invalid_security_reserve",
+                "the security reserve must be a whole percent from 1 to 20 and below the notice share, so notices "
+                "keep a share of their own",
+                detail={"security_reserve_pct": security_reserve_pct, "notice_share_pct": notice_share_pct},
+            )
+        self.security_reserve_pct = security_reserve_pct
         self.daily_budget_cents = daily_budget_cents
         self.daily_message_cap = daily_message_cap
         self.notice_share_pct = notice_share_pct
@@ -145,6 +164,8 @@ class MemoryCostMeter:
             own_cents, own_count = otp_cents + estimated_cents, otp_count + 1
         else:
             refusal, share = "notice_share", self.notice_share_pct
+            if purpose == "notice":
+                share -= self.security_reserve_pct
             own_cents, own_count = cents - otp_cents, count - otp_count
         if (budget is not None and own_cents > budget * share // 100) or (
             cap is not None and own_count > cap * share // 100

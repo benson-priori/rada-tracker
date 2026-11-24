@@ -2,11 +2,12 @@ import asyncio
 import contextlib
 import logging
 import signal
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from typing import Any
 
 import uvicorn
 
+from rada.adapters.closing import Closer, Drain, close_all, drain_all
 from rada.core.db import Db
 from rada.core.settings import Settings, settings
 from rada.devices.listener import Listener
@@ -26,7 +27,7 @@ log = logging.getLogger("rada.ops.processes")
 
 def tcp_check(listener: Listener):
     async def check() -> bool:
-        return listener.server is not None and listener.server.is_serving()
+        return listener.is_serving()
 
     return check
 
@@ -123,7 +124,7 @@ async def run_worker(s: Settings | None = None) -> None:
         await supervisor.stop(s.worker_shutdown_seconds)
         beat.cancel()
         await asyncio.gather(beat, return_exceptions=True)
-        await close_process(WORKER, db, ops)
+        await asyncio.gather(supervisor.close(), close_process(WORKER, db, ops))
 
 
 def worker_main() -> None:
@@ -140,9 +141,9 @@ class ApiServer(uvicorn.Server):
 
 
 def api_server(s: Settings, app: Any) -> ApiServer:
-    """Behind Caddy on loopback: Caddy's log has the client and the request id, so uvicorn logs no access line (it
-    would carry Caddy's address and the raw query), and the client address comes from `client_ip`, not from
-    forwarded headers."""
+    """Behind nginx on loopback: nginx's log has the client and a callback's path cut before its secret, so uvicorn
+    logs no access line (it would carry nginx's address, the raw query and the path secret), and the client address
+    comes from `client_ip`, not from forwarded headers."""
     return ApiServer(
         uvicorn.Config(
             app,
@@ -191,18 +192,33 @@ async def run_api(s: Settings | None = None, *, make_app: Callable[[Settings, Db
     metrics = Metrics(API, obs.release)
     db = await Db.connect(s.db_api_dsn, max_size=s.api_db_pool_max, statement_timeout_ms=s.db_api_statement_timeout_ms)
     ops = None
+    closers: Sequence[Closer] = ()
+    drains: Sequence[Drain] = ()
+    stop = asyncio.Event()
+    stopped = asyncio.ensure_future(stopped_at(stop))
     try:
         app = make_app(s, db)
+        closers = getattr(app.state, "closers", ())
+        drains = getattr(app.state, "drains", ())
         server = api_server(s, app)
         health = Health(API, db=db, checks={"http": serving(server)})
         app.include_router(router(health))
         ops = await api_ops(health, db, metrics, s.ops_host, s.ops_port) if s.ops_port else None
         log.info("api starting", extra={"port": s.api_port, "ops_port": ops.bound_port if ops else None})
-        stop = asyncio.Event()
         stop_on_signals(stop)
         await serve_api(server, stop)
     finally:
-        await close_process(API, db, ops)
+        stop.set()
+        left = await stopped + s.api_shutdown_seconds - asyncio.get_running_loop().time()
+        await drain_all(drains, API, max(0.0, left))
+        await asyncio.gather(close_all(closers, API), close_process(API, db, ops))
+
+
+async def stopped_at(stop: asyncio.Event) -> float:
+    """When the process was told to stop: the app's drains (`app.state.drains`) get what is left of the requests'
+    grace after it, so they finish before the gateways they use close and the stop's tail is unchanged."""
+    await stop.wait()
+    return asyncio.get_running_loop().time()
 
 
 def api_main() -> None:

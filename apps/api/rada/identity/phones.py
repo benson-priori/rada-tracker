@@ -1,7 +1,8 @@
 import re
 
-_STRIP = re.compile(r"[\s\-().]")
-_KENYAN = re.compile(r"^\+254[17]\d{8}$")
+# Spelled out, not `\s`: Python's and JavaScript's `\s` differ, and auth.ts uses this same list.
+_STRIP = re.compile(r"[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff\-().]")
+_KENYAN = re.compile(r"^\+254[17]\d{8}$", re.ASCII)
 
 
 def normalise_phone(value: str) -> str:
@@ -14,7 +15,7 @@ def normalise_phone(value: str) -> str:
         digits = "254" + raw[1:]
     else:
         digits = raw
-    if not digits.isdigit():
+    if not (digits.isascii() and digits.isdigit()):
         raise ValueError("phone_invalid")
     phone = "+" + digits
     if not _KENYAN.match(phone):

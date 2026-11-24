@@ -6,6 +6,7 @@ StartLimitIntervalSec=0
 
 [Service]
 EnvironmentFile=/etc/rada/env
+EnvironmentFile=-/opt/rada/current/release.env
 Environment=RADA_OPS_PORT=9102
 WorkingDirectory=/opt/rada/current
 ExecStart=/opt/rada/current/.venv/bin/radactl api run
@@ -16,6 +17,8 @@ KillSignal=SIGTERM
 User=rada
 Group=rada
 UMask=0077
+StateDirectory=rada/objects
+StateDirectoryMode=0700
 ProtectSystem=strict
 ProtectHome=yes
 ProtectProc=invisible
@@ -38,6 +41,7 @@ SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM
 CapabilityBoundingSet=
 MemoryMax=512M
+OOMScoreAdjust=300
 TasksMax=256
 LimitNOFILE=4096
 

@@ -1,1 +1,1 @@
-export type { AlertsAlert } from "@rada/contracts";
+export type { AlertOut } from "@rada/contracts";

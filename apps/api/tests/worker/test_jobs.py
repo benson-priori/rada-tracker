@@ -4,6 +4,7 @@ import random
 import re
 from datetime import timedelta
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 
@@ -14,7 +15,13 @@ from rada.core.settings import Settings
 from rada.worker.jobs import (
     BILLING_CHECKS,
     BILLING_PAGE,
+    ENGINE_BEHIND_PAGE,
+    LEARNING_LOOP,
+    LEARNING_OUTCOMES,
     PRUNE_PAGE,
+    RERUN_LOOP,
+    RERUN_OUTCOMES,
+    SILENT_PAGE,
     STAMP_PAGE,
     STAMP_REPEATS,
     export_backlog,
@@ -23,7 +30,7 @@ from rada.worker.jobs import (
     reminders_full,
     sweep_full,
 )
-from rada.worker.scheduler import JobRunner
+from rada.worker.scheduler import JOB_TIMEOUT_S, JobRunner
 from rada.worker.timing import Daily, Every
 from tests.contract import RecordingDb
 from tests.worker.support import AT, metrics, records, sample, table
@@ -32,7 +39,10 @@ ADR = Path(__file__).parents[4] / "docs" / "adr" / "0034-worker-process.md"
 
 
 async def test_every_job_calls_its_procedure_as_the_worker_with_the_configured_windows():
-    db = RecordingDb("rada_worker")
+    db = RecordingDb(
+        "rada_worker",
+        {"trips.rerun_work_list": [], "fleet.route_learning_tenants": [], "alerts.push_receipts_due": []},
+    )
     jobs, _ = table(db)
     seen = {}
     for name, job in jobs.items():
@@ -48,12 +58,16 @@ async def test_every_job_calls_its_procedure_as_the_worker_with_the_configured_w
             "alerts.job_trip_payment_alerts",
             (timedelta(minutes=30), timedelta(hours=12), 0.5),
         ),
+        "alerts.job_tracker_silent": ("alerts.job_tracker_silent", (timedelta(minutes=30), 500, timedelta(hours=3))),
         "alerts.job_notifications_sweep": ("alerts.job_notifications_sweep", ()),
         "alerts.job_release_stale_sms_reservations": (
             "alerts.job_release_stale_sms_reservations",
             (timedelta(minutes=15),),
         ),
+        "alerts.push_receipts": ("alerts.push_receipts_due", (300,)),
         "trips.job_close_stale_trips": ("trips.job_close_stale_trips", (timedelta(hours=6),)),
+        "trips.job_engine_behind": ("trips.job_engine_behind", (timedelta(minutes=30), 100)),
+        "trips.rerun_late_records": ("trips.rerun_work_list", (50, timedelta(minutes=2))),
         "core.outbox_backlog": ("core.events_backlog", ()),
         "billing.job_issue_invoices": ("billing.job_issue_invoices", (50,)),
         "billing.job_apply_receipts": ("billing.job_apply_receipts", (50,)),
@@ -61,6 +75,7 @@ async def test_every_job_calls_its_procedure_as_the_worker_with_the_configured_w
         "billing.job_invariants": ("billing.job_invariants", ()),
         "billing.verify_pull": ("billing.pull_window", ()),
         "telemetry.job_ensure_partitions": ("telemetry.job_ensure_partitions", (3,)),
+        "trips.learn_routes": ("fleet.route_learning_tenants", (None, 1)),
         "trips.job_refresh_expected_takings": ("trips.job_refresh_expected_takings", (28, 5, 1_000)),
         "alerts.job_prune": ("alerts.job_prune", (timedelta(days=90), 10_000)),
         "core.job_prune_events": ("core.job_prune_events", (timedelta(days=7), 10_000)),
@@ -84,42 +99,93 @@ async def test_the_windows_come_from_settings():
         worker_payment_alert_grace_seconds=600,
         worker_payment_alert_lookback_seconds=7200,
         worker_payment_alert_low_ratio=0.3,
+        worker_tracker_silent_minutes=90,
+        worker_tracker_parked_minutes=240,
         worker_alerts_keep_days=30,
         worker_events_keep_days=3,
         worker_positions_keep_months=24,
         worker_raw_positions_keep_months=6,
         worker_learned_visits_keep_days=45,
         worker_login_events_keep_days=400,
+        worker_rerun_batch=20,
+        worker_rerun_settle_seconds=600,
+        worker_rerun_day_budget_seconds=30,
+        worker_engine_behind_minutes=45,
     )
-    db = RecordingDb("rada_worker")
+    db = RecordingDb("rada_worker", {"trips.rerun_work_list": []})
     jobs, _ = table(db, s)
     for name in (
         "payments.job_process_inbox",
         "alerts.job_trip_payment_alerts",
+        "alerts.job_tracker_silent",
+        "trips.job_engine_behind",
         "alerts.job_prune",
         "core.job_prune_events",
         "telemetry.job_apply_retention",
         "telemetry.job_prune_device_events",
         "fleet.job_prune_learned_visits",
         "identity.job_prune_login_events",
+        "trips.rerun_late_records",
     ):
         await jobs[name].run(asyncio.Event())
     assert [args for _, args in db.calls] == [
         (500,),
         (timedelta(minutes=10), timedelta(hours=2), 0.3),
+        (timedelta(minutes=90), 500, timedelta(hours=4)),
+        (timedelta(minutes=45), 100),
         (timedelta(days=30), 10_000),
         (timedelta(days=3), 10_000),
         (24, 6),
         (24, 10_000),
         (timedelta(days=45), 10_000),
         (timedelta(days=400), 10_000),
+        (20, timedelta(minutes=10)),
     ]
+    assert jobs["trips.rerun_late_records"].timeout == JOB_TIMEOUT_S + 20 * 30
+
+
+class Hangs(RecordingDb):
+    """A `RecordingDb` that never answers the procedures in `hung`."""
+
+    def __init__(self, hung: set[str], script: dict):
+        super().__init__("rada_worker", script)
+        self.hung = hung
+
+    async def call_one(self, fn, *args):
+        if fn in self.hung:
+            await asyncio.Event().wait()
+        return await super().call_one(fn, *args)
+
+
+async def test_a_rerun_day_and_a_tenant_over_their_budgets_count_as_timeouts_on_series_created_at_zero():
+    script = {
+        "trips.rerun_work_list": [{"vehicle_id": uuid4(), "day": AT.date(), "tenant_id": uuid4()}],
+        "fleet.route_learning_tenants": [{"tenant_id": uuid4(), "zone_set_version": 3}],
+    }
+    db = Hangs({"trips.rerun_window", "fleet.zone_set_for_engine"}, script)
+    s = Settings(worker_rerun_day_budget_seconds=0.01, worker_route_learning_budget_seconds=0.01)
+    jobs, ops = table(db, s)
+    loops = ((RERUN_LOOP, RERUN_OUTCOMES), (LEARNING_LOOP, LEARNING_OUTCOMES))
+
+    def counted() -> dict:
+        return {
+            (loop, o): sample(ops, "rada_worker_items_total", loop=loop, outcome=o)
+            for loop, outcomes in loops
+            for o in outcomes
+        }
+
+    assert set(counted().values()) == {0}
+    async with asyncio.timeout(5):
+        await jobs["trips.rerun_late_records"].run(asyncio.Event())
+        await jobs["trips.learn_routes"].run(asyncio.Event())
+    assert {k: n for k, n in counted().items() if n} == {(RERUN_LOOP, "timeout"): 1, (LEARNING_LOOP, "timeout"): 1}
+    assert db.args_of("trips.rerun_attempt_failed")
 
 
 def test_daily_jobs_run_in_the_small_hours_one_at_a_time_and_frequent_ones_on_their_settings():
     jobs, _ = table(RecordingDb("rada_worker"), Settings(worker_inbox_interval_seconds=30))
     daily = sorted((j.schedule.hour, j.schedule.minute) for j in jobs.values() if isinstance(j.schedule, Daily))
-    assert daily == [(0, 10), (0, 30), (0, 40), (0, 50), (1, 0), (1, 10), (1, 20), (1, 30), (1, 40), (1, 50), (2, 0)]
+    assert daily == [(0, m) for m in range(10, 60, 10)] + [(1, m) for m in range(0, 60, 10)] + [(2, 0)]
     assert jobs["payments.job_process_inbox"].schedule == Every(30)
     assert jobs["payments.job_process_inbox"].jitter == 3
     assert jobs["trips.job_close_stale_trips"].jitter == 30
@@ -341,6 +407,24 @@ async def test_the_alerts_prune_repeats_while_any_kind_filled_its_page_and_stops
         {"notifications": full - 1, "reservations": full - 1, "reports": full - 1},
     ]
     assert await repeats("alerts.job_prune", pages) == ["alerts.job_prune"] * 4
+
+
+async def test_the_silent_tracker_job_repeats_while_a_call_considered_a_full_page_and_stops_on_a_short_one():
+    pages = [
+        {"raised": SILENT_PAGE, "considered": SILENT_PAGE},
+        {"raised": 2, "considered": SILENT_PAGE},
+        {"raised": 7, "considered": 7},
+    ]
+    assert await repeats("alerts.job_tracker_silent", pages) == ["alerts.job_tracker_silent"] * 3
+
+
+async def test_the_engine_behind_job_repeats_while_a_call_raised_a_full_page_and_stops_on_a_short_one():
+    pages = [
+        {"raised": ENGINE_BEHIND_PAGE, "behind": 250, "cleared": 0},
+        {"raised": ENGINE_BEHIND_PAGE, "behind": 250, "cleared": 0},
+        {"raised": 50, "behind": 250, "cleared": 3},
+    ]
+    assert await repeats("trips.job_engine_behind", pages) == ["trips.job_engine_behind"] * 3
 
 
 async def test_the_rate_limit_prune_repeats_while_hits_or_budgets_filled_the_page_and_stops_when_neither_did():

@@ -3,6 +3,7 @@ from uuid import uuid4
 import httpx
 import pytest
 
+from rada.adapters.objects import MemoryObjectStore
 from rada.api.app import create_app
 from rada.core.errors import RadaError
 from rada.identity.testing import FakeSms
@@ -22,7 +23,7 @@ async def world(api_db):
         raise
     otp, notice = FakeSms(), FakeSms()
     settings = settings_for_tests().model_copy(update={"web_app_url": APP})
-    app = create_app(settings, api_db, otp_sms=otp, notice_sms=notice)
+    app = create_app(settings, api_db, otp_sms=otp, notice_sms=notice, object_store=MemoryObjectStore())
     transport = httpx.ASGITransport(app=app, client=(f"10.9.{uuid4().int % 250}.{uuid4().int % 250}", 40000))
     async with httpx.AsyncClient(transport=transport, base_url="http://rada.test") as client:
         yield World(app, client, otp, notice, IdentityUsers(api_db), TenancyStore(api_db))

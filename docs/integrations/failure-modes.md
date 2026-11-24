@@ -100,6 +100,23 @@ response size says nothing about the password.
 `none` validates every input exactly as a real gateway would and then drops the message, so a caller's bug is
 caught today rather than when FCM arrives. It is always healthy.
 
+## Photo store (disk, `DiskObjectStore` under `RADA_OBJECT_DIR`)
+
+| Failure | Store raises | Caller does | Operator sees |
+|---|---|---|---|
+| A write, read, delete or listing fails (disk full, permission refused) or runs past `RADA_OBJECT_TIMEOUT_SECONDS` | `ObjectStoreUnavailable` (503, retryable); a write leaves no partial file | the upload answers `object_store_unavailable`; nothing was recorded, so the app may send it again | log event `objects.<call>_failed` with the error type |
+| The folder is missing, is not a folder, is owned by root, or other users can open it | nothing at request time; the check creates nothing, since the runbook runs it as root | nothing | `radactl adapters check` fails on `objects-disk` and says which; `rada-api.service` creates the folder as the API user on start |
+
+The API's readiness does not wait on the photo store: photos are one step of an install, and a broken folder
+should not stop the rest of the API.
+
+The nightly backup packs the folder into `rada-<stamp>.objects.tar` after the dump, encrypts and uploads it with
+the dump (`docs/runbooks/restore.md`). A missing or unreadable folder logs `photo archive failed` and leaves the
+manifest's `objects_file` empty; the database backup still completes, and the next restore drill reports "no
+photo archive in this backup". The archive is a full copy every night: while it is written and encrypted the
+backup folder briefly holds about twice the photos' size, and Spaces keeps `RADA_BACKUP_KEEP_DAYS` full copies.
+When the photos pass a few GB, move to an incremental copy (only new keys each night).
+
 ## Database pool (all Postgres-backed adapters)
 
 `rada.core.db.Db` waits at most 5 s for a pool connection and 10 s to open one, then raises `DbUnavailable`.

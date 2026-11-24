@@ -61,7 +61,7 @@ radactl ops readyz
 radactl canary run
 journalctl -u rada-listener -o cat -f | jq -c 'select(.msg|test("accepted|ACK"))'
 curl -s 127.0.0.1:9101/metrics | grep rada_listener_sessions
-curl -fsS https://api.rada.priori.co.ke/healthz          # once DNS points at the reserved IP
+curl -fsS https://api.radatrack.veripay.ke/healthz          # once DNS points at the reserved IP
 systemctl list-timers 'rada-*' --no-pager
 ```
 Trackers reconnecting and ACKing, every role ready, canary green, timers enabled (canary, backup, restore

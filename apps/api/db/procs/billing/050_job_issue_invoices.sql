@@ -8,15 +8,20 @@
 -- Invariants:
 --  1. Accounts open only once billing_from has passed, for tenants with a device link by p_as_of and no account. The
 --     insert does nothing on a conflict, so a second worker skips the tenant: under READ COMMITTED its next statement
---     sees the winner's committed account and ends the draw. The trial runs from the later of the
---     first link's day and billing_from's day; with trial_days 0 the first period starts at the next midnight. Opening
---     reads nothing of the tenant's but its first link, so it has no handler: its one failure, no free number, is
---     platform-wide and fails the pass.
+--     sees the winner's committed account and ends the draw. The trial runs from the later of the first link's day
+--     and billing_from's day; with trial_days 0 the first period starts at the next midnight. Opening reads nothing of
+--     the tenant's but its first link, so it has no handler, and each of its failures fails the pass: no free number
+--     (platform-wide), or a winner that has not committed within the lock cap (invariant 2), when the second
+--     worker's insert ends with 55P03 and its next run finds the account.
 --  2. An account is due when day_start(coalesce(next_mark_on, next_starts_on)) + issue_settle <= p_as_of, read as that
 --     day being at most day_of(p_as_of - issue_settle), on accounts_due. Due accounts are taken oldest boundary first,
 --     for update skip locked, skipping any set aside until its retry_at. Each decides one boundary in its own
---     subtransaction. One that raises is rolled back alone and set aside with job issue, retried after an hour,
---     doubling to a day. Nothing it calls has an exception handler, so a page opens at most 50 subtransactions.
+--     subtransaction, and counts only once it ends. A lock waits at most 1s (the function's lock_timeout, restored
+--     when it returns). One that meets a held lock or a deadlock is rolled back alone and skipped: no error row and
+--     not counted, so the page comes back short, the repeat stops, and the next run takes it again. One that raises
+--     anything else is rolled back alone and set aside with job issue, retried after an hour, doubling to a day. That
+--     write waits under the same cap, so a staff set_aside_clear holding the row past it fails the pass. A cancel is
+--     never caught. Nothing it calls has an exception handler, so a page opens at most 50 subtransactions.
 --  3. A period start where the tenant is not active at 00:00 is a skip that runs to the first later midnight it is
 --     active, otherwise through the last day the run may decide; a skipped tail grows instead. Otherwise the period
 --     freezes billing.period_terms (basic, audited, when the chosen package has no terms by then), and its invoice
@@ -35,6 +40,7 @@ create or replace function billing.job_issue_invoices(p_limit integer default 50
 returns table(opened integer, decided integer, issued integer, set_aside integer)
 language plpgsql volatile
 security definer set search_path = pg_catalog, billing
+set lock_timeout = '1s'
 as $$
 declare
     s billing.settings;
@@ -272,7 +278,9 @@ begin
             delete from billing.account_errors e where e.tenant_id = v_tenant and e.job = 'issue';
             v_decided := v_decided + 1;
             v_issued := v_issued + (v_invoice is not null)::integer;
-        exception when others then
+        exception when lock_not_available or deadlock_detected then
+            null;
+        when others then
             get stacked diagnostics v_hint = pg_exception_hint;
             insert into billing.account_errors as e (tenant_id, job, sqlstate, hint, retry_at)
             values (v_tenant, 'issue', SQLSTATE, left(nullif(v_hint, ''), 200), now() + interval '1 hour')

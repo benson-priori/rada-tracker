@@ -1,4 +1,19 @@
-import type { TripsTrip, Page, ListParams } from "@rada/contracts";
+import type {
+  ListParams,
+  LiveTripsOut,
+  Page,
+  RouteNormsOut,
+  TripDetailOut,
+  TripOut,
+} from "@rada/contracts";
+
+export interface TripListParams extends ListParams {
+  vehicleId?: string;
+}
+
 export interface TripsGateway {
-  list(params?: ListParams, signal?: AbortSignal): Promise<Page<TripsTrip>>;
+  list(day: string, params?: TripListParams, signal?: AbortSignal): Promise<Page<TripOut>>;
+  get(tripId: string, signal?: AbortSignal): Promise<TripDetailOut>;
+  live(signal?: AbortSignal): Promise<LiveTripsOut>;
+  routeNorms(routeKey: string, signal?: AbortSignal): Promise<RouteNormsOut>;
 }

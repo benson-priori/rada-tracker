@@ -1,6 +1,6 @@
 -- payments.sees_money: whether a reader sees money columns (internal), the one money property gate (Q11).
--- Callers: procedures only, after tenancy.assert_member: the reports; app's property gate on the trip money columns
--- (trips.trip_row's callers, trips.expected_for_route) is to use it too, after 0035.
+-- Callers: procedures only, after tenancy.assert_member: the reports, and trips.list_for_day, trip_get and
+-- live_for_tenant on the trip money columns.
 -- Parameters: p_m (the membership from tenancy.assert_member).
 -- Invariants: money needs the member's payments_view and the tenant's payments feature; without either the money
 -- columns are null and every other column is unchanged, so a read is never refused for it. A null answer from

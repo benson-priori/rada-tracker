@@ -19,7 +19,7 @@ TRIP = UUID("6f1c0d2e-0000-4000-8000-000000000001")
 TENANT = UUID("6f1c0d2e-0000-4000-8000-000000000002")
 VEHICLE = UUID("6f1c0d2e-0000-4000-8000-000000000003")
 END = (-1.28333, 36.81667)
-ENDED = "2026-10-23T00:40:00.000000+00:00"
+ENDED = "2026-10-23T07:40:00.000000+00:00"
 
 
 class Fleet:
@@ -73,10 +73,34 @@ async def test_a_turn_back_or_a_long_stop_is_counted_at_its_end_cell_with_the_ge
             "cell": cell_for(*END),
             "lat": END[0],
             "lon": END[1],
-            "at": datetime(2026, 10, 23, 0, 40, tzinfo=UTC),
+            "at": datetime(2026, 10, 23, 7, 40, tzinfo=UTC),
             "name": "Kencom Stage",
         }
     ]
+
+
+@pytest.mark.parametrize(
+    ("ended", "asked"),
+    [
+        ("2026-10-23T16:59:00+00:00", True),
+        ("2026-10-23T17:00:00+00:00", False),
+        ("2026-10-23T23:30:00+00:00", False),
+        ("2026-10-23T01:59:00+00:00", False),
+        ("2026-10-23T02:00:00+00:00", True),
+    ],
+)
+async def test_a_long_stop_that_starts_at_night_is_counted_unnamed_without_a_lookup(ended, asked):
+    lp, fleet, geo, _ = learner()
+    geo.add(*END, "Kencom Stage")
+    await lp.trip_closed(closed("long_stop", ended_at=ended))
+    assert ([c["name"] for c in fleet.calls], len(geo.calls) == 1) == (["Kencom Stage" if asked else None], asked)
+
+
+async def test_a_turn_back_at_night_is_still_named_because_it_is_on_the_road():
+    lp, fleet, geo, _ = learner()
+    geo.add(*END, "Kencom Stage")
+    await lp.trip_closed(closed("turned_back", ended_at="2026-10-23T19:30:00+00:00"))
+    assert [c["name"] for c in fleet.calls] == ["Kencom Stage"]
 
 
 @pytest.mark.parametrize("reason", ["arrived", "short_turn", "gap", "stale"])
@@ -192,7 +216,7 @@ async def test_an_unnamed_visit_reaches_the_procedure_as_the_worker_with_a_null_
         cell.lon,
         END[0],
         END[1],
-        datetime(2026, 10, 23, 0, 40, tzinfo=UTC),
+        datetime(2026, 10, 23, 7, 40, tzinfo=UTC),
         None,
     )
 

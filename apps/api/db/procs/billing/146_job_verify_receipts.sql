@@ -5,7 +5,8 @@
 -- now()).
 -- Raises: RD400 limit_invalid, as_of_invalid.
 -- Returns: verified and failed count receipts, set_aside accounts. Each account taken decides at least one receipt
--- unless its receipts changed since the pick, so the repeat rule never stops while a full page remains.
+-- unless its receipts changed since the pick, so the repeat rule never stops while a full page remains, except after
+-- a skip (invariant 5), whose account the next run takes again.
 -- Invariants:
 --  1. Nothing is decided while billing.settings.verify_mpesa is off: a receipt left unverified from before waits for
 --     it to come back on, and no money is believed by this job without the statement.
@@ -27,13 +28,18 @@
 --     when no pull has, so a confirmation that came after the line's last pull leaves statement_lines_unmatched. A
 --     line skipped as locked stays there, and the check still reads it right.
 --  4. A receipt whose payment was reversed is left for billing.job_apply_receipts to unwind.
---  5. Each account is its own subtransaction. One that raises is rolled back alone and set aside with job verify,
---     retried after an hour, doubling to a day. Nothing it calls has an exception handler, so a page opens at most
---     50 subtransactions. Lines are kept whatever happens here, so a receipt set aside is decided by its line later.
+--  5. Each account is its own subtransaction, and counts only once it ends. A lock waits at most 1s (the function's
+--     lock_timeout, restored when it returns). One that meets a held lock or a deadlock is rolled back alone and
+--     skipped: no error row and not counted. One that raises anything else is rolled back alone and set aside with
+--     job verify, retried after an hour, doubling to a day. That write waits under the same cap, so a staff
+--     set_aside_clear holding the row past it fails the pass. A cancel is never caught. Nothing it calls has an
+--     exception handler, so a page opens at most 50 subtransactions. Lines are kept whatever happens here, so a
+--     receipt skipped or set aside is decided by its line later.
 create or replace function billing.job_verify_receipts(p_limit integer default 50, p_as_of timestamptz default now())
 returns table(verified integer, failed integer, set_aside integer)
 language plpgsql volatile
 security definer set search_path = pg_catalog, billing
+set lock_timeout = '1s'
 as $$
 declare
     v_tenant uuid;
@@ -140,7 +146,9 @@ begin
             delete from billing.account_errors e where e.tenant_id = v_tenant and e.job = 'verify';
             v_verified := v_verified + v_ok;
             v_failed := v_failed + v_bad;
-        exception when others then
+        exception when lock_not_available or deadlock_detected then
+            null;
+        when others then
             get stacked diagnostics v_hint = pg_exception_hint;
             insert into billing.account_errors as e (tenant_id, job, sqlstate, hint, retry_at)
             values (v_tenant, 'verify', SQLSTATE, left(nullif(v_hint, ''), 200), now() + interval '1 hour')

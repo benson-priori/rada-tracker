@@ -19,6 +19,7 @@ from pydantic_settings import EnvSettingsSource, SettingsError
 from rada.adapters.cli import selected_adapters
 from rada.adapters.errors import AdapterError
 from rada.core.settings import Settings
+from rada.devices.tls import TlsMisconfigured, tls_endpoint
 from rada.identity.service import otp_pepper, totp_box
 from rada.ops.drills import require_encrypted_upload
 from rada.worker.compose import check as worker_check
@@ -28,6 +29,8 @@ DEPLOY_KEYS = frozenset(
     {
         "RADA_API_HOSTNAME",
         "RADA_APP_DIR",
+        "RADA_ARTEFACT_REPO",
+        "RADA_ARTEFACT_TOKEN",
         "RADA_BOOTSTRAP_PROFILE",
         "RADA_DB_OWNER_DSN",
         "RADA_LEGACY_UNIT",
@@ -41,6 +44,7 @@ DEPLOY_KEYS = frozenset(
         "RADA_TIMERS",
         "RADA_UNITS",
         "RADA_UPSTREAM_DNS",
+        "RADA_WEB_ARTEFACT",
     }
 )
 ALWAYS = ("RADA_DB_ADMIN_DSN", "RADA_DB_OWNER_DSN", "RADA_ENVIRONMENT")
@@ -48,6 +52,8 @@ UNITS: Mapping[str, tuple[str, ...]] = {
     "rada-listener": ("RADA_DB_LISTENER_DSN",),
     "rada-api": ("RADA_DB_API_DSN", "RADA_OTP_PEPPER", "RADA_TOTP_KEY", "RADA_WEB_APP_URL"),
     "rada-worker": ("RADA_DB_WORKER_DSN",),
+    "rada-web-office": (),
+    "rada-web-owner": (),
 }
 TIMERS: Mapping[str, tuple[str, ...]] = {
     "rada-backup.timer": ("RADA_BACKUP_REMOTE", "RADA_BACKUP_AGE_RECIPIENT", "RADA_HEALTHCHECKS_PING_KEY"),
@@ -298,12 +304,22 @@ def value_faults(s: Settings, values: Mapping[str, str], units: list[str]) -> li
                 rule(s)
             except (RuntimeError, ValueError) as e:
                 faults.append(raised(key, e))
+        for key, url in (("RADA_WEB_APP_URL", s.web_app_url), ("RADA_MAP_STYLE_URL", s.map_style_url)):
+            if url and not url.startswith("https://"):
+                faults.append(Fault(key, "must be https on a host; a local http address is for a laptop"))
     try:
         require_encrypted_upload(s)
     except RuntimeError as e:
         faults.append(raised("RADA_BACKUP_AGE_RECIPIENT", e))
     if s.sentry_dsn and not (s.pii_hash_key and s.pii_hash_key.get_secret_value()):
         faults.append(Fault("RADA_PII_HASH_KEY", "is required when RADA_SENTRY_DSN is set; it keys the PII hashes"))
+    if "rada-listener" in units:
+        try:
+            endpoint = tls_endpoint(s)
+            if endpoint is not None:
+                endpoint.context()
+        except TlsMisconfigured as e:
+            faults.append(Fault(e.key, e.problem))
     if COMPOSE_ADAPTERS.intersection(units):
         faults += adapter_faults(s)
     if "rada-worker" in units:

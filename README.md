@@ -17,7 +17,7 @@ apps/
     packages/           api-client, access, context, design-tokens, observability, sync, ui-web, ui-native
   legacy-fmb-listener/  the original single-file listener, reference only
 deploy/                 systemd units, Caddyfile, deploy.sh, env template
-docs/                   plan, ADRs, hand-offs (docs/handoffs/BOARD.md is the team board), runbooks, security
+docs/                   plan, ADRs, specs, runbooks, security
 .github/workflows/      CI (tests on Postgres, pgTAP, gitleaks, pip-audit, SBOM)
 ```
 
@@ -51,4 +51,4 @@ radactl db test
 ruff check --fix . && ruff format . && lint-imports && pytest -q
 ```
 
-Local Postgres runs on port 54329 from `.local/pgdata`; start it from your own terminal (see `docs/handoffs/tracks-adapters-ops-security.md` section 3).
+Local Postgres runs on port 54329 from `.local/pgdata`; start it from your own terminal (see `docs/runbooks/developer-setup.md`).

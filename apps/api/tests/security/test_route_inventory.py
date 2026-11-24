@@ -4,9 +4,12 @@ rate limited by address, every signed-in route names its permission unless it ac
 and every mutation is classified for step-up. A new route fails here until its line is added and security has read
 it."""
 
+import secrets
+
 from fastapi import FastAPI
 from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute, iter_route_contexts
+from pydantic import SecretStr
 
 from rada.api.app import create_app
 from rada.identity.testing import FakeSms
@@ -34,8 +37,14 @@ OWN = {
     ("POST", "/auth/step-up"),
     ("POST", "/devices/register"),
     ("POST", "/invites/accept"),
+    ("GET", "/me/ownership-transfers"),
+    ("POST", "/me/ownership-transfers/{transfer_id}/accept"),
+    ("DELETE", "/me/ownership-transfers/{transfer_id}"),
+    ("PUT", "/me/push-token"),
+    ("DELETE", "/me/push-token"),
 }
 STEP_UP = {
+    ("POST", "/alerts/{alert_id}/acknowledge"): "never",
     ("POST", "/auth/otp/send"): "never",
     ("POST", "/auth/otp/verify"): "never",
     ("POST", "/auth/staff/login"): "never",
@@ -45,6 +54,8 @@ STEP_UP = {
     ("POST", "/auth/refresh"): "never",
     ("POST", "/auth/pin/lockout"): "never",
     ("POST", "/devices/register"): "never",
+    ("PUT", "/me/push-token"): "never",
+    ("DELETE", "/me/push-token"): "never",
     ("DELETE", "/sessions"): "never",
     ("DELETE", "/sessions/{session_id}"): "never",
     ("POST", "/me/phone"): "required",
@@ -53,21 +64,61 @@ STEP_UP = {
     ("DELETE", "/support-grants/current"): "never",
     ("POST", "/staff/users"): "by_kind",
     ("POST", "/staff/users/{user_id}/status"): "required",
+    ("PUT", "/staff/users/{user_id}/role"): "required",
+    ("PUT", "/staff/users/{user_id}/alert-phone"): "required",
     ("POST", "/staff/fleets"): "never",
     ("POST", "/staff/fleets/{tenant_id}/status"): "required",
+    ("PATCH", "/staff/fleets/{tenant_id}"): "required",
     ("PUT", "/team/members/{user_id}"): "required",
     ("DELETE", "/team/members/{user_id}"): "required",
     ("POST", "/team/invites"): "required",
     ("DELETE", "/team/invites/{invite_id}"): "never",
     ("POST", "/invites/accept"): "never",
+    ("POST", "/fleet/ownership-transfers"): "required",
+    ("DELETE", "/fleet/ownership-transfers/{transfer_id}"): "never",
+    ("POST", "/me/ownership-transfers/{transfer_id}/accept"): "required",
+    ("DELETE", "/me/ownership-transfers/{transfer_id}"): "never",
+    ("POST", "/staff/ownership-transfers/{transfer_id}/confirm"): "required",
+    ("DELETE", "/staff/ownership-transfers/{transfer_id}"): "never",
     ("POST", "/fleet/vehicles"): "never",
     ("PATCH", "/fleet/vehicles/{vehicle_id}"): "never",
-    ("POST", "/fleet/vehicles/{vehicle_id}/status"): "never",
-    ("PUT", "/fleet/vehicles/{vehicle_id}/tracker"): "never",
-    ("DELETE", "/fleet/vehicles/{vehicle_id}/tracker"): "never",
+    ("POST", "/fleet/vehicles/{vehicle_id}/status"): "required",
+    ("PUT", "/fleet/vehicles/{vehicle_id}/tracker"): "required",
+    ("DELETE", "/fleet/vehicles/{vehicle_id}/tracker"): "required",
+    ("POST", "/fleet/zones/draft"): "never",
+    ("POST", "/fleet/zones/draft/zones"): "never",
+    ("PUT", "/fleet/zones/draft/zones/{zone_id}"): "never",
+    ("DELETE", "/fleet/zones/draft/zones/{zone_id}"): "never",
+    ("POST", "/fleet/zones/draft/publish"): "required",
     ("POST", "/staff/devices"): "never",
+    ("POST", "/staff/devices/{imei}/assign"): "never",
     ("POST", "/staff/devices/{imei}/commissioned"): "never",
     ("POST", "/staff/devices/{imei}/quarantine/clear"): "required",
+    ("POST", "/staff/technician-phones/{device_id}/approve"): "required",
+    ("POST", "/staff/technician-phones/{device_id}/decline"): "required",
+    ("POST", "/payments/{payment_id}/assign"): "never",
+    ("PUT", "/payments/vehicles/{vehicle_id}/cash-handin"): "never",
+    ("PUT", "/staff/sms-wordings/{key}"): "required",
+    ("POST", "/staff/sms-wordings/{key}/revert"): "required",
+    ("PATCH", "/staff/engine-thresholds"): "required",
+    ("PATCH", "/staff/noise-visibility"): "never",
+    ("PATCH", "/staff/noise-visibility/fleets/{tenant_id}"): "never",
+    ("PUT", "/fleet/noise-runs/visibility"): "never",
+    ("POST", "/jobs/{job_id}/scan"): "never",
+    ("POST", "/jobs/{job_id}/identify"): "never",
+    ("POST", "/jobs/{job_id}/checks/{kind}/begin"): "never",
+    ("POST", "/jobs/{job_id}/checks/{kind}"): "never",
+    ("POST", "/jobs/{job_id}/photos"): "never",
+    ("POST", "/jobs/{job_id}/activate"): "required",
+    ("POST", "/jobs/{job_id}/return"): "never",
+    ("POST", "/staff/jobs/{job_id}/return"): "never",
+    ("POST", "/payments/c2b/{shortcode}/{secret}"): "never",
+    ("POST", "/payments/c2b/{shortcode}/{secret}/validate"): "never",
+    ("POST", "/payments/billing/{shortcode}/{secret}"): "never",
+    ("POST", "/payments/billing/{shortcode}/{secret}/validate"): "never",
+    ("POST", "/payments/status/result/{secret}"): "never",
+    ("POST", "/payments/status/timeout/{secret}"): "never",
+    ("POST", "/payments/pull/{secret}"): "never",
 }
 """`required` is the `requires_step_up` dependency; `by_kind` is decided in the route from the body and proved in
 `tests/api`; `never` has neither."""
@@ -85,7 +136,13 @@ def calls(dependant: Dependant) -> set[str]:
 
 
 def production_app() -> FastAPI:
-    app = create_app(settings_for_tests(), object(), otp_sms=FakeSms(), notice_sms=FakeSms())
+    daraja = {
+        "payment_sources": ["daraja"],
+        "daraja_consumer_key": SecretStr(secrets.token_hex(16)),
+        "daraja_consumer_secret": SecretStr(secrets.token_hex(16)),
+    }
+    s = settings_for_tests().model_copy(update=daraja)
+    app = create_app(s, object(), otp_sms=FakeSms(), notice_sms=FakeSms())
     app.include_router(router(Health("api")))
     return app
 
@@ -117,6 +174,17 @@ def test_every_route_proves_its_caller_unless_it_is_a_reviewed_public_entry():
 def test_every_route_but_the_probes_is_rate_limited_by_address():
     unlimited = {r for r, names in ROUTES.items() if not any(n.startswith("rate_limited_") for n in names)}
     assert unlimited == PROBES, f"unlimited routes other than the probes: {sorted(unlimited - PROBES)}"
+
+
+def test_a_provider_callback_is_limited_only_by_the_webhook_class():
+    callbacks = {r: names for r, names in ROUTES.items() if any(n.startswith("webhook_guard_") for n in names)}
+    assert len(callbacks) >= 7, f"the Daraja callbacks are not mounted, so this proves nothing: {sorted(callbacks)}"
+    wrong = {
+        r
+        for r, names in callbacks.items()
+        if {n for n in names if n.startswith("rate_limited_")} != {"rate_limited_webhook"}
+    }
+    assert wrong == set(), f"a callback under another class answers a provider's burst with 429: {sorted(wrong)}"
 
 
 def test_every_signed_in_route_names_its_permission_unless_it_acts_on_the_callers_own_data():

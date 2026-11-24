@@ -103,6 +103,7 @@ class EngineZones:
     zone_set_id: UUID
     version: int
     zones: list[dict[str, Any]]
+    routes: list[dict[str, Any]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,6 +129,7 @@ class VehicleFilter:
     q: str | None = None
     with_device: bool | None = None
     limit: int | None = None
+    offset: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -161,3 +163,18 @@ class Observed:
     place_id: UUID
     is_new: bool
     visits: int
+
+
+@dataclass(frozen=True, slots=True)
+class LearningTenant:
+    tenant_id: UUID
+    zone_set_version: int
+
+
+@dataclass(frozen=True, slots=True)
+class RoutesPublished:
+    zone_set_id: UUID
+    version: int
+    published: bool
+    routes: int
+    requeued: int

@@ -2,81 +2,118 @@
 export const OWNER_NAV: ReadonlyArray<{
   label: string;
   href: string;
-  permission: string;
-}> = [{
-  label: "Overview",
-  href: "/dashboard",
-  permission: "fleet_view"
-}, {
-  label: "Vehicles",
-  href: "/fleet",
-  permission: "fleet_view"
-}, {
-  label: "Trips",
-  href: "/trips",
-  permission: "fleet_view"
-}, {
-  label: "Payments",
-  href: "/money",
-  permission: "payments_view"
-}, {
-  label: "Alerts",
-  href: "/alerts",
-  permission: "fleet_view"
-}, {
-  label: "Reports",
-  href: "/reports",
-  permission: "fleet_view"
-}, {
-  label: "Zones",
-  href: "/zones",
-  permission: "fleet_view"
-}, {
-  label: "People",
-  href: "/team",
-  permission: "team_manage"
-}, {
-  label: "Account",
-  href: "/account",
-  permission: "fleet_view"
-}];
+  permission: string | null;
+}> = [
+  {
+    label: "Overview",
+    href: "/dashboard",
+    permission: "fleet_view",
+  },
+  {
+    label: "Vehicles",
+    href: "/fleet",
+    permission: "fleet_view",
+  },
+  {
+    label: "Trips",
+    href: "/trips",
+    permission: "fleet_view",
+  },
+  {
+    label: "Payments",
+    href: "/money",
+    permission: "payments_view",
+  },
+  {
+    label: "Alerts",
+    href: "/alerts",
+    permission: "fleet_view",
+  },
+  {
+    label: "Reports",
+    href: "/reports",
+    permission: "fleet_view",
+  },
+  {
+    label: "Zones",
+    href: "/zones",
+    permission: "fleet_view",
+  },
+  {
+    label: "People",
+    href: "/team",
+    permission: "team_manage",
+  },
+  {
+    label: "Account",
+    href: "/account",
+    permission: null,
+  },
+];
+
 export const OFFICE_NAV: ReadonlyArray<{
   label: string;
   href: string;
-  permission: string;
-}> = [{
-  label: "Overview",
-  href: "/dashboard",
-  permission: "overview"
-}, {
-  label: "Customers",
-  href: "/customers",
-  permission: "customers_view"
-}, {
-  label: "Packages",
-  href: "/packages",
-  permission: "packages_view"
-}, {
-  label: "Installations",
-  href: "/installations",
-  permission: "technicians_view"
-}, {
-  label: "Devices",
-  href: "/devices",
-  permission: "inventory_view"
-}, {
-  label: "Technicians",
-  href: "/technicians",
-  permission: "technicians_view"
-}, {
-  label: "Staff",
-  href: "/staff",
-  permission: "staff_manage"
-}, {
-  label: "Audit log",
-  href: "/audit",
-  permission: "audit_view_all"
-}];
+  permission: string | null;
+}> = [
+  {
+    label: "Overview",
+    href: "/dashboard",
+    permission: "overview",
+  },
+  {
+    label: "Customers",
+    href: "/customers",
+    permission: "customers_view",
+  },
+  {
+    label: "Packages",
+    href: "/packages",
+    permission: "packages_view",
+  },
+  {
+    label: "Installations",
+    href: "/installations",
+    permission: "technicians_view",
+  },
+  {
+    label: "Devices",
+    href: "/devices",
+    permission: "inventory_view",
+  },
+  {
+    label: "Technicians",
+    href: "/technicians",
+    permission: "technicians_view",
+  },
+  {
+    label: "Staff",
+    href: "/staff",
+    permission: "staff_manage",
+  },
+  {
+    label: "Audit log",
+    href: "/audit",
+    permission: "audit_view_all",
+  },
+  {
+    label: "SMS wordings",
+    href: "/sms-wordings",
+    permission: "platform_settings",
+  },
+  {
+    label: "Other movements",
+    href: "/noise-visibility",
+    permission: "platform_settings",
+  },
+  {
+    label: "Trip engine settings",
+    href: "/engine-settings",
+    permission: "engine_thresholds",
+  },
+  { label: "Account", href: "/account", permission: null },
+];
+
 export function hasPermission(permissions: readonly string[], permission: string): boolean {
   return permissions.includes(permission);
 }

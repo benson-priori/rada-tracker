@@ -1,0 +1,105 @@
+"""Shapes of the zone routes: the fleet's published zone set, the draft being edited, and a zone as the editor writes
+it. The set's version is the one trips record as `zone_set_version`, so a trip can be read against the geometry it was
+recognised under. Requests forbid unknown fields, so the set and the fleet come from the route, never the body."""
+
+import hashlib
+import json
+from collections.abc import Sequence
+from datetime import datetime
+from typing import Annotated
+from uuid import UUID
+
+from pydantic import AfterValidator, Field
+
+from rada.api.security.models import ResponseModel, StrictModel
+from rada.fleet.models import Zone, ZoneSet
+
+ZONES_MAX = 200
+"""`fleet.zone_set_publish` refuses a set with more."""
+DraftTag = Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]
+_UNSHOWABLE = frozenset(map(chr, [*range(0x20), 0x7F, *range(0x202A, 0x202F), *range(0x2066, 0x206A)]))
+"""Control characters and bidi overrides: a name is shown on screens and in `zone_name`, so it must read as typed."""
+
+
+def _showable(name: str) -> str:
+    if not _UNSHOWABLE.isdisjoint(name):
+        raise ValueError("a zone name holds no control or bidi characters")
+    return name
+
+
+ZoneName = Annotated[str, Field(min_length=1, max_length=60), AfterValidator(_showable)]
+
+
+def draft_tag(draft: ZoneSet, zones: Sequence[Zone]) -> str:
+    """Changes with any zone of the draft, or with a different draft, so a publish names exactly what was reviewed."""
+    shape = [str(draft.id), *sorted([str(z.id), z.name, z.lat, z.lon, z.radius_m, z.main] for z in zones)]
+    return hashlib.sha256(json.dumps(shape).encode()).hexdigest()[:32]
+
+
+class ZoneIn(StrictModel):
+    """`main` is this zone's own terminus flag, required on every write so an edit never unticks it by omission; the
+    other zones keep theirs. A published set needs at least one terminus, and a trip is complete on arrival at any."""
+
+    name: ZoneName
+    lat: Annotated[float, Field(ge=-90, le=90, allow_inf_nan=False)]
+    lon: Annotated[float, Field(ge=-180, le=180, allow_inf_nan=False)]
+    radius_m: Annotated[int, Field(ge=20, le=20000)]
+    main: bool
+
+
+class ZonePublishIn(StrictModel):
+    """The `tag` of the draft as shown; 409 `draft_changed` when the draft has changed since."""
+
+    tag: DraftTag
+
+
+class ZoneSetOut(ResponseModel):
+    id: UUID
+    version: int
+    published_at: datetime
+    zones: int
+
+    @classmethod
+    def of(cls, s: ZoneSet) -> "ZoneSetOut":
+        return cls(id=s.id, version=s.version, published_at=s.published_at, zones=s.zones)
+
+
+class ZoneOut(ResponseModel):
+    id: UUID
+    name: str
+    lat: float
+    lon: float
+    radius_m: int
+    main: bool
+
+    @classmethod
+    def of(cls, z: Zone) -> "ZoneOut":
+        return cls(id=z.id, name=z.name, lat=z.lat, lon=z.lon, radius_m=z.radius_m, main=z.main)
+
+
+class ZonesOut(ResponseModel):
+    """Termini first, then by name. `zone_set` is null and `items` empty until the fleet first publishes."""
+
+    zone_set: ZoneSetOut | None
+    items: Annotated[list[ZoneOut], Field(max_length=ZONES_MAX)]
+
+
+class ZoneDraftSetOut(ResponseModel):
+    id: UUID
+    zones: int
+    created_at: datetime
+    tag: DraftTag
+
+
+class ZoneDraftOut(ResponseModel):
+    """The draft being edited, termini first then by name. `zone_set` is null and `items` empty when none is open."""
+
+    zone_set: ZoneDraftSetOut | None
+    items: Annotated[list[ZoneOut], Field(max_length=ZONES_MAX)]
+
+    @classmethod
+    def of(cls, draft: ZoneSet | None, zones: Sequence[Zone]) -> "ZoneDraftOut":
+        if draft is None:
+            return cls(zone_set=None, items=[])
+        head = ZoneDraftSetOut(id=draft.id, zones=len(zones), created_at=draft.created_at, tag=draft_tag(draft, zones))
+        return cls(zone_set=head, items=[ZoneOut.of(z) for z in zones])

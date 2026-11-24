@@ -6,12 +6,16 @@ from rada.core.db import Db
 from rada.core.records import from_row, from_rows
 from rada.identity.actor import Membership
 from rada.identity.store import (
+    PENDING_PAGE,
     BudgetHit,
     Contact,
     Invite,
     InviteNames,
+    MobileDevice,
     OtpIssued,
     OtpVerified,
+    PendingPhone,
+    PendingPhones,
     PhoneChangeBeginOutcome,
     PhoneChangeOutcome,
     Profile,
@@ -170,6 +174,9 @@ class PgIdentityStore:
     async def staff_login_pending_consume(self, token_hash: str) -> UUID | None:
         return await self.db.call_value("identity.staff_login_pending_consume", token_hash)
 
+    async def staff_password_only(self, user_id: UUID) -> bool:
+        return bool(await self.db.call_value("identity.staff_password_only", user_id))
+
     async def staff_totp_get(self, user_id: UUID) -> TotpRecord | None:
         row = await self.db.call_one("identity.staff_totp_get", user_id)
         if row is None or row["secret_enc"] is None:
@@ -206,11 +213,32 @@ class PgIdentityStore:
     async def pin_device_verify(self, device_id: UUID, secret_hash: str) -> bool:
         return bool(await self.db.call_value("identity.pin_device_verify", device_id, secret_hash))
 
+    async def pin_device_refusal(self, user_id: UUID, device_id: UUID, secret_hash: str) -> str | None:
+        return await self.db.call_value("identity.pin_device_refusal", user_id, device_id, secret_hash)
+
     async def pin_device_lockout(self, device_id: UUID, secret_hash: str) -> int:
         return int(await self.db.call_value("identity.pin_device_lockout", device_id, secret_hash) or 0)
 
-    async def pin_device_approve(self, actor: UUID, user_id: UUID, device_id: UUID) -> None:
-        await self.db.call_value("identity.pin_device_approve", actor, user_id, device_id)
+    async def pin_device_approve(self, actor: UUID, user_id: UUID, device_id: UUID) -> bool:
+        return bool(await self.db.call_value("identity.pin_device_approve", actor, user_id, device_id))
+
+    async def pin_device_decline(self, actor: UUID, user_id: UUID, device_id: UUID) -> bool:
+        return bool(await self.db.call_value("identity.pin_device_decline", actor, user_id, device_id))
+
+    async def pin_devices_list(self, actor: UUID, user_id: UUID | None = None) -> list[MobileDevice]:
+        return from_rows(MobileDevice, await self.db.call("identity.pin_devices_list", actor, user_id))
+
+    async def pin_devices_pending(
+        self, actor: UUID, user_id: UUID | None = None, limit: int = PENDING_PAGE
+    ) -> PendingPhones:
+        rows = await self.db.call("identity.pin_devices_pending", actor, user_id, limit)
+        return PendingPhones(from_rows(PendingPhone, rows), rows[0]["total"] if rows else 0)
+
+    async def push_token_set(self, actor: UUID, session_id: UUID, token: str) -> None:
+        await self.db.call_value("identity.push_token_set", actor, session_id, token)
+
+    async def push_token_clear(self, actor: UUID, session_id: UUID) -> bool:
+        return bool(await self.db.call_value("identity.push_token_clear", actor, session_id))
 
     async def support_grant_create(self, actor: UUID, tenant_id: UUID, until: datetime) -> SupportGrant:
         row = await self.db.call_one("tenancy.support_grant_create", actor, tenant_id, until)

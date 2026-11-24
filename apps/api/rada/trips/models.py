@@ -1,6 +1,8 @@
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, fields
 from datetime import datetime
-from typing import Any
+from decimal import Decimal
+from typing import Any, Self
 from uuid import UUID
 
 
@@ -29,6 +31,42 @@ class Trip:
     expected_cents: int | None
     taken_cents: int | None
     close_reason: str | None
+    reasons: list[str]
+    threshold_version: int | None
+    departure_odometer_m: int | None
+    arrival_odometer_m: int | None
+    km_source: str | None
+    checkpoints_passed: int | None
+    checkpoints_total: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class TripsPage:
+    """Up to `limit` trips, newest first with ties broken by id. `before` is the next page's cursor, the id of this
+    page's last trip, and None on the last page."""
+
+    trips: tuple[Trip, ...]
+    before: UUID | None
+
+    @classmethod
+    def probed(cls, trips: Sequence[Trip], limit: int) -> Self:
+        """`trips` is what the read gave when asked for `limit + 1`, in its order: a trip beyond `limit` says
+        another page follows."""
+        page = tuple(trips[:limit])
+        return cls(page, page[-1].id if len(trips) > limit else None)
+
+
+@dataclass(frozen=True, slots=True)
+class TripCheckpoint:
+    """One checkpoint of the learned route a closed trip was judged against, as the trip keeps it: `idx` is its place
+    on the route from 1, `passed_at` when the trip first passed it (None if it never did), and `counted` whether that
+    passage is in the in-order run behind the trip's `checkpoints_passed`."""
+
+    idx: int
+    lat: float
+    lon: float
+    passed_at: datetime | None
+    counted: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,9 +105,77 @@ class Refreshed:
 
 
 @dataclass(frozen=True, slots=True)
+class EngineBehind:
+    """One engine-behind pass: new alerts, vehicles behind now, and vehicles caught up since their alert."""
+
+    raised: int
+    behind: int
+    cleared: int
+
+
+@dataclass(frozen=True, slots=True)
 class EngineWork:
     vehicle_id: UUID
     tenant_id: UUID
     imei: str
     after: datetime
     until: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class LearningTrip:
+    """A version 2 trip closed as arrived, as the route learning reads it; its ends are zone names."""
+
+    id: UUID
+    vehicle_id: UUID
+    started_at: datetime
+    ended_at: datetime
+    start_zone: str | None
+    end_zone: str | None
+    zone_set_version: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class Thresholds:
+    """One version of the state machine's thresholds (`trips.engine_thresholds`), as the staff screen lists it."""
+
+    version: int
+    zone_debounce_pings: int
+    stopped_below_kmh: int
+    first_checkpoint_window_s: int
+    confirm_travel_m: Decimal
+    timeout_fallback_s: int
+    min_sats: int
+    max_hdop: Decimal | None
+    jump_kmh: Decimal
+    jump_min_m: Decimal
+    max_gap_s: int
+    stop_min_s: int
+    checkpoint_radius_m: int
+    checkpoint_ratio_completed: Decimal
+    duration_low_factor: Decimal
+    duration_high_factor: Decimal
+    km_range_fraction: Decimal
+    timeout_factor: Decimal
+    note: str | None
+    created_by: UUID | None
+    created_at: datetime
+    loop_max_m: Decimal
+    loop_merge_s: int
+    norm_band_hours: tuple[int, ...]
+    norm_min_trips: int
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "norm_band_hours", tuple(self.norm_band_hours))
+
+
+THRESHOLD_NAMES = tuple(
+    f.name for f in fields(Thresholds) if f.name not in {"version", "note", "created_by", "created_at"}
+)
+"""What a change may name: every column of a version but its bookkeeping, as `trips.thresholds_set` allows."""
+
+
+@dataclass(frozen=True, slots=True)
+class ThresholdsSet:
+    version: int
+    changed: bool

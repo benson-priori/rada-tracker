@@ -8,7 +8,7 @@
       "request": {
         "method": "GET",
         "url": "http://127.0.0.1:8080/reverse",
-        "query": {"lat": "-1.286389", "lon": "36.817223", "format": "jsonv2", "zoom": "17", "addressdetails": "1"},
+        "query": {"lat": "-1.286389", "lon": "36.817223", "format": "jsonv2", "zoom": "18", "addressdetails": "1"},
         "headers_present": ["User-Agent"]
       },
       "response": {

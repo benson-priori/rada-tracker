@@ -12,6 +12,54 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  automation:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24.22.1
+      - run: node --test .github/tests/*.test.cjs
+
+  frontend:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: apps/frontend
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24.22.1
+          cache: npm
+          cache-dependency-path: apps/frontend/package-lock.json
+      - run: npm ci
+      - run: npm run verify
+      - run: npm run build:web
+      - name: Pack the web release (both standalone apps and this Node runtime)
+        run: bash ../../deploy/pack-web.sh "$GITHUB_SHA" "$RUNNER_TEMP/rada-web"
+      - run: npm run build:mobile
+        env:
+          EXPO_OFFLINE: "1"
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - run: npm run audit:release
+      - name: Start both packed web servers on the Node that built them
+        run: bash ../../deploy/smoke-web.sh "$RUNNER_TEMP/rada-web"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 20.9.0
+      - name: Start both packed web servers on MochaHost's Node line (20.9.0, Next 16's floor, until the host's minor is confirmed)
+        run: bash ../../deploy/smoke-web.sh "$RUNNER_TEMP/rada-web"
+      - name: Upload the web release for deploy.sh (main and release tags only, to keep artifact storage free)
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/release-'))
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: rada-web-${{ github.sha }}
+          path: ${{ runner.temp }}/rada-web/
+          if-no-files-found: error
+          retention-days: 14
+
   test:
     runs-on: ubuntu-24.04
     services:
@@ -33,6 +81,8 @@ jobs:
       RADA_DB_WORKER_DSN: postgresql://rada_worker@127.0.0.1:5432/rada
       RADA_PSQL: /usr/bin/psql
       RADA_ALLOW_DB_RESET: "1"
+      # SQL fixtures describe the service's operational dates in Nairobi.
+      PGTZ: Africa/Nairobi
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
@@ -40,7 +90,12 @@ jobs:
           python-version: "3.13"
           cache: pip
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client
-      - run: python -m pip install --upgrade pip && pip install -e "apps/api[dev,ops]"
+      - name: Install hashed runtime dependencies and test tools
+        run: |
+          python -m pip install --upgrade pip
+          pip install --no-deps --only-binary :all: --require-hashes -r apps/api/requirements.lock
+          pip install --no-build-isolation -e "apps/api[dev,ops]"
+          pip check
       - run: ruff check . && ruff format --check . && lint-imports
         working-directory: apps/api
       - run: radactl db lint
@@ -52,6 +107,9 @@ jobs:
 
   secrets:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with:
@@ -60,14 +118,19 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITLEAKS_CONFIG: .gitleaks.toml
+          GITLEAKS_ENABLE_UPLOAD_ARTIFACT: "false"
+          GITLEAKS_ENABLE_SUMMARY: "true"
+          GITLEAKS_ENABLE_COMMENTS: "false"
 
   deploy-scripts:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-      - run: shellcheck -S warning deploy/deploy.sh deploy/bootstrap-droplet.sh deploy/local-postgres.sh deploy/rada-egress deploy/tests/deploy_harness.sh
+      - run: shellcheck -S warning deploy/deploy.sh deploy/bootstrap-droplet.sh deploy/local-postgres.sh deploy/rada-egress deploy/rada-firewall deploy/pack-web.sh deploy/nginx-rada.sh deploy/smoke-web.sh deploy/fetch-web-artefact.sh deploy/tests/deploy_harness.sh deploy/tests/web_modes_root.sh deploy/tests/fake_frontend.sh
       - name: deploy.sh control flow against stubbed systemctl, pip and radactl
         run: bash deploy/tests/deploy_harness.sh
+      - name: deploy.sh's web install as root, where tar keeps the archive's modes
+        run: sudo bash deploy/tests/web_modes_root.sh
 
   supply-chain:
     runs-on: ubuntu-24.04
@@ -76,10 +139,13 @@ jobs:
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
           python-version: "3.13"
-      - run: python -m pip install --upgrade pip && pip install -e apps/api pip-audit "uv>=0.9"
-      - run: pip-audit --strict --progress-spinner off
+      - run: python -m pip install --upgrade pip && pip install pip-audit==2.10.1 uv==0.13.6
+      - name: Audit every hashed production dependency
+        run: pip-audit --strict --require-hashes --progress-spinner off -r apps/api/requirements.lock
       - name: requirements.lock matches pyproject.toml and deploy/build-requirements.in
         run: |
+          # Validate the committed pins against the manifest, preserving deliberate versions.
+          cp requirements.lock /tmp/requirements.lock
           uv pip compile pyproject.toml ../../deploy/build-requirements.in \
             --universal --generate-hashes --python-version 3.13 --quiet -o /tmp/requirements.lock
           diff <(grep -v '^#' /tmp/requirements.lock) <(grep -v '^#' requirements.lock)
@@ -88,4 +154,140 @@ jobs:
         with:
           path: apps/api
           format: cyclonedx-json
-          artifact-name: sbom-${{ github.sha }}.cdx.json
+          output-file: ${{ runner.temp }}/rada-sbom.cdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - name: Record generated SBOM summary
+        env:
+          RADA_SBOM_PATH: ${{ runner.temp }}/rada-sbom.cdx.json
+        run: |
+          python - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+
+          document = json.loads(Path(os.environ['RADA_SBOM_PATH']).read_text())
+          if document.get('bomFormat') != 'CycloneDX':
+              raise SystemExit('Expected a CycloneDX inventory')
+          count = len(document.get('components', []))
+          message = f'Generated CycloneDX SBOM with {count} components. Artifact uploads are disabled while repository storage is full.'
+          print(message)
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              summary.write(message + '\n')
+          PY
+
+  web-release-guard:
+    name: Keep the web release only when every job passed
+    needs: [automation, frontend, test, secrets, deploy-scripts, supply-chain]
+    if: always() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/release-'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      # The web apps on MochaHost are uploaded by hand, without deploy.sh's green-CI check, so a run with any job
+      # short of success keeps no rada-web artefact. This job runs no repository code with its write token.
+      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
+        env:
+          CI_RESULTS: ${{ toJSON(needs) }}
+        with:
+          script: |
+            const results = JSON.parse(process.env.CI_RESULTS);
+            const short = Object.entries(results).filter(([, job]) => job.result !== 'success').map(([name]) => name);
+            const name = `rada-web-${context.sha}`;
+            if (!short.length) {
+              core.notice(`Every job passed; ${name} is the release for this commit.`);
+              return;
+            }
+            const { owner, repo } = context.repo;
+            const artifacts = await github.paginate(github.rest.actions.listWorkflowRunArtifacts, {
+              owner, repo, run_id: context.runId, name, per_page: 100,
+            });
+            for (const artifact of artifacts) {
+              await github.rest.actions.deleteArtifact({ owner, repo, artifact_id: artifact.id });
+            }
+            core.setFailed(`Not a release: ${short.join(', ')} did not pass, so ${artifacts.length} ${name} artefact(s) were deleted.`);
+
+  frontend-monitor:
+    name: Monitor frontend CI and open develop PR
+    needs: [automation, frontend, test, secrets, deploy-scripts, supply-chain]
+    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/feat/frontend'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      # This job runs no repository code or dependency install with its write token.
+      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
+        env:
+          CI_RESULTS: ${{ toJSON(needs) }}
+        with:
+          script: |
+            const required = ['automation', 'frontend', 'test', 'secrets', 'deploy-scripts', 'supply-chain'];
+            const results = JSON.parse(process.env.CI_RESULTS);
+            const failed = required.filter(name => results[name]?.result !== 'success');
+            if (failed.length) {
+              core.setFailed(`CI needs repair: ${failed.join(', ')}. No pull request was opened.`);
+              await core.summary.addHeading('Frontend CI needs repair')
+                .addList(failed.map(name => `${name}: ${results[name]?.result ?? 'missing'}`)).write();
+              return;
+            }
+
+            const { owner, repo } = context.repo;
+            const head = 'feat/frontend';
+            const base = 'develop';
+            if (context.eventName !== 'push' || context.ref !== `refs/heads/${head}`) {
+              throw new Error('Promotion is restricted to pushes to feat/frontend.');
+            }
+            const isCurrentHead = async () => {
+              const { data } = await github.rest.git.getRef({ owner, repo, ref: `heads/${head}` });
+              return data.object.sha === context.sha;
+            };
+            if (!(await isCurrentHead())) {
+              core.notice('A newer commit is awaiting CI; skipping this completed run.');
+              return;
+            }
+
+            try {
+              await github.rest.git.getRef({ owner, repo, ref: `heads/${base}` });
+            } catch (error) {
+              if (error.status !== 404) throw error;
+              const { data: main } = await github.rest.git.getRef({ owner, repo, ref: 'heads/main' });
+              try {
+                await github.rest.git.createRef({ owner, repo, ref: `refs/heads/${base}`, sha: main.object.sha });
+              } catch (creationError) {
+                if (creationError.status !== 422) throw creationError;
+                // Another run may have created develop; verify it exists and preserve it.
+                await github.rest.git.getRef({ owner, repo, ref: `heads/${base}` });
+              }
+            }
+
+            const { data: existing } = await github.rest.pulls.list({
+              owner, repo, head: `${owner}:${head}`, base, state: 'open', per_page: 1,
+            });
+            let pull = existing[0];
+            if (!pull) {
+              if (!(await isCurrentHead())) {
+                core.notice('The branch changed while preparing the PR; waiting for its CI.');
+                return;
+              }
+              const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+              const { data } = await github.rest.pulls.create({
+                owner, repo, head, base,
+                title: 'Integrate API-driven frontend and enforce quality and security checks',
+                body: [
+                  'Connect the owner, office and mobile interfaces to reviewed HTTP contracts, expose scoped alert reads and acknowledgements, and show the additional account, fleet, device and team details supported by the API.',
+                  '',
+                  'Add ESLint, Prettier, import and architecture rules, contract checks, browser accessibility checks, mobile export checks, and dependency and secret scanning.',
+                  '',
+                  `All required CI jobs passed for ${context.sha}: ${runUrl}`,
+                  '',
+                  'This PR does not merge automatically. Physical-device validation and the remaining API exposure work are still open.',
+                ].join('\n'),
+              });
+              pull = data;
+            }
+            core.notice(`Frontend PR: ${pull.html_url}`);
+            await core.summary.addHeading('Frontend CI passed')
+              .addLink('Review the pull request into develop', pull.html_url).write();

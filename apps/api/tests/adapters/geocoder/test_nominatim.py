@@ -54,7 +54,11 @@ def test_cassettes_are_labelled_with_provenance():
         ("place", "town", "town"),
         ("place", "city", "town"),
         ("place", "island", "area"),
-        ("amenity", "fuel", "poi"),
+        ("amenity", "fuel", "fuel"),
+        ("amenity", "car_wash", "car_wash"),
+        ("shop", "car_repair", "garage"),
+        ("amenity", "restaurant", "poi"),
+        ("shop", "supermarket", "poi"),
         ("shop", "supermarket", "poi"),
         ("boundary", "administrative", "area"),
         ("fnord", "thing", "unknown"),
@@ -62,6 +66,14 @@ def test_cassettes_are_labelled_with_provenance():
 )
 def test_osm_categories_map_to_the_closed_vocabulary(category, kind, expected):
     assert nm.classify(category, kind) == expected
+
+
+def test_a_poi_with_no_name_of_its_own_is_no_landmark_and_an_unnamed_service_place_keeps_its_kind():
+    unnamed = {"category": "amenity", "type": "parking", "address": {"road": "TRM Drive"}}
+    assert nm.place_kind(unnamed) == "area" and nm.pick_name(unnamed) == "TRM Drive"
+    assert nm.place_kind({**unnamed, "name": "Mpaka House Parking"}) == "poi"
+    assert nm.place_kind({"category": "amenity", "type": "fuel"}) == "fuel"
+    assert nm.place_kind({"category": "highway", "type": "bus_stop"}) == "stage"
 
 
 def test_name_falls_back_through_address_then_display_name():
@@ -80,7 +92,7 @@ async def test_reverse_sends_fixed_params_and_a_user_agent():
     assert place.name == "Kencom Bus Station" and place.kind == "stage"
     req = t.played[0]
     assert req.headers["user-agent"].startswith("rada/") and req.url.params["format"] == "jsonv2"
-    assert req.url.params["zoom"] == "17" and req.url.params["addressdetails"] == "1"
+    assert req.url.params["zoom"] == "18" and req.url.params["addressdetails"] == "1"
     assert t.exhausted()
 
 
@@ -124,6 +136,6 @@ def test_select_composes_cache_outside_retry_outside_rate_limit_so_each_attempt_
     assert isinstance(g.inner.inner.inner, NominatimGeocoder) and g.name == "nominatim"
     with pytest.raises(AdapterConfigError) as e:
         select(Settings(geocoder="here", _env_file=None))
-    assert "fake, google, nominatim" in str(e.value)
+    assert "fake, google, nominatim, none" in str(e.value)
     with pytest.raises(AdapterConfigError):
         select(Settings(geocoder="nominatim", nominatim_url="http://10.0.0.5:8080", _env_file=None))

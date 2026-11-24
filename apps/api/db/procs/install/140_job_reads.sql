@@ -13,61 +13,29 @@ begin
     return install.job_row(p_job);
 end $$;
 
--- install.jobs_list: the jobs a technician must do, or every job for staff.
+-- install.jobs_list: one page of the jobs a technician must do, or of every job for staff.
 -- Callers: rada_api.
--- Parameters: p_actor, p_filter: status, technician_id, from, to, limit (1..500, default 100).
+-- Parameters: p_actor, p_filter: status, technician_id, from, to, q (any part of the plate or the IMEI),
+-- limit (held to 1..500, default 100), offset.
 -- Raises: RD403 actor_unknown, actor_disabled, permission_denied; RD400 filter_invalid.
--- Invariants: a technician sees only their own jobs whatever the filter says, which is why technician_id is
--- overridden rather than validated. Staff need technicians_view. Ordered by the scheduled time, soonest first,
--- because that is the order the day happens in.
+-- Invariants: who reaches which jobs is install.jobs_scope. Ordered by the scheduled time, soonest first, because
+-- that is the order the day happens in.
 create or replace function install.jobs_list(p_actor uuid, p_filter jsonb default '{}'::jsonb)
 returns setof install.job_t
 language plpgsql volatile
 security definer set search_path = pg_catalog, install
 as $$
 declare
-    v_kind text;
-    v_f jsonb := coalesce(p_filter, '{}'::jsonb);
-    v_status text;
-    v_tech uuid;
-    v_from timestamptz;
-    v_to timestamptz;
+    v_f jsonb;
     v_limit integer;
 begin
-    v_kind := identity.actor_kind(p_actor);
-    if jsonb_typeof(v_f) <> 'object'
-       or exists (select 1 from jsonb_object_keys(v_f) k
-                  where k not in ('status', 'technician_id', 'from', 'to', 'limit')) then
-        raise exception 'filter keys: status, technician_id, from, to, limit'
-            using errcode = 'RD400', hint = 'filter_invalid';
-    end if;
-    begin
-        v_status := v_f ->> 'status';
-        v_tech := (v_f ->> 'technician_id')::uuid;
-        v_from := (v_f ->> 'from')::timestamptz;
-        v_to := (v_f ->> 'to')::timestamptz;
-        v_limit := greatest(1, least(coalesce((v_f ->> 'limit')::integer, 100), 500));
-    exception when others then
-        raise exception 'bad filter value' using errcode = 'RD400', hint = 'filter_invalid';
-    end;
-    if v_kind = 'technician' then
-        v_tech := p_actor;
-    elsif v_kind = 'staff' then
-        perform identity.assert_staff(p_actor, 'technicians_view');
-    else
-        raise exception 'technicians and staff only' using errcode = 'RD403', hint = 'permission_denied';
-    end if;
-    perform set_config('app.bypass_rls', 'on', true);
-    perform set_config('app.tenant_id', '', true);
+    v_f := install.jobs_scope(p_actor, p_filter);
+    v_limit := greatest(1, least(coalesce((v_f ->> 'limit')::integer, 100), 500));
+
     return query
         select (install.job_row(j.id)).*
-        from install.jobs j
-        where (v_status is null or j.status = v_status)
-          and (v_tech is null or j.technician_id = v_tech)
-          and (v_from is null or j.scheduled_for >= v_from)
-          and (v_to is null or j.scheduled_for < v_to)
-        order by j.scheduled_for
-        limit v_limit;
+        from install.jobs_matching(v_f, v_limit, core.page_offset(v_f)) j
+        order by j.scheduled_for, j.id;
 end $$;
 
 -- install.job_checks_list, install.job_photos_list: what was measured and what was photographed.

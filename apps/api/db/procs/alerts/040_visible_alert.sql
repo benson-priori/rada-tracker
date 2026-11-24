@@ -5,8 +5,9 @@
 -- Raises: RD403 from tenancy.assert_member, then feature_off (the package lacks alerts); RD404 alert_not_found.
 -- Invariants: the alert is read through the tenant policy, so another tenant's alert is alert_not_found. A member
 -- with a vehicle scope sees an alert only when its vehicle's plate is in the scope; an alert with no vehicle is a
--- fleet-wide fact and is visible to unscoped members only. Everything outside gets the same answer, so an alert id
--- cannot be probed.
+-- fleet-wide fact and is visible to unscoped members only. A money kind (alerts.is_money_kind) is visible only when
+-- payments.sees_money, as the trip reads gate their money columns. Everything outside gets the same answer, so an
+-- alert id cannot be probed.
 create or replace function alerts.visible_alert(p_actor uuid, p_tenant uuid, p_alert uuid, p_perm text,
                                                 p_lock boolean default false)
 returns alerts.alerts
@@ -27,7 +28,8 @@ begin
     if v_a.id is null
        or (v_m.vehicle_scope is not null
            and not exists (select 1 from fleet.vehicles v
-                           where v.id = v_a.vehicle_id and v.plate = any(v_m.vehicle_scope))) then
+                           where v.id = v_a.vehicle_id and v.plate = any(v_m.vehicle_scope)))
+       or (alerts.is_money_kind(v_a.kind) and not payments.sees_money(v_m)) then
         raise exception 'no such alert' using errcode = 'RD404', hint = 'alert_not_found';
     end if;
     return v_a;

@@ -1,0 +1,16 @@
+# Findings in old commits that a pull request's range scan still reports. Each line excuses one finding in one
+# commit, so the same text in any other commit still fails. Never excuse a real credential here: rotate it.
+# 8ed391e: local-postgres.sh's ${PW[...]} placeholders, allowlisted from 11a3867 on.
+8ed391e8b03355ab847404d0d62e546a7f82e8c0:deploy/local-postgres.sh:rada-postgres-dsn-with-password:117
+8ed391e8b03355ab847404d0d62e546a7f82e8c0:deploy/local-postgres.sh:rada-postgres-dsn-with-password:118
+8ed391e8b03355ab847404d0d62e546a7f82e8c0:deploy/local-postgres.sh:rada-postgres-dsn-with-password:119
+8ed391e8b03355ab847404d0d62e546a7f82e8c0:deploy/local-postgres.sh:rada-postgres-dsn-with-password:120
+8ed391e8b03355ab847404d0d62e546a7f82e8c0:deploy/local-postgres.sh:rada-postgres-dsn-with-password:121
+# 11a3867: the env-check test's "not-a-real-key", rewritten as a dict in ba1da07.
+11a3867257a51a9aa537817b52efd9e6c4a7b189:apps/api/tests/ops/test_env_check.py:rada-env-secret:100
+# ffc0e96: smoke-web.sh's keys generated at run time, the harness's deliberately short session key, and the SMS
+# wording test's sample invite token.
+ffc0e964febd6aadc1e7b7c6aba70b60c89e93f0:deploy/smoke-web.sh:rada-env-secret:26
+ffc0e964febd6aadc1e7b7c6aba70b60c89e93f0:deploy/smoke-web.sh:rada-env-secret:27
+ffc0e964febd6aadc1e7b7c6aba70b60c89e93f0:deploy/tests/deploy_harness.sh:rada-env-secret:265
+ffc0e964febd6aadc1e7b7c6aba70b60c89e93f0:apps/api/tests/adapters/sms/test_wording.py:generic-api-key:40

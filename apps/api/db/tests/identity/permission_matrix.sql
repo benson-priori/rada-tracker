@@ -1,18 +1,21 @@
 -- identity.permission_matrix and list_role_permissions: the seeded matrix is the single source of permissions,
 -- the role hierarchies hold, and the support-grant set is read-only.
-select plan(15);
+select plan(16);
 
-select is((select count(*) from identity.permission_matrix), 89::bigint, 'the matrix has 89 cells');
-select is((select count(*) from identity.list_role_permissions()), 89::bigint, 'list_role_permissions returns them all');
+select is((select count(*) from identity.permission_matrix), 93::bigint, 'the matrix has 93 cells');
+select is((select count(*) from identity.list_role_permissions()), 93::bigint, 'list_role_permissions returns them all');
 select is((select count(distinct kind) from identity.list_role_permissions()), 4::bigint,
           'four kinds: owner_user, staff, technician, support_grant');
 
 select is((select count(*) from identity.permission_matrix where kind = 'owner_user' and role = 'owner'), 18::bigint, 'owner holds 18');
 select is((select count(*) from identity.permission_matrix where kind = 'owner_user' and role = 'manager'), 12::bigint, 'manager holds 12');
 select is((select count(*) from identity.permission_matrix where kind = 'owner_user' and role = 'viewer'), 6::bigint, 'viewer holds 6');
-select is((select count(*) from identity.permission_matrix where kind = 'staff' and role = 'super'), 16::bigint, 'super holds 16');
+select is((select count(*) from identity.permission_matrix where kind = 'staff' and role = 'super'), 19::bigint, 'super holds 19');
 select is((select string_agg(role, ' ' order by role) from identity.permission_matrix where perm = 'platform_settings'),
           'ops super', 'platform_settings is staff''s, for super and ops only');
+select is((select string_agg(kind || ':' || role, ' ' order by role) from identity.permission_matrix
+           where perm = 'stage_catalogue'),
+          'staff:ops staff:super', 'stage_catalogue is staff''s, for super and ops only');
 
 select ok(not exists (select perm from identity.permission_matrix where kind = 'owner_user' and role = 'viewer'
                       except select perm from identity.permission_matrix where kind = 'owner_user' and role = 'manager'),

@@ -1,16 +1,31 @@
-import { useCallback, useRef, useState } from "react";
-import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 import { ApiError } from "@rada/api-client";
 import { colors } from "@rada/design-tokens";
+import { useCallback, useRef, useState } from "react";
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+
 import { NativeButton } from "./controls";
 interface AuthActions {
   sendCode: (phone: string) => Promise<void>;
-  verifyCode: (phone: string, code: string) => Promise<{
+  verifyCode: (
+    phone: string,
+    code: string,
+  ) => Promise<{
     enrolled: boolean;
     pending: boolean;
   }>;
 }
+
 function useOtpForm(actions: AuthActions) {
   const [phone, setPhone] = useState("+254");
   const [code, setCode] = useState("");
@@ -20,9 +35,12 @@ function useOtpForm(actions: AuthActions) {
   const [error, setError] = useState<unknown>(null);
   const running = useRef(false);
   const submit = useCallback(async () => {
-    if (running.current) return;
-    if (!/^\+[1-9]\d{7,14}$/.test(phone) || stage === "code" && !/^\d{6}$/.test(code)) {
+    if (running.current) {
+      return;
+    }
+    if (!/^\+[1-9]\d{7,14}$/.test(phone) || (stage === "code" && !/^\d{6}$/.test(code))) {
       setMessage("Enter a phone number in international format and a six digit code.");
+
       return;
     }
     running.current = true;
@@ -38,7 +56,11 @@ function useOtpForm(actions: AuthActions) {
         setCode("");
         if (result.enrolled) {
           setStage("phone");
-          setMessage(result.pending ? "This phone needs approval from your manager. Once approved, request a new code to sign in." : "Phone registered. Request a new code to finish signing in.");
+          setMessage(
+            result.pending
+              ? "This phone is waiting for approval from the Rada office. Once they approve it, request a new code to sign in."
+              : "Phone registered. Request a new code to finish signing in.",
+          );
         }
       }
     } catch (caught) {
@@ -49,12 +71,15 @@ function useOtpForm(actions: AuthActions) {
     }
   }, [actions, phone, code, stage]);
   const restart = () => {
-    if (pending) return;
+    if (pending) {
+      return;
+    }
     setCode("");
     setStage("phone");
     setError(null);
     setMessage("");
   };
+
   return {
     phone,
     setPhone,
@@ -65,128 +90,188 @@ function useOtpForm(actions: AuthActions) {
     error,
     pending,
     submit,
-    restart
+    restart,
   };
 }
-export function NativeAuthScreen({
-  title,
-  actions
-}: {
-  title: string;
-  actions: AuthActions;
-}) {
+
+export function NativeAuthScreen({ title, actions }: { title: string; actions: AuthActions }) {
   const flow = useOtpForm(actions);
-  return <SafeAreaView style={styles.safe}>
-  <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === "ios" ? "padding" : "height"}>
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
-    <View style={styles.brand}>
-        <Text style={styles.wordmark}>rada</Text>
-        <Text style={styles.brandSub}>
-          {title}
-        </Text>
-      </View>
-      <Text style={styles.eyebrow}>EVERY TRIP. EVERY SHILLING.</Text>
-      <Text style={styles.title}>
-        {flow.stage === "phone" ? "Welcome back." : "One more check."}
-      </Text>
-    <Text style={styles.description}>
-        {flow.stage === "phone" ? "Use the phone number registered to your account." : "If your number is registered, enter the code sent by SMS."}
-      </Text>
-    {flow.stage === "phone" ? <View>
-        <Text style={styles.label}>Phone number</Text>
-        <TextInput accessibilityLabel="Phone number" style={styles.input} keyboardType="phone-pad" autoComplete="tel" maxLength={16} value={flow.phone} onChangeText={flow.setPhone} />
-      </View> : <View>
-        <Text style={styles.label}>Six digit code</Text>
-        <TextInput accessibilityLabel="Six digit code" style={styles.input} keyboardType="number-pad" textContentType="oneTimeCode" maxLength={6} value={flow.code} onChangeText={value => flow.setCode(value.replace(/\D/g, ""))} />
-      </View>}
-    {flow.message ? <Text style={styles.message} accessibilityRole="alert">
-        {flow.message}
-      </Text> : null}
-      <NativeError error={flow.error} />
-      <NativeButton label={flow.pending ? "Please wait…" : flow.stage === "phone" ? "Send code" : "Verify code"} disabled={flow.pending} onPress={() => void flow.submit()} />
-      {flow.stage === "code" ? <NativeButton label="Start again or request a new code" disabled={flow.pending} onPress={flow.restart} /> : null}
-      <Text style={styles.note}>Keep your verification code private. A replacement technician phone may need approval.</Text>
-  </ScrollView>
-  </KeyboardAvoidingView>
-</SafeAreaView>;
+
+  return (
+    <SafeAreaView style={styles.safe}>
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+      >
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+          <View style={styles.brand}>
+            <Text style={styles.wordmark}>rada</Text>
+            <Text style={styles.brandSub}>{title}</Text>
+          </View>
+          <Text style={styles.eyebrow}>EVERY TRIP. EVERY SHILLING.</Text>
+          <Text style={styles.title}>
+            {flow.stage === "phone" ? "Welcome back." : "One more check."}
+          </Text>
+          <Text style={styles.description}>
+            {flow.stage === "phone"
+              ? "Use the phone number registered to your account."
+              : "If your number is registered, enter the code sent by SMS."}
+          </Text>
+          {flow.stage === "phone" ? (
+            <View>
+              <Text style={styles.label}>Phone number</Text>
+              <TextInput
+                accessibilityLabel="Phone number"
+                style={styles.input}
+                keyboardType="phone-pad"
+                autoComplete="tel"
+                maxLength={16}
+                value={flow.phone}
+                onChangeText={flow.setPhone}
+              />
+            </View>
+          ) : (
+            <View>
+              <Text style={styles.label}>Six digit code</Text>
+              <TextInput
+                accessibilityLabel="Six digit code"
+                style={styles.input}
+                keyboardType="number-pad"
+                textContentType="oneTimeCode"
+                maxLength={6}
+                value={flow.code}
+                onChangeText={(value) => flow.setCode(value.replace(/\D/g, ""))}
+              />
+            </View>
+          )}
+          {flow.message ? (
+            <Text style={styles.message} accessibilityRole="alert">
+              {flow.message}
+            </Text>
+          ) : null}
+          <NativeError error={flow.error} />
+          <NativeButton
+            label={
+              flow.pending ? "Please wait…" : flow.stage === "phone" ? "Send code" : "Verify code"
+            }
+            disabled={flow.pending}
+            onPress={() => void flow.submit()}
+          />
+          {flow.stage === "code" ? (
+            <NativeButton
+              label="Start again or request a new code"
+              disabled={flow.pending}
+              onPress={flow.restart}
+            />
+          ) : null}
+          <Text style={styles.note}>
+            Keep your verification code private. A replacement technician phone may need approval.
+          </Text>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
+  );
 }
-export function NativeError({
-  error
-}: {
-  error: unknown;
-}) {
-  if (!error) return null;
-  const message = error instanceof ApiError ? error.message : "The request could not be completed. Try again.";
-  return <Text accessibilityRole="alert" style={styles.error}>
-  {message}
-  {error instanceof ApiError && error.requestId ? `\nReference: ${error.requestId}` : ""}
-</Text>;
+
+export function NativeError({ error }: { error: unknown }) {
+  if (!error) {
+    return null;
+  }
+  const message =
+    error instanceof ApiError ? error.message : "The request could not be completed. Try again.";
+
+  return (
+    <Text accessibilityRole="alert" style={styles.error}>
+      {message}
+      {error instanceof ApiError && error.requestId ? `\nReference: ${error.requestId}` : ""}
+    </Text>
+  );
 }
-export function NativeLoading({
-  overlay = false
-}: {
-  overlay?: boolean;
-}) {
-  const content = <View style={styles.loading}>
-  <ActivityIndicator size="large" color={colors.night} />
-  <Text style={styles.description}>Opening your workspace…</Text>
-</View>;
-  return overlay ? <Modal transparent={false} visible animationType="none" onRequestClose={() => {}}>
-  {content}
-</Modal> : content;
+
+export function NativeTrustNotice({ trust }: { trust: "ok" | "update_due" | "pin_failed" }) {
+  if (trust === "ok") {
+    return null;
+  }
+
+  return (
+    <SafeAreaView edges={["top", "left", "right"]}>
+      <Text accessibilityRole="alert" style={styles.error}>
+        {trust === "pin_failed"
+          ? "Rada could not confirm this connection is secure, so it did not connect. Try another network, or update the app."
+          : "Update the app soon to keep connecting securely."}
+      </Text>
+    </SafeAreaView>
+  );
+}
+
+export function NativeLoading({ overlay = false }: { overlay?: boolean }) {
+  const content = (
+    <View style={styles.loading}>
+      <ActivityIndicator size="large" color={colors.night} />
+      <Text style={styles.description}>Opening your workspace…</Text>
+    </View>
+  );
+
+  return overlay ? (
+    <Modal transparent={false} visible animationType="none" onRequestClose={() => {}}>
+      {content}
+    </Modal>
+  ) : (
+    content
+  );
 }
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
-    backgroundColor: colors.card
+    backgroundColor: colors.card,
   },
   flex: {
-    flex: 1
+    flex: 1,
   },
   content: {
     flexGrow: 1,
     justifyContent: "center",
     padding: 26,
-    gap: 20
+    gap: 20,
   },
   brand: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    marginBottom: 38
+    marginBottom: 38,
   },
   wordmark: {
     fontSize: 36,
     fontWeight: "800",
     letterSpacing: -2,
-    color: colors.night
+    color: colors.night,
   },
   brandSub: {
     color: colors.muted,
-    fontSize: 13
+    fontSize: 13,
   },
   eyebrow: {
     color: colors.muted,
     fontSize: 10,
     fontWeight: "700",
-    letterSpacing: 1.3
+    letterSpacing: 1.3,
   },
   title: {
     fontSize: 32,
     fontWeight: "700",
     color: colors.night,
-    letterSpacing: -1
+    letterSpacing: -1,
   },
   description: {
     color: colors.muted,
     fontSize: 14,
-    lineHeight: 23
+    lineHeight: 23,
   },
   label: {
     fontSize: 12,
     fontWeight: "600",
     marginBottom: 8,
-    color: colors.ink
+    color: colors.ink,
   },
   input: {
     minHeight: 52,
@@ -196,12 +281,12 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     fontSize: 17,
     color: colors.ink,
-    backgroundColor: colors.card
+    backgroundColor: colors.card,
   },
   note: {
     fontSize: 11,
     lineHeight: 18,
-    color: colors.muted
+    color: colors.muted,
   },
   error: {
     color: colors.danger,
@@ -209,20 +294,20 @@ const styles = StyleSheet.create({
     padding: 14,
     borderRadius: 10,
     fontSize: 12,
-    lineHeight: 20
+    lineHeight: 20,
   },
   message: {
     color: colors.warning,
     backgroundColor: colors.warningSoft,
     padding: 14,
     borderRadius: 10,
-    lineHeight: 21
+    lineHeight: 21,
   },
   loading: {
     flex: 1,
     backgroundColor: colors.ground,
     alignItems: "center",
     justifyContent: "center",
-    gap: 18
-  }
+    gap: 18,
+  },
 });

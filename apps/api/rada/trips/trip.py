@@ -136,6 +136,11 @@ class OpenTrip:
             self.far = Mark(at, lat, lon, m, self.distance_m, self.stops, self.max_speed, len(self.via))
             self.max_speed_since_far = 0
 
+    def began_at(self, at: datetime, covered_m: float) -> None:
+        """The run really began at `at` and had covered `covered_m` by the time this trip started reading it."""
+        self.started_at = at
+        self.distance_m += covered_m
+
     def confirm_if_travelled(self, min_trip_m: float) -> None:
         if self.distance_m >= min_trip_m and self.far.m >= min_trip_m / 2:
             self.confirmed = True
@@ -158,9 +163,16 @@ class OpenTrip:
         return self._payload("live", None, None, self.route_key("live"))
 
     def close(
-        self, reason: CloseReason, ended_at: datetime, end_zone: str | None, end: tuple[float, float], terminus: bool
+        self,
+        reason: CloseReason,
+        ended_at: datetime,
+        end_zone: str | None,
+        end: tuple[float, float],
+        terminus: bool,
+        partial: bool = False,
     ) -> Closed:
-        status = "done" if reason is CloseReason.ARRIVED and terminus else "short"
+        """`partial` is an arrival that failed its route's checks: it keeps the reason and is short."""
+        status = "done" if reason is CloseReason.ARRIVED and terminus and not partial else "short"
         if reason is CloseReason.ARRIVED and not terminus:
             reason = CloseReason.SHORT_TURN
         if end_zone and (not self.via or self.via[-1] != end_zone):

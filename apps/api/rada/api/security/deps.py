@@ -1,15 +1,17 @@
-import ipaddress
+import logging
 from collections.abc import Awaitable
 from dataclasses import dataclass
+from functools import cache
 from typing import TypeVar
 from uuid import UUID
 
 from fastapi import Depends, Request
 
 from rada.api.security.budgets import Budgets
+from rada.api.security.client_sig import IP_HEADER, SIG_HEADER, SignatureRefused, canonical, signed_address
 from rada.api.security.ratelimit import PRINCIPAL_DIMENSIONS, REQUEST_DIMENSIONS, RateLimiter
 from rada.core.errors import Forbidden, NotFound, StepUpRequired
-from rada.core.settings import Settings
+from rada.core.settings import Settings, client_ip_keys
 from rada.identity import policy
 from rada.identity.actor import Actor
 from rada.identity.errors import Unauthenticated
@@ -17,6 +19,7 @@ from rada.identity.ports import Clock
 from rada.identity.service import Identity
 
 T = TypeVar("T")
+log = logging.getLogger("rada.api.security")
 
 
 @dataclass
@@ -35,17 +38,52 @@ def runtime(request: Request) -> SecurityRuntime:
     return rt
 
 
-def client_ip(request: Request, settings: Settings | None = None) -> str:
+def client_ip(request: Request, settings: Settings | None = None, clock: Clock | None = None) -> str:
+    """The caller's address for rate limits and login events, most trusted first:
+    - the address the web apps' server side signed (`X-Rada-Client-IP` under `X-Rada-Client-Sig`), when it verifies;
+      an unsigned or refused one is never used, and each refusal reason is logged once;
+    - `X-Real-IP` from a trusted local proxy; one that sends none is logged once, because every client behind it
+      would otherwise share its address;
+    - the peer."""
+    settings = settings if settings is not None else runtime(request).settings
+    signed = _signed(request, settings, clock)
+    if signed is not None:
+        return signed
     peer = request.client.host if request.client else "0.0.0.0"
-    trusted = settings.api_trusted_proxies if settings is not None else runtime(request).settings.api_trusted_proxies
-    if peer in trusted:
+    if peer in settings.api_trusted_proxies:
         forwarded = request.headers.get("x-real-ip", "").strip()
-        if forwarded:
-            try:
-                return str(ipaddress.ip_address(forwarded))
-            except ValueError:
-                return peer
+        try:
+            return canonical(forwarded)
+        except ValueError:
+            _unforwarded(peer)
     return peer
+
+
+def _signed(request: Request, settings: Settings, clock: Clock | None) -> str | None:
+    address, signature = request.headers.get(IP_HEADER), request.headers.get(SIG_HEADER)
+    if address is None and signature is None:
+        return None
+    try:
+        keys = client_ip_keys(settings.api_client_ip_keys)
+        if not keys:
+            raise SignatureRefused("keys_unset")
+        if address is None or signature is None:
+            raise SignatureRefused("half_signed")
+        now = (clock or runtime(request).clock).now().timestamp()
+        return signed_address(address, signature, keys, now)
+    except SignatureRefused as refused:
+        _signature_refused(refused.reason)
+        return None
+
+
+@cache
+def _unforwarded(peer: str) -> None:
+    log.warning("client_ip_unforwarded peer=%s", peer)
+
+
+@cache
+def _signature_refused(reason: str) -> None:
+    log.warning("client_ip_signature_refused reason=%s", reason)
 
 
 def route_template(request: Request) -> str:

@@ -1,7 +1,8 @@
 -- alerts.resolve: a member closes an alert, with an optional note.
 -- Callers: rada_api.
 -- Parameters: p_actor (member with alerts_manage), p_tenant, p_alert, p_note (up to 200 characters).
--- Raises: RD403 from tenancy.assert_member, then feature_off; RD404 alert_not_found; RD400 note_invalid.
+-- Raises: RD403 from tenancy.assert_member, then feature_off; RD404 alert_not_found (what alerts.visible_alert
+-- hides, money kinds included); RD400 note_invalid.
 -- Invariants: open or acknowledged -> resolved, under the row lock, audited. Resolving a resolved alert returns it
 -- unchanged, keeping the first note. A resolved alert is never reopened: raising its key again only counts an
 -- occurrence.

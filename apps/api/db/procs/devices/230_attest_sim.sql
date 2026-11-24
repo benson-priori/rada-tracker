@@ -1,10 +1,12 @@
--- devices.attest_sim: compare the ICCID a tracker reports with inventory; quarantine on mismatch.
--- Callers: rada_listener (once per session after the attestation command answers).
+-- devices.attest_sim: compare the ICCID a tracker reports with inventory; flag a mismatch.
+-- Callers: rada_listener (once per session, when the tracker answers getimeiccid).
 -- Parameters: p_imei, p_iccid (18..22 digits as parsed from the tracker reply).
 -- Raises: RD400 iccid_invalid; RD404 device_unknown.
 -- Invariants: a device with no ICCID on record binds to the first attested one; a mismatch (or an ICCID that
--- belongs to another device) sets quarantined and leaves an audit row (actor null) and a device.attestation_failed
--- event; a match never clears quarantine (devices.clear_quarantine does, by staff).
+-- belongs to another device) records the reported ICCID, leaves an audit row (actor null) and a
+-- device.attestation_failed event, and returns false. It never quarantines (the user's decision, 2026-11-08: flag
+-- only, positions keep flowing); staff accept the reported SIM with devices.clear_quarantine(p_accept_iccid). A
+-- match never clears a quarantine set earlier.
 create or replace function devices.attest_sim(p_imei text, p_iccid text)
 returns boolean
 language plpgsql volatile
@@ -37,7 +39,7 @@ begin
         return true;
     end if;
     update devices.devices
-       set quarantined = true, attested_iccid = p_iccid, attested_at = now(), updated_at = now()
+       set attested_iccid = p_iccid, attested_at = now(), updated_at = now()
      where imei = p_imei;
     perform audit.record(null, v_dev.tenant_id, 'devices.attestation_failed',
         jsonb_build_object('imei', p_imei, 'expected', v_dev.sim_iccid, 'reported', p_iccid));

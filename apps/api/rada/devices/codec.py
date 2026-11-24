@@ -1,3 +1,4 @@
+import re
 import struct
 from datetime import UTC, datetime
 
@@ -5,6 +6,9 @@ MAX_PACKET = 65536
 MAX_COMMAND = 1000
 CODEC8, CODEC8E, CODEC12 = 0x08, 0x8E, 0x0C
 CODEC12_COMMAND, CODEC12_RESPONSE = 0x05, 0x06
+SIM_PROBE = "getimeiccid"
+_REPLY_ICCID = re.compile(r"\bI?CCID\s*:?\s*([0-9]{18,22})F?\b", re.IGNORECASE)
+_REPLY_IMEI = re.compile(r"\bIMEI\s*:?\s*([0-9]{15})\b", re.IGNORECASE)
 
 
 def crc16(data: bytes) -> int:
@@ -99,6 +103,17 @@ def parse_avl(body: bytes) -> tuple[int, list[dict]]:
         raise ValueError("record counts differ")
     r.end()
     return codec, records
+
+
+def iccid_from_reply(text: str, imei: str) -> str | None:
+    """The SIM's ICCID in a `getimeiccid` reply (`IMEI: 358480084593450, CCID: 8937002180500123456`), or None when
+    the reply names no ICCID, names it twice, or names another tracker's IMEI: a late answer to another command must
+    never be read as this tracker's SIM."""
+    iccids = _REPLY_ICCID.findall(text)
+    imeis = _REPLY_IMEI.findall(text)
+    if len(iccids) != 1 or imeis != [imei]:
+        return None
+    return iccids[0]
 
 
 def luhn_ok(imei: str) -> bool:

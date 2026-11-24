@@ -7,7 +7,20 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[4]
-SKIP = {".git", ".venv", "node_modules", "__pycache__", ".local", ".next", ".ruff_cache", ".pytest_cache", "dist"}
+SKIP = {
+    ".git",
+    ".claude",
+    ".venv",
+    "node_modules",
+    "__pycache__",
+    ".local",
+    ".next",
+    ".ruff_cache",
+    ".pytest_cache",
+    "dist",
+}
+"""Build copies of third-party files, gitignored: scanned at their source in node_modules, which is skipped."""
+GENERATED = {"apps/frontend/apps/web/owner/public/maplibre-gl-worker.mjs"}
 TEXT = {
     ".py",
     ".md",
@@ -51,6 +64,8 @@ def text_files() -> list[Path]:
             if path.is_dir():
                 if path.name not in SKIP:
                     stack.append(path)
+            elif path.relative_to(ROOT).as_posix() in GENERATED:
+                continue
             elif path.suffix in TEXT or path.name in {"Caddyfile", "Dockerfile", ".gitattributes", ".gitleaks.toml"}:
                 out.append(path)
     return out

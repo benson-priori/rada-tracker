@@ -1,20 +1,36 @@
 import { z } from "zod";
+
 import type { ApiTransport } from "./contracts";
-import { AcceptedSchema, MeSchema, OtpSendInputSchema, OtpVerifyInputSchema, PendingStaffLoginSchema, StaffLoginInputSchema, StaffTotpInputSchema, TokenPairSchema } from "./schemas";
+import {
+  MeSchema,
+  OtpSendInputSchema,
+  OtpSentSchema,
+  OtpVerifyInputSchema,
+  StaffLoginInputSchema,
+  StaffLoginStartSchema,
+  StaffTotpInputSchema,
+  TokenPairSchema,
+} from "./schemas";
+
 export class AuthApi {
   constructor(private readonly http: ApiTransport) {}
   sendOtp(phone: string) {
-    return this.http.request("/auth/otp/send", AcceptedSchema, {
+    return this.http.request("/auth/otp/send", OtpSentSchema, {
       method: "POST",
       body: OtpSendInputSchema.parse({
-        phone
-      })
+        phone,
+      }),
     });
   }
-  verifyOtp(phone: string, code: string, client: "web" | "mobile", device?: {
-    device_id: string;
-    device_secret: string;
-  }) {
+  verifyOtp(
+    phone: string,
+    code: string,
+    client: "web" | "mobile",
+    device?: {
+      device_id: string;
+      device_secret: string;
+    },
+  ) {
     return this.http.request("/auth/otp/verify", TokenPairSchema, {
       method: "POST",
       body: OtpVerifyInputSchema.parse({
@@ -22,18 +38,19 @@ export class AuthApi {
         code,
         client,
         trusted: false,
-        ...device
-      })
+        ...device,
+      }),
     });
   }
   startStaffLogin(email: string, password: string) {
     const body = StaffLoginInputSchema.parse({
       email,
-      password
+      password,
     });
-    return this.http.request("/auth/staff/login", PendingStaffLoginSchema, {
+
+    return this.http.request("/auth/staff/login", StaffLoginStartSchema, {
       method: "POST",
-      body
+      body,
     });
   }
   completeStaffLogin(loginToken: string, code: string) {
@@ -41,18 +58,24 @@ export class AuthApi {
       method: "POST",
       body: StaffTotpInputSchema.parse({
         login_token: loginToken,
-        code
-      })
+        code,
+      }),
     });
   }
   me(signal?: AbortSignal) {
-    return this.http.request("/me", MeSchema, signal ? {
+    return this.http.request(
+      "/me",
+      MeSchema,
       signal
-    } : {});
+        ? {
+            signal,
+          }
+        : {},
+    );
   }
   revokeCurrentSession(sessionId: string) {
     return this.http.request(`/sessions/${z.string().uuid().parse(sessionId)}`, z.undefined(), {
-      method: "DELETE"
+      method: "DELETE",
     });
   }
 }

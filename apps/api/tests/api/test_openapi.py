@@ -2,19 +2,44 @@
 routes we know, and the error it describes is the one the API sends."""
 
 from rada.api.openapi import DOCUMENT, REGENERATE, ErrorEnvelope, document, offline_app, render
-from rada.api.routers import devices, fleet, reports, staff as staff_routes, team
-from rada.api.security.routers import account, auth, sessions
+from rada.api.routers import (
+    alerts,
+    devices,
+    fleet,
+    install,
+    live,
+    ownership,
+    payments,
+    reports,
+    routes,
+    sms_wordings,
+    staff as staff_routes,
+    team,
+    trips,
+    zones,
+)
+from rada.api.security.routers import account, audit, auth, sessions
 from tests.api.world import BOOTSTRAP, staff
 
 ROUTERS = (
+    alerts.router,
     reports.router,
     staff_routes.router,
+    sms_wordings.router,
     team.router,
+    ownership.router,
     auth.router,
     sessions.router,
     account.router,
+    audit.router,
     fleet.router,
+    zones.router,
     devices.router,
+    live.router,
+    trips.router,
+    routes.router,
+    payments.router,
+    install.router,
 )
 
 

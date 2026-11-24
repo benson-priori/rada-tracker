@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": { "jsx": "react-jsx", "noEmit": true, "types": ["node", "react"] },
+  "include": [
+    "apps/**/*.ts",
+    "apps/**/*.tsx",
+    "features/**/*.ts",
+    "packages/**/*.ts",
+    "packages/**/*.tsx",
+    "tests/**/*.ts",
+    "playwright.config.ts"
+  ],
+  "exclude": ["**/node_modules", "**/.next", "**/.expo", "**/dist", "**/next-env.d.ts"]
+}

@@ -26,6 +26,7 @@ from tests.trips.tracks import T0, Track, zones
 TENANT_A, TENANT_B = uuid4(), uuid4()
 V1, V2, V3 = uuid4(), uuid4(), uuid4()
 IMEI_1, IMEI_2, IMEI_3 = "352093081452991", "352093081453007", "352093081453015"
+BUDGET = timedelta(minutes=1)
 
 
 def journey() -> list[Position]:
@@ -84,14 +85,26 @@ class Fake:
         self.lookups[tenant] += 1
         return zones()
 
-    def runner(self, page: int = 500) -> TripRunner:
-        return TripRunner(EngineStore(self.db), PositionReader(self.db), self.zones, page=page)
+    def runner(self, page: int = 500, budget: timedelta = BUDGET) -> TripRunner:
+        return TripRunner(EngineStore(self.db), PositionReader(self.db), self.zones, budget=budget, page=page)
 
     def applied_to(self) -> list[UUID]:
         return [args[0] for fn, args in self.db.calls if fn == "trips.engine_apply"]
 
     def set_aside(self) -> list[UUID]:
         return [args[0] for fn, args in self.db.calls if fn == "trips.engine_attempt_failed"]
+
+
+class Hangs:
+    """A position read that never answers for one device, as one stuck behind a lock would."""
+
+    def __init__(self, reader: PositionReader, imei: str):
+        self.reader, self.imei = reader, imei
+
+    async def since(self, imei: str, after, **kw):
+        if imei == self.imei:
+            await asyncio.Event().wait()
+        return await self.reader.since(imei, after, **kw)
 
 
 def logged(caplog, event):
@@ -153,6 +166,36 @@ async def test_a_failing_vehicle_is_counted_set_aside_and_the_others_are_still_s
     (failed,) = logged(caplog, "trips.engine_failed")
     assert failed.vehicle_id == str(V2)
     assert failed.exc_info, "an unexpected error keeps its traceback"
+
+
+async def test_a_vehicle_over_its_budget_is_failed_and_set_aside_and_the_next_is_served_in_the_same_call(caplog):
+    fake = Fake(
+        [work(V1, TENANT_A, IMEI_1), work(V2, TENANT_A, IMEI_2)],
+        {imei: rows_of(imei, journey()) for imei in (IMEI_1, IMEI_2)},
+    )
+    runner = fake.runner(budget=timedelta(milliseconds=50))
+    runner.positions = Hangs(runner.positions, IMEI_1)
+
+    async with asyncio.timeout(5):
+        run = await runner.run_once(limit=2, concurrency=1, stop=asyncio.Event())
+
+    assert run.outcomes == {FAILED: 1, APPLIED: 1}
+    assert (fake.set_aside(), fake.applied_to()) == ([V1], [V2])
+    (failed,) = logged(caplog, "trips.engine_failed")
+    assert (failed.vehicle_id, failed.error) == (str(V1), "vehicle_budget_exceeded")
+    assert not failed.exc_info, "a vehicle over its budget is logged by its code alone"
+
+
+async def test_the_calls_own_cancel_is_not_taken_for_a_vehicles_budget():
+    fake = Fake([work(V1, TENANT_A, IMEI_1)], {IMEI_1: rows_of(IMEI_1, journey())})
+    runner = fake.runner()
+    runner.positions = Hangs(runner.positions, IMEI_1)
+
+    with pytest.raises(TimeoutError):
+        async with asyncio.timeout(0.05):
+            await runner.run_once(limit=1, concurrency=1, stop=asyncio.Event())
+
+    assert fake.set_aside() == []
 
 
 async def test_a_full_page_where_nothing_advanced_is_not_more_so_failures_cannot_keep_the_loop_hot():
@@ -222,7 +265,7 @@ async def test_an_outage_stops_the_call_and_cancels_the_other_batches_instead_of
 
     fake = Fake([work(V1, TENANT_A, IMEI_1), work(V3, TENANT_B, IMEI_3)], {IMEI_1: rows_of(IMEI_1, journey())})
     fake.db.script["trips.engine_state_get"] = down
-    runner = TripRunner(EngineStore(fake.db), PositionReader(fake.db), zones_for)
+    runner = TripRunner(EngineStore(fake.db), PositionReader(fake.db), zones_for, budget=BUDGET)
 
     with pytest.raises(DbUnavailable):
         await runner.run_once(limit=10, concurrency=2, stop=asyncio.Event())
@@ -295,7 +338,7 @@ async def test_a_stop_ends_the_call_before_the_next_vehicle():
 
 async def test_the_runner_turns_a_fitted_vehicles_positions_into_trips_and_then_rests(admin, api_db, worker_db):
     owner, tenant = await owner_and_tenant(api_db)
-    vehicle = (await FleetStore(api_db).vehicle_create(owner, tenant, f"kr{digits(3)}t")).id
+    vehicle = (await FleetStore(api_db).vehicle_create(owner, tenant, f"kr{digits(6)}t")).id
     imei = luhn_imei(f"35209308{digits(6)}")
     start = T0 - timedelta(days=1)
     await admin.execute(
@@ -329,7 +372,7 @@ async def test_the_runner_turns_a_fitted_vehicles_positions_into_trips_and_then_
         last.lon,
     )
     store = EngineStore(worker_db)
-    runner = TripRunner(store, PositionReader(worker_db), lambda _: asyncio.sleep(0, zones()), page=5000)
+    runner = TripRunner(store, PositionReader(worker_db), lambda _: asyncio.sleep(0, zones()), budget=BUDGET, page=5000)
 
     assert vehicle in {w.vehicle_id for w in await store.work_list(1000)}
     await runner.run_once(limit=1000, concurrency=4, stop=asyncio.Event())

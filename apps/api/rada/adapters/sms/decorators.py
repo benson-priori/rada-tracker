@@ -36,6 +36,9 @@ class _Delegating:
     async def healthcheck(self) -> HealthResult:
         return await self.inner.healthcheck()
 
+    async def aclose(self) -> None:
+        await self.inner.aclose()
+
 
 class HealthOnlySms(_Delegating):
     """What `radactl adapters check` builds: it proves the provider answers and can never send."""

@@ -3,7 +3,9 @@
 -- Parameters: p_keep (at least 30 days, default 180 days); p_limit (1..100000 rows per call, default 10000).
 -- Raises: RD400 window_invalid, limit_invalid.
 -- Invariants: a place's visits is a lifetime total and is not reduced; visits_7d reads only the last week. One call
--- deletes at most p_limit rows, oldest first (learned_place_visits_by_at), so it is a short write. A pruned trip
+-- deletes at most p_limit rows, oldest first (learned_place_visits_by_at), so it is a short write; the page's trips
+-- are chosen first and deleted through the primary key (`= any(array(...))`), so a call reads the page, not the
+-- table (`in (select ... limit)` can hash-join over a scan of the whole table). A pruned trip
 -- could be counted again only by an event redelivered after p_keep, and the outbox keeps events far less long.
 create or replace function fleet.job_prune_learned_visits(p_keep interval default '180 days',
                                                           p_limit integer default 10000)
@@ -22,10 +24,10 @@ begin
         raise exception 'the limit is 1..100000' using errcode = 'RD400', hint = 'limit_invalid';
     end if;
     delete from fleet.learned_place_visits v
-    where v.trip_id in (select x.trip_id from fleet.learned_place_visits x
-                        where x.at < now() - p_keep
-                        order by x.at
-                        limit p_limit);
+    where v.trip_id = any(array(select x.trip_id from fleet.learned_place_visits x
+                                where x.at < now() - p_keep
+                                order by x.at
+                                limit p_limit));
     get diagnostics v_n = row_count;
     return v_n;
 end $$;

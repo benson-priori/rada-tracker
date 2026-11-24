@@ -8,7 +8,11 @@ from rada.core.errors import RadaError
 from rada.core.settings import Settings, settings
 from rada.devices.cli import add_device_commands
 from rada.ops import dbtest, migrate as m
+from rada.ops.legacy_cli import add_legacy_commands
 from rada.ops.ops_cli import add_ops_commands
+from rada.ops.staff_cli import add_staff_commands
+from rada.ops.trips_cli import add_trips_commands
+from rada.ops.zones_cli import add_zones_commands
 
 
 def admin_dsn_for_db(s):
@@ -26,26 +30,36 @@ def reset_guard(s: Settings) -> dict:
     return {"dev_port": s.db_reset_port, "allow_other_port": s.allow_db_reset}
 
 
+def db_tree(s: Settings) -> Path:
+    """The default db_dir exists only in a source checkout; a release's venv must be pointed at its tree with
+    RADA_DB_DIR, or lint and migrate would pass having read nothing."""
+    if not any((s.db_dir / "migrations").glob("*.sql")):
+        raise RuntimeError(f"{s.db_dir}/migrations holds no .sql file; set RADA_DB_DIR to the release's apps/api/db")
+    return s.db_dir
+
+
 def cmd_db_reset(args):
     s = settings()
+    tree = db_tree(s)
     asyncio.run(m.drop_database(s.db_admin_dsn, s.db_name, **reset_guard(s)))
     asyncio.run(m.init_database(s.db_admin_dsn, s.db_name))
-    asyncio.run(m.migrate(admin_dsn_for_db(s), s.db_dir))
+    asyncio.run(m.migrate(admin_dsn_for_db(s), tree))
     return 0
 
 
 def cmd_db_test(args):
     s = Settings(db_name=args.db_name)
+    tree = db_tree(s)
     base = s.db_admin_dsn.rpartition("/")[0]
     asyncio.run(m.drop_database(s.db_admin_dsn, s.db_name, **reset_guard(s)))
     asyncio.run(m.init_database(s.db_admin_dsn, s.db_name, log=lambda *_: None))
-    asyncio.run(m.migrate(f"{base}/{s.db_name}", s.db_dir, log=lambda *_: None))
-    return dbtest.run_all(f"{base}/{s.db_name}", s.db_dir)
+    asyncio.run(m.migrate(f"{base}/{s.db_name}", tree, log=lambda *_: None))
+    return dbtest.run_all(f"{base}/{s.db_name}", tree)
 
 
 def cmd_db_lint(args):
-    s = settings()
-    files = [f for _, f in m.migrations(s.db_dir)] + m.repeatables(s.db_dir)
+    tree = db_tree(settings())
+    files = [f for _, f in m.migrations(tree)] + m.repeatables(tree)
     bad = m.check_dynamic_sql(files)
     for rel in bad:
         print(f"dynamic SQL without a review line: {rel}", file=sys.stderr)
@@ -86,7 +100,8 @@ def cmd_api_openapi(args):
 
 def cmd_db_migrate(args):
     s = settings()
-    asyncio.run(m.migrate(admin_dsn_for_db(s), s.db_dir))
+    tree = db_tree(s)
+    asyncio.run(m.migrate(admin_dsn_for_db(s), tree))
     return 0
 
 
@@ -128,6 +143,10 @@ def main(argv=None):
         **adapter_handlers,
     }
     add_device_commands(sub, handlers)
+    add_staff_commands(sub, handlers)
+    add_legacy_commands(sub, handlers)
+    add_zones_commands(sub, handlers)
+    add_trips_commands(sub, handlers)
     args = p.parse_args(argv)
     try:
         return handlers[(args.group, args.action)](args)

@@ -40,7 +40,8 @@ accepted into a release without the checklist in section 6 passing.
 
 - No PII, tokens, codes or plates in logs, crash reports, analytics or the clipboard. Crash reporting scrubs
   headers and bodies.
-- Screenshots disabled on the sign-in, PIN and money screens (`FLAG_SECURE`, iOS screen capture notice).
+- Screenshots disabled on the money screens (`FLAG_SECURE`, iOS screen capture notice). Sign-in, the lock
+  screen and Account allow screenshots, so users can capture them for help (user decision, 2026-11-23).
 - Offline install queue (Fundi): each queued action carries an idempotency key and the device id; the queue is
   stored encrypted and signed with a key in the Keystore; the server rejects a replayed key.
 - Cached fleet data is encrypted and dropped on sign-out and on lockout.

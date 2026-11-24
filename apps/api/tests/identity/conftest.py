@@ -4,6 +4,7 @@ from uuid import uuid4
 import pytest
 from pydantic import SecretStr
 
+from rada.adapters.sms.wording import RenderRefused, SeedWordings, Template, validate
 from rada.adapters.totp import port as totp
 from rada.core.settings import Settings
 from rada.identity import passwords
@@ -19,6 +20,24 @@ STAFF_PASSWORD = "a long staff passphrase 2026"
 TOTP_KEY = base64.urlsafe_b64encode(bytes(range(32))).decode()
 IP = "41.90.1.2"
 UA = "pytest/1.0"
+
+
+class StoredWordings:
+    """The `Wordings` reader over the words staff saved, by key, else the seed. It records every key read, and
+    `refuse` makes every read fail as a key outside the catalogue would."""
+
+    def __init__(self) -> None:
+        self.saved: dict[str, str] = {}
+        self.read: list[str] = []
+        self.refuse = False
+
+    async def template(self, key: str) -> Template:
+        self.read.append(key)
+        if self.refuse:
+            raise RenderRefused("no wording for this template", "template_unknown")
+        if key in self.saved:
+            return validate(key, self.saved[key])
+        return await SeedWordings().template(key)
 
 
 def settings_for_tests() -> Settings:
@@ -48,8 +67,13 @@ def breach():
 
 
 @pytest.fixture
-def identity(store, sms, clock, breach):
-    return Identity(store, sms, settings_for_tests(), clock=clock, breach_checker=breach)
+def wordings():
+    return StoredWordings()
+
+
+@pytest.fixture
+def identity(store, sms, clock, breach, wordings):
+    return Identity(store, sms, settings_for_tests(), clock=clock, breach_checker=breach, wordings=wordings)
 
 
 @pytest.fixture

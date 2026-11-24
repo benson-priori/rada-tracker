@@ -8,6 +8,8 @@ from rada.adapters.totp import port as totp
 from rada.core.errors import Conflict, Forbidden, Invalid
 from rada.identity import passwords
 from rada.identity.errors import TooManyAttempts, Unauthenticated, Unavailable
+from rada.identity.sessions import TokenPair
+from rada.identity.staff import PendingLogin
 from tests.identity.conftest import IP, STAFF_EMAIL, STAFF_PASSWORD, UA
 
 
@@ -48,6 +50,43 @@ async def test_unknown_email_takes_the_same_path(identity, staff, monkeypatch):
     assert len(calls) == 1 and calls[0] == passwords.dummy_hash()
 
 
+async def test_a_password_only_staff_user_gets_the_session_without_totp(identity, store, staff):
+    store.users[staff].password_only = True
+    pair = await identity.staff_login(STAFF_EMAIL, STAFF_PASSWORD, ip=IP, user_agent=UA)
+    assert isinstance(pair, TokenPair) and pair.kind == "staff"
+    assert store.pending_logins == {}
+    actor = await identity.actor_for(pair.access_token, None)
+    assert actor.kind == "staff" and actor.user_id == staff
+
+
+async def test_without_password_only_the_totp_step_stays(identity, store, staff):
+    assert isinstance(await identity.staff_login(STAFF_EMAIL, STAFF_PASSWORD, ip=IP, user_agent=UA), PendingLogin)
+
+
+async def test_password_only_keeps_the_same_refusals_and_the_lockout(identity, store, clock, staff):
+    store.users[staff].password_only = True
+    with pytest.raises(Unauthenticated) as a:
+        await identity.staff_login("nobody@rada.example", STAFF_PASSWORD, ip=IP, user_agent=UA)
+    with pytest.raises(Unauthenticated) as b:
+        await identity.staff_login(STAFF_EMAIL, "wrong password entirely", ip=IP, user_agent=UA)
+    assert a.value.code == b.value.code == "invalid_credentials"
+    for _ in range(8):
+        with pytest.raises(Unauthenticated):
+            await identity.staff_login(STAFF_EMAIL, "wrong password entirely", ip=IP, user_agent=UA)
+    with pytest.raises(TooManyAttempts):
+        await identity.staff_login(STAFF_EMAIL, "wrong password entirely", ip=IP, user_agent=UA)
+    with pytest.raises(TooManyAttempts):
+        await identity.staff_login(STAFF_EMAIL, STAFF_PASSWORD, ip=IP, user_agent=UA)
+    assert store.pending_logins == {}
+
+
+async def test_password_only_never_signs_in_a_disabled_user(identity, store, staff):
+    store.users[staff].password_only = True
+    store.users[staff].status = "disabled"
+    with pytest.raises(Unauthenticated):
+        await identity.staff_login(STAFF_EMAIL, STAFF_PASSWORD, ip=IP, user_agent=UA)
+
+
 async def test_ten_failures_lock_the_account_for_15_minutes(identity, clock, staff, staff_secret):
     for _ in range(9):
         with pytest.raises(Unauthenticated):
@@ -84,12 +123,14 @@ async def test_pending_login_expires_after_two_minutes(identity, clock, staff, s
         await identity.staff_totp("rada_lt_" + "q" * 43, "123456", ip=IP, user_agent=UA)
 
 
-async def test_staff_idle_timeout_is_15_minutes(identity, clock, staff, staff_secret):
+async def test_staff_has_no_idle_logout_within_12_hours(identity, clock, staff, staff_secret):
     pair = await login(identity, clock, staff_secret)
-    clock.advance(minutes=14)
+    clock.advance(hours=6)
+    pair = await identity.refresh(pair.refresh_token, ip=IP, user_agent=UA)
     assert await identity.actor_for(pair.access_token, None) is not None
-    clock.advance(minutes=16)
-    assert await identity.actor_for(pair.access_token, None) is None
+    clock.advance(hours=6, minutes=1)
+    with pytest.raises(Unauthenticated):
+        await identity.refresh(pair.refresh_token, ip=IP, user_agent=UA)
 
 
 async def test_set_password_policy_breach_and_rehash(identity, store, breach, clock, staff, staff_secret):

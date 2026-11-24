@@ -78,3 +78,46 @@ def test_bad_commands_refused(text):
 
 def test_command_is_trimmed():
     assert codec.validate_command("  getgps ") == "getgps"
+
+
+WIKI_IMEI = "358480084593450"
+
+
+def codec12_reply(text: str) -> bytes:
+    data = text.encode("ascii")
+    return codec.frame(
+        bytes([codec.CODEC12, 1, codec.CODEC12_RESPONSE]) + len(data).to_bytes(4, "big") + data + b"\x01"
+    )
+
+
+@pytest.mark.parametrize(
+    "text, iccid",
+    [
+        (f"IMEI: {WIKI_IMEI}, CCID: 8937002180500123456", "8937002180500123456"),
+        (f"IMEI:{WIKI_IMEI} ICCID:89254021000000000112", "89254021000000000112"),
+        (f"imei: {WIKI_IMEI}, ccid: 8925402100000000011F", "8925402100000000011"),
+    ],
+)
+def test_iccid_read_from_getimeiccid_reply(text, iccid):
+    assert codec.iccid_from_reply(text, WIKI_IMEI) == iccid
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "IMEI: 358480084593999, CCID: 8937002180500123456",
+        "CCID: 8937002180500123456",
+        f"IMEI: {WIKI_IMEI}, CCID: 893700218050012345678901",
+        f"IMEI: {WIKI_IMEI}, CCID: 8937002180500123456 CCID: 8937002180500123457",
+        f"IMEI: {WIKI_IMEI}, IMEI: 358480084593999, CCID: 8937002180500123456",
+        GETINFO_REPLY[15:-5].decode("ascii"),
+        "",
+    ],
+)
+def test_reply_without_exactly_this_trackers_iccid_is_not_read(text):
+    assert codec.iccid_from_reply(text, WIKI_IMEI) is None
+
+
+def test_codec12_reply_helper_parses_back():
+    kind, text = codec.parse_codec12(codec12_reply("IMEI: 1, CCID: 2")[8:-4])
+    assert (kind, text) == (codec.CODEC12_RESPONSE, "IMEI: 1, CCID: 2")
