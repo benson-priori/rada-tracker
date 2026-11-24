@@ -4,6 +4,7 @@
 -- never switchable, the switches go with the membership, and the table is the procedures' alone.
 select plan(24);
 
+update alerts.settings set quiet_start = '00:00', quiet_end = '00:00';
 select tap.mk_tenant('Prefs A') as a \gset
 select tap.mk_tenant('Prefs B') as b \gset
 select tap.mk_user('owner_user') as owner \gset
