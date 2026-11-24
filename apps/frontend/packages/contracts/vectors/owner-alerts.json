@@ -1,0 +1,70 @@
+{
+  "about": "Example bodies for the owner app's alert routes (lane L2). Shapes are AlertOut, AlertsOut and AlertPreferencesOut in src/generated/api.ts. Test fixtures only: never shown as real data.",
+  "GET /alerts?status=open": {
+    "items": [
+      {
+        "id": "0b7e8f0e-3d1c-4c55-9b0e-2f6c1d9a7e01",
+        "vehicle_id": "5f3c2a10-8e4b-4d2f-a1c9-6b7d8e9f0a12",
+        "plate": "KAA 001A",
+        "kind": "idle_at_terminus",
+        "severity": "warning",
+        "title": "KAA 001A idle at Stage A",
+        "body": "No trip since 11:24.",
+        "place": "Stage A",
+        "since": "2026-11-24T11:24:00+03:00",
+        "status": "open",
+        "occurrences": 1,
+        "raised_at": "2026-11-24T12:31:05+03:00",
+        "last_seen_at": "2026-11-24T12:31:05+03:00",
+        "acknowledged_at": null,
+        "resolved_at": null
+      },
+      {
+        "id": "7c1d2e3f-4a5b-4c6d-8e9f-0a1b2c3d4e02",
+        "vehicle_id": "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c34",
+        "plate": "KAA 002B",
+        "kind": "tracker_silent",
+        "severity": "warning",
+        "title": "KAA 002B: tracker silent",
+        "body": "No position for over 30 minutes.",
+        "place": null,
+        "since": "2026-11-24T10:02:41+03:00",
+        "status": "open",
+        "occurrences": 1,
+        "raised_at": "2026-11-24T10:35:00+03:00",
+        "last_seen_at": "2026-11-24T10:35:00+03:00",
+        "acknowledged_at": null,
+        "resolved_at": null
+      }
+    ],
+    "next_cursor": null
+  },
+  "GET /alerts/{alert_id}": {
+    "id": "0b7e8f0e-3d1c-4c55-9b0e-2f6c1d9a7e01",
+    "vehicle_id": "5f3c2a10-8e4b-4d2f-a1c9-6b7d8e9f0a12",
+    "plate": "KAA 001A",
+    "kind": "idle_at_terminus",
+    "severity": "warning",
+    "title": "KAA 001A idle at Stage A",
+    "body": "No trip since 11:24.",
+    "place": "Stage A",
+    "since": "2026-11-24T11:24:00+03:00",
+    "status": "resolved",
+    "occurrences": 1,
+    "raised_at": "2026-11-24T12:31:05+03:00",
+    "last_seen_at": "2026-11-24T12:31:05+03:00",
+    "acknowledged_at": null,
+    "resolved_at": "2026-11-24T12:52:10+03:00"
+  },
+  "GET /me/alert-preferences": {
+    "idle_at_terminus": true,
+    "tracker_silent": false
+  },
+  "PUT /me/alert-preferences body": {
+    "idle_at_terminus": true,
+    "tracker_silent": true
+  },
+  "push data": {
+    "alert_id": "0b7e8f0e-3d1c-4c55-9b0e-2f6c1d9a7e01"
+  }
+}

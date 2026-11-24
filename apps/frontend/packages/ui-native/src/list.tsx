@@ -25,6 +25,7 @@ export function NativePagedList<T>({
   searchLabel,
   searchMaxLength = 100,
   pageSize = 100,
+  emptyText = "No records to show.",
 }: {
   load: (params: ListParams, signal: AbortSignal) => Promise<Page<T>>;
   renderItem: ListRenderItem<T>;
@@ -34,6 +35,7 @@ export function NativePagedList<T>({
   searchLabel?: string;
   searchMaxLength?: number;
   pageSize?: number;
+  emptyText?: string;
 }) {
   const list = useRef<FlatList<T>>(null);
   const [draft, setDraft] = useState("");
@@ -98,7 +100,7 @@ export function NativePagedList<T>({
         query.loading ? (
           <ActivityIndicator color={colors.night} />
         ) : (
-          <Text style={styles.empty}>No records to show.</Text>
+          <Text style={styles.empty}>{emptyText}</Text>
         )
       }
       ListFooterComponent={
