@@ -17,7 +17,7 @@ from rada.adapters.geocoder.pg_store import PgPlaceStore
 from rada.adapters.payments import StatementSource
 from rada.adapters.push import PushGateway
 from rada.alerts.jobs import AlertsJobs
-from rada.alerts.models import Pruned, Sweep, TrackerSilentRun
+from rada.alerts.models import IdleRun, Pruned, Sweep, TrackerSilentRun
 from rada.alerts.receipts import PushReceiptsJob
 from rada.billing.jobs import BillingJobs
 from rada.billing.models import IssueRun, ReceiptsRun, RemindersRun
@@ -50,6 +50,8 @@ SWEEP_PAGE = 5000
 SILENT_PAGE = 500
 """The `tracker_silent` alerts `alerts.job_tracker_silent` raises at most per call. Each fans out to the tenant's alert
 managers in the same transaction, so the page stays under the database's cap of 1000."""
+IDLE_PAGE = 200
+"""The `idle_at_terminus` alerts `alerts.job_idle_at_terminus` raises at most per call, under the same cap."""
 ENGINE_BEHIND_PAGE = 100
 """The `trip_engine_behind` alerts `trips.job_engine_behind` raises at most per call; a full page runs it again, and
 vehicles already alerted are skipped, so the repeats reach the whole fleet."""
@@ -182,11 +184,10 @@ def scheduled(s: Settings, svc: Services, db: Db, metrics: WorkerMetrics, clock:
         )
 
     async def tracker_silent(stop: asyncio.Event) -> object:
-        return await svc.alerts.tracker_silent(
-            silent_for=timedelta(minutes=s.worker_tracker_silent_minutes),
-            parked_for=timedelta(minutes=s.worker_tracker_parked_minutes),
-            limit=SILENT_PAGE,
-        )
+        return await svc.alerts.tracker_silent_by_rules(limit=SILENT_PAGE)
+
+    async def idle_at_terminus(stop: asyncio.Event) -> object:
+        return await svc.alerts.idle_at_terminus(limit=IDLE_PAGE)
 
     async def notifications_sweep(stop: asyncio.Event) -> object:
         return await svc.alerts.notifications_sweep()
@@ -275,6 +276,12 @@ def scheduled(s: Settings, svc: Services, db: Db, metrics: WorkerMetrics, clock:
             tracker_silent,
             repeat_while=silent_full,
             **every(s.worker_tracker_silent_interval_seconds),
+        ),
+        Job(
+            "alerts.job_idle_at_terminus",
+            idle_at_terminus,
+            repeat_while=idle_full,
+            **every(s.worker_idle_at_terminus_interval_seconds),
         ),
         Job(
             "alerts.job_notifications_sweep",
@@ -385,6 +392,10 @@ def sweep_full(run: Sweep) -> bool:
 def silent_full(run: TrackerSilentRun) -> bool:
     """A full page means more silences may be waiting, even when an overlapping run raised some of them first."""
     return run.considered >= SILENT_PAGE
+
+
+def idle_full(run: IdleRun) -> bool:
+    return run.considered >= IDLE_PAGE
 
 
 def behind_full(run: EngineBehind) -> bool:

@@ -87,7 +87,7 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 | `until_invalid` | RD400 | `tenancy.support_grant_create` | grant end not inside the next 24 hours |
 | `key_invalid` | RD400 | `identity.rate_limit_hit`, `alerts.sms_budget_reserve`, `alerts.sms_budget_settle` | rate limit: key empty or longer than 200 characters; SMS budget: key not 1 to 128 characters of `[A-Za-z0-9:_.-]` |
 | `window_invalid` | RD400 | `identity.rate_limit_hit`, `trips.job_refresh_expected_takings`, `trips.job_close_stale_trips`, `alerts.job_release_stale_sms_reservations`, `alerts.job_trip_payment_alerts`, `alerts.job_tracker_silent`, `alerts.job_prune`, `fleet.job_prune_learned_visits`, `identity.job_prune_rate_limits`, `identity.job_prune_login_events`, `trips.rerun_apply`, `trips.job_engine_behind` | a window or sample size outside the bounds the procedure documents |
-| `limit_invalid` | RD400 | `identity.budget_hit`, `trips.list_for_day`, `payments.job_process_inbox`, `payments.inbox_stuck_list`, `alerts.notification_claim_batch`, `alerts.notifications_list`, `core.job_prune_events`, `fleet.job_prune_place_cache`, `trips.engine_work_list`, `alerts.job_prune`, `telemetry.job_prune_device_events`, `trips.job_refresh_expected_takings`, `devices.job_prune_rejected`, `fleet.job_prune_learned_visits`, `reports.vehicle_days`, `reports.export_rows`, `billing.job_verify_receipts`, `billing.statement_lines_for_day`, `identity.job_prune_rate_limits`, `identity.job_prune_login_events`, `alerts.job_tracker_silent`, `trips.rerun_work_list`, `trips.thresholds_list`, `fleet.route_learning_tenants`, `trips.route_learning_trips`, `trips.route_norm_trips`, `trips.job_engine_behind`, `identity.pin_devices_pending` | missing principal or day, or a limit outside the bounds the procedure documents |
+| `limit_invalid` | RD400 | `identity.budget_hit`, `trips.list_for_day`, `payments.job_process_inbox`, `payments.inbox_stuck_list`, `alerts.notification_claim_batch`, `alerts.notifications_list`, `core.job_prune_events`, `fleet.job_prune_place_cache`, `trips.engine_work_list`, `alerts.job_prune`, `alerts.job_idle_at_terminus`, `telemetry.job_prune_device_events`, `trips.job_refresh_expected_takings`, `devices.job_prune_rejected`, `fleet.job_prune_learned_visits`, `reports.vehicle_days`, `reports.export_rows`, `billing.job_verify_receipts`, `billing.statement_lines_for_day`, `identity.job_prune_rate_limits`, `identity.job_prune_login_events`, `alerts.job_tracker_silent`, `trips.rerun_work_list`, `trips.thresholds_list`, `fleet.route_learning_tenants`, `trips.route_learning_trips`, `trips.route_norm_trips`, `trips.job_engine_behind`, `identity.pin_devices_pending` | missing principal or day, or a limit outside the bounds the procedure documents |
 | `parked_invalid` | RD400 | `alerts.job_tracker_silent` | a parked window shorter than the silent window, over 24 hours, or missing |
 | `settle_invalid` | RD400 | `payments.job_process_inbox`, `trips.rerun_work_list` | a settle interval shorter than the stage window or longer than 6 hours (`rerun_work_list`: null, or outside 0 to 1 hour) |
 | `days_invalid` | RD400 | `trips.rerun_back_fill` | a day count missing or outside 1 to 60 |
@@ -252,7 +252,7 @@ not be allowed to confuse.
 The worker's machine paths (`raise_alert`, `notify_members`, `notification_enqueue`, the claim and the marks) raise
 these for malformed calls only. A full budget, a full tenant cap, a missing phone or a recipient who left is never an
 error: the row is parked or failed with a `last_error` code (`tenant_cap`, `no_contact`, `alert_resolved`, `alert_acknowledged`, `recipient_inactive`,
-`claim_expired`, `expired`) and the worker reads that, not an exception. In the same way, a provider ref that
+`recipient_muted`, `claim_expired`, `expired`) and the worker reads that, not an exception. In the same way, a provider ref that
 another notification already holds is not an error: the row is `sent` with no ref and `last_error`
 `provider_ref_taken`.
 
@@ -283,6 +283,9 @@ another notification already holds is not an error: the row is `sent` with no re
 | `quiet_hours_invalid` | RD400 | `alerts.quiet_hours_set` | a null start or end (equal times switch quiet hours off) |
 | `cap_invalid` | RD400 | `alerts.tenant_cap_set` | a cap outside 0 to 100000 (null removes the override) |
 | `hold_invalid` | RD400 | `alerts.auto_zones_hold_set` | a hold outside 0 to 30 days (0 lets the first automatic zones notify at once) |
+| `rules_invalid` | RD400 | `alerts.rules_set` | the rules are not an object naming each of the eight thresholds exactly once, a whole number is text, a fraction or past an integer, a time is not a time of day, or a value is outside its range (silent 10 to 1440 minutes, parked from silent to 1440, factor 100 to 1000 percent, floor 5 to 600 minutes, samples 3 to 1000, look-back 7 to 90 days, day start before day end) |
+| `rules_stale` | RD409 | `alerts.rules_set` | the rules moved past the version the change was made against; reload them and set again (the same values again are a retry, not a conflict) |
+| `preferences_invalid` | RD400 | `alerts.preferences_set` | the switches are not a non-empty object of kinds in `alerts.switchable_kinds`, each `true` or `false` |
 
 ## Hints: outbox
 

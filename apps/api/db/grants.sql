@@ -237,6 +237,10 @@ grant execute on function alerts.notifications_list(uuid, uuid, timestamptz, int
 grant execute on function alerts.delivery_report_record(text, text, text, text) to rada_api;
 grant execute on function alerts.quiet_hours_set(uuid, time, time) to rada_api;
 grant execute on function alerts.tenant_cap_set(uuid, uuid, integer) to rada_api;
+grant execute on function alerts.rules_get(uuid) to rada_api;
+grant execute on function alerts.rules_set(uuid, integer, jsonb) to rada_api;
+grant execute on function alerts.preferences_get(uuid, uuid) to rada_api;
+grant execute on function alerts.preferences_set(uuid, uuid, jsonb) to rada_api;
 
 -- rada_worker: outbox, jobs, engine reads, detection.
 grant execute on function core.operating_day(timestamptz) to rada_worker;
@@ -318,6 +322,8 @@ grant execute on function alerts.push_receipt_record(text, text, text) to rada_w
 grant execute on function alerts.job_notifications_sweep() to rada_worker;
 grant execute on function alerts.job_trip_payment_alerts(interval, interval, numeric) to rada_worker;
 grant execute on function alerts.job_tracker_silent(interval, integer, interval) to rada_worker;
+grant execute on function alerts.rules_current() to rada_worker;
+grant execute on function alerts.job_idle_at_terminus(integer) to rada_worker;
 grant execute on function alerts.job_prune(interval, integer) to rada_worker;
 grant execute on function telemetry.positions_since(text, timestamptz, integer) to rada_worker;
 grant execute on function telemetry.job_ensure_partitions(integer) to rada_worker;

@@ -23,7 +23,7 @@
 --     with a silent vehicle, never once per vehicle, so a full page always holds new silences and the next call
 --     moves past it. Pages go oldest silence first.
 --  5. The title carries the plate, the body the minutes of the window that applied, never a phone number. The
---     payload carries last_seen_at, last_fix_at and the fix's ignition.
+--     payload carries last_seen_at, last_fix_at, the fix's ignition and since (last_seen, the key the API reads).
 --  6. A machine path with no actor: its input is last_seen, which the listener writes, so no audit record.
 drop function if exists alerts.job_tracker_silent(interval, integer);
 create or replace function alerts.job_tracker_silent(p_silent_for interval default interval '30 minutes',
@@ -91,7 +91,7 @@ begin
                 'No position for over ' || v_s.minutes::text || ' minutes.',
                 v_s.vehicle_id, null,
                 jsonb_build_object('last_seen_at', v_s.last_seen, 'last_fix_at', v_s.last_fix_at,
-                                   'ignition', v_s.ignition)) r) then
+                                   'ignition', v_s.ignition, 'since', v_s.last_seen)) r) then
             raised := raised + 1;
         end if;
     end loop;

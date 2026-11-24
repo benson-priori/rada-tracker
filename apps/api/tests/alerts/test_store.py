@@ -12,9 +12,12 @@ from rada.alerts.models import (
     NOTICE_EXPIRY,
     Alert,
     AlertFilter,
+    AlertRules,
+    AlertSwitch,
     BudgetStatus,
     Claimed,
     Enqueued,
+    IdleRun,
     Notification,
     PaymentAlertRun,
     Pruned,
@@ -63,6 +66,13 @@ async def test_every_api_call_is_on_the_contract_and_every_api_procedure_but_the
     await s.sms_budget_set(ACTOR, **limits, otp_share_pct=80, security_reserve_pct=5)
     assert db.args_of("alerts.sms_budget_set_v2")[-1] == 5
     await s.sms_budget_status()
+    await s.preferences(ACTOR, TENANT)
+    await s.preferences_set(ACTOR, TENANT, {"tracker_silent": False})
+    assert json.loads(db.args_of("alerts.preferences_set")[2]) == {"tracker_silent": False}
+    await s.rules(ACTOR)
+    await s.rules_set(ACTOR, 3, {"tracker_silent_minutes": 30, "idle_day_start": time(5, 0)})
+    assert db.args_of("alerts.rules_set")[1] == 3
+    assert json.loads(db.args_of("alerts.rules_set")[2]) == {"tracker_silent_minutes": 30, "idle_day_start": "05:00:00"}
     assert {fn for fn, _ in db.calls} == granted("rada_api") - METER - DELIVERY
 
 
@@ -86,6 +96,8 @@ async def test_every_worker_call_is_on_the_contract_and_every_worker_procedure_b
     await j.notifications_sweep()
     await j.trip_payment_alerts(grace=timedelta(minutes=30), lookback=timedelta(hours=12), low_ratio=0.5)
     await j.tracker_silent(silent_for=timedelta(minutes=30), parked_for=timedelta(hours=3), limit=500)
+    await j.rules()
+    await j.idle_at_terminus(limit=200)
     await j.prune(keep=timedelta(days=90))
     await j.release_stale_sms_reservations(older_than=timedelta(minutes=15))
     await n.push_token_disable("ExponentPushToken[0000000000000000000000]", "device_not_registered")
@@ -112,6 +124,12 @@ def test_models_match_the_composite_types():
     assert_matches_returns(Sweep, "alerts.job_notifications_sweep")
     assert_matches_returns(PaymentAlertRun, "alerts.job_trip_payment_alerts")
     assert_matches_returns(TrackerSilentRun, "alerts.job_tracker_silent")
+    assert_matches_returns(IdleRun, "alerts.job_idle_at_terminus")
+    assert_matches_returns(AlertRules, "alerts.rules_current")
+    assert_matches_returns(AlertRules, "alerts.rules_get")
+    assert_matches_returns(AlertRules, "alerts.rules_set")
+    assert_matches_returns(AlertSwitch, "alerts.preferences_get")
+    assert_matches_returns(AlertSwitch, "alerts.preferences_set")
     assert_matches_returns(Pruned, "alerts.job_prune")
     assert_matches_returns(BudgetStatus, "alerts.sms_budget_status")
 

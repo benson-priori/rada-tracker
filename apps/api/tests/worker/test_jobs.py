@@ -2,7 +2,7 @@ import asyncio
 import json
 import random
 import re
-from datetime import timedelta
+from datetime import time, timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -16,6 +16,7 @@ from rada.worker.jobs import (
     BILLING_CHECKS,
     BILLING_PAGE,
     ENGINE_BEHIND_PAGE,
+    IDLE_PAGE,
     LEARNING_LOOP,
     LEARNING_OUTCOMES,
     PRUNE_PAGE,
@@ -58,7 +59,8 @@ async def test_every_job_calls_its_procedure_as_the_worker_with_the_configured_w
             "alerts.job_trip_payment_alerts",
             (timedelta(minutes=30), timedelta(hours=12), 0.5),
         ),
-        "alerts.job_tracker_silent": ("alerts.job_tracker_silent", (timedelta(minutes=30), 500, timedelta(hours=3))),
+        "alerts.job_tracker_silent": ("alerts.rules_current", ()),
+        "alerts.job_idle_at_terminus": ("alerts.job_idle_at_terminus", (200,)),
         "alerts.job_notifications_sweep": ("alerts.job_notifications_sweep", ()),
         "alerts.job_release_stale_sms_reservations": (
             "alerts.job_release_stale_sms_reservations",
@@ -87,6 +89,7 @@ async def test_every_job_calls_its_procedure_as_the_worker_with_the_configured_w
         "identity.job_prune_rate_limits": ("identity.job_prune_rate_limits", (timedelta(days=1), 10_000)),
         "identity.job_prune_login_events": ("identity.job_prune_login_events", (timedelta(days=90), 10_000)),
     }
+    assert [fn for fn, _ in seen["alerts.job_tracker_silent"]] == ["alerts.rules_current", "alerts.job_tracker_silent"]
     assert [fn for fn, _ in seen["telemetry.job_ensure_partitions"]] == [
         "telemetry.job_ensure_partitions",
         "telemetry.partition_status",
@@ -99,8 +102,6 @@ async def test_the_windows_come_from_settings():
         worker_payment_alert_grace_seconds=600,
         worker_payment_alert_lookback_seconds=7200,
         worker_payment_alert_low_ratio=0.3,
-        worker_tracker_silent_minutes=90,
-        worker_tracker_parked_minutes=240,
         worker_alerts_keep_days=30,
         worker_events_keep_days=3,
         worker_positions_keep_months=24,
@@ -112,12 +113,26 @@ async def test_the_windows_come_from_settings():
         worker_rerun_day_budget_seconds=30,
         worker_engine_behind_minutes=45,
     )
-    db = RecordingDb("rada_worker", {"trips.rerun_work_list": []})
+    rules = {
+        "version": 4,
+        "tracker_silent_minutes": 90,
+        "tracker_parked_minutes": 240,
+        "idle_factor_pct": 200,
+        "idle_min_minutes": 30,
+        "idle_min_samples": 10,
+        "idle_lookback_days": 28,
+        "idle_day_start": time(5),
+        "idle_day_end": time(20),
+        "updated_at": AT,
+        "updated_by": None,
+    }
+    db = RecordingDb("rada_worker", {"trips.rerun_work_list": [], "alerts.rules_current": rules})
     jobs, _ = table(db, s)
     for name in (
         "payments.job_process_inbox",
         "alerts.job_trip_payment_alerts",
         "alerts.job_tracker_silent",
+        "alerts.job_idle_at_terminus",
         "trips.job_engine_behind",
         "alerts.job_prune",
         "core.job_prune_events",
@@ -131,7 +146,9 @@ async def test_the_windows_come_from_settings():
     assert [args for _, args in db.calls] == [
         (500,),
         (timedelta(minutes=10), timedelta(hours=2), 0.3),
+        (),
         (timedelta(minutes=90), 500, timedelta(hours=4)),
+        (200,),
         (timedelta(minutes=45), 100),
         (timedelta(days=30), 10_000),
         (timedelta(days=3), 10_000),
@@ -415,7 +432,18 @@ async def test_the_silent_tracker_job_repeats_while_a_call_considered_a_full_pag
         {"raised": 2, "considered": SILENT_PAGE},
         {"raised": 7, "considered": 7},
     ]
-    assert await repeats("alerts.job_tracker_silent", pages) == ["alerts.job_tracker_silent"] * 3
+    assert (
+        await repeats("alerts.job_tracker_silent", pages) == ["alerts.rules_current", "alerts.job_tracker_silent"] * 3
+    )
+
+
+async def test_the_idle_job_repeats_while_a_call_considered_a_full_page_and_stops_on_a_short_one():
+    pages = [
+        {"raised": IDLE_PAGE, "considered": IDLE_PAGE, "resolved": 3},
+        {"raised": 0, "considered": IDLE_PAGE, "resolved": 0},
+        {"raised": 4, "considered": 4, "resolved": 0},
+    ]
+    assert await repeats("alerts.job_idle_at_terminus", pages) == ["alerts.job_idle_at_terminus"] * 3
 
 
 async def test_the_engine_behind_job_repeats_while_a_call_raised_a_full_page_and_stops_on_a_short_one():

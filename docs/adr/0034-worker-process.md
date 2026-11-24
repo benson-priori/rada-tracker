@@ -91,7 +91,8 @@ Every scheduled job is idempotent; that is what makes the early retry and an ove
 | `payments.inbox_sweep` | every 5 min, repeated while the page was full and something was judged | a second mark is `RD409 inbox_state`, so a verdict is recorded once |
 | `payments.job_invariants` | every 15 min | read only; failing checks set `rada_payments_invariant_ok{name}` to 0 |
 | `alerts.job_trip_payment_alerts` | every 5 min | dedupe keys; serialised on an advisory lock |
-| `alerts.job_tracker_silent` | every 5 min, repeated while a call considered 500 | a dedupe key per silence |
+| `alerts.job_tracker_silent` | every 5 min, repeated while a call considered 500; windows read from the staff rules (`alerts.rules_current`) on every run | a dedupe key per silence |
+| `alerts.job_idle_at_terminus` | every 5 min, repeated while a call considered 200; thresholds read from the staff rules by the procedure | a dedupe key per wait (the trip that ended it); resolving is a no-op on a resolved alert |
 | `alerts.job_notifications_sweep` | every 60 s, repeated while a count is 5000 | skips locked rows |
 | `alerts.job_release_stale_sms_reservations` | every 5 min, 15 min window (F7) | releases each reservation once |
 | `alerts.push_receipts` | every 5 min, 300 tickets sent 15 min to 24 h ago, asked 1000 at a time, repeated while the page was full and a receipt was kept | a receipt is kept once per ticket (repeat changes nothing); a ticket Expo has no receipt for yet stays due |

@@ -118,6 +118,36 @@ const bindings: readonly OperationDefinition[] = [
     confirmed: false,
   },
   {
+    key: "alert",
+    method: "GET",
+    path: "/alerts/{alertId}",
+    confirmed: false,
+  },
+  {
+    key: "alertPreferences",
+    method: "GET",
+    path: "/me/alert-preferences",
+    confirmed: false,
+  },
+  {
+    key: "setAlertPreferences",
+    method: "PUT",
+    path: "/me/alert-preferences",
+    confirmed: false,
+  },
+  {
+    key: "alertRules",
+    method: "GET",
+    path: "/staff/alert-rules",
+    confirmed: false,
+  },
+  {
+    key: "setAlertRules",
+    method: "PUT",
+    path: "/staff/alert-rules",
+    confirmed: false,
+  },
+  {
     key: "hesabu",
     method: "GET",
     path: "/payments/hesabu",

@@ -107,6 +107,11 @@ export const OFFICE_NAV: ReadonlyArray<{
     permission: "platform_settings",
   },
   {
+    label: "Alert rules",
+    href: "/alert-rules",
+    permission: "platform_settings",
+  },
+  {
     label: "Trip engine settings",
     href: "/engine-settings",
     permission: "engine_thresholds",
