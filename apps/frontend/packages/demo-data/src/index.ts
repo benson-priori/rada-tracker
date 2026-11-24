@@ -1,6 +1,7 @@
 import { ApiError, type ApiRequest, type ApiTransport, type Decoder } from "@rada/api-client";
 import { matchOperation, type Me, MeSchema, validateMutationBody } from "@rada/contracts";
 
+import { createDemoAlertRules } from "./alert-rules";
 import fixtures from "./fixtures.json";
 import { createDemoInstall, sampleJobToday, scheduledWithin } from "./install";
 import { createDemoNoise } from "./noise";
@@ -34,6 +35,7 @@ export function createDemoTransport(role: DemoRole, now: () => number = Date.now
   const zones = createDemoZones(data.zones ?? []);
   const noise = createDemoNoise();
   const thresholds = createDemoThresholds();
+  const alertRules = createDemoAlertRules();
   if (role === "technician" && data.jobs?.[0]) {
     data.jobs = [...data.jobs, sampleJobToday(data.jobs[0], now())];
   }
@@ -141,6 +143,8 @@ export function createDemoTransport(role: DemoRole, now: () => number = Date.now
         value = noise.respond(operation.key, path, mutationBody(), request.query ?? {});
       } else if (thresholds.handles(operation.key)) {
         value = thresholds.respond(operation.key, mutationBody(), request.query ?? {});
+      } else if (alertRules.handles(operation.key)) {
+        value = alertRules.respond(operation.key, mutationBody());
       } else if (install.handles(operation.key)) {
         mutationBody();
         value = install.respond(operation.key, path, request.query ?? {});

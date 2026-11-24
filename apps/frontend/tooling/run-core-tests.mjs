@@ -23,6 +23,7 @@ const modules = {
   tripJourney: "features/trips/src/domain/journey.ts",
   audit: "features/audit/src/domain/models.ts",
   reports: "features/reports/src/domain/models.ts",
+  alertRules: "features/alerts/src/domain/alert-rules.ts",
 };
 for (const [name, source] of Object.entries(modules)) {
   let code = stripTypeScriptTypes(fs.readFileSync(path.join(root, source), "utf8"), {

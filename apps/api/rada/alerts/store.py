@@ -1,7 +1,8 @@
+from collections.abc import Mapping
 from datetime import date, datetime, time
 from uuid import UUID
 
-from rada.alerts.models import Alert, AlertFilter, BudgetStatus, Notification
+from rada.alerts.models import Alert, AlertFilter, AlertRules, AlertSwitch, BudgetStatus, Notification
 from rada.core.db import Db
 from rada.core.records import from_row, from_row_or_none, from_rows, jsonb
 
@@ -25,6 +26,23 @@ class AlertsStore:
 
     async def resolve(self, actor: UUID, tenant: UUID, alert: UUID, note: str | None = None) -> Alert:
         return from_row(Alert, await self.db.call_one("alerts.resolve", actor, tenant, alert, note))
+
+    async def preferences(self, actor: UUID, tenant: UUID) -> list[AlertSwitch]:
+        """The caller's own switches in this fleet, one per kind a member may turn off; on unless turned off."""
+        return from_rows(AlertSwitch, await self.db.call("alerts.preferences_get", actor, tenant))
+
+    async def preferences_set(self, actor: UUID, tenant: UUID, switches: Mapping[str, bool]) -> list[AlertSwitch]:
+        """Sets the named switches of the caller's own membership and returns them all."""
+        rows = await self.db.call("alerts.preferences_set", actor, tenant, jsonb(dict(switches)))
+        return from_rows(AlertSwitch, rows)
+
+    async def rules(self, actor: UUID) -> AlertRules:
+        return from_row(AlertRules, await self.db.call_one("alerts.rules_get", actor))
+
+    async def rules_set(self, actor: UUID, expected_version: int, rules: Mapping[str, object]) -> AlertRules:
+        """Staff with `platform_settings`. Every threshold is named; a newer version answers 409 `rules_stale`."""
+        row = await self.db.call_one("alerts.rules_set", actor, expected_version, jsonb(dict(rules)))
+        return from_row(AlertRules, row)
 
     async def notifications_list(
         self,

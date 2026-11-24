@@ -1,5 +1,5 @@
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from typing import Any, Literal
 from uuid import UUID
 
@@ -9,6 +9,9 @@ Outcome = Literal["sent", "retry", "failed", "unknown", "parked"]
 
 NOTICE_EXPIRY = timedelta(hours=72)
 """How long a notice may wait to be sent; the same as the procedures' default, checked by the wrapper tests."""
+
+IDLE_AT_TERMINUS = "idle_at_terminus"
+TRACKER_SILENT = "tracker_silent"
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,6 +35,62 @@ class Alert:
     resolved_at: datetime | None
     resolved_by: UUID | None
     resolution_note: str | None
+
+    @property
+    def place(self) -> str | None:
+        """The place the alert is about, for kinds that name one (`idle_at_terminus`: the terminus)."""
+        value = self.payload.get("place")
+        return value if isinstance(value, str) else None
+
+    @property
+    def since(self) -> datetime | None:
+        """When the condition began: the end of the last trip for `idle_at_terminus`, the tracker's last report for
+        `tracker_silent`. None for kinds that keep no such time, or for a value that is not a timestamp."""
+        value = self.payload.get("since")
+        if not isinstance(value, str):
+            return None
+        try:
+            return datetime.fromisoformat(value)
+        except ValueError:
+            return None
+
+
+@dataclass(frozen=True, slots=True)
+class AlertSwitch:
+    """One alert kind a member may turn off for themselves, and whether it is on."""
+
+    kind: str
+    enabled: bool
+
+
+@dataclass(frozen=True, slots=True)
+class AlertRules:
+    """The staff-set thresholds of the rule jobs, one versioned row. `tracker_silent` fires after
+    `tracker_silent_minutes` without a report while the engine ran, `tracker_parked_minutes` while parked.
+    `idle_at_terminus` fires when a vehicle has stood at the terminus its last trip ended at for longer than
+    `idle_factor_pct` percent of that terminus's usual wait, and at least `idle_min_minutes`. The usual wait is the
+    median of the waits there over `idle_lookback_days`, and it counts only once `idle_min_samples` waits are known.
+    It fires only between `idle_day_start` and `idle_day_end`, Nairobi time."""
+
+    version: int
+    tracker_silent_minutes: int
+    tracker_parked_minutes: int
+    idle_factor_pct: int
+    idle_min_minutes: int
+    idle_min_samples: int
+    idle_lookback_days: int
+    idle_day_start: time
+    idle_day_end: time
+    updated_at: datetime
+    updated_by: UUID | None
+
+    @property
+    def silent_for(self) -> timedelta:
+        return timedelta(minutes=self.tracker_silent_minutes)
+
+    @property
+    def parked_for(self) -> timedelta:
+        return timedelta(minutes=self.tracker_parked_minutes)
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,6 +181,13 @@ class PaymentAlertRun:
 class TrackerSilentRun:
     raised: int
     considered: int
+
+
+@dataclass(frozen=True, slots=True)
+class IdleRun:
+    raised: int
+    considered: int
+    resolved: int
 
 
 @dataclass(frozen=True, slots=True)
