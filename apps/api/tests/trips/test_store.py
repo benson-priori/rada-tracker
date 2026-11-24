@@ -49,6 +49,7 @@ async def test_every_api_call_is_on_the_contract_and_every_api_procedure_is_wrap
     assert db.args_of("trips.list_for_day") == (ACTOR, TENANT, AT.date(), VEHICLE, TRIP, 51)
     await s.trip_get(ACTOR, TENANT, TRIP)
     await s.checkpoints(ACTOR, TENANT, TRIP)
+    await s.track(ACTOR, TENANT, TRIP)
     await s.live_for_tenant(ACTOR, TENANT)
     await s.expected_for_route(ACTOR, TENANT, "githurai-kencom")
     await s.expected_for_route(ACTOR, TENANT, "githurai-kencom", AT)

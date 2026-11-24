@@ -153,7 +153,9 @@ grant execute on function fleet.zone_delete(uuid, uuid, uuid) to rada_api;
 grant execute on function fleet.zone_set_publish(uuid, uuid) to rada_api;
 grant execute on function fleet.zone_set_current(uuid, uuid, boolean) to rada_api;
 grant execute on function fleet.zones_list(uuid, uuid, uuid) to rada_api;
+grant execute on function fleet.zone_routes_list(uuid, uuid, uuid) to rada_api;
 grant execute on function fleet.latest_positions(uuid, uuid) to rada_api;
+grant execute on function fleet.vehicle_statuses(uuid, uuid) to rada_api;
 grant execute on function fleet.place_cache_get(text, integer, integer, integer) to rada_api;
 grant execute on function fleet.place_cache_put(text, integer, integer, integer, double precision, double precision, text, text, text, integer) to rada_api;
 grant execute on function fleet.place_cache_purge(uuid, text, integer, integer, integer, text, integer, boolean) to rada_api;
@@ -190,6 +192,7 @@ grant execute on function install.job_positions(uuid, uuid, timestamptz) to rada
 grant execute on function trips.list_for_day(uuid, uuid, date, uuid, uuid, integer) to rada_api;
 grant execute on function trips.trip_get(uuid, uuid, uuid) to rada_api;
 grant execute on function trips.trip_checkpoints_get(uuid, uuid, uuid) to rada_api;
+grant execute on function trips.trip_track(uuid, uuid, uuid, integer) to rada_api;
 grant execute on function trips.live_for_tenant(uuid, uuid) to rada_api;
 grant execute on function trips.expected_for_route(uuid, uuid, text, timestamptz) to rada_api;
 grant execute on function trips.noise_visibility_get(uuid, uuid) to rada_api;
@@ -218,6 +221,7 @@ grant execute on function payments.cash_handin_set(uuid, uuid, uuid, date, integ
 grant execute on function payments.cash_handin_get(uuid, uuid, uuid, date) to rada_api;
 
 -- rada_api, reports: the fleet and vehicle-day reads and the export rows.
+grant execute on function reports.day_summary(uuid, uuid, date) to rada_api;
 grant execute on function reports.fleet_days(uuid, uuid, date, integer) to rada_api;
 grant execute on function reports.vehicle_days(uuid, uuid, date, integer, text, integer) to rada_api;
 grant execute on function reports.export_rows(uuid, uuid, date, integer, timestamptz, uuid, integer) to rada_api;

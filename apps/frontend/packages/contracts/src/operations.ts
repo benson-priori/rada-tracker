@@ -106,6 +106,30 @@ const bindings: readonly OperationDefinition[] = [
     confirmed: false,
   },
   {
+    key: "liveStatus",
+    method: "GET",
+    path: "/live/status",
+    confirmed: true,
+  },
+  {
+    key: "liveLayers",
+    method: "GET",
+    path: "/live/layers",
+    confirmed: true,
+  },
+  {
+    key: "tripTrack",
+    method: "GET",
+    path: "/trips/{tripId}/track",
+    confirmed: true,
+  },
+  {
+    key: "daySummary",
+    method: "GET",
+    path: "/reports/day-summary",
+    confirmed: true,
+  },
+  {
     key: "alerts",
     method: "GET",
     path: "/alerts",

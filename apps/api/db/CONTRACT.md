@@ -1036,6 +1036,12 @@ Member with `fleet_view`. The published set with the highest version, or the dra
 ### `fleet.zones_list(p_actor uuid, p_tenant uuid, p_zone_set uuid default null) returns setof fleet.zone_t`
 Member with `fleet_view`. `p_zone_set` null means the current published set. Main zone first, then name.
 
+### `fleet.zone_routes_list(p_actor uuid, p_tenant uuid, p_zone_set uuid default null) returns table(id uuid, origin_zone uuid, destination_zone uuid, checkpoints jsonb)`
+Member with `fleet_view`. The learned routes of a set for a map layer, `p_zone_set` null meaning the current published
+set: `zone_routes_json`'s rows, the engine's own view, in its order, with `checkpoints` `[{"lat","lon"}]` in driving
+order (`[]` when none). Both ends are main zones of the same set, so read the set once (`zone_set_current`) and pass
+its id here and to `zones_list` to draw zones and routes from one version. A set of another tenant lists nothing.
+
 ### `fleet.latest_positions(p_actor uuid, p_tenant uuid) returns setof fleet.vehicle_position_t`
 Member with `fleet_view`. One row per `active` vehicle of the tenant, with the latest position of the device
 currently linked to it, or null position columns when the vehicle has no device or the device has never
@@ -1050,6 +1056,16 @@ and is never true for a stale position, so parked GPS jitter of 1 to 3 km/h cann
 `quarantined` marks a device that failed SIM attestation, so a client never draws its position as truth.
 `zone_name` is the published zone the vehicle sits in, or null, so a list can say "at Kencom" without a call per
 vehicle.
+
+### `fleet.vehicle_statuses(p_actor uuid, p_tenant uuid) returns table(...latest_positions' columns..., since timestamptz, place_name text)`
+Member with `fleet_view`. The owner app's fleet list: `latest_positions`' rows, columns, order and scope, so the list
+and the map never disagree, plus two columns. `since` is when the vehicle entered its current state: for a stale fix
+the time of that fix (offline since); otherwise the first fix after the newest fix in the opposite moving state,
+looking back at most 24 hours and never before the device was linked to the vehicle, or the oldest fix of that
+window when every fix shares the state. The per-fix moving rule is `latest_positions`' own. `place_name` is
+`zone_name`, else the name of a learned place that is not dismissed and whose grid cell holds the point (most visited
+first), else null. Both are null when the vehicle never reported, and both are null for a quarantined fix, so a client
+neither dates nor names a position it may not draw. Raises RD403 like `latest_positions`.
 
 ## Role `rada_worker`: fleet
 
@@ -1713,6 +1729,16 @@ in-order run that `checkpoints_passed` counts, so a passage out of order has `pa
 for a trip that was not judged against a learned route (a live trip, a close other than a judged arrival, or a
 version 1 trip); that is not an error. Kept off `trip_t`, so the day list stays light. Granted to rada_api in step
 with app's service call.
+
+### `trips.trip_track(p_actor uuid, p_tenant uuid, p_trip uuid, p_limit integer default 5000) returns setof telemetry.position_t`
+Member with `fleet_view`, with the access and answers of `trips.trip_get` (one check, `trips.visible_trip`): `RD404
+trip_not_found` for an unknown trip, one of another tenant, or one on a vehicle outside the actor's scope, same
+message and hint for all three. The raw fixes the owner app draws a trip's track from, oldest first by
+`(time, seq)`: those of every device linked to the trip's vehicle while it was linked (`fleet.vehicle_devices`), so
+a device swap mid-trip draws as one line, from `started_at` to `ended_at` (to now for a live trip), never a
+quarantined one. `p_limit` is clamped to 2..5000; past it the fixes are thinned evenly, keeping the first and the
+last, so a long trip still draws end to end. No rows for a trip with no fixes; that is not an error. The app drops
+bad fixes and simplifies the line for display. Granted to rada_api for `GET /trips/{trip_id}/track`.
 
 ### `trips.live_for_tenant(p_actor uuid, p_tenant uuid) returns setof trips.trip_t`
 Member with `fleet_view`. The open trips of the tenant, one per vehicle at most, for the "on a trip now" tile.
@@ -2882,6 +2908,15 @@ takings are `payments.vehicle_day_takings`, the one money rule `hesabu` also rea
 `cents_per_km` is `round(taken * 1000 / km_m)` half up, null under 1 km. Closed trips are read from
 `trips.vehicle_days`, a per vehicle-day rollup a trigger on `trips.trips` keeps exact (checked by
 `payments.job_invariants` as `vehicle_day_totals`), and a vehicle's live trip from `trips.trips`.
+
+### `reports.day_summary(p_actor uuid, p_tenant uuid, p_day date default null) returns table(vehicle_id uuid, plate text, trips_done integer, trip_distance_m bigint, trip_duration_s bigint, mpesa_linked boolean, mpesa_cents bigint)`
+Member with `fleet_view` and the `reports` feature. The owner app's home screen: one operating day (null is today)
+for each vehicle of `scope_vehicles`, by plate. `trips_done` counts the day's closed paid runs (`trips.is_paid_run`),
+the count `vehicle_days.trips` gives, whether or not their money has arrived yet; `trip_distance_m` and `trip_duration_s` are those runs' own distance and
+`ended_at - started_at`, so an average or per-trip figure divides like by like. `mpesa_cents` is `vehicle_days`'
+M-Pesa; `mpesa_linked` is true when a till or paybill was in force at any time in the day. Both are null unless
+`payments.sees_money`. The fleet figure is the sum of the rows. `RD403 feature_off`, `RD400 range_invalid` and
+`RD403` membership errors as `fleet_days`.
 
 ### `reports.fleet_days(p_actor uuid, p_tenant uuid, p_to date default null, p_days integer default 1) returns setof reports.fleet_day_t`
 Member with `fleet_view`; package `reports`. One row per day of the range, zeros on a day with nothing. A day is

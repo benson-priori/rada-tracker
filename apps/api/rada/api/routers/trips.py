@@ -8,10 +8,11 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 
-from rada.api.models_trips import TripDetailOut, TripsOut
+from rada.api.models_trips import TripDetailOut, TripsOut, TripTrackOut
 from rada.api.security.deps import current_actor, rate_limited, requires, tenant_scope
 from rada.api.services import Services, services
 from rada.identity.actor import Actor
+from rada.trips.track import draw
 
 router = APIRouter(
     prefix="/trips",
@@ -46,3 +47,17 @@ async def trip_get(
     """The trip and the checkpoints it was judged against. The checkpoints are read only once the trip is."""
     trip = await svc.trips.trip_get(actor.user_id, tenant, trip_id)
     return TripDetailOut.of_trip(trip, await svc.trips.checkpoints(actor.user_id, tenant, trip_id))
+
+
+@router.get("/{trip_id}/track", response_model=TripTrackOut)
+async def trip_track(
+    trip_id: UUID,
+    actor: Actor = Depends(current_actor),
+    tenant: UUID = Depends(tenant_scope),
+    svc: Services = Depends(services),
+) -> TripTrackOut:
+    """The trip's own GPS line with invalid fixes, duplicates and impossible jumps left out, simplified to about 10 m
+    and at most 500 points. A trip still under way returns what it has so far. The fixes are read only once the trip
+    is, so a trip the member may not see is `trip_not_found`."""
+    trip = await svc.trips.trip_get(actor.user_id, tenant, trip_id)
+    return TripTrackOut.of(trip, draw(await svc.trips.track(actor.user_id, tenant, trip_id)))

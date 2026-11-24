@@ -12,7 +12,7 @@ from uuid import UUID
 from pydantic import AfterValidator, Field
 
 from rada.api.security.models import ResponseModel, StrictModel
-from rada.fleet.models import Zone, ZoneSet
+from rada.fleet.models import Zone, ZoneRoute, ZoneSet
 
 ZONES_MAX = 200
 """`fleet.zone_set_publish` refuses a set with more."""
@@ -103,3 +103,32 @@ class ZoneDraftOut(ResponseModel):
             return cls(zone_set=None, items=[])
         head = ZoneDraftSetOut(id=draft.id, zones=len(zones), created_at=draft.created_at, tag=draft_tag(draft, zones))
         return cls(zone_set=head, items=[ZoneOut.of(z) for z in zones])
+
+
+class RouteCheckpointOut(ResponseModel):
+    lat: float
+    lon: float
+
+
+class MapRouteOut(ResponseModel):
+    id: UUID
+    origin_zone_id: UUID
+    destination_zone_id: UUID
+    checkpoints: list[RouteCheckpointOut]
+
+    @classmethod
+    def of(cls, r: ZoneRoute) -> "MapRouteOut":
+        return cls(
+            id=r.id,
+            origin_zone_id=r.origin_zone,
+            destination_zone_id=r.destination_zone,
+            checkpoints=[RouteCheckpointOut(lat=c["lat"], lon=c["lon"]) for c in r.checkpoints],
+        )
+
+
+class MapLayersOut(ResponseModel):
+    """Null version, with empty lists, until the fleet first publishes zones."""
+
+    zone_set_version: int | None
+    zones: Annotated[list[ZoneOut], Field(max_length=ZONES_MAX)]
+    routes: list[MapRouteOut]
