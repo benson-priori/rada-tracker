@@ -53,6 +53,30 @@ test("a phone number normalises exactly as the API does, over the shared vectors
   }
 });
 
+test("a PIN is judged exactly as the API judges it, over the shared vectors", () => {
+  const vectors = JSON.parse(
+    fs.readFileSync(
+      path.join(process.env.RADA_SOURCE_ROOT, "packages/contracts/vectors/pins.json"),
+      "utf8",
+    ),
+  );
+  for (const pin of vectors.easy) {
+    assert.ok(contracts.PinCode.safeParse(pin).success, pin);
+    assert.equal(contracts.isEasyPin(pin), true, pin);
+  }
+  for (const pin of vectors.fine) {
+    assert.ok(contracts.PinSetInputSchema.safeParse({ pin }).success, pin);
+    assert.equal(contracts.isEasyPin(pin), false, pin);
+  }
+  for (const pin of vectors.invalid) {
+    assert.equal(contracts.PinCode.safeParse(pin).success, false, pin);
+  }
+  assert.equal(
+    contracts.PinSetInputSchema.safeParse({ pin: vectors.fine[0], user_id: "x" }).success,
+    false,
+  );
+});
+
 test("trip exports use generated bounds and a deterministic safe filename", async () => {
   const calls = [];
   const csv = "\ufeffDay,Plate\r\n2026-10-29,KDA 001A\r\n";

@@ -21,6 +21,7 @@ from rada.identity.store import (
     PendingPhones,
     PhoneChangeBeginOutcome,
     PhoneChangeOutcome,
+    PinTry,
     Profile,
     RateHit,
     Refreshed,
@@ -118,6 +119,14 @@ class _Attempts:
     locked_until: datetime | None = None
 
 
+@dataclass
+class _Pin:
+    pin_hash: str
+    wrong: int = 0
+    locked_until: datetime | None = None
+    set_at: datetime | None = None
+
+
 class MemoryIdentityStore:
     def __init__(self, clock: Clock):
         self.clock = clock
@@ -125,6 +134,7 @@ class MemoryIdentityStore:
         self.sessions: dict[UUID, _Session] = {}
         self.devices: dict[UUID, _Device] = {}
         self.push_tokens: dict[UUID, str] = {}
+        self.pins: dict[UUID, _Pin] = {}
         self.grants: dict[UUID, datetime] = {}
         self.pending_logins: dict[str, tuple[UUID, datetime]] = {}
         self.otp_codes: dict[str, _Code] = {}
@@ -569,9 +579,9 @@ class MemoryIdentityStore:
         self._record(actor, "identity.device_registered", {"device_id": str(device_id), "status": status})
         return status
 
-    async def pin_device_verify(self, device_id: UUID, secret_hash: str) -> bool:
+    async def pin_device_verify(self, user_id: UUID, device_id: UUID, secret_hash: str) -> bool:
         d = self.devices.get(device_id)
-        return d is not None and d.status == "active" and d.secret_hash == secret_hash
+        return d is not None and d.user_id == user_id and d.status == "active" and d.secret_hash == secret_hash
 
     async def pin_device_refusal(self, user_id: UUID, device_id: UUID, secret_hash: str) -> str | None:
         d = self.devices.get(device_id)
@@ -795,6 +805,93 @@ class MemoryIdentityStore:
 
     async def rate_limit_hit(self, key: str, window_seconds: int, limit: int) -> RateHit:
         return self._hit(key, window_seconds, limit)
+
+    async def rate_limit_clear(self, key: str) -> None:
+        self.windows.pop(key, None)
+
+    async def pin_status(self, user_id: UUID) -> bool:
+        return user_id in self.pins
+
+    async def pin_set_first(self, actor: UUID, session_id: UUID, pin_hash: str) -> bool:
+        if not pin_hash.startswith("$argon2id$"):
+            raise Invalid(code="hash_invalid")
+        device_id = self._mobile_device(actor, session_id, active=True)
+        if actor in self.pins:
+            return False
+        self.pins[actor] = _Pin(pin_hash, set_at=self.now())
+        self._record(actor, "identity.pin_set", {"device_id": str(device_id)})
+        return True
+
+    async def pin_verify_begin(
+        self, device_id: UUID, secret_hash: str, max_wrong: int, lock_seconds: int, ip: str, user_agent: str
+    ) -> PinTry:
+        d = self.devices.get(device_id)
+        user = self.users.get(d.user_id) if d is not None else None
+        if d is None or d.secret_hash != secret_hash or user is None or user.status != "active":
+            self._event("pin_verify", "invalid_device", ip=ip)
+            return PinTry("invalid_device")
+        if d.status != "active":
+            self._event("pin_verify", f"phone_{d.status}", user_id=d.user_id, ip=ip)
+            return PinTry("phone_pending" if d.status == "pending" else "phone_locked", d.user_id)
+        pin = self.pins.get(d.user_id)
+        if pin is None:
+            self._event("pin_verify", "no_pin", user_id=d.user_id, ip=ip)
+            return PinTry("no_pin", d.user_id)
+        now = self.now()
+        if pin.locked_until is not None and pin.locked_until > now:
+            self._event("pin_verify", "locked", user_id=d.user_id, ip=ip)
+            return PinTry("locked", d.user_id, None, pin.locked_until)
+        if pin.locked_until is not None:
+            pin.wrong, pin.locked_until = 0, None
+        pin.wrong += 1
+        if pin.wrong >= max_wrong:
+            pin.locked_until = now + timedelta(seconds=lock_seconds)
+        return PinTry("check", d.user_id, pin.pin_hash, pin.locked_until)
+
+    async def pin_verify_end(
+        self, user_id: UUID, ok: bool, device_id: UUID, ip: str, user_agent: str
+    ) -> datetime | None:
+        pin = self.pins.get(user_id)
+        if pin is None:
+            raise NotFound(code="user_unknown")
+        if ok:
+            pin.wrong, pin.locked_until = 0, None
+            self._event("pin_verify", "ok", user_id=user_id, ip=ip)
+            return None
+        if pin.locked_until is not None and pin.locked_until > self.now():
+            self._event("pin_verify", "locked", user_id=user_id, ip=ip)
+            await self.security_alert("pin_locked", "medium", str(user_id), {"device_id": str(device_id), "ip": ip})
+            return pin.locked_until
+        self._event("pin_verify", "wrong", user_id=user_id, ip=ip)
+        return None
+
+    async def pin_reset(
+        self, user_id: UUID, device_id: UUID, secret_hash: str, pin_hash: str, ip: str, user_agent: str
+    ) -> int:
+        if not pin_hash.startswith("$argon2id$"):
+            raise Invalid(code="hash_invalid")
+        d = self.devices.get(device_id)
+        if d is None or d.user_id != user_id or d.secret_hash != secret_hash or d.status != "active":
+            raise NotFound(code="device_unknown")
+        self.pins[user_id] = _Pin(pin_hash, set_at=self.now())
+        now = self.now()
+        live = [s for s in self.sessions.values() if s.user_id == user_id and s.revoked_at is None]
+        others = sum(1 for s in live if s.device_id != device_id and now <= s.absolute_expires_at)
+        for s in live:
+            s.revoked_at = now
+            self.grants.pop(s.session_id, None)
+        self.pending_logins = {k: v for k, v in self.pending_logins.items() if v[0] != user_id}
+        mine = {x.device_id for x in self.devices.values() if x.user_id == user_id and x.device_id != device_id}
+        removed = [x for x in self.push_tokens if x in mine]
+        for x in removed:
+            del self.push_tokens[x]
+        self._event("pin_reset", "ok", user_id=user_id, ip=ip, others=others)
+        self._record(
+            user_id,
+            "identity.pin_reset",
+            {"device_id": str(device_id), "sessions_ended": others, "push_tokens_removed": len(removed)},
+        )
+        return others
 
     async def budget_hit(self, principal: UUID, day: str, limit: int) -> BudgetHit:
         k = (principal, day)

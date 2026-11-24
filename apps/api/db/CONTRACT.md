@@ -570,8 +570,10 @@ chars. Audit `identity.device_registered`.
 Errors in order: `actor_unknown`, `actor_disabled`, `not_mobile_user`, `hash_invalid`, `platform_invalid`,
 `name_invalid`, `device_exists`.
 
-#### `identity.pin_device_verify(p_device_id uuid, p_secret_hash text) returns boolean`
-True when the device exists, is `active` and the secret hash matches.
+#### `identity.pin_device_verify(p_user uuid, p_device_id uuid, p_secret_hash text) returns boolean`
+True when the device exists, belongs to `p_user`, is `active` and the secret hash matches, so another user
+holding a phone and its secret cannot sign in on it. `p_user` is the user who proved their phone number
+(OTP sign-in, PIN reset) or holds the session (step-up). Raises nothing.
 
 #### `identity.pin_device_refusal(p_user uuid, p_device_id uuid, p_secret_hash text) returns text`
 Why a device of `p_user` that holds this secret hash may not sign in: `pending` (waiting for staff

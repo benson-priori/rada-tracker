@@ -4,7 +4,7 @@ from uuid import UUID, uuid4
 
 from rada.core.errors import Conflict, Forbidden, NotFound, RadaError
 from rada.identity.actor import Actor
-from rada.identity.errors import Unauthenticated
+from rada.identity.errors import PhoneRefused
 from rada.identity.store import PENDING_PAGE, IdentityStore, MobileDevice, PendingPhones
 from rada.identity.tokens import new_token, token_hash, token_kind
 
@@ -65,16 +65,16 @@ class Devices:
         return await self.store.pin_device_lockout(device_id, token_hash(device_secret))
 
     async def admit(self, user_id: UUID, device_id: UUID | None, device_secret: str | None) -> None:
-        """Lets in only an active phone presenting its own secret. Its own user holding that secret is told why
-        not (`phone_pending`, `phone_locked`); anyone else gets `invalid_device`, so the state of a phone is never
-        told to someone who does not hold it."""
+        """Lets in only the user's own active phone presenting its own secret. Its own user holding that secret is
+        told why not (`phone_pending`, `phone_locked`); anyone else, another user holding it included, gets
+        `invalid_device`, so the state of a phone is never told to someone it does not belong to."""
         if device_id is None or not device_secret or token_kind(device_secret) != "ds":
-            raise Unauthenticated(code="invalid_device")
+            raise PhoneRefused(code="invalid_device")
         secret_hash = token_hash(device_secret)
-        if await self.store.pin_device_verify(device_id, secret_hash):
+        if await self.store.pin_device_verify(user_id, device_id, secret_hash):
             return
         refusal = await self.store.pin_device_refusal(user_id, device_id, secret_hash)
-        raise Unauthenticated(code=_SIGN_IN_REFUSALS.get(refusal or "", "invalid_device"))
+        raise PhoneRefused(code=_SIGN_IN_REFUSALS.get(refusal or "", "invalid_device"))
 
     async def pending(self, actor: Actor, user_id: UUID | None = None, limit: int = PENDING_PAGE) -> PendingPhones:
         """The technicians' phones waiting for staff approval, oldest first, at most `limit`, or only `user_id`'s."""

@@ -7,6 +7,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from rada.identity.actor import normalise_plate
 from rada.identity.phones import normalise_phone
+from rada.identity.pins import PIN_PATTERN
 
 _PLATE = re.compile(r"(K[A-Z]{2}) ?(\d{3}[A-Z])")
 _EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,189}\.[^@\s]{2,24}$")
@@ -54,6 +55,7 @@ Name = Annotated[str, Field(min_length=1, max_length=80)]
 RefreshToken = Annotated[str, Field(pattern=r"^rada_rt_[A-Za-z0-9_-]{43}$")]
 LoginToken = Annotated[str, Field(pattern=r"^rada_lt_[A-Za-z0-9_-]{43}$")]
 DeviceSecret = Annotated[str, Field(pattern=r"^rada_ds_[A-Za-z0-9_-]{43}$")]
+Pin = Annotated[str, Field(pattern=PIN_PATTERN)]
 
 
 class OtpSendIn(StrictModel):
@@ -92,6 +94,24 @@ class RefreshIn(StrictModel):
 class PinLockoutIn(StrictModel):
     device_id: UUID
     device_secret: DeviceSecret
+
+
+class PinSetIn(StrictModel):
+    pin: Pin
+
+
+class PinVerifyIn(StrictModel):
+    device_id: UUID
+    device_secret: DeviceSecret
+    pin: Pin
+
+
+class PinResetIn(StrictModel):
+    phone: PhoneE164
+    code: OtpCode
+    device_id: UUID
+    device_secret: DeviceSecret
+    pin: Pin
 
 
 class DeviceRegisterIn(StrictModel):
@@ -143,6 +163,15 @@ class TokenPairOut(ResponseModel):
     session_id: UUID
     kind: Literal["web", "mobile", "staff"]
     new_device: bool
+
+
+class PinResetOut(TokenPairOut):
+    others_signed_out: int
+    """Sessions ended that were not on this phone: the user's other phones and the web."""
+
+
+class PinStatusOut(ResponseModel):
+    set: bool
 
 
 class PendingLoginOut(ResponseModel):

@@ -116,6 +116,10 @@ class Settings(BaseSettings):
     """Owner phones whose sign-in code also comes back in the send reply, for numbers the SMS gateway refuses.
     Anyone who types one of these numbers gets that owner's code, so list only the numbers that need it and
     empty it once they have signed in."""
+    pin_max_wrong: int = Field(default=3, ge=1, le=10)
+    """Wrong PINs in a row that lock PIN sign-in for the user (the user's notes of 2026-11-24 say 3)."""
+    pin_lock_seconds: int = Field(default=900, ge=60, le=86400)
+    """How long that lock lasts; an SMS code reset ends it early."""
     totp_key: SecretStr | None = None
     sms_webhook_secret: SecretStr | None = None
     daraja_webhook_key: SecretStr | None = None

@@ -174,6 +174,7 @@ async def test_a_phone_that_may_not_sign_in_says_why_only_to_its_own_user_holdin
     assert await refusal(new.device_id, new.device_secret) == "phone_pending"
     assert await refusal(new.device_id, "rada_ds_" + "w" * 43) == "invalid_device"
     assert await refusal(new.device_id, new.device_secret, who=PHONE) == "invalid_device", "another user's phone"
+    assert await refusal(old.device_id, old.device_secret, who=PHONE) == "invalid_device", "another user's active one"
     assert await refusal(uuid4(), new.device_secret) == "invalid_device"
     assert await refusal(new.device_id, None) == "invalid_device"
     assert await refusal(None, new.device_secret) == "invalid_device"
