@@ -26,7 +26,7 @@ select is((select count(*)::integer from core.sms_wording_versions v join core.s
            where v.version = 1 and v.body = w.body), 21, 'and each seed is the first version in the history');
 
 select is((select row(g.text, g.version)::text from core.sms_wording_get('identity.sign_in_code') g),
-          '("Rada code: {code}. It expires in 5 minutes. Never share it with anyone.",1)',
+          '("Rada code: {code}. It expires in 10 minutes. Never share it with anyone.",1)',
           'get answers the text in force and its version');
 select is((select count(*)::integer from core.sms_wording_get('identity.no_such_key')), 0,
           'an unknown key has no row, so the reader sends its seed');

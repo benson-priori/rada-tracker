@@ -131,7 +131,7 @@ EXPECTED = {
     "Pay by M-Pesa to paybill 4123456, account 482918. Features drop to Basic on 22 Nov.",
     "billing.features_paused": "Rada: your account is on Basic features until KSh 12,500.50 is paid. "
     "Pay by M-Pesa to paybill 4123456, account 482918.",
-    "identity.sign_in_code": CODE,
+    "identity.sign_in_code": CODE.replace("5 minutes", "10 minutes"),
     "identity.phone_change_code": CODE,
     "identity.step_up_code": CODE,
     "identity.invite": f"Rada: Wanjiru invited you to Kencom Shuttles as manager. Open {INVITE_LINK} and sign in "

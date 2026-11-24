@@ -1,6 +1,9 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
 
-from rada.api.security.deps import client_ip, current_actor, rate_limited, runtime
+from rada.api.security.deps import SecurityRuntime, client_ip, current_actor, rate_limited, runtime
 from rada.api.security.models import (
     AcceptedOut,
     DeviceOut,
@@ -10,6 +13,11 @@ from rada.api.security.models import (
     OtpVerifyIn,
     PendingLoginOut,
     PinLockoutIn,
+    PinResetIn,
+    PinResetOut,
+    PinSetIn,
+    PinStatusOut,
+    PinVerifyIn,
     PushTokenIn,
     RefreshIn,
     StaffLoginIn,
@@ -20,10 +28,27 @@ from rada.api.security.models import (
     TokenPairOut,
 )
 from rada.identity.actor import Actor
+from rada.identity.errors import PhoneRefused
 from rada.identity.sessions import ACCESS_SECONDS, TokenPair
 from rada.identity.tokens import key_hash
 
 router = APIRouter(tags=["auth"])
+
+RESEND_GAP = "otp_send_gap"
+"""The `otp_send` rule that holds a second code to a phone for 30 s; a correct code ends that wait early."""
+
+
+@asynccontextmanager
+async def _spending_code(rt: SecurityRuntime, phone: str) -> AsyncIterator[None]:
+    """Ends the resend gap once the code is right and spent: on success, and when the phone is refused after it, so
+    the person is not left with no live code and a wait. A wrong code, or a refusal before the code is checked,
+    leaves the gap."""
+    try:
+        yield
+    except PhoneRefused:
+        await rt.limiter.forget("otp_send", RESEND_GAP, {"phone": phone})
+        raise
+    await rt.limiter.forget("otp_send", RESEND_GAP, {"phone": phone})
 
 
 def _pair_out(pair: TokenPair) -> TokenPairOut:
@@ -67,16 +92,17 @@ async def otp_verify(body: OtpVerifyIn, request: Request) -> TokenPairOut:
     code is spent even when the phone is refused."""
     rt = runtime(request)
     await rt.limiter.enforce("otp_verify", {"phone": body.phone}, dimensions=frozenset({"phone"}))
-    pair = await rt.identity.otp_verify(
-        body.phone,
-        body.code,
-        body.client,
-        ip=client_ip(request, rt.settings),
-        user_agent=_ua(request),
-        device_id=body.device_id,
-        device_secret=body.device_secret,
-        trusted=body.trusted,
-    )
+    async with _spending_code(rt, body.phone):
+        pair = await rt.identity.otp_verify(
+            body.phone,
+            body.code,
+            body.client,
+            ip=client_ip(request, rt.settings),
+            user_agent=_ua(request),
+            device_id=body.device_id,
+            device_secret=body.device_secret,
+            trusted=body.trusted,
+        )
     return _pair_out(pair)
 
 
@@ -143,6 +169,55 @@ async def pin_lockout(body: PinLockoutIn, request: Request) -> Response:
     rt = runtime(request)
     await rt.limiter.enforce("lockout", {"device": str(body.device_id)}, dimensions=frozenset({"device"}))
     await rt.identity.pin_lockout(body.device_id, body.device_secret)
+    return Response(status_code=204)
+
+
+@router.post("/auth/pin/verify", response_model=TokenPairOut, dependencies=[Depends(rate_limited("pin_verify"))])
+async def pin_verify(body: PinVerifyIn, request: Request) -> TokenPairOut:
+    """Signs in on an enrolled phone with its secret and the user's PIN, opening a mobile session. A wrong PIN answers
+    `401 invalid_pin`; the try that reaches the configured limit (3) and every try while the lock lasts answer
+    `429 pin_locked` with Retry-After. A user with no PIN yet `409 pin_not_set`. An unknown phone or a wrong secret
+    `401 invalid_device`; to the phone's own holder a waiting or locked phone `401 phone_pending` or `phone_locked`."""
+    rt = runtime(request)
+    await rt.limiter.enforce("pin_verify", {"device": str(body.device_id)}, dimensions=frozenset({"device"}))
+    pair = await rt.identity.pin_verify(
+        body.device_id, body.device_secret, body.pin, ip=client_ip(request, rt.settings), user_agent=_ua(request)
+    )
+    return _pair_out(pair)
+
+
+@router.post("/auth/pin/reset", response_model=PinResetOut, dependencies=[Depends(rate_limited("pin_reset"))])
+async def pin_reset(body: PinResetIn, request: Request) -> PinResetOut:
+    """Sets a new PIN with the SMS code from `/auth/otp/send` on the user's own enrolled phone, ends the PIN lock and
+    signs out everything else: every other session of the user and the push tokens of their other phones. An easy
+    PIN answers `400 pin_too_easy` before the code is spent; a wrong or expired code `401 invalid_code`; phone
+    refusals as at sign-in. `others_signed_out` counts the sessions ended that were not on this phone."""
+    rt = runtime(request)
+    await rt.limiter.enforce("pin_reset", {"phone": body.phone}, dimensions=frozenset({"phone"}))
+    async with _spending_code(rt, body.phone):
+        reset = await rt.identity.pin_reset(
+            body.phone,
+            body.code,
+            body.device_id,
+            body.device_secret,
+            body.pin,
+            ip=client_ip(request, rt.settings),
+            user_agent=_ua(request),
+        )
+    return PinResetOut(**_pair_out(reset.pair).model_dump(), others_signed_out=reset.others_signed_out)
+
+
+@router.get("/me/pin", response_model=PinStatusOut, dependencies=[Depends(rate_limited("api"))])
+async def pin_status(request: Request, actor: Actor = Depends(current_actor)) -> PinStatusOut:
+    """Whether the caller has a PIN, so the app knows to ask for one after the first SMS sign-in on a phone."""
+    return PinStatusOut(set=await runtime(request).identity.pin_status(actor))
+
+
+@router.put("/me/pin", status_code=204, dependencies=[Depends(rate_limited("api"))])
+async def pin_set_first(body: PinSetIn, request: Request, actor: Actor = Depends(current_actor)) -> Response:
+    """The caller's first PIN, from their own mobile session (`403 not_mobile_session` otherwise). An easy PIN
+    answers `400 pin_too_easy`; a user who has one `409 pin_already_set` and changes it through `/auth/pin/reset`."""
+    await runtime(request).identity.pin_set_first(actor, body.pin)
     return Response(status_code=204)
 
 

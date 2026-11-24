@@ -1,5 +1,5 @@
 -- Step-up grants and SMS codes, and mobile device registration, verification, lockout, staff approval and decline.
-select plan(61);
+select plan(63);
 
 select tap.mk_user('owner_user') as owner \gset
 select tap.mk_user('technician') as tech \gset
@@ -39,15 +39,18 @@ select tap.throws_hint(format('select identity.pin_device_register(%L, %L, %L, %
 select is(identity.pin_device_register(:'owner', :'s1', :'d1', tap.hash('ds-1'), 'owner phone', 'android'), 'active',
           'an owner user registers an active device');
 select ok((select cooling_until from identity.users where id = :'owner') > now(), 'registering starts the cooling period');
-select ok(identity.pin_device_verify(:'d1', tap.hash('ds-1')), 'the device proves itself with its secret');
-select ok(not identity.pin_device_verify(:'d1', tap.hash('other')), 'a wrong secret does not');
+select ok(identity.pin_device_verify(:'owner', :'d1', tap.hash('ds-1')), 'the device proves itself with its secret');
+select ok(not identity.pin_device_verify(:'owner', :'d1', tap.hash('other')), 'a wrong secret does not');
+select ok(not identity.pin_device_verify(:'tech', :'d1', tap.hash('ds-1')),
+          'another user holding the device and its secret does not');
+select ok(not identity.pin_device_verify(:'owner', gen_random_uuid(), tap.hash('ds-1')), 'nor an unknown device');
 select is(identity.pin_device_refusal(:'owner', :'d1', tap.hash('ds-1')), null, 'an active device has nothing to refuse');
 
 select is(identity.pin_device_register(:'tech', :'s1', :'d2', tap.hash('ds-2'), 'tech phone', 'android'), 'active',
           'a technician registers a first device');
 select is(identity.pin_device_register(:'tech', :'s1', :'d3', tap.hash('ds-3'), 'second phone', 'android'), 'pending',
           'a second technician device waits for approval');
-select ok(not identity.pin_device_verify(:'d3', tap.hash('ds-3')), 'a waiting phone does not sign in');
+select ok(not identity.pin_device_verify(:'tech', :'d3', tap.hash('ds-3')), 'a waiting phone does not sign in');
 select is(identity.pin_device_refusal(:'tech', :'d3', tap.hash('ds-3')), 'pending', 'and says it waits to its own secret');
 select is(identity.pin_device_refusal(:'tech', :'d3', tap.hash('other')), null, 'but to no other secret');
 select is(identity.pin_device_refusal(:'owner', :'d3', tap.hash('ds-3')), null, 'nor to another user');

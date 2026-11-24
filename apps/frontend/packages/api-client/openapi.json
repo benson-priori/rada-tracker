@@ -3379,6 +3379,164 @@
         "title": "PinLockoutIn",
         "type": "object"
       },
+      "PinResetIn": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "maxLength": 2000,
+            "pattern": "^\\d{6}$",
+            "title": "Code",
+            "type": "string"
+          },
+          "device_id": {
+            "format": "uuid",
+            "title": "Device Id",
+            "type": "string"
+          },
+          "device_secret": {
+            "maxLength": 2000,
+            "pattern": "^rada_ds_[A-Za-z0-9_-]{43}$",
+            "title": "Device Secret",
+            "type": "string"
+          },
+          "phone": {
+            "maxLength": 20,
+            "minLength": 9,
+            "title": "Phone",
+            "type": "string"
+          },
+          "pin": {
+            "maxLength": 2000,
+            "pattern": "^[0-9]{4}$",
+            "title": "Pin",
+            "type": "string"
+          }
+        },
+        "required": [
+          "phone",
+          "code",
+          "device_id",
+          "device_secret",
+          "pin"
+        ],
+        "title": "PinResetIn",
+        "type": "object"
+      },
+      "PinResetOut": {
+        "additionalProperties": false,
+        "properties": {
+          "access_token": {
+            "title": "Access Token",
+            "type": "string"
+          },
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "web",
+              "mobile",
+              "staff"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "new_device": {
+            "title": "New Device",
+            "type": "boolean"
+          },
+          "others_signed_out": {
+            "title": "Others Signed Out",
+            "type": "integer"
+          },
+          "refresh_token": {
+            "title": "Refresh Token",
+            "type": "string"
+          },
+          "session_id": {
+            "format": "uuid",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "token_type": {
+            "const": "Bearer",
+            "default": "Bearer",
+            "title": "Token Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "access_token",
+          "refresh_token",
+          "expires_in",
+          "session_id",
+          "kind",
+          "new_device",
+          "others_signed_out"
+        ],
+        "title": "PinResetOut",
+        "type": "object"
+      },
+      "PinSetIn": {
+        "additionalProperties": false,
+        "properties": {
+          "pin": {
+            "maxLength": 2000,
+            "pattern": "^[0-9]{4}$",
+            "title": "Pin",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pin"
+        ],
+        "title": "PinSetIn",
+        "type": "object"
+      },
+      "PinStatusOut": {
+        "additionalProperties": false,
+        "properties": {
+          "set": {
+            "title": "Set",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "set"
+        ],
+        "title": "PinStatusOut",
+        "type": "object"
+      },
+      "PinVerifyIn": {
+        "additionalProperties": false,
+        "properties": {
+          "device_id": {
+            "format": "uuid",
+            "title": "Device Id",
+            "type": "string"
+          },
+          "device_secret": {
+            "maxLength": 2000,
+            "pattern": "^rada_ds_[A-Za-z0-9_-]{43}$",
+            "title": "Device Secret",
+            "type": "string"
+          },
+          "pin": {
+            "maxLength": 2000,
+            "pattern": "^[0-9]{4}$",
+            "title": "Pin",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_id",
+          "device_secret",
+          "pin"
+        ],
+        "title": "PinVerifyIn",
+        "type": "object"
+      },
       "PlatformVisibilityIn": {
         "additionalProperties": false,
         "description": "The platform default always has a value: there is no layer below it to fall back to.",
@@ -7086,6 +7244,110 @@
         ]
       }
     },
+    "/auth/pin/reset": {
+      "post": {
+        "description": "Sets a new PIN with the SMS code from `/auth/otp/send` on the user's own enrolled phone, ends the PIN lock and\nsigns out everything else: every other session of the user and the push tokens of their other phones. An easy\nPIN answers `400 pin_too_easy` before the code is spent; a wrong or expired code `401 invalid_code`; phone\nrefusals as at sign-in. `others_signed_out` counts the sessions ended that were not on this phone.",
+        "operationId": "pin_reset_auth_pin_reset_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PinResetIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PinResetOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Pin Reset",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/pin/verify": {
+      "post": {
+        "description": "Signs in on an enrolled phone with its secret and the user's PIN, opening a mobile session. A wrong PIN answers\n`401 invalid_pin`; the try that reaches the configured limit (3) and every try while the lock lasts answer\n`429 pin_locked` with Retry-After. A user with no PIN yet `409 pin_not_set`. An unknown phone or a wrong secret\n`401 invalid_device`; to the phone's own holder a waiting or locked phone `401 phone_pending` or `phone_locked`.",
+        "operationId": "pin_verify_auth_pin_verify_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PinVerifyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenPairOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Pin Verify",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/auth/refresh": {
       "post": {
         "operationId": "refresh_auth_refresh_post",
@@ -9871,6 +10133,81 @@
         "summary": "Phone Verify",
         "tags": [
           "account"
+        ]
+      }
+    },
+    "/me/pin": {
+      "get": {
+        "description": "Whether the caller has a PIN, so the app knows to ask for one after the first SMS sign-in on a phone.",
+        "operationId": "pin_status_me_pin_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PinStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Pin Status",
+        "tags": [
+          "auth"
+        ]
+      },
+      "put": {
+        "description": "The caller's first PIN, from their own mobile session (`403 not_mobile_session` otherwise). An easy PIN\nanswers `400 pin_too_easy`; a user who has one `409 pin_already_set` and changes it through `/auth/pin/reset`.",
+        "operationId": "pin_set_first_me_pin_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PinSetIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Pin Set First",
+        "tags": [
+          "auth"
         ]
       }
     },

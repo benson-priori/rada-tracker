@@ -12,6 +12,7 @@ from rada.identity.errors import Unauthenticated
 from rada.identity.otp import Otp, OtpSendResult
 from rada.identity.phone_change import PhoneChange, PhoneChangeStarted
 from rada.identity.phones import normalise_phone
+from rada.identity.pin_signin import PinReset, Pins
 from rada.identity.ports import BreachedPasswordChecker, Clock, SmsSender, TotpVerifier
 from rada.identity.secretbox import SecretBox
 from rada.identity.sessions import Sessions, TokenPair
@@ -79,6 +80,15 @@ class Identity:
         self.staff = Staff(store, self.clock, box, verifier, breach_checker or RefuseBreachCheck(), self.sessions)
         self.support = Support(store, self.clock)
         self.phone = PhoneChange(store, sms, self.clock, pepper, wordings)
+        self.pins = Pins(
+            store,
+            self.clock,
+            self.sessions,
+            self.otp,
+            self.devices,
+            max_wrong=settings.pin_max_wrong,
+            lock_seconds=settings.pin_lock_seconds,
+        )
 
     async def otp_send(self, phone: str, ip: str) -> OtpSendResult:
         return await self.otp.send(phone, ip)
@@ -193,6 +203,20 @@ class Identity:
 
     async def pin_lockout(self, device_id: UUID, device_secret: str) -> int:
         return await self.devices.lockout(device_id, device_secret)
+
+    async def pin_status(self, actor: Actor) -> bool:
+        return await self.pins.is_set(actor)
+
+    async def pin_set_first(self, actor: Actor, pin: str) -> None:
+        await self.pins.set_first(actor, pin)
+
+    async def pin_verify(self, device_id: UUID, device_secret: str, pin: str, *, ip: str, user_agent: str) -> TokenPair:
+        return await self.pins.verify(device_id, device_secret, pin, ip=ip, user_agent=user_agent)
+
+    async def pin_reset(
+        self, phone: str, code: str, device_id: UUID, device_secret: str, pin: str, *, ip: str, user_agent: str
+    ) -> PinReset:
+        return await self.pins.reset(phone, code, device_id, device_secret, pin, ip=ip, user_agent=user_agent)
 
     async def push_token_set(self, actor: Actor, token: str) -> None:
         await self.store.push_token_set(actor.user_id, actor.session_id, token)

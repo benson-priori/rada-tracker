@@ -88,7 +88,7 @@ grant execute on function identity.staff_totp_set(uuid, uuid, bytea) to rada_api
 grant execute on function identity.staff_role_set(uuid, uuid, text) to rada_api;
 grant execute on function identity.staff_phone_set(uuid, uuid, text) to rada_api;
 grant execute on function identity.pin_device_register(uuid, uuid, uuid, text, text, text) to rada_api;
-grant execute on function identity.pin_device_verify(uuid, text) to rada_api;
+grant execute on function identity.pin_device_verify(uuid, uuid, text) to rada_api;
 grant execute on function identity.pin_device_refusal(uuid, uuid, text) to rada_api;
 grant execute on function identity.pin_device_lockout(uuid, text) to rada_api;
 grant execute on function identity.pin_device_approve(uuid, uuid, uuid) to rada_api;
@@ -107,6 +107,12 @@ grant execute on function identity.user_contact(uuid) to rada_api;
 grant execute on function identity.phone_change_begin(uuid, text, text, interval) to rada_api;
 grant execute on function identity.phone_change_complete(uuid, text) to rada_api;
 grant execute on function identity.rate_limit_hit(text, integer, integer) to rada_api;
+grant execute on function identity.rate_limit_clear(text) to rada_api;
+grant execute on function identity.pin_status(uuid) to rada_api;
+grant execute on function identity.pin_set_first(uuid, uuid, text) to rada_api;
+grant execute on function identity.pin_verify_begin(uuid, text, integer, interval, text, text) to rada_api;
+grant execute on function identity.pin_verify_end(uuid, boolean, uuid, text, text) to rada_api;
+grant execute on function identity.pin_reset(uuid, uuid, text, text, text, text) to rada_api;
 grant execute on function identity.budget_hit(uuid, date, integer) to rada_api;
 
 -- rada_api, tenancy: tenants, members, invites, support grants, ownership transfers.

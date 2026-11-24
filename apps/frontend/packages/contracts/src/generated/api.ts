@@ -641,6 +641,44 @@ export const PinLockoutInSchema = z.strictObject({
 });
 export type PinLockoutIn = z.infer<typeof PinLockoutInSchema>;
 
+export const PinResetInSchema = z.strictObject({
+  code: z.string().max(2000).regex(new RegExp("^\\d{6}$")),
+  device_id: z.guid(),
+  device_secret: z.string().max(2000).regex(new RegExp("^rada_ds_[A-Za-z0-9_-]{43}$")),
+  phone: z.string().min(9).max(20),
+  pin: z.string().max(2000).regex(new RegExp("^[0-9]{4}$")),
+});
+export type PinResetIn = z.infer<typeof PinResetInSchema>;
+
+export const PinResetOutSchema = z.object({
+  access_token: z.string(),
+  expires_in: z.int(),
+  kind: z.enum(["web", "mobile", "staff"]),
+  new_device: z.boolean(),
+  others_signed_out: z.int(),
+  refresh_token: z.string(),
+  session_id: z.guid(),
+  token_type: z.literal("Bearer").optional(),
+});
+export type PinResetOut = z.infer<typeof PinResetOutSchema>;
+
+export const PinSetInSchema = z.strictObject({
+  pin: z.string().max(2000).regex(new RegExp("^[0-9]{4}$")),
+});
+export type PinSetIn = z.infer<typeof PinSetInSchema>;
+
+export const PinStatusOutSchema = z.object({
+  set: z.boolean(),
+});
+export type PinStatusOut = z.infer<typeof PinStatusOutSchema>;
+
+export const PinVerifyInSchema = z.strictObject({
+  device_id: z.guid(),
+  device_secret: z.string().max(2000).regex(new RegExp("^rada_ds_[A-Za-z0-9_-]{43}$")),
+  pin: z.string().max(2000).regex(new RegExp("^[0-9]{4}$")),
+});
+export type PinVerifyIn = z.infer<typeof PinVerifyInSchema>;
+
 export const PlatformVisibilityInSchema = z.strictObject({
   kind: z.enum(["loop", "garage", "car_wash", "fuel"]),
   shown: z.boolean(),
@@ -1435,6 +1473,32 @@ export const apiRoutes = [
     }
   },
   {
+    "operationId": "pin_reset_auth_pin_reset_post",
+    "method": "POST",
+    "path": "/auth/pin/reset",
+    "pathParams": [],
+    "query": [],
+    "body": "PinResetIn",
+    "responses": {
+      "200": "PinResetOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "pin_verify_auth_pin_verify_post",
+    "method": "POST",
+    "path": "/auth/pin/verify",
+    "pathParams": [],
+    "query": [],
+    "body": "PinVerifyIn",
+    "responses": {
+      "200": "TokenPairOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
     "operationId": "refresh_auth_refresh_post",
     "method": "POST",
     "path": "/auth/refresh",
@@ -2161,6 +2225,31 @@ export const apiRoutes = [
     "body": "PhoneVerifyIn",
     "responses": {
       "200": "ProfileOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "pin_status_me_pin_get",
+    "method": "GET",
+    "path": "/me/pin",
+    "pathParams": [],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": "PinStatusOut",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "pin_set_first_me_pin_put",
+    "method": "PUT",
+    "path": "/me/pin",
+    "pathParams": [],
+    "query": [],
+    "body": "PinSetIn",
+    "responses": {
+      "204": null,
       "400": "ErrorEnvelope",
       "default": "ErrorEnvelope"
     }
