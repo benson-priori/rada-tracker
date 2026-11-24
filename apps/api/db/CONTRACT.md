@@ -1067,7 +1067,7 @@ looking back at most 24 hours and never before the device was linked to the vehi
 window when every fix shares the state. The per-fix moving rule is `latest_positions`' own. `place_name` is
 `zone_name`, else the name of a learned place that is not dismissed and whose grid cell holds the point (most visited
 first), else null. Both are null when the vehicle never reported, and both are null for a quarantined fix, so a client
-neither dates nor names a position it may not draw. Raises RD403 like `latest_positions`.
+neither dates nor names a position it may not draw. Raises what `latest_positions` raises (RD403).
 
 ## Role `rada_worker`: fleet
 

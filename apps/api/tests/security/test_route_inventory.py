@@ -73,6 +73,8 @@ STEP_UP = {
     ("POST", "/staff/users/{user_id}/status"): "required",
     ("PUT", "/staff/users/{user_id}/role"): "required",
     ("PUT", "/staff/users/{user_id}/alert-phone"): "required",
+    ("PUT", "/staff/alert-rules"): "required",
+    ("PUT", "/me/alert-preferences"): "never",
     ("POST", "/staff/fleets"): "never",
     ("POST", "/staff/fleets/{tenant_id}/status"): "required",
     ("PATCH", "/staff/fleets/{tenant_id}"): "required",
