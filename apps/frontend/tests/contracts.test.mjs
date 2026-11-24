@@ -53,6 +53,16 @@ test("a phone number normalises exactly as the API does, over the shared vectors
   }
 });
 
+test("the owner sign-in turns 0712 345 678 and +254 712 345 678 into one stored form", () => {
+  for (const typed of ["0712 345 678", "+254 712 345 678", "0712345678"]) {
+    assert.equal(contracts.normaliseKenyanPhone(typed), "+254712345678", typed);
+  }
+});
+
+test("the owner sign-in accepts 712 345 678 without the leading zero", () => {
+  assert.equal(contracts.normaliseKenyanPhone("712 345 678"), "+254712345678");
+});
+
 test("trip exports use generated bounds and a deterministic safe filename", async () => {
   const calls = [];
   const csv = "\ufeffDay,Plate\r\n2026-10-29,KDA 001A\r\n";
