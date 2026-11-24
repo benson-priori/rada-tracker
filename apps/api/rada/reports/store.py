@@ -3,6 +3,7 @@ from uuid import UUID
 
 from rada.core.db import Db
 from rada.core.records import from_rows
+from rada.reports.day_summary import DaySummary, VehicleDayRow, summarise
 from rada.reports.models import ExportCursor, ExportPage, ExportRow, FleetDay, VehicleDay, VehicleDaysPage
 
 
@@ -16,6 +17,16 @@ class ReportsStore:
 
     async def fleet_days(self, actor: UUID, tenant: UUID, to: date | None = None, days: int = 1) -> list[FleetDay]:
         return from_rows(FleetDay, await self.db.call("reports.fleet_days", actor, tenant, to, days))
+
+    async def day_summary(self, actor: UUID, tenant: UUID, day: date, vehicle: UUID | None = None) -> DaySummary | None:
+        """One operating day for the fleet, or for one vehicle of it. None when `vehicle` is outside the caller's
+        scope, so a vehicle of another tenant or another member's plate reads as absent, never as an empty day."""
+        rows = from_rows(VehicleDayRow, await self.db.call("reports.day_summary", actor, tenant, day))
+        if vehicle is not None:
+            rows = [r for r in rows if r.vehicle_id == vehicle]
+            if not rows:
+                return None
+        return summarise(rows)
 
     async def vehicle_days(
         self,

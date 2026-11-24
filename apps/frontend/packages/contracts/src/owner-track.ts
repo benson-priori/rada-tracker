@@ -1,124 +1,43 @@
-import { z } from "zod";
+import type { z } from "zod";
+
+import {
+  DayFiguresOutSchema,
+  DaySummaryOutSchema,
+  FleetStatusOutSchema,
+  FleetVehicleStatusOutSchema,
+  MapLayersOutSchema,
+  MapRouteOutSchema,
+  TrackPointOutSchema,
+  TripTrackOutSchema,
+  VehicleDayFiguresOutSchema,
+  ZoneOutSchema,
+} from "./generated/api";
 
 /**
- * Owner app tracking reads (lane L1), published ahead of their routes so the screens can be built against them.
- * Once the routes land, the generated `TripTrackOutSchema`, `FleetStatusOutSchema`, `MapLayersOutSchema` and
- * `DaySummaryOutSchema` in generated/api.ts carry the same fields and these become aliases of them.
+ * Owner app tracking reads, under the names the screens were built against. Each is the generated schema of its route,
+ * so the API stays the one source of these shapes.
  * A null is never a zero: it means the figure is not known or not shared, and the screen says so.
  */
 
-const instant = z.string().datetime({ offset: true });
-const latitude = z.number().min(-90).max(90);
-const longitude = z.number().min(-180).max(180);
-
 /** GET /trips/{trip_id}/track: the trip's own cleaned GPS track, oldest first, never a routed line. */
-export const TrackPointSchema = z.object({
-  lat: latitude,
-  lon: longitude,
-  time: instant,
-});
+export const TrackPointSchema = TrackPointOutSchema;
+export const TripTrackSchema = TripTrackOutSchema;
 
-export const TripTrackSchema = z.object({
-  trip_id: z.string().uuid(),
-  completeness: z.enum(["live", "completed", "partial"]),
-  started_at: instant,
-  ended_at: instant.nullable(),
-  /** At most 500 points, simplified to about 10 m. Empty means "No trip data yet". */
-  points: z.array(TrackPointSchema).max(500),
-  start: TrackPointSchema.nullable(),
-  end: TrackPointSchema.nullable(),
-  fixes_read: z.number().int().nonnegative(),
-  fixes_dropped: z.number().int().nonnegative(),
-});
+/** GET /live/status: each vehicle as live, stopped, offline or unknown, with every status counted. */
+export const FleetStatusKindSchema = FleetVehicleStatusOutSchema.shape.status;
+export const FleetVehicleStatusSchema = FleetVehicleStatusOutSchema;
+export const FleetStatusSchema = FleetStatusOutSchema;
 
-/** GET /live/status: every active vehicle in the member's scope, by plate. */
-export const FleetStatusKindSchema = z.enum(["live", "stopped", "offline", "unknown"]);
+/** GET /live/layers: the published zones and learned routes to draw, or none before a zone set is published. */
+export const MapZoneSchema = ZoneOutSchema;
+export const MapRouteSchema = MapRouteOutSchema;
+export const MapLayersSchema = MapLayersOutSchema;
 
-export const FleetVehicleStatusSchema = z.object({
-  vehicle_id: z.string().uuid(),
-  plate: z.string(),
-  status: FleetStatusKindSchema,
-  /** Only for `unknown`: why there is no status to share. */
-  unknown_reason: z.enum(["no_tracker", "never_reported", "unverified"]).nullable(),
-  /** Null puts the vehicle under "Not on the map"; a spot is never guessed. */
-  position: z
-    .object({
-      lat: latitude,
-      lon: longitude,
-      heading: z.number().int().min(0).max(360).nullable(),
-      speed_kmh: z.number().int().nonnegative().nullable(),
-      time: instant,
-    })
-    .nullable(),
-  /** When the vehicle entered this status; null when not known. */
-  since: instant.nullable(),
-  /** The published zone it is in, else a named learned place, else null. */
-  place_name: z.string().nullable(),
-});
-
-export const FleetStatusSchema = z.object({
-  items: z.array(FleetVehicleStatusSchema),
-  counts: z.object({
-    live: z.number().int().nonnegative(),
-    stopped: z.number().int().nonnegative(),
-    offline: z.number().int().nonnegative(),
-    unknown: z.number().int().nonnegative(),
-  }),
-});
-
-/** GET /live/layers: the published zones (main = route end) and the learned routes' checkpoints. */
-export const MapZoneSchema = z.object({
-  id: z.string().uuid(),
-  name: z.string(),
-  lat: latitude,
-  lon: longitude,
-  radius_m: z.number().int().positive(),
-  main: z.boolean(),
-});
-
-export const MapRouteSchema = z.object({
-  id: z.string().uuid(),
-  origin_zone_id: z.string().uuid(),
-  destination_zone_id: z.string().uuid(),
-  checkpoints: z.array(z.object({ lat: latitude, lon: longitude })),
-});
-
-export const MapLayersSchema = z.object({
-  /** Null, with empty lists, until the fleet first publishes zones. */
-  zone_set_version: z.number().int().positive().nullable(),
-  zones: z.array(MapZoneSchema),
-  routes: z.array(MapRouteSchema),
-});
-
-/** GET /reports/day-summary?day=&vehicle_id=: one operating day for the fleet and each vehicle. */
-export const MpesaFigureSchema = z.discriminatedUnion("state", [
-  z.object({
-    state: z.literal("received"),
-    received_cents: z.number().int().nonnegative(),
-    per_trip_cents: z.number().int().nonnegative().nullable(),
-  }),
-  z.object({ state: z.literal("not_linked") }),
-  z.object({ state: z.literal("hidden") }),
-]);
-
-export const DayFiguresSchema = z.object({
-  trips_done: z.number().int().nonnegative(),
-  trip_distance_m: z.number().int().nonnegative(),
-  /** Null when no trip was done. */
-  average_trip_s: z.number().int().nonnegative().nullable(),
-  mpesa: MpesaFigureSchema,
-});
-
-export const VehicleDayFiguresSchema = DayFiguresSchema.extend({
-  vehicle_id: z.string().uuid(),
-  plate: z.string(),
-});
-
-export const DaySummarySchema = z.object({
-  day: z.string().date(),
-  fleet: DayFiguresSchema,
-  vehicles: z.array(VehicleDayFiguresSchema),
-});
+/** GET /reports/day-summary: the day's figures for the fleet and each vehicle. */
+export const MpesaFigureSchema = DayFiguresOutSchema.shape.mpesa;
+export const DayFiguresSchema = DayFiguresOutSchema;
+export const VehicleDayFiguresSchema = VehicleDayFiguresOutSchema;
+export const DaySummarySchema = DaySummaryOutSchema;
 
 export type TrackPoint = z.infer<typeof TrackPointSchema>;
 export type TripTrack = z.infer<typeof TripTrackSchema>;

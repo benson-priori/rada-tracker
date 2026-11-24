@@ -868,6 +868,87 @@
         "title": "CommandsOut",
         "type": "object"
       },
+      "DayFiguresOut": {
+        "additionalProperties": false,
+        "properties": {
+          "average_trip_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Trip S"
+          },
+          "mpesa": {
+            "discriminator": {
+              "mapping": {
+                "hidden": "#/components/schemas/MpesaHiddenOut",
+                "not_linked": "#/components/schemas/MpesaNotLinkedOut",
+                "received": "#/components/schemas/MpesaReceivedOut"
+              },
+              "propertyName": "state"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MpesaReceivedOut"
+              },
+              {
+                "$ref": "#/components/schemas/MpesaNotLinkedOut"
+              },
+              {
+                "$ref": "#/components/schemas/MpesaHiddenOut"
+              }
+            ],
+            "title": "Mpesa"
+          },
+          "trip_distance_m": {
+            "title": "Trip Distance M",
+            "type": "integer"
+          },
+          "trips_done": {
+            "title": "Trips Done",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "trips_done",
+          "trip_distance_m",
+          "average_trip_s",
+          "mpesa"
+        ],
+        "title": "DayFiguresOut",
+        "type": "object"
+      },
+      "DaySummaryOut": {
+        "additionalProperties": false,
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "fleet": {
+            "$ref": "#/components/schemas/DayFiguresOut"
+          },
+          "vehicles": {
+            "items": {
+              "$ref": "#/components/schemas/VehicleDayFiguresOut"
+            },
+            "title": "Vehicles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "day",
+          "fleet",
+          "vehicles"
+        ],
+        "title": "DaySummaryOut",
+        "type": "object"
+      },
       "DeviceOut": {
         "additionalProperties": false,
         "properties": {
@@ -1514,6 +1595,28 @@
         "title": "FleetStatusIn",
         "type": "object"
       },
+      "FleetStatusOut": {
+        "additionalProperties": false,
+        "description": "Every vehicle the member may see, with how many are in each status; every status is counted, even at 0.",
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/StatusCountsOut"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FleetVehicleStatusOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "counts"
+        ],
+        "title": "FleetStatusOut",
+        "type": "object"
+      },
       "FleetUpdateIn": {
         "additionalProperties": false,
         "properties": {
@@ -1548,6 +1651,93 @@
           "owner_email"
         ],
         "title": "FleetUpdateIn",
+        "type": "object"
+      },
+      "FleetVehicleStatusOut": {
+        "additionalProperties": false,
+        "description": "One vehicle as the owner reads it. An unknown vehicle says why and has no position, time or place, so it is\nnever drawn on the map.",
+        "properties": {
+          "place_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The published zone or learned place it is at.",
+            "title": "Place Name"
+          },
+          "plate": {
+            "title": "Plate",
+            "type": "string"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpotOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the vehicle entered its current status, where known.",
+            "title": "Since"
+          },
+          "status": {
+            "enum": [
+              "live",
+              "stopped",
+              "offline",
+              "unknown"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "unknown_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "no_tracker",
+                  "never_reported",
+                  "unverified"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unknown Reason"
+          },
+          "vehicle_id": {
+            "format": "uuid",
+            "title": "Vehicle Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vehicle_id",
+          "plate",
+          "status",
+          "unknown_reason",
+          "position",
+          "since",
+          "place_name"
+        ],
+        "title": "FleetVehicleStatusOut",
         "type": "object"
       },
       "FleetsOut": {
@@ -2390,6 +2580,45 @@
         "title": "LiveTripsOut",
         "type": "object"
       },
+      "MapLayersOut": {
+        "additionalProperties": false,
+        "description": "Null version, with empty lists, until the fleet first publishes zones.",
+        "properties": {
+          "routes": {
+            "items": {
+              "$ref": "#/components/schemas/MapRouteOut"
+            },
+            "title": "Routes",
+            "type": "array"
+          },
+          "zone_set_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zone Set Version"
+          },
+          "zones": {
+            "items": {
+              "$ref": "#/components/schemas/ZoneOut"
+            },
+            "maxItems": 200,
+            "title": "Zones",
+            "type": "array"
+          }
+        },
+        "required": [
+          "zone_set_version",
+          "zones",
+          "routes"
+        ],
+        "title": "MapLayersOut",
+        "type": "object"
+      },
       "MapOut": {
         "additionalProperties": false,
         "properties": {
@@ -2403,6 +2632,41 @@
           "style_url"
         ],
         "title": "MapOut",
+        "type": "object"
+      },
+      "MapRouteOut": {
+        "additionalProperties": false,
+        "properties": {
+          "checkpoints": {
+            "items": {
+              "$ref": "#/components/schemas/RouteCheckpointOut"
+            },
+            "title": "Checkpoints",
+            "type": "array"
+          },
+          "destination_zone_id": {
+            "format": "uuid",
+            "title": "Destination Zone Id",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "origin_zone_id": {
+            "format": "uuid",
+            "title": "Origin Zone Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "origin_zone_id",
+          "destination_zone_id",
+          "checkpoints"
+        ],
+        "title": "MapRouteOut",
         "type": "object"
       },
       "MeOut": {
@@ -2659,6 +2923,69 @@
           "vehicle_scope"
         ],
         "title": "MembershipOut",
+        "type": "object"
+      },
+      "MpesaHiddenOut": {
+        "additionalProperties": false,
+        "description": "The caller may not see money, so the figure is withheld rather than shown as nothing.",
+        "properties": {
+          "state": {
+            "const": "hidden",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "MpesaHiddenOut",
+        "type": "object"
+      },
+      "MpesaNotLinkedOut": {
+        "additionalProperties": false,
+        "properties": {
+          "state": {
+            "const": "not_linked",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "MpesaNotLinkedOut",
+        "type": "object"
+      },
+      "MpesaReceivedOut": {
+        "additionalProperties": false,
+        "properties": {
+          "per_trip_cents": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Per Trip Cents"
+          },
+          "received_cents": {
+            "title": "Received Cents",
+            "type": "integer"
+          },
+          "state": {
+            "const": "received",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "received_cents",
+          "per_trip_cents"
+        ],
+        "title": "MpesaReceivedOut",
         "type": "object"
       },
       "NoiseRunOut": {
@@ -3967,6 +4294,25 @@
         "title": "RevertIn",
         "type": "object"
       },
+      "RouteCheckpointOut": {
+        "additionalProperties": false,
+        "properties": {
+          "lat": {
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "title": "Lon",
+            "type": "number"
+          }
+        },
+        "required": [
+          "lat",
+          "lon"
+        ],
+        "title": "RouteCheckpointOut",
+        "type": "object"
+      },
       "RouteNormOut": {
         "additionalProperties": false,
         "description": "One time-of-day band: from `band_start_hour` to `band_end_hour` (Nairobi, wrapping past midnight; equal for a\nsingle band that runs all day), the trips it was worked out from, and the 25th, 50th and 75th percentile time\n(seconds) and distance (metres).",
@@ -4175,6 +4521,60 @@
         "title": "SessionsOut",
         "type": "object"
       },
+      "SpotOut": {
+        "additionalProperties": false,
+        "properties": {
+          "heading": {
+            "anyOf": [
+              {
+                "maximum": 360.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Degrees, 0 is north; null when the tracker sent none.",
+            "title": "Heading"
+          },
+          "lat": {
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "title": "Lon",
+            "type": "number"
+          },
+          "speed_kmh": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speed Kmh"
+          },
+          "time": {
+            "description": "When the tracker took the fix.",
+            "format": "date-time",
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lat",
+          "lon",
+          "heading",
+          "speed_kmh",
+          "time"
+        ],
+        "title": "SpotOut",
+        "type": "object"
+      },
       "StaffAlertPhoneIn": {
         "additionalProperties": false,
         "properties": {
@@ -4336,6 +4736,39 @@
           "code"
         ],
         "title": "StaffTotpIn",
+        "type": "object"
+      },
+      "StatusCountsOut": {
+        "additionalProperties": false,
+        "properties": {
+          "live": {
+            "minimum": 0.0,
+            "title": "Live",
+            "type": "integer"
+          },
+          "offline": {
+            "minimum": 0.0,
+            "title": "Offline",
+            "type": "integer"
+          },
+          "stopped": {
+            "minimum": 0.0,
+            "title": "Stopped",
+            "type": "integer"
+          },
+          "unknown": {
+            "minimum": 0.0,
+            "title": "Unknown",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "live",
+          "stopped",
+          "offline",
+          "unknown"
+        ],
+        "title": "StatusCountsOut",
         "type": "object"
       },
       "StepUpIn": {
@@ -4834,6 +5267,31 @@
           "new_device"
         ],
         "title": "TokenPairOut",
+        "type": "object"
+      },
+      "TrackPointOut": {
+        "additionalProperties": false,
+        "properties": {
+          "lat": {
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "title": "Lon",
+            "type": "number"
+          },
+          "time": {
+            "format": "date-time",
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lat",
+          "lon",
+          "time"
+        ],
+        "title": "TrackPointOut",
         "type": "object"
       },
       "TrackerAssignIn": {
@@ -5750,6 +6208,95 @@
         "title": "TripOut",
         "type": "object"
       },
+      "TripTrackOut": {
+        "additionalProperties": false,
+        "description": "The trip's own cleaned GPS track, oldest first, never a routed line. No points means no trip data yet.",
+        "properties": {
+          "completeness": {
+            "enum": [
+              "live",
+              "completed",
+              "partial"
+            ],
+            "title": "Completeness",
+            "type": "string"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrackPointOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "fixes_dropped": {
+            "description": "Fixes left out as invalid, duplicate or an impossible jump.",
+            "minimum": 0.0,
+            "title": "Fixes Dropped",
+            "type": "integer"
+          },
+          "fixes_read": {
+            "minimum": 0.0,
+            "title": "Fixes Read",
+            "type": "integer"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/TrackPointOut"
+            },
+            "maxItems": 500,
+            "title": "Points",
+            "type": "array"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrackPointOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "trip_id": {
+            "format": "uuid",
+            "title": "Trip Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trip_id",
+          "completeness",
+          "started_at",
+          "ended_at",
+          "points",
+          "start",
+          "end",
+          "fixes_read",
+          "fixes_dropped"
+        ],
+        "title": "TripTrackOut",
+        "type": "object"
+      },
       "TripsOut": {
         "additionalProperties": false,
         "description": "Newest first. `before` is the next page's cursor, null on the last page.",
@@ -6024,6 +6571,71 @@
           "plate"
         ],
         "title": "VehicleCreateIn",
+        "type": "object"
+      },
+      "VehicleDayFiguresOut": {
+        "additionalProperties": false,
+        "properties": {
+          "average_trip_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Trip S"
+          },
+          "mpesa": {
+            "discriminator": {
+              "mapping": {
+                "hidden": "#/components/schemas/MpesaHiddenOut",
+                "not_linked": "#/components/schemas/MpesaNotLinkedOut",
+                "received": "#/components/schemas/MpesaReceivedOut"
+              },
+              "propertyName": "state"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MpesaReceivedOut"
+              },
+              {
+                "$ref": "#/components/schemas/MpesaNotLinkedOut"
+              },
+              {
+                "$ref": "#/components/schemas/MpesaHiddenOut"
+              }
+            ],
+            "title": "Mpesa"
+          },
+          "plate": {
+            "title": "Plate",
+            "type": "string"
+          },
+          "trip_distance_m": {
+            "title": "Trip Distance M",
+            "type": "integer"
+          },
+          "trips_done": {
+            "title": "Trips Done",
+            "type": "integer"
+          },
+          "vehicle_id": {
+            "format": "uuid",
+            "title": "Vehicle Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trips_done",
+          "trip_distance_m",
+          "average_trip_s",
+          "mpesa",
+          "vehicle_id",
+          "plate"
+        ],
+        "title": "VehicleDayFiguresOut",
         "type": "object"
       },
       "VehicleDayOut": {
@@ -9693,6 +10305,38 @@
         ]
       }
     },
+    "/live/layers": {
+      "get": {
+        "description": "The published zones and their learned routes, both read from the set returned first, so a publish between the\nreads cannot mix versions. Null version and empty lists until the fleet first publishes.",
+        "operationId": "layers_live_layers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MapLayersOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Layers",
+        "tags": [
+          "live"
+        ]
+      }
+    },
     "/live/map": {
       "get": {
         "description": "The same for every fleet; asked from inside one so the route answers only a member.",
@@ -9752,6 +10396,38 @@
           }
         },
         "summary": "Positions",
+        "tags": [
+          "live"
+        ]
+      }
+    },
+    "/live/status": {
+      "get": {
+        "description": "Each vehicle the member may see as live, stopped, offline or unknown, with the counts. Not paged: the fleet's\nsize bounds it, like `/live/positions`.",
+        "operationId": "status_live_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Status",
         "tags": [
           "live"
         ]
@@ -10716,6 +11392,86 @@
         "summary": "Assign",
         "tags": [
           "payments"
+        ]
+      }
+    },
+    "/reports/day-summary": {
+      "get": {
+        "description": "The home screen's day: trips done (paid runs, counted before their money arrives), trip distance, average trip\nand M-Pesa, for the fleet and per vehicle. With `vehicle_id`, that vehicle alone; one outside the caller's scope\nis 404, like one that does not exist.",
+        "operationId": "day_summary_reports_day_summary_get",
+        "parameters": [
+          {
+            "description": "An operating day; today when left out.",
+            "in": "query",
+            "name": "day",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "An operating day; today when left out.",
+              "title": "Day"
+            }
+          },
+          {
+            "in": "query",
+            "name": "vehicle_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vehicle Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DaySummaryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Day Summary",
+        "tags": [
+          "reports"
         ]
       }
     },
@@ -14431,6 +15187,60 @@
           }
         },
         "summary": "Trip Get",
+        "tags": [
+          "trips"
+        ]
+      }
+    },
+    "/trips/{trip_id}/track": {
+      "get": {
+        "description": "The trip's own GPS line with invalid fixes, duplicates and impossible jumps left out, simplified to about 10 m\nand at most 500 points. A trip still under way returns what it has so far. The fixes are read only once the trip\nis, so a trip the member may not see is `trip_not_found`.",
+        "operationId": "trip_track_trips__trip_id__track_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "trip_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Trip Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripTrackOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Trip Track",
         "tags": [
           "trips"
         ]

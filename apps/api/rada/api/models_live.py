@@ -2,12 +2,14 @@
 a live trip leaves out the money it carries (expected and taken) along with the engine's internals."""
 
 from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import Field
 
 from rada.api.security.models import ResponseModel
 from rada.fleet.models import VehiclePosition
+from rada.fleet.status import FleetStatus, Spot, VehicleStatus
 from rada.trips.models import Trip
 
 
@@ -92,3 +94,58 @@ class LiveTripsOut(ResponseModel):
 
 class MapOut(ResponseModel):
     style_url: str = Field(description="A MapLibre style; it carries no key.")
+
+
+class SpotOut(ResponseModel):
+    lat: float
+    lon: float
+    heading: int | None = Field(ge=0, le=360, description="Degrees, 0 is north; null when the tracker sent none.")
+    speed_kmh: int | None = Field(ge=0)
+    time: datetime = Field(description="When the tracker took the fix.")
+
+    @classmethod
+    def of(cls, s: Spot | None) -> "SpotOut | None":
+        return None if s is None else cls(lat=s.lat, lon=s.lon, heading=s.heading, speed_kmh=s.speed_kmh, time=s.time)
+
+
+class FleetVehicleStatusOut(ResponseModel):
+    """One vehicle as the owner reads it. An unknown vehicle says why and has no position, time or place, so it is
+    never drawn on the map."""
+
+    vehicle_id: UUID
+    plate: str
+    status: Literal["live", "stopped", "offline", "unknown"]
+    unknown_reason: Literal["no_tracker", "never_reported", "unverified"] | None
+    position: SpotOut | None
+    since: datetime | None = Field(description="When the vehicle entered its current status, where known.")
+    place_name: str | None = Field(description="The published zone or learned place it is at.")
+
+    @classmethod
+    def of(cls, v: VehicleStatus) -> "FleetVehicleStatusOut":
+        return cls(
+            vehicle_id=v.vehicle_id,
+            plate=v.plate,
+            status=v.status,
+            unknown_reason=v.unknown_reason,
+            position=SpotOut.of(v.position),
+            since=v.since,
+            place_name=v.place_name,
+        )
+
+
+class StatusCountsOut(ResponseModel):
+    live: int = Field(ge=0)
+    stopped: int = Field(ge=0)
+    offline: int = Field(ge=0)
+    unknown: int = Field(ge=0)
+
+
+class FleetStatusOut(ResponseModel):
+    """Every vehicle the member may see, with how many are in each status; every status is counted, even at 0."""
+
+    items: list[FleetVehicleStatusOut]
+    counts: StatusCountsOut
+
+    @classmethod
+    def of(cls, f: FleetStatus) -> "FleetStatusOut":
+        return cls(items=[FleetVehicleStatusOut.of(v) for v in f.items], counts=StatusCountsOut(**f.counts))
