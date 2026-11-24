@@ -1,5 +1,14 @@
-export type { AlertsGateway } from "./application/ports/gateway";
+export type { AlertFilter, AlertsGateway } from "./application/ports/gateway";
 export type { AlertOut } from "./domain/models";
+export {
+  ALERT_SWITCHES,
+  alertLine,
+  type AlertSwitch,
+  allSwitchedOff,
+  IDLE_AT_TERMINUS,
+  TRACKER_SILENT,
+  withSwitch,
+} from "./domain/owner";
 export {
   WORDING_TEXT_FIELD,
   type WordingOut,
@@ -8,4 +17,5 @@ export {
 } from "./domain/sms-wordings";
 export { createAlertCommands } from "./infrastructure/commands";
 export { createAlertsGateway } from "./infrastructure/http-gateway";
+export { type AlertPreferencesStore, createAlertPreferences } from "./infrastructure/preferences";
 export { createSmsWordings, type SmsWordings } from "./infrastructure/sms-wordings";

@@ -1,10 +1,12 @@
 import type { ApiTransport } from "@rada/api-client";
 import {
+  DaySummarySchema,
   LiveTripsOutSchema,
   operationPath,
   RouteNormsOutSchema,
   TripDetailOutSchema,
   TripsOutSchema,
+  TripTrackSchema,
 } from "@rada/contracts";
 import { z } from "zod";
 
@@ -32,6 +34,20 @@ export function createTripsGateway(http: ApiTransport): TripsGateway {
         TripDetailOutSchema,
         signal ? { signal } : {},
       ),
+    track: (tripId, signal) =>
+      http.request(
+        operationPath("tripTrack", { tripId }),
+        TripTrackSchema,
+        signal ? { signal } : {},
+      ),
+    daySummary: (day, vehicleId, signal) =>
+      http.request(operationPath("daySummary"), DaySummarySchema, {
+        query: {
+          day: z.iso.date().parse(day),
+          ...(vehicleId ? { vehicle_id: z.string().uuid().parse(vehicleId) } : {}),
+        },
+        ...(signal ? { signal } : {}),
+      }),
     live: (signal) =>
       http.request(operationPath("liveTrips"), LiveTripsOutSchema, signal ? { signal } : {}),
     routeNorms: (routeKey, signal) =>

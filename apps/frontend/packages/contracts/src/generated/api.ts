@@ -19,15 +19,57 @@ export const AlertOutSchema = z.object({
   kind: z.string(),
   last_seen_at: z.iso.datetime({ offset: true }),
   occurrences: z.int(),
+  place: z.string().nullable(),
   plate: z.string().nullable(),
   raised_at: z.iso.datetime({ offset: true }),
   resolved_at: z.iso.datetime({ offset: true }).nullable(),
   severity: z.enum(["info", "warning", "critical"]),
+  since: z.iso.datetime({ offset: true }).nullable(),
   status: z.enum(["open", "acknowledged", "resolved"]),
   title: z.string(),
   vehicle_id: z.guid().nullable(),
 });
 export type AlertOut = z.infer<typeof AlertOutSchema>;
+
+export const AlertPreferencesInSchema = z.strictObject({
+  idle_at_terminus: z.boolean(),
+  tracker_silent: z.boolean(),
+});
+export type AlertPreferencesIn = z.infer<typeof AlertPreferencesInSchema>;
+
+export const AlertPreferencesOutSchema = z.object({
+  idle_at_terminus: z.boolean(),
+  tracker_silent: z.boolean(),
+});
+export type AlertPreferencesOut = z.infer<typeof AlertPreferencesOutSchema>;
+
+export const AlertRulesInSchema = z.strictObject({
+  expected_version: z.int().min(1).max(2147483647),
+  idle_day_end: z.string().max(2000).regex(new RegExp("^([01][0-9]|2[0-3]):[0-5][0-9]$")),
+  idle_day_start: z.string().max(2000).regex(new RegExp("^([01][0-9]|2[0-3]):[0-5][0-9]$")),
+  idle_factor_pct: z.int(),
+  idle_lookback_days: z.int(),
+  idle_min_minutes: z.int(),
+  idle_min_samples: z.int(),
+  tracker_parked_minutes: z.int(),
+  tracker_silent_minutes: z.int(),
+});
+export type AlertRulesIn = z.infer<typeof AlertRulesInSchema>;
+
+export const AlertRulesOutSchema = z.object({
+  idle_day_end: z.string().regex(new RegExp("^([01][0-9]|2[0-3]):[0-5][0-9]$")),
+  idle_day_start: z.string().regex(new RegExp("^([01][0-9]|2[0-3]):[0-5][0-9]$")),
+  idle_factor_pct: z.int(),
+  idle_lookback_days: z.int(),
+  idle_min_minutes: z.int(),
+  idle_min_samples: z.int(),
+  tracker_parked_minutes: z.int(),
+  tracker_silent_minutes: z.int(),
+  updated_at: z.iso.datetime({ offset: true }),
+  updated_by: z.guid().nullable(),
+  version: z.int(),
+});
+export type AlertRulesOut = z.infer<typeof AlertRulesOutSchema>;
 
 export const AlertsOutSchema = z.object({
   items: z.array(AlertOutSchema).max(100),
@@ -1324,6 +1366,21 @@ export const apiRoutes = [
     }
   },
   {
+    "operationId": "alert_get_alerts__alert_id__get",
+    "method": "GET",
+    "path": "/alerts/{alert_id}",
+    "pathParams": [
+      "alert_id"
+    ],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": "AlertOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
     "operationId": "acknowledge_alerts__alert_id__acknowledge_post",
     "method": "POST",
     "path": "/alerts/{alert_id}/acknowledge",
@@ -2016,6 +2073,31 @@ export const apiRoutes = [
     }
   },
   {
+    "operationId": "preferences_get_me_alert_preferences_get",
+    "method": "GET",
+    "path": "/me/alert-preferences",
+    "pathParams": [],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": "AlertPreferencesOut",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "preferences_put_me_alert_preferences_put",
+    "method": "PUT",
+    "path": "/me/alert-preferences",
+    "pathParams": [],
+    "query": [],
+    "body": "AlertPreferencesIn",
+    "responses": {
+      "200": "AlertPreferencesOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
     "operationId": "my_transfers_me_ownership_transfers_get",
     "method": "GET",
     "path": "/me/ownership-transfers",
@@ -2306,6 +2388,31 @@ export const apiRoutes = [
     "body": null,
     "responses": {
       "204": null,
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "rules_get_staff_alert_rules_get",
+    "method": "GET",
+    "path": "/staff/alert-rules",
+    "pathParams": [],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": "AlertRulesOut",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "rules_put_staff_alert_rules_put",
+    "method": "PUT",
+    "path": "/staff/alert-rules",
+    "pathParams": [],
+    "query": [],
+    "body": "AlertRulesIn",
+    "responses": {
+      "200": "AlertRulesOut",
       "400": "ErrorEnvelope",
       "default": "ErrorEnvelope"
     }
