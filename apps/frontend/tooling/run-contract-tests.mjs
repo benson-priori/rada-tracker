@@ -130,6 +130,9 @@ for (const entry of [
   "packages/ui-web/src/polling.ts",
   "packages/ui-native/src/paging.ts",
   "packages/ui-native/src/map-region.ts",
+  "packages/ui-native/src/deletion-view.ts",
+  "packages/native-runtime/src/deletion-client.ts",
+  "packages/api-client/src/client.ts",
   "apps/mobile/owner/src/map/routes.ts",
   "apps/mobile/owner/src/map/layers.ts",
   "packages/design-tokens/src/index.ts",
@@ -147,6 +150,7 @@ const result = spawnSync(
     "--test-isolation=none",
     path.join(root, "tests/contracts.test.mjs"),
     path.join(root, "tests/owner-tracking.test.mjs"),
+    path.join(root, "tests/account-deletion.test.mjs"),
   ],
   {
     stdio: "inherit",
