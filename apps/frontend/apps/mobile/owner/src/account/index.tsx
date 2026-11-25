@@ -1,5 +1,6 @@
 import { createIdentityGateway } from "@rada/identity";
-import { NativeAccount, NativeButton, NativePushCard } from "@rada/ui-native";
+import { useAccountDeletion } from "@rada/native-runtime";
+import { NativeAccount, NativeButton, NativeDeletionCard, NativePushCard } from "@rada/ui-native";
 import { useNavigation } from "@react-navigation/native";
 import { useMemo } from "react";
 
@@ -12,6 +13,7 @@ export function AccountScreen() {
   const session = useOwnerSession();
   const access = useOwnerAccess();
   const navigation = useNavigation();
+  const deletion = useAccountDeletion(session);
   const identity = useMemo(() => createIdentityGateway(session.http), [session.http]);
 
   return session.actor ? (
@@ -30,6 +32,7 @@ export function AccountScreen() {
       {access.fleet ? (
         <NativeButton label="Reports" onPress={() => navigation.navigate("Reports")} />
       ) : null}
+      <NativeDeletionCard {...deletion} />
     </NativeAccount>
   ) : null;
 }

@@ -21,6 +21,7 @@ import { canRestoreNativeSession, forgetsDevice } from "./restore";
 import { deviceVault, nativeVault } from "./vault";
 
 export * from "./app-lock";
+export * from "./deletion";
 export { forgetOnReinstall } from "./install";
 export type { NetworkTrust } from "./pinning";
 export type { NativePush, PushStatus, PushTap } from "./push";
