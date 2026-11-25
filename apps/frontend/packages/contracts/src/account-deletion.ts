@@ -10,9 +10,14 @@ export const DeletionRequestSchema = z.object({
   due_by: z.string(),
 });
 
-export const DeletionRequestInSchema = z.object({ reason: z.string().min(1).max(200).optional() }).strict();
+export const DeletionRequestInSchema = z
+  .object({ reason: z.string().min(1).max(200).optional() })
+  .strict();
 
-export const DeletionRequestOpenedSchema = z.object({ request: DeletionRequestSchema, created: z.boolean() });
+export const DeletionRequestOpenedSchema = z.object({
+  request: DeletionRequestSchema,
+  created: z.boolean(),
+});
 
 export const MyDeletionRequestSchema = z.object({ request: DeletionRequestSchema.nullable() });
 
