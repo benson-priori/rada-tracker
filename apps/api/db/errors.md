@@ -84,7 +84,7 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 | `name_invalid` | RD400 | `identity.user_create`, `identity.pin_device_register`, `tenancy.tenant_create`, `tenancy.customer_update`, `fleet.learned_place_observe`, `fleet.learned_place_rename`, `fleet.learned_place_promote` | empty after trimming or over the column limit; a learned place's name over 80 characters, with a control, line-break or bidi character or a phone number, a blank rename, or promoting an unnamed place |
 | `platform_invalid` | RD400 | `identity.pin_device_register` | platform not `android` or `ios` |
 | `self_transfer` | RD400 | `tenancy.ownership_transfer_start` | the target is the current owner |
-| `until_invalid` | RD400 | `tenancy.support_grant_create` | grant end not inside the next 24 hours |
+| `until_invalid` | RD400 | `tenancy.support_grant_create`, `identity.phone_auto_approve_set` | grant end not inside the next 24 hours; auto-approval end not in the future |
 | `key_invalid` | RD400 | `identity.rate_limit_hit`, `alerts.sms_budget_reserve`, `alerts.sms_budget_settle` | rate limit: key empty or longer than 200 characters; SMS budget: key not 1 to 128 characters of `[A-Za-z0-9:_.-]` |
 | `window_invalid` | RD400 | `identity.rate_limit_hit`, `trips.job_refresh_expected_takings`, `trips.job_close_stale_trips`, `alerts.job_release_stale_sms_reservations`, `alerts.job_trip_payment_alerts`, `alerts.job_tracker_silent`, `alerts.job_prune`, `fleet.job_prune_learned_visits`, `identity.job_prune_rate_limits`, `identity.job_prune_login_events`, `trips.rerun_apply`, `trips.job_engine_behind` | a window or sample size outside the bounds the procedure documents |
 | `limit_invalid` | RD400 | `identity.budget_hit`, `trips.list_for_day`, `payments.job_process_inbox`, `payments.inbox_stuck_list`, `alerts.notification_claim_batch`, `alerts.notifications_list`, `core.job_prune_events`, `fleet.job_prune_place_cache`, `trips.engine_work_list`, `alerts.job_prune`, `alerts.job_idle_at_terminus`, `telemetry.job_prune_device_events`, `trips.job_refresh_expected_takings`, `devices.job_prune_rejected`, `fleet.job_prune_learned_visits`, `reports.vehicle_days`, `reports.export_rows`, `billing.job_verify_receipts`, `billing.statement_lines_for_day`, `identity.job_prune_rate_limits`, `identity.job_prune_login_events`, `alerts.job_tracker_silent`, `trips.rerun_work_list`, `trips.thresholds_list`, `fleet.route_learning_tenants`, `trips.route_learning_trips`, `trips.route_norm_trips`, `trips.job_engine_behind`, `identity.pin_devices_pending` | missing principal or day, or a limit outside the bounds the procedure documents |
@@ -115,13 +115,16 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 | `password_missing` | RD409 | `identity.staff_password_only_set` | password-only sign-in turned on for a staff user with no password |
 | `device_exists` | RD409 | `identity.pin_device_register` | the device id is already registered |
 | `device_not_pending` | RD409 | `identity.pin_device_approve`, `identity.pin_device_decline` | approve: the device is `locked` (a PIN lockout, a decline, or another device was approved); decline: the device is `active`. Only a pending device is approved or declined |
-| `user_disabled` | RD409 | `identity.pin_device_approve` | the device's user is disabled; enable them before approving a device (declining still works) |
+| `user_disabled` | RD409 | `identity.pin_device_approve`, `identity.phone_auto_approve_set` | the device's user (or the technician to auto-approve) is disabled; enable them first (declining a device still works) |
 | `already_member` | RD409 | `tenancy.invite_create` | the invited phone is already an active member |
 | `owner_immutable` | RD409 | `tenancy.member_set_role`, `tenancy.member_remove` | the owner changes only through an ownership transfer |
 | `not_the_owner` | RD409 | `tenancy.ownership_transfer_start`, `tenancy.ownership_transfer_start_by_phone` | the actor holds the permission but is not the current owner |
 | `transfer_open` | RD409 | `tenancy.ownership_transfer_start`, `tenancy.ownership_transfer_start_by_phone` | a transfer for this tenant is already open |
 | `transfer_state` | RD409 | `tenancy.ownership_transfer_accept`, `_confirm` | the transfer is cancelled, completed, or already past that step |
 | `transfer_expired` | RD409 | `tenancy.ownership_transfer_accept`, `_confirm` | the transfer is older than 7 days |
+| `deletion_request_not_found` | RD404 | `identity.deletion_request_complete`, `identity.deletion_request_decline` | no such account deletion request |
+| `deletion_request_state` | RD409 | `identity.deletion_request_complete`, `identity.deletion_request_decline` | the request is already completed or declined |
+| `sole_owner` | RD409 | `identity.deletion_request_complete` | the person still owns a tenant with other active members; transfer the ownership or remove the members first |
 | `token_invalid` | RD400 | `identity.push_token_set` | the token is null or not an Expo push token |
 | `not_mobile_session` | RD403 | `identity.push_token_set`, `identity.push_token_clear` | the session is not an unrevoked, unexpired mobile session of the actor on one of their active devices |
 
@@ -171,7 +174,7 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 | `employer_invalid` | RD400 | `install.technician_upsert` | employer empty after trimming or over 60 characters |
 | `fleets_invalid` | RD400 | `install.technician_upsert` | an empty fleet list or one with a null; null means every tenant, and a technician who may work nowhere is inactive |
 | `active_invalid` | RD400 | `install.technician_upsert` | `p_active` null: the flag is always stated |
-| `technician_unknown` | RD404 | `install.job_create` | no `install.technicians` row for that user |
+| `technician_unknown` | RD404 | `install.job_create`, `identity.phone_auto_approve_set` | no `install.technicians` row for that user; for auto-approval, no technician user with that id |
 | `technician_unavailable` | RD409 | `install.job_create` | the technician is inactive or has no registered mobile device |
 | `fleet_not_allowed` | RD403 | `install.job_create` | the technician's `fleets_allowed` does not include this tenant |
 | `scheduled_for_invalid` | RD400 | `install.job_create` | not within the next 90 days |
@@ -193,7 +196,7 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 | `checks_incomplete` | RD409 | `install.job_activate` | power, ignition, gps or sim has no `pass`; the message names the missing ones |
 | `checks_unproven` | RD409 | `install.job_activate` | a recorded `pass` that telemetry does not prove (`install.check_evidence`), such as one stored before the rule, or a unit quarantined since; the message names each kind and its reason |
 | `photos_missing` | RD409 | `install.job_activate` | a `before` and an `after` photo are required |
-| `reason_invalid` | RD400 | `install.job_return`, `install.job_cancel`, `billing.receipt_verify`, `devices.correct_records` | reason empty or over 200 characters |
+| `reason_invalid` | RD400 | `install.job_return`, `install.job_cancel`, `billing.receipt_verify`, `devices.correct_records`, `identity.deletion_request_decline` | reason empty or over 200 characters |
 
 ## Hints: trips
 
