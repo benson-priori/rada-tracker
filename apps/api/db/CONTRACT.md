@@ -566,7 +566,10 @@ Owner users and technicians (`RD403 not_mobile_user` for staff). Returns `active
 technician who already holds an active device: the row is stored as `pending` so staff can approve it
 (the app answers `device_approval_required`; a raise here could not persist the pending row). Sets
 `users.cooling_until = now() + 24 h` on `active`. `p_platform` is `android` or `ios`; `p_name` 1..60
-chars. Audit `identity.device_registered`.
+chars. Audit `identity.device_registered`. A technician whose phone auto-approval
+(`identity.phone_auto_approvals`, migration 0073) is still in date gets `active` instead of `pending`, as if staff
+approved it: their other active or pending devices are locked, those devices' sessions are revoked and their step-up
+grants dropped. Also audited `identity.device_auto_approved` with `{device_id, until, locked}`.
 Errors in order: `actor_unknown`, `actor_disabled`, `not_mobile_user`, `hash_invalid`, `platform_invalid`,
 `name_invalid`, `device_exists`.
 
@@ -629,6 +632,57 @@ not_mobile_session` unless an unrevoked mobile session of the actor. Returns whe
 #### `identity.push_token_disable(p_token text, p_reason text) returns boolean`
 `rada_worker`, no audit row: stops using a token Expo reported unregistered. `p_reason` is a code
 `^[a-z][a-z0-9_]{0,63}$` (`RD400 reason_invalid`). Returns whether a live token was disabled.
+
+### Account deletion (migration 0071)
+
+#### `identity.deletion_request_open(p_actor uuid, p_reason text) returns table(id uuid, status text, reason text, requested_at timestamptz, due_by timestamptz, created boolean)`
+An owner app or Fundi user asks for their account to be deleted (`POST /me/deletion-request`, behind a current
+step-up). `p_reason` is trimmed, blank is none, at most 200 characters (`RD400 reason_invalid`); a staff account is
+`RD403 not_mobile_user`. One open request per person: a repeat returns the open one with `created = false`.
+`due_by` is `requested_at` plus 30 days. Every call revokes all the caller's live sessions (the calling one too)
+with their step-up grants and deletes the push tokens of all their phones, so the app signs out after it. Audited
+`identity.deletion_requested` only when created.
+
+#### `identity.deletion_request_get(p_actor uuid) returns table(id uuid, status text, reason text, requested_at timestamptz, due_by timestamptz)`
+The caller's open request, or no row (`GET /me/deletion-request`).
+
+#### `identity.deletion_requests_list(p_actor uuid, p_after_requested_at timestamptz default null, p_after_id uuid default null, p_limit integer default 50) returns table(id uuid, user_id uuid, kind text, name text, phone text, email text, reason text, requested_at timestamptz, due_by timestamptz)`
+Staff with `customers_view` read the open requests, oldest first (`RD403` from `assert_staff`). Keyset paged on
+`(requested_at, id)`: pass the last row's pair for the next page, nulls for the first. `p_limit` 1..100
+(`RD400 limit_invalid`).
+
+#### `identity.deletion_request_complete(p_actor uuid, p_request uuid) returns table(id uuid, status text, decided_at timestamptz)`
+Staff with `customers_edit` carry out an open request. The person's name, phone and email become null, the account
+is disabled, their active memberships are removed, every session is revoked, their phones are locked and their push
+tokens deleted. Trips, payments and billing stay with the tenant; the request row stays as the record with
+`decided_by`. `RD404 deletion_request_not_found`; `RD409 deletion_request_state` when it is not open; `RD409
+sole_owner` when the person is the active owner of a tenant that still has other active members (a lone owner is
+erased and the tenant keeps its records). Audited `identity.deletion_completed` with the request and user ids and
+the counts, never the erased details.
+
+#### `identity.deletion_request_decline(p_actor uuid, p_request uuid, p_reason text) returns table(id uuid, status text, decided_at timestamptz)`
+Staff with `customers_edit` decline an open request. `p_reason` is trimmed and required, 1..200 characters
+(`RD400 reason_invalid`), stored as `decline_reason`. Same `RD404`/`RD409 deletion_request_state` as complete; the
+account is untouched. Audited `identity.deletion_declined`.
+
+### Phone auto-approval for store review accounts (migration 0073)
+
+`identity.phone_auto_approvals` holds at most one switch per technician (`user_id`, `until`, `set_by`, `set_at`,
+`until > set_at`). Off unless a row exists; a row past `until` has no effect and is left out of the list.
+`identity.pin_device_register` reads it.
+
+#### `identity.phone_auto_approve_set(p_actor uuid, p_user uuid, p_until timestamptz) returns table(user_id uuid, until timestamptz, set_at timestamptz)`
+Staff with `technicians_edit` let one technician's new phones become active on registration until `p_until`.
+`p_until` is required and in the future (`RD400 until_invalid`); `p_user` must be a technician (`RD404
+technician_unknown`) who is active (`RD409 user_disabled`). A repeat replaces the date. Audited
+`identity.phone_auto_approve_set` with `{user_id, until}`. No upper limit on the date: staff choose it.
+
+#### `identity.phone_auto_approve_clear(p_actor uuid, p_user uuid) returns boolean`
+Staff with `technicians_edit` switch it off. `true` when a switch was removed (audited
+`identity.phone_auto_approve_cleared`), `false` when there was none (nothing written).
+
+#### `identity.phone_auto_approvals_list(p_actor uuid) returns table(user_id uuid, name text, phone text, until timestamptz, set_at timestamptz)`
+Staff with `technicians_view` read the switches still in date, soonest end first (`until`, `user_id`), at most 100.
 
 ### Abuse controls and alerts
 
@@ -3754,3 +3808,20 @@ transaction left behind (`db/REVIEW.md`, enforced by `db/tests/core/conventions.
   of the member's list. `alerts.job_tracker_silent` adds `since` to its payload. No change to an existing
   signature, grant or return. New hints `rules_invalid`, `preferences_invalid` (RD400) and `rules_stale` (RD409);
   new error code `recipient_muted`.
+- 2026-11-25 (account deletion from the apps): migration `0071_deletion_requests.sql` adds
+  `identity.deletion_requests` (one open request per person, kept after the erasure). New for rada_api
+  `identity.deletion_request_open(uuid, text)` and `identity.deletion_request_get(uuid)`. No other signature, grant
+  or return change. New hint `reason_invalid` (RD400) on this path; `not_mobile_user` (RD403) reused.
+- 2026-11-25 (staff deletion queue): migration `0072_deletion_erasure.sql` replaces the users check that a person
+  has a phone or an email with `users_reachable`, which also allows neither on a disabled account. New for rada_api
+  `identity.deletion_requests_list(uuid, timestamptz, uuid, integer)`, `identity.deletion_request_complete(uuid,
+  uuid)` and `identity.deletion_request_decline(uuid, uuid, text)`. No other signature, grant or return change. New
+  hints `deletion_request_not_found` (RD404), `deletion_request_state` and `sole_owner` (RD409); `limit_invalid` and
+  `reason_invalid` (RD400) reused.
+- 2026-11-25 (review account phone auto-approve): migration `0073_phone_auto_approvals.sql` adds
+  `identity.phone_auto_approvals`. New for rada_api `identity.phone_auto_approve_set(uuid, uuid, timestamptz)`,
+  `identity.phone_auto_approve_clear(uuid, uuid)` and `identity.phone_auto_approvals_list(uuid)`.
+  `identity.pin_device_register` keeps its signature and return values: with an in-date switch a technician's second
+  phone is `active` instead of `pending` and their other phones are locked and signed out. New audits
+  `identity.phone_auto_approve_set`, `identity.phone_auto_approve_cleared` and `identity.device_auto_approved`. Hints
+  `until_invalid` (RD400), `technician_unknown` (RD404) and `user_disabled` (RD409) reused.

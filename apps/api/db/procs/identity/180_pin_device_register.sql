@@ -6,7 +6,9 @@
 -- RD409 device_exists.
 -- Invariants: returns active, or pending for a technician who already holds an active device (the row is kept so
 -- staff can approve it; a raise could not persist it); an active registration starts the 24 h cooling period;
--- audited.
+-- audited. A technician whose phone auto-approval (identity.phone_auto_approvals) is still in date gets active at
+-- once, as if staff approved it: their other active or pending devices are locked and lose their sessions, audited
+-- identity.device_auto_approved.
 create or replace function identity.pin_device_register(p_actor uuid, p_session uuid, p_device_id uuid, p_secret_hash text,
                                                         p_name text, p_platform text)
 returns text
@@ -16,6 +18,8 @@ as $$
 declare
     v_kind text;
     v_status text := 'active';
+    v_until timestamptz;
+    v_locked uuid[];
 begin
     v_kind := identity.actor_kind(p_actor);
     if v_kind not in ('owner_user', 'technician') then
@@ -36,11 +40,31 @@ begin
     perform pg_advisory_xact_lock(hashtext('devices:' || p_actor::text));
     if v_kind = 'technician'
        and exists (select 1 from identity.devices d where d.user_id = p_actor and d.status = 'active') then
-        v_status := 'pending';
+        select a.until into v_until from identity.phone_auto_approvals a where a.user_id = p_actor and a.until > now();
+        if v_until is null then
+            v_status := 'pending';
+        else
+            with others as (
+                update identity.devices d set status = 'locked'
+                where d.user_id = p_actor and d.status in ('active', 'pending')
+                returning d.id
+            ), revoked as (
+                update identity.sessions s set revoked_at = now()
+                where s.revoked_at is null and s.device_id in (select id from others)
+                returning s.id
+            ), dropped as (
+                delete from identity.stepup_grants g where g.session_id in (select id from revoked)
+            )
+            select coalesce(array_agg(o.id order by o.id), '{}') into v_locked from others o;
+        end if;
     end if;
     insert into identity.devices(id, user_id, secret_hash, name, platform, status, approved_at)
     values (p_device_id, p_actor, p_secret_hash, btrim(p_name), p_platform, v_status,
             case when v_status = 'active' then now() end);
+    if v_until is not null then
+        perform audit.record(p_actor, null, 'identity.device_auto_approved',
+                             jsonb_build_object('device_id', p_device_id, 'until', v_until, 'locked', to_jsonb(v_locked)));
+    end if;
     if v_status = 'active' then
         update identity.users u set cooling_until = now() + interval '24 hours', updated_at = now() where u.id = p_actor;
     end if;

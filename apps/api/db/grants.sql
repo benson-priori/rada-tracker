@@ -113,6 +113,14 @@ grant execute on function identity.pin_set_first(uuid, uuid, text) to rada_api;
 grant execute on function identity.pin_verify_begin(uuid, text, integer, interval, text, text) to rada_api;
 grant execute on function identity.pin_verify_end(uuid, boolean, uuid, text, text) to rada_api;
 grant execute on function identity.pin_reset(uuid, uuid, text, text, text, text) to rada_api;
+grant execute on function identity.deletion_request_open(uuid, text) to rada_api;
+grant execute on function identity.deletion_request_get(uuid) to rada_api;
+grant execute on function identity.deletion_requests_list(uuid, timestamptz, uuid, integer) to rada_api;
+grant execute on function identity.deletion_request_complete(uuid, uuid) to rada_api;
+grant execute on function identity.deletion_request_decline(uuid, uuid, text) to rada_api;
+grant execute on function identity.phone_auto_approve_set(uuid, uuid, timestamptz) to rada_api;
+grant execute on function identity.phone_auto_approve_clear(uuid, uuid) to rada_api;
+grant execute on function identity.phone_auto_approvals_list(uuid) to rada_api;
 grant execute on function identity.budget_hit(uuid, date, integer) to rada_api;
 
 -- rada_api, tenancy: tenants, members, invites, support grants, ownership transfers.
