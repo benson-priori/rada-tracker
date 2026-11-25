@@ -103,3 +103,57 @@ test("a refused step-up never sends the deletion request", async () => {
   await deletion.requestAfterStepUp(async () => undefined, target);
   assert.equal(posted, 1);
 });
+
+test("the office deletion queue pages by cursor and checks the request id before sending", async () => {
+  const { createOfficeServices } = await load("apps/web/office/src/services.ts");
+  const calls = [];
+  const id = "00000000-0000-4000-8000-000000000a01";
+  const cursor = { requested_at: "2026-11-20T08:00:00Z", id };
+  const page = {
+    items: [
+      {
+        id,
+        user_id: "00000000-0000-4000-8000-000000000a02",
+        kind: "owner_user",
+        name: "Asha",
+        phone: "+254700000000",
+        email: null,
+        reason: null,
+        requested_at: cursor.requested_at,
+        due_by: "2026-12-20T08:00:00Z",
+      },
+    ],
+    next: cursor,
+  };
+  const decided = { id, status: "declined", decided_at: "2026-11-25T08:00:00Z" };
+  const office = createOfficeServices({
+    async request(path, decoder, request) {
+      calls.push({ path, request });
+
+      return decoder.parse(path === "/staff/deletion-requests" ? page : decided);
+    },
+  });
+  assert.equal((await office.deletions.list(null)).next.id, id);
+  assert.deepEqual(calls.at(-1), { path: "/staff/deletion-requests", request: {} });
+  await office.deletions.list(cursor);
+  assert.deepEqual(calls.at(-1).request.query, {
+    after_requested_at: cursor.requested_at,
+    after_id: id,
+  });
+  assert.equal((await office.deletions.decline(id, "  asked by mistake  ")).status, "declined");
+  assert.deepEqual(calls.at(-1), {
+    path: `/staff/deletion-requests/${id}/decline`,
+    request: { method: "POST", body: { reason: "asked by mistake" } },
+  });
+  await office.deletions.complete(id);
+  assert.deepEqual(calls.at(-1), {
+    path: `/staff/deletion-requests/${id}/complete`,
+    request: { method: "POST" },
+  });
+  const made = calls.length;
+  assert.throws(() => office.deletions.complete("../other"));
+  assert.throws(() => office.deletions.decline(id, "   "));
+  assert.throws(() => office.deletions.decline(id, "x".repeat(201)));
+  assert.throws(() => office.deletions.list({ requested_at: "yesterday", id }));
+  assert.equal(calls.length, made, "nothing is sent for a bad id, reason or cursor");
+});

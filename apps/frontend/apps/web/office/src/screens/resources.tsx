@@ -18,6 +18,7 @@ import { type ReactNode, useCallback, useState } from "react";
 
 import type { OfficeServices } from "../services";
 import { CustomerDetails } from "./customer-details";
+import { DeletionQueuePanel } from "./deletion-queue";
 import { fleetKindLabel, OnboardCustomer } from "./onboarding";
 import { PhoneApprovalsPanel } from "./phone-approvals";
 import { AddStaff, StaffActions } from "./staff-admin";
@@ -150,6 +151,7 @@ export function Customers({ services, actor }: { services: OfficeServices; actor
       >
         {canEdit ? <Button onClick={() => setOnboarding(true)}>Onboard customer</Button> : null}
       </PageTitle>
+      <DeletionQueuePanel services={services} canDecide={canEdit} />
       <Records
         title="Customer accounts"
         paging="numbered"
