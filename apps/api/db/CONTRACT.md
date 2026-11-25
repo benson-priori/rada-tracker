@@ -566,7 +566,10 @@ Owner users and technicians (`RD403 not_mobile_user` for staff). Returns `active
 technician who already holds an active device: the row is stored as `pending` so staff can approve it
 (the app answers `device_approval_required`; a raise here could not persist the pending row). Sets
 `users.cooling_until = now() + 24 h` on `active`. `p_platform` is `android` or `ios`; `p_name` 1..60
-chars. Audit `identity.device_registered`.
+chars. Audit `identity.device_registered`. A technician whose phone auto-approval
+(`identity.phone_auto_approvals`, migration 0073) is still in date gets `active` instead of `pending`, as if staff
+approved it: their other active or pending devices are locked, those devices' sessions are revoked and their step-up
+grants dropped. Also audited `identity.device_auto_approved` with `{device_id, until, locked}`.
 Errors in order: `actor_unknown`, `actor_disabled`, `not_mobile_user`, `hash_invalid`, `platform_invalid`,
 `name_invalid`, `device_exists`.
 
@@ -661,6 +664,25 @@ the counts, never the erased details.
 Staff with `customers_edit` decline an open request. `p_reason` is trimmed and required, 1..200 characters
 (`RD400 reason_invalid`), stored as `decline_reason`. Same `RD404`/`RD409 deletion_request_state` as complete; the
 account is untouched. Audited `identity.deletion_declined`.
+
+### Phone auto-approval for store review accounts (migration 0073)
+
+`identity.phone_auto_approvals` holds at most one switch per technician (`user_id`, `until`, `set_by`, `set_at`,
+`until > set_at`). Off unless a row exists; a row past `until` has no effect and is left out of the list.
+`identity.pin_device_register` reads it.
+
+#### `identity.phone_auto_approve_set(p_actor uuid, p_user uuid, p_until timestamptz) returns table(user_id uuid, until timestamptz, set_at timestamptz)`
+Staff with `technicians_edit` let one technician's new phones become active on registration until `p_until`.
+`p_until` is required and in the future (`RD400 until_invalid`); `p_user` must be a technician (`RD404
+technician_unknown`) who is active (`RD409 user_disabled`). A repeat replaces the date. Audited
+`identity.phone_auto_approve_set` with `{user_id, until}`. No upper limit on the date: staff choose it.
+
+#### `identity.phone_auto_approve_clear(p_actor uuid, p_user uuid) returns boolean`
+Staff with `technicians_edit` switch it off. `true` when a switch was removed (audited
+`identity.phone_auto_approve_cleared`), `false` when there was none (nothing written).
+
+#### `identity.phone_auto_approvals_list(p_actor uuid) returns table(user_id uuid, name text, phone text, until timestamptz, set_at timestamptz)`
+Staff with `technicians_view` read the switches still in date, soonest end first (`until`, `user_id`), at most 100.
 
 ### Abuse controls and alerts
 
@@ -3796,3 +3818,10 @@ transaction left behind (`db/REVIEW.md`, enforced by `db/tests/core/conventions.
   uuid)` and `identity.deletion_request_decline(uuid, uuid, text)`. No other signature, grant or return change. New
   hints `deletion_request_not_found` (RD404), `deletion_request_state` and `sole_owner` (RD409); `limit_invalid` and
   `reason_invalid` (RD400) reused.
+- 2026-11-25 (review account phone auto-approve): migration `0073_phone_auto_approvals.sql` adds
+  `identity.phone_auto_approvals`. New for rada_api `identity.phone_auto_approve_set(uuid, uuid, timestamptz)`,
+  `identity.phone_auto_approve_clear(uuid, uuid)` and `identity.phone_auto_approvals_list(uuid)`.
+  `identity.pin_device_register` keeps its signature and return values: with an in-date switch a technician's second
+  phone is `active` instead of `pending` and their other phones are locked and signed out. New audits
+  `identity.phone_auto_approve_set`, `identity.phone_auto_approve_cleared` and `identity.device_auto_approved`. Hints
+  `until_invalid` (RD400), `technician_unknown` (RD404) and `user_disabled` (RD409) reused.
