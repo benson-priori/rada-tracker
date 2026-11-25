@@ -23,7 +23,7 @@ test("fleet details render the HTTP projection without a tenant field or invente
   await expect(page.getByRole("dialog").getByText("Added to fleet", { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).not.toBeVisible();
-  await expect(page.getByRole("button", { name: "Next →", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Next page", exact: true })).toBeDisabled();
   await page.screenshot({ path: info.outputPath("fleet.png"), fullPage: true });
   expect(app.errors).toEqual([]);
 });

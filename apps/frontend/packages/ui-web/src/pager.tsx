@@ -123,8 +123,13 @@ export function Pager({
         </select>
       </label>
       <div className="pager-pages">
-        <Button className="ghost" disabled={busy || page <= 1} onClick={() => onPage(page - 1)}>
-          ← Previous
+        <Button
+          className="ghost"
+          aria-label="Previous page"
+          disabled={busy || page <= 1}
+          onClick={() => onPage(page - 1)}
+        >
+          ←
         </Button>
         {pageLinks(page, last).map((link, index) =>
           link === "gap" ? (
@@ -144,8 +149,13 @@ export function Pager({
             </Button>
           ),
         )}
-        <Button className="ghost" disabled={busy || page >= last} onClick={() => onPage(page + 1)}>
-          Next →
+        <Button
+          className="ghost"
+          aria-label="Next page"
+          disabled={busy || page >= last}
+          onClick={() => onPage(page + 1)}
+        >
+          →
         </Button>
       </div>
     </nav>

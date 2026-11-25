@@ -57,7 +57,7 @@ test("a long fleet opens any page, changes how many rows it shows and is searcha
   await pages.getByRole("button", { name: "Page 6", exact: true }).click();
   await expect(page.getByText(`Showing 126–150 of ${FLEET_SIZE}`, { exact: true })).toBeVisible();
   expect(asked.at(-1)?.get("offset")).toBe("125");
-  await expect(pages.getByRole("button", { name: "Next →", exact: true })).toBeDisabled();
+  await expect(pages.getByRole("button", { name: "Next page", exact: true })).toBeDisabled();
   await expect(page.getByRole("button", { name: FAR_PLATE, exact: true })).toBeVisible();
 
   await pages.getByLabel("Rows per page").selectOption("10");
@@ -182,7 +182,7 @@ test("a list that only knows its next page still reopens every page it reached",
   await page.reload();
 
   const pages = pagesOf(page, "Fleet alerts");
-  await pages.getByRole("button", { name: "Next →", exact: true }).click();
+  await pages.getByRole("button", { name: "Next page", exact: true }).click();
   await expect(page.getByText("Page 2", { exact: true })).toBeVisible();
   await pages.getByRole("button", { name: "Page 3", exact: true }).click();
   await expect(page.getByText("Page 3", { exact: true })).toBeVisible();
