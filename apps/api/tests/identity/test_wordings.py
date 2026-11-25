@@ -46,13 +46,13 @@ async def test_a_step_up_code_goes_out_in_its_own_saved_words_never_the_sign_in_
     actor = await identity.actor_for((await sign_in(identity, sms)).access_token, None)
     wordings.saved["identity.sign_in_code"] = SAVED_SIGN_IN
     wordings.read.clear()
-    assert await identity.step_up_send(actor) == "sent"
+    assert await identity.step_up_send(actor) is None
     seeded = sms.sent[-1]["body"]
     assert seeded == CATALOGUE["identity.step_up_code"].seed.format(code=code_in(seeded))
     assert wordings.read == ["identity.step_up_code"]
     await identity.step_up(actor, "sms_code", code=code_in(seeded))
     wordings.saved["identity.step_up_code"] = SAVED_STEP_UP
-    assert await identity.step_up_send(actor) == "sent"
+    assert await identity.step_up_send(actor) is None
     body = sms.sent[-1]["body"]
     assert body == SAVED_STEP_UP.format(code=code_in(body))
 

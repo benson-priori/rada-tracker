@@ -1,19 +1,6 @@
 {
   "components": {
     "schemas": {
-      "AcceptedOut": {
-        "additionalProperties": false,
-        "properties": {
-          "status": {
-            "const": "sent_if_registered",
-            "default": "sent_if_registered",
-            "title": "Status",
-            "type": "string"
-          }
-        },
-        "title": "AcceptedOut",
-        "type": "object"
-      },
       "AcknowledgeIn": {
         "additionalProperties": false,
         "description": "No client-defined actor, tenant, status or acknowledgement timestamp.",
@@ -8464,13 +8451,14 @@
     },
     "/auth/step-up/send": {
       "post": {
+        "description": "Texts the session's phone a step-up code. `code` comes back only for a phone in `RADA_OTP_ON_SCREEN_PHONES`,\nso the app can show it.",
         "operationId": "step_up_send_auth_step_up_send_post",
         "responses": {
           "202": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AcceptedOut"
+                  "$ref": "#/components/schemas/OtpSentOut"
                 }
               }
             },

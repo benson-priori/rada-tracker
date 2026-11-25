@@ -1,6 +1,7 @@
 import type {
   ListParams,
   Me,
+  OtpSentOut,
   Page,
   PhoneChangeOut,
   ProfileOut,
@@ -17,7 +18,7 @@ export interface IdentityGateway {
   phoneVerify(this: void, code: string): Promise<ProfileOut>;
   sessions(this: void, signal?: AbortSignal): Promise<SessionsOut>;
   revoke(this: void, sessionId: string): Promise<void>;
-  stepUpSend(this: void): Promise<unknown>;
+  stepUpSend(this: void): Promise<OtpSentOut>;
   stepUp(this: void, method: "totp" | "sms_code", code: string): Promise<StepUpOut>;
   staff(this: void, params?: ListParams, signal?: AbortSignal): Promise<Page<UserOut>>;
   technicians(this: void, params?: ListParams, signal?: AbortSignal): Promise<Page<UserOut>>;

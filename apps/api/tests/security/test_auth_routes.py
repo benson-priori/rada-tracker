@@ -142,6 +142,20 @@ async def test_password_only_staff_login_answers_with_the_session(client, world)
     assert me.status_code == 200 and me.json()["kind"] == "staff"
 
 
+async def test_step_up_send_shows_the_code_only_to_an_on_screen_phone(client, world, caplog):
+    tokens = await otp_login(client, world)
+    unlisted = await client.post("/auth/step-up/send", headers=bearer(tokens))
+    assert unlisted.status_code == 202 and unlisted.json() == {"status": "sent_if_registered"}
+    world.identity.stepup.on_screen_phones = on_screen_phones(make_settings(otp_on_screen_phones="0712 345 678"))
+    with caplog.at_level(logging.DEBUG):
+        listed = await client.post("/auth/step-up/send", headers=bearer(tokens))
+    code = listed.json()["code"]
+    assert listed.status_code == 202 and code in world.sms.sent[-1]["body"]
+    assert code not in caplog.text and "step_up_send on_screen phone_last3=678" in caplog.text
+    r = await client.post("/auth/step-up", headers=bearer(tokens), json={"method": "sms_code", "code": code})
+    assert r.status_code == 200
+
+
 async def test_step_up_flow_and_gate(client, world):
     tokens = await otp_login(client, world)
     r = await client.post(f"/vehicles/{world.v1}/payment-target", json={"till": "123456"}, headers=bearer(tokens))

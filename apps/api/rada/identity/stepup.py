@@ -1,3 +1,4 @@
+import logging
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal
@@ -9,10 +10,13 @@ from rada.identity.delivery import deliver
 from rada.identity.devices import Devices
 from rada.identity.errors import TooManyAttempts, Unauthenticated, Unavailable
 from rada.identity.otp import CODE_TTL_SECONDS, LOCK_SECONDS, send_code_sms
+from rada.identity.phones import phone_last3
 from rada.identity.ports import Clock, SmsSender, TotpVerifier
 from rada.identity.secretbox import SecretBox
 from rada.identity.store import IdentityStore
 from rada.identity.tokens import code_hash, new_code
+
+log = logging.getLogger("rada.identity.stepup")
 
 GRANT_SECONDS = 300
 COOLING_HOURS = 24
@@ -36,6 +40,7 @@ class StepUp:
         box: SecretBox,
         wordings: Wordings,
         devices: Devices,
+        on_screen_phones: frozenset[str] = frozenset(),
     ):
         self.store = store
         self.sms = sms
@@ -45,8 +50,11 @@ class StepUp:
         self.box = box
         self.wordings = wordings
         self.devices = devices
+        self.on_screen_phones = on_screen_phones
 
-    async def send_code(self, actor: Actor) -> str:
+    async def send_code(self, actor: Actor) -> str | None:
+        """Texts a step-up code and returns it only for a phone in `RADA_OTP_ON_SCREEN_PHONES`, whose texts the
+        gateway refuses, so the app can show it; any other phone gets `None`."""
         if actor.kind == "staff":
             raise Invalid(code="method_not_applicable")
         code = new_code()
@@ -64,10 +72,13 @@ class StepUp:
             purpose="step_up",
             subject=f"user:{actor.user_id}",
         )
+        if phone in self.on_screen_phones:
+            log.warning("step_up_send on_screen phone_last3=%s", phone_last3(phone))
+            return code
         # An unknown outcome means the code may already be on its way, so it is never resent: the caller is
         # told it was sent and asks for another one if it does not arrive.
         if outcome in ("sent", "unknown"):
-            return "sent"
+            return None
         if outcome == "budget_exhausted":
             raise Unavailable(code="sms_budget_exhausted")
         if outcome == "undeliverable":

@@ -1,10 +1,10 @@
 import type { ApiTransport } from "@rada/api-client";
 import { operationPath } from "@rada/contracts";
 import {
-  AcceptedOutSchema,
   type ListParams,
   MeSchema,
   numberedPage,
+  OtpSentOutSchema,
   PhoneChangeInSchema,
   PhoneChangeOutSchema,
   PhoneVerifyInSchema,
@@ -53,7 +53,7 @@ export function createIdentityGateway(http: ApiTransport): IdentityGateway {
         },
       ),
     stepUpSend: () =>
-      http.request(operationPath("stepUpSend"), AcceptedOutSchema, { method: "POST", body: {} }),
+      http.request(operationPath("stepUpSend"), OtpSentOutSchema, { method: "POST", body: {} }),
     stepUp: (method, code) =>
       http.request(operationPath("stepUp"), StepUpOutSchema, {
         method: "POST",

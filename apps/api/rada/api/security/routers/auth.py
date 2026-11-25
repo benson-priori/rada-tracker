@@ -5,7 +5,6 @@ from fastapi import APIRouter, BackgroundTasks, Depends, Request, Response
 
 from rada.api.security.deps import SecurityRuntime, client_ip, current_actor, rate_limited, runtime
 from rada.api.security.models import (
-    AcceptedOut,
     DeviceOut,
     DeviceRegisterIn,
     OtpSendIn,
@@ -133,11 +132,16 @@ async def staff_totp(body: StaffTotpIn, request: Request) -> TokenPairOut:
 
 
 @router.post(
-    "/auth/step-up/send", status_code=202, response_model=AcceptedOut, dependencies=[Depends(rate_limited("step_up"))]
+    "/auth/step-up/send",
+    status_code=202,
+    response_model=OtpSentOut,
+    response_model_exclude_none=True,
+    dependencies=[Depends(rate_limited("step_up"))],
 )
-async def step_up_send(request: Request, actor: Actor = Depends(current_actor)) -> AcceptedOut:
-    await runtime(request).identity.step_up_send(actor)
-    return AcceptedOut()
+async def step_up_send(request: Request, actor: Actor = Depends(current_actor)) -> OtpSentOut:
+    """Texts the session's phone a step-up code. `code` comes back only for a phone in `RADA_OTP_ON_SCREEN_PHONES`,
+    so the app can show it."""
+    return OtpSentOut(code=await runtime(request).identity.step_up_send(actor))
 
 
 @router.post("/auth/step-up", response_model=StepUpOut, dependencies=[Depends(rate_limited("step_up"))])

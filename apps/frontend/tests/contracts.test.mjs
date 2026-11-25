@@ -1111,6 +1111,23 @@ test("vehicle report pagination preserves the operating-day anchor and backend c
   assert.equal(page.after_plate, "KDA 431B");
 });
 
+test("a step-up code sent to an on-screen phone reaches the owner screen, and a bad one is refused", async () => {
+  let answer = { status: "sent_if_registered", code: "048213" };
+  const owner = createOwnerServices({
+    async request(path, decoder, options) {
+      assert.equal(path, "/auth/step-up/send");
+      assert.deepEqual(options, { method: "POST", body: {} });
+
+      return decoder.parse(answer);
+    },
+  });
+  assert.equal((await owner.identity.stepUpSend()).code, "048213");
+  answer = { status: "sent_if_registered" };
+  assert.equal((await owner.identity.stepUpSend()).code, undefined);
+  answer = { status: "sent_if_registered", code: "04821" };
+  await assert.rejects(owner.identity.stepUpSend());
+});
+
 test("one end date reaches the fleet-days chart, the vehicle report and the trip export", async () => {
   const queries = {};
   const services = createOwnerServices({

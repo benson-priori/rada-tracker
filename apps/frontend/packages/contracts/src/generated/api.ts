@@ -2,11 +2,6 @@
 // Regenerate after `radactl api openapi`: npm run contracts:generate.
 import { z } from "zod";
 
-export const AcceptedOutSchema = z.object({
-  status: z.literal("sent_if_registered").optional(),
-});
-export type AcceptedOut = z.infer<typeof AcceptedOutSchema>;
-
 export const AcknowledgeInSchema = z.strictObject({
 
 });
@@ -1745,7 +1740,7 @@ export const apiRoutes = [
     "query": [],
     "body": null,
     "responses": {
-      "202": "AcceptedOut",
+      "202": "OtpSentOut",
       "default": "ErrorEnvelope"
     }
   },

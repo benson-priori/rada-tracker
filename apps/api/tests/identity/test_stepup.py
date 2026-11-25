@@ -16,7 +16,7 @@ async def test_web_step_up_by_sms_code_lasts_five_minutes_and_binds_to_session(i
     b = await sign_in(identity, sms)
     actor_a = await identity.actor_for(a.access_token, None)
     assert not actor_a.is_stepped_up(clock.now())
-    assert await identity.step_up_send(actor_a) == "sent"
+    assert await identity.step_up_send(actor_a) is None
     code = sms.sent[-1]["body"].split("Rada code: ")[1][:6]
     grant = await identity.step_up(actor_a, "sms_code", code=code)
     assert grant.until == clock.now() + timedelta(seconds=GRANT_SECONDS)

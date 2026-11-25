@@ -78,7 +78,9 @@ class Identity:
         self.otp = Otp(store, sms, self.clock, pepper, wordings, on_screen_phones(settings))
         self.devices = Devices(store)
         self.deletion = AccountDeletion(store)
-        self.stepup = StepUp(store, sms, self.clock, pepper, verifier, box, wordings, self.devices)
+        self.stepup = StepUp(
+            store, sms, self.clock, pepper, verifier, box, wordings, self.devices, on_screen_phones(settings)
+        )
         self.staff = Staff(store, self.clock, box, verifier, breach_checker or RefuseBreachCheck(), self.sessions)
         self.support = Support(store, self.clock)
         self.phone = PhoneChange(store, sms, self.clock, pepper, wordings)
@@ -183,7 +185,7 @@ class Identity:
         await self.support.record_view(grant.grant_id, row.user_id, route or "")
         return self._base(row, kind="support_grant", role=None, tenant_id=tenant_id, grant_id=grant.grant_id)
 
-    async def step_up_send(self, actor: Actor) -> str:
+    async def step_up_send(self, actor: Actor) -> str | None:
         return await self.stepup.send_code(actor)
 
     async def step_up(
