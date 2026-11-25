@@ -1,4 +1,4 @@
-import { createSmsWordings } from "@rada/alerts";
+import { createAlertRules, createSmsWordings } from "@rada/alerts";
 import type { ApiTransport } from "@rada/api-client";
 import { createAuditGateway } from "@rada/audit";
 import { createBillingGateway } from "@rada/billing";
@@ -30,6 +30,7 @@ export function createOfficeServices(http: ApiTransport) {
     waitingPhones: createWaitingPhones(phones),
     audit: createAuditGateway(http),
     smsWordings: createSmsWordings(http),
+    alertRules: createAlertRules(http),
   };
 }
 

@@ -1,10 +1,12 @@
 import type {
+  DaySummary,
   ListParams,
   LiveTripsOut,
   Page,
   RouteNormsOut,
   TripDetailOut,
   TripOut,
+  TripTrack,
 } from "@rada/contracts";
 
 export interface TripListParams extends ListParams {
@@ -14,6 +16,8 @@ export interface TripListParams extends ListParams {
 export interface TripsGateway {
   list(day: string, params?: TripListParams, signal?: AbortSignal): Promise<Page<TripOut>>;
   get(tripId: string, signal?: AbortSignal): Promise<TripDetailOut>;
+  track(tripId: string, signal?: AbortSignal): Promise<TripTrack>;
+  daySummary(day: string, vehicleId?: string, signal?: AbortSignal): Promise<DaySummary>;
   live(signal?: AbortSignal): Promise<LiveTripsOut>;
   routeNorms(routeKey: string, signal?: AbortSignal): Promise<RouteNormsOut>;
 }

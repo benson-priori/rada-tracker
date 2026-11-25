@@ -1,0 +1,64 @@
+-- fleet.vehicle_statuses: the owner app's fleet list. fleet.latest_positions' rows, each with the time the vehicle
+-- entered its current state and the name of the place it is at.
+-- Callers: rada_api.
+-- Parameters: p_actor (member with fleet_view, a support grant included), p_tenant.
+-- Raises: RD403 actor_unknown, actor_disabled, not_a_member, tenant_inactive, permission_denied.
+-- Invariants: the rows, their order and the scope are latest_positions' own, so the list and the map never disagree.
+-- since is null when there is no fix or the fix is quarantined; for a stale fix it is the time of that fix (offline
+-- since); otherwise it is the first fix after the newest fix in the opposite moving state, looking back at most
+-- 24 hours and never before the device was linked to the vehicle, and the oldest fix of that window when every fix
+-- in it shares the state. A fix moves by the movement input (IO 240) when the device sends one, else at 5 km/h,
+-- latest_positions' rule. place_name is the zone the vehicle sits in, else the name of a learned place that is not
+-- dismissed and whose grid cell holds the point (most visited first), else null; a quarantined fix has none, so a
+-- client never names a place it may not draw.
+create or replace function fleet.vehicle_statuses(p_actor uuid, p_tenant uuid)
+returns table(vehicle_id uuid, plate text, imei text, "time" timestamptz, received_at timestamptz,
+              lat double precision, lon double precision, angle integer, speed integer, ignition integer,
+              online boolean, stale boolean, quarantined boolean, moving boolean, zone_name text,
+              since timestamptz, place_name text)
+language plpgsql volatile
+security definer set search_path = pg_catalog, fleet
+as $$
+#variable_conflict use_column
+begin
+    perform tenancy.assert_member(p_actor, p_tenant, 'fleet_view');
+    return query
+        with p as (
+            select l.*, d.effective_from
+            from fleet.latest_positions(p_actor, p_tenant) with ordinality l
+            left join fleet.vehicle_devices d on d.vehicle_id = l.vehicle_id and d.effective_to is null
+        ),
+        fixes as (
+            select p.vehicle_id, x.time,
+                   case when x.io ? '240' then (x.io ->> '240') = '1' else coalesce(x.speed, 0) >= 5 end as moving
+            from p
+            join telemetry.positions x on x.imei = p.imei
+            where p.time is not null and not p.quarantined and not p.stale
+              and x.time between greatest(p.time - interval '24 hours', p.effective_from) and p.time
+              and not x.quarantined
+        )
+        select p.vehicle_id, p.plate, p.imei, p.time, p.received_at, p.lat, p.lon, p.angle, p.speed, p.ignition,
+               p.online, p.stale, p.quarantined, p.moving, p.zone_name,
+               case when p.time is null or p.quarantined then null
+                    when p.stale then p.time
+                    else coalesce(
+                        (select min(f.time) from fixes f
+                         where f.vehicle_id = p.vehicle_id
+                           and f.time > (select max(o.time) from fixes o
+                                         where o.vehicle_id = p.vehicle_id and o.moving is distinct from p.moving)),
+                        (select min(f.time) from fixes f where f.vehicle_id = p.vehicle_id),
+                        p.time)
+               end,
+               case when p.quarantined then null
+                    else coalesce(p.zone_name,
+                                  (select lp.name from fleet.learned_places lp
+                                   where p.lat is not null and lp.tenant_id = p_tenant and lp.name is not null
+                                     and lp.status <> 'dismissed'
+                                     and lp.cell_lat = floor(round(p.lat * 1000000) / lp.cell_size)
+                                     and lp.cell_lon = floor(round(p.lon * 1000000) / lp.cell_size)
+                                   order by lp.visits desc, lp.id
+                                   limit 1))
+               end
+        from p
+        order by p.ordinality;
+end $$;

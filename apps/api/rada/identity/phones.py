@@ -13,6 +13,8 @@ def normalise_phone(value: str) -> str:
         digits = raw[2:]
     elif raw.startswith("0") and len(raw) == 10:
         digits = "254" + raw[1:]
+    elif raw[:1] in ("7", "1") and len(raw) == 9:
+        digits = "254" + raw
     else:
         digits = raw
     if not (digits.isascii() and digits.isdigit()):

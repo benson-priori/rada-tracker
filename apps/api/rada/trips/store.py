@@ -7,6 +7,8 @@ from rada.core.db import Db
 from rada.core.records import from_row, from_row_or_none, from_rows
 from rada.trips.models import Expected, Thresholds, ThresholdsSet, Trip, TripCheckpoint, TripsPage
 from rada.trips.norms import NormConfig, NormTrip, RouteNorm
+from rada.trips.positions import Position
+from rada.trips.telemetry import to_position
 
 
 class TripsStore:
@@ -36,6 +38,11 @@ class TripsStore:
         """The checkpoints `trip` was judged against, in route order; none for a trip no learned route judged. The
         read lets in whom `trip_get` lets in, and refuses the rest as `trip_not_found`."""
         return from_rows(TripCheckpoint, await self.db.call("trips.trip_checkpoints_get", actor, tenant, trip))
+
+    async def track(self, actor: UUID, tenant: UUID, trip: UUID) -> list[Position]:
+        """The trip's raw fixes, oldest first, thinned evenly by the database past its cap. The read lets in whom
+        `trip_get` lets in, and refuses the rest as `trip_not_found`."""
+        return [to_position(r) for r in await self.db.call("trips.trip_track", actor, tenant, trip)]
 
     async def live_for_tenant(self, actor: UUID, tenant: UUID) -> list[Trip]:
         return from_rows(Trip, await self.db.call("trips.live_for_tenant", actor, tenant))

@@ -81,6 +81,11 @@ TYPICAL = {
         "body": "No position for over 30 minutes.",
         "plate": "KDA 123X",
     },
+    "alert.idle_at_terminus": {
+        "title": "KDA 123X idle at Kencom",
+        "body": "No trip since 11:24.",
+        "plate": "KDA 123X",
+    },
     "install.vehicle_live": {"tenant_id": "6f1c2d3e-0000-4000-8000-000000000002", "plate": "KDA 123X"},
     **{
         f"billing.{name}": {"account": "482918", "amount_cents": 1_250_000, "due_on": "2026-11-08", "paybill": PAYBILL}
@@ -115,6 +120,7 @@ EXPECTED = {
     "alert.payment_target_missing": "Rada: KDA 123X: no till or paybill set, so fares cannot be checked. "
     "Trips are recorded, but payments cannot be matched to them until a till or paybill is set.",
     "alert.tracker_silent": "Rada: KDA 123X: tracker silent. No position for over 30 minutes.",
+    "alert.idle_at_terminus": "Rada: KDA 123X idle at Kencom. No trip since 11:24.",
     "install.vehicle_live": "Rada: tracking is live on KDA 123X. Open the Rada app to see it on the map.",
     "billing.invoice_issued": "Rada: your invoice of KSh 12,500 is ready, due on 8 Nov. "
     "Pay by M-Pesa to paybill 4123456, account 482918.",
@@ -125,7 +131,7 @@ EXPECTED = {
     "Pay by M-Pesa to paybill 4123456, account 482918. Features drop to Basic on 22 Nov.",
     "billing.features_paused": "Rada: your account is on Basic features until KSh 12,500.50 is paid. "
     "Pay by M-Pesa to paybill 4123456, account 482918.",
-    "identity.sign_in_code": CODE,
+    "identity.sign_in_code": CODE.replace("5 minutes", "10 minutes"),
     "identity.phone_change_code": CODE,
     "identity.step_up_code": CODE,
     "identity.invite": f"Rada: Wanjiru invited you to Kencom Shuttles as manager. Open {INVITE_LINK} and sign in "

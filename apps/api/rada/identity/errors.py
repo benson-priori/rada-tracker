@@ -6,6 +6,11 @@ class Unauthenticated(RadaError):
     code = "unauthenticated"
 
 
+class PhoneRefused(Unauthenticated):
+    """A phone that may not be used: unknown, another person's, a wrong secret, waiting for the office or locked. An
+    SMS sign-in or PIN reset checks the phone only after the code is right and spent."""
+
+
 class TooManyAttempts(RateLimited):
     code = "too_many_attempts"
 

@@ -12,6 +12,8 @@
 --     fleet-wide notice reaches unscoped members only, so a conductor scoped to one plate hears about that plate
 --     and nothing else. A notice about a money alert (p_alert's kind is alerts.is_money_kind) also needs the role's
 --     payments_view. The row keeps the permission, the vehicle and the alert, and the claim applies the rule again.
+--     A member who turned the alert's kind off for themselves (alerts.member_muted) is skipped; the claim applies
+--     that rule again too.
 --  2. Idempotent per recipient on (tenant, user, channel, dedupe_key): a repeat queues nothing and returns 0, and
 --     a member added since the first call is queued by the second.
 --  3. No phone number or push token is read or stored here; the claim resolves it at send time. A push row is
@@ -29,6 +31,7 @@ as $$
 declare
     v_plate text;
     v_money boolean := false;
+    v_kind text;
     v_n integer;
 begin
     perform set_config('app.bypass_rls', 'on', true);
@@ -49,7 +52,7 @@ begin
         end if;
     end if;
     if p_alert is not null then
-        select alerts.is_money_kind(a.kind) into v_money from alerts.alerts a
+        select alerts.is_money_kind(a.kind), a.kind into v_money, v_kind from alerts.alerts a
         where a.id = p_alert and a.tenant_id = p_tenant;
         if not found then
             raise exception 'no such alert' using errcode = 'RD404', hint = 'alert_not_found';
@@ -67,6 +70,7 @@ begin
                         select 'push' where exists (select 1 from identity.push_destination(m.user_id))) c
     where m.tenant_id = p_tenant and m.status = 'active'
       and alerts.recipient_entitled(m.role, m.vehicle_scope, p_permission, v_plate, v_money)
+      and not alerts.member_muted(p_tenant, m.user_id, v_kind)
     on conflict (tenant_id, user_id, channel, dedupe_key) do nothing;
     get diagnostics v_n = row_count;
     return v_n;

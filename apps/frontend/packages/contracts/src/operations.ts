@@ -106,6 +106,30 @@ const bindings: readonly OperationDefinition[] = [
     confirmed: false,
   },
   {
+    key: "liveStatus",
+    method: "GET",
+    path: "/live/status",
+    confirmed: true,
+  },
+  {
+    key: "liveLayers",
+    method: "GET",
+    path: "/live/layers",
+    confirmed: true,
+  },
+  {
+    key: "tripTrack",
+    method: "GET",
+    path: "/trips/{tripId}/track",
+    confirmed: true,
+  },
+  {
+    key: "daySummary",
+    method: "GET",
+    path: "/reports/day-summary",
+    confirmed: true,
+  },
+  {
     key: "alerts",
     method: "GET",
     path: "/alerts",
@@ -115,6 +139,36 @@ const bindings: readonly OperationDefinition[] = [
     key: "acknowledgeAlert",
     method: "POST",
     path: "/alerts/{alertId}/acknowledge",
+    confirmed: false,
+  },
+  {
+    key: "alert",
+    method: "GET",
+    path: "/alerts/{alertId}",
+    confirmed: false,
+  },
+  {
+    key: "alertPreferences",
+    method: "GET",
+    path: "/me/alert-preferences",
+    confirmed: false,
+  },
+  {
+    key: "setAlertPreferences",
+    method: "PUT",
+    path: "/me/alert-preferences",
+    confirmed: false,
+  },
+  {
+    key: "alertRules",
+    method: "GET",
+    path: "/staff/alert-rules",
+    confirmed: false,
+  },
+  {
+    key: "setAlertRules",
+    method: "PUT",
+    path: "/staff/alert-rules",
     confirmed: false,
   },
   {

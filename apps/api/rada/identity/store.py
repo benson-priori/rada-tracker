@@ -13,6 +13,7 @@ StepUpVerifyOutcome = Literal["ok", "wrong", "expired", "locked"]
 PhoneChangeBeginOutcome = Literal["sent", "limited", "phone_in_use"]
 PhoneChangeOutcome = Literal["ok", "wrong", "expired", "locked", "phone_in_use"]
 SessionKind = Literal["web", "mobile", "staff"]
+PinTryOutcome = Literal["check", "invalid_device", "phone_pending", "phone_locked", "no_pin", "locked"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,6 +98,17 @@ class RateHit:
     allowed: bool
     count: int
     retry_after: int
+
+
+@dataclass(frozen=True, slots=True)
+class PinTry:
+    """One PIN try the store has already counted as wrong; `locked_until` is the lock it sets if the PIN is wrong,
+    or the lock in force when the outcome is `locked`."""
+
+    outcome: PinTryOutcome
+    user_id: UUID | None = None
+    pin_hash: str | None = None
+    locked_until: datetime | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -244,7 +256,7 @@ class IdentityStore(Protocol):
         platform: str,
     ) -> str: ...
 
-    async def pin_device_verify(self, device_id: UUID, secret_hash: str) -> bool: ...
+    async def pin_device_verify(self, user_id: UUID, device_id: UUID, secret_hash: str) -> bool: ...
 
     async def pin_device_refusal(self, user_id: UUID, device_id: UUID, secret_hash: str) -> str | None: ...
 
@@ -263,6 +275,22 @@ class IdentityStore(Protocol):
     async def push_token_set(self, actor: UUID, session_id: UUID, token: str) -> None: ...
 
     async def push_token_clear(self, actor: UUID, session_id: UUID) -> bool: ...
+
+    async def pin_status(self, user_id: UUID) -> bool: ...
+
+    async def pin_set_first(self, actor: UUID, session_id: UUID, pin_hash: str) -> bool: ...
+
+    async def pin_verify_begin(
+        self, device_id: UUID, secret_hash: str, max_wrong: int, lock_seconds: int, ip: str, user_agent: str
+    ) -> PinTry: ...
+
+    async def pin_verify_end(
+        self, user_id: UUID, ok: bool, device_id: UUID, ip: str, user_agent: str
+    ) -> datetime | None: ...
+
+    async def pin_reset(
+        self, user_id: UUID, device_id: UUID, secret_hash: str, pin_hash: str, ip: str, user_agent: str
+    ) -> int: ...
 
     async def support_grant_create(self, actor: UUID, tenant_id: UUID, until: datetime) -> SupportGrant: ...
 
@@ -283,6 +311,8 @@ class IdentityStore(Protocol):
     async def phone_change_complete(self, actor: UUID, code_hash: str) -> PhoneChangeOutcome: ...
 
     async def rate_limit_hit(self, key: str, window_seconds: int, limit: int) -> RateHit: ...
+
+    async def rate_limit_clear(self, key: str) -> None: ...
 
     async def budget_hit(self, principal: UUID, day: str, limit: int) -> BudgetHit: ...
 

@@ -15,7 +15,8 @@
 --     or an active user: failed recipient_inactive. A row queued by notify_members whose recipient is no longer
 --     alerts.recipient_entitled to it (the role lost the permission, or payments_view for a money alert's row, or
 --     the scope lost the plate): failed recipient_out_of_scope. A row is about a money alert when its alert's kind is
---     alerts.is_money_kind; a row with no alert never is. A push row goes to identity.push_destination, the rule
+--     alerts.is_money_kind; a row with no alert never is. A row whose alert's kind the recipient has since turned off
+--     for themselves (alerts.member_muted): failed recipient_muted. A push row goes to identity.push_destination, the rule
 --     notify_members queued it by (the newest live push token of the recipient's active devices that still hold a
 --     live mobile session); none, because the phone's session ended while the row waited: failed no_push_token,
 --     since the SMS row beside it carries the message. An sms row with no phone: parked no_contact for an hour, so
@@ -46,6 +47,7 @@ declare
     v_ids bigint[];
     v_closed text;
     v_money boolean;
+    v_kind text;
     v_push_device uuid;
 begin
     if p_worker is null or p_worker !~ '^[A-Za-z0-9:_.-]{1,64}$' then
@@ -86,8 +88,8 @@ begin
     loop
         select case when a.status = 'resolved' then 'alert_resolved'
                     when a.status = 'acknowledged' and v_n.severity <> 'critical' then 'alert_acknowledged' end,
-               alerts.is_money_kind(a.kind)
-        into v_closed, v_money
+               alerts.is_money_kind(a.kind), a.kind
+        into v_closed, v_money, v_kind
         from alerts.alerts a where a.id = v_n.alert_id;
         if v_closed is not null then
             update alerts.notifications n
@@ -113,6 +115,12 @@ begin
         if not coalesce(v_entitled, false) then
             update alerts.notifications n
             set status = 'failed', last_error = 'recipient_out_of_scope', updated_at = now()
+            where n.id = v_n.id;
+            continue;
+        end if;
+        if alerts.member_muted(v_n.tenant_id, v_n.user_id, v_kind) then
+            update alerts.notifications n
+            set status = 'failed', last_error = 'recipient_muted', updated_at = now()
             where n.id = v_n.id;
             continue;
         end if;

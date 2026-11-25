@@ -23,6 +23,7 @@
       },
       "AlertOut": {
         "additionalProperties": false,
+        "description": "`vehicle_id` opens the vehicle the alert is about (null for a fleet-wide one). `place` names where it happened\nfor kinds that keep one: the terminus of an `idle_at_terminus`. `since` is when the condition began: the end of\nthe last trip for `idle_at_terminus` (\"no trip since\"), the tracker's last report for `tracker_silent`; null for\nother kinds.",
         "properties": {
           "acknowledged_at": {
             "anyOf": [
@@ -57,6 +58,17 @@
           "occurrences": {
             "title": "Occurrences",
             "type": "integer"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place"
           },
           "plate": {
             "anyOf": [
@@ -95,6 +107,18 @@
             "title": "Severity",
             "type": "string"
           },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
           "status": {
             "enum": [
               "open",
@@ -129,6 +153,8 @@
           "severity",
           "title",
           "body",
+          "place",
+          "since",
           "status",
           "occurrences",
           "raised_at",
@@ -137,6 +163,195 @@
           "resolved_at"
         ],
         "title": "AlertOut",
+        "type": "object"
+      },
+      "AlertPreferencesIn": {
+        "additionalProperties": false,
+        "description": "Every switch is named: a missing one is a 400 `invalid`, never a reset to on.",
+        "properties": {
+          "idle_at_terminus": {
+            "title": "Idle At Terminus",
+            "type": "boolean"
+          },
+          "tracker_silent": {
+            "title": "Tracker Silent",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "idle_at_terminus",
+          "tracker_silent"
+        ],
+        "title": "AlertPreferencesIn",
+        "type": "object"
+      },
+      "AlertPreferencesOut": {
+        "additionalProperties": false,
+        "description": "The signed-in member's own alert switches in the fleet of the session. A kind turned off is neither sent to\nthem (SMS or push) nor listed for them; the alert itself is still raised and opens by its id.",
+        "properties": {
+          "idle_at_terminus": {
+            "title": "Idle At Terminus",
+            "type": "boolean"
+          },
+          "tracker_silent": {
+            "title": "Tracker Silent",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "idle_at_terminus",
+          "tracker_silent"
+        ],
+        "title": "AlertPreferencesOut",
+        "type": "object"
+      },
+      "AlertRulesIn": {
+        "additionalProperties": false,
+        "description": "Every threshold, over the version read. The database checks each range and answers 400 `rules_invalid`:\nsilent 10..1440 minutes, parked from silent to 1440, factor 100..1000 percent, floor 5..600 minutes, samples\n3..1000, look-back 7..90 days, and a day start before its end (Nairobi wall-clock). A newer version answers 409\n`rules_stale`.",
+        "properties": {
+          "expected_version": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "idle_day_end": {
+            "examples": [
+              "05:00"
+            ],
+            "maxLength": 2000,
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "title": "Idle Day End",
+            "type": "string"
+          },
+          "idle_day_start": {
+            "examples": [
+              "05:00"
+            ],
+            "maxLength": 2000,
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "title": "Idle Day Start",
+            "type": "string"
+          },
+          "idle_factor_pct": {
+            "title": "Idle Factor Pct",
+            "type": "integer"
+          },
+          "idle_lookback_days": {
+            "title": "Idle Lookback Days",
+            "type": "integer"
+          },
+          "idle_min_minutes": {
+            "title": "Idle Min Minutes",
+            "type": "integer"
+          },
+          "idle_min_samples": {
+            "title": "Idle Min Samples",
+            "type": "integer"
+          },
+          "tracker_parked_minutes": {
+            "title": "Tracker Parked Minutes",
+            "type": "integer"
+          },
+          "tracker_silent_minutes": {
+            "title": "Tracker Silent Minutes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_version",
+          "tracker_silent_minutes",
+          "tracker_parked_minutes",
+          "idle_factor_pct",
+          "idle_min_minutes",
+          "idle_min_samples",
+          "idle_lookback_days",
+          "idle_day_start",
+          "idle_day_end"
+        ],
+        "title": "AlertRulesIn",
+        "type": "object"
+      },
+      "AlertRulesOut": {
+        "additionalProperties": false,
+        "description": "The thresholds of the alert rules, read by the worker on every run. `version` is what a change is made over.",
+        "properties": {
+          "idle_day_end": {
+            "examples": [
+              "05:00"
+            ],
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "title": "Idle Day End",
+            "type": "string"
+          },
+          "idle_day_start": {
+            "examples": [
+              "05:00"
+            ],
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "title": "Idle Day Start",
+            "type": "string"
+          },
+          "idle_factor_pct": {
+            "title": "Idle Factor Pct",
+            "type": "integer"
+          },
+          "idle_lookback_days": {
+            "title": "Idle Lookback Days",
+            "type": "integer"
+          },
+          "idle_min_minutes": {
+            "title": "Idle Min Minutes",
+            "type": "integer"
+          },
+          "idle_min_samples": {
+            "title": "Idle Min Samples",
+            "type": "integer"
+          },
+          "tracker_parked_minutes": {
+            "title": "Tracker Parked Minutes",
+            "type": "integer"
+          },
+          "tracker_silent_minutes": {
+            "title": "Tracker Silent Minutes",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "tracker_silent_minutes",
+          "tracker_parked_minutes",
+          "idle_factor_pct",
+          "idle_min_minutes",
+          "idle_min_samples",
+          "idle_lookback_days",
+          "idle_day_start",
+          "idle_day_end",
+          "updated_at",
+          "updated_by"
+        ],
+        "title": "AlertRulesOut",
         "type": "object"
       },
       "AlertsOut": {
@@ -651,6 +866,87 @@
           "items"
         ],
         "title": "CommandsOut",
+        "type": "object"
+      },
+      "DayFiguresOut": {
+        "additionalProperties": false,
+        "properties": {
+          "average_trip_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Trip S"
+          },
+          "mpesa": {
+            "discriminator": {
+              "mapping": {
+                "hidden": "#/components/schemas/MpesaHiddenOut",
+                "not_linked": "#/components/schemas/MpesaNotLinkedOut",
+                "received": "#/components/schemas/MpesaReceivedOut"
+              },
+              "propertyName": "state"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MpesaReceivedOut"
+              },
+              {
+                "$ref": "#/components/schemas/MpesaNotLinkedOut"
+              },
+              {
+                "$ref": "#/components/schemas/MpesaHiddenOut"
+              }
+            ],
+            "title": "Mpesa"
+          },
+          "trip_distance_m": {
+            "title": "Trip Distance M",
+            "type": "integer"
+          },
+          "trips_done": {
+            "title": "Trips Done",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "trips_done",
+          "trip_distance_m",
+          "average_trip_s",
+          "mpesa"
+        ],
+        "title": "DayFiguresOut",
+        "type": "object"
+      },
+      "DaySummaryOut": {
+        "additionalProperties": false,
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "fleet": {
+            "$ref": "#/components/schemas/DayFiguresOut"
+          },
+          "vehicles": {
+            "items": {
+              "$ref": "#/components/schemas/VehicleDayFiguresOut"
+            },
+            "title": "Vehicles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "day",
+          "fleet",
+          "vehicles"
+        ],
+        "title": "DaySummaryOut",
         "type": "object"
       },
       "DeviceOut": {
@@ -1299,6 +1595,28 @@
         "title": "FleetStatusIn",
         "type": "object"
       },
+      "FleetStatusOut": {
+        "additionalProperties": false,
+        "description": "Every vehicle the member may see, with how many are in each status; every status is counted, even at 0.",
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/StatusCountsOut"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FleetVehicleStatusOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "counts"
+        ],
+        "title": "FleetStatusOut",
+        "type": "object"
+      },
       "FleetUpdateIn": {
         "additionalProperties": false,
         "properties": {
@@ -1333,6 +1651,93 @@
           "owner_email"
         ],
         "title": "FleetUpdateIn",
+        "type": "object"
+      },
+      "FleetVehicleStatusOut": {
+        "additionalProperties": false,
+        "description": "One vehicle as the owner reads it. An unknown vehicle says why and has no position, time or place, so it is\nnever drawn on the map.",
+        "properties": {
+          "place_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The published zone or learned place it is at.",
+            "title": "Place Name"
+          },
+          "plate": {
+            "title": "Plate",
+            "type": "string"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpotOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the vehicle entered its current status, where known.",
+            "title": "Since"
+          },
+          "status": {
+            "enum": [
+              "live",
+              "stopped",
+              "offline",
+              "unknown"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "unknown_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "no_tracker",
+                  "never_reported",
+                  "unverified"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unknown Reason"
+          },
+          "vehicle_id": {
+            "format": "uuid",
+            "title": "Vehicle Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vehicle_id",
+          "plate",
+          "status",
+          "unknown_reason",
+          "position",
+          "since",
+          "place_name"
+        ],
+        "title": "FleetVehicleStatusOut",
         "type": "object"
       },
       "FleetsOut": {
@@ -2175,6 +2580,45 @@
         "title": "LiveTripsOut",
         "type": "object"
       },
+      "MapLayersOut": {
+        "additionalProperties": false,
+        "description": "Null version, with empty lists, until the fleet first publishes zones.",
+        "properties": {
+          "routes": {
+            "items": {
+              "$ref": "#/components/schemas/MapRouteOut"
+            },
+            "title": "Routes",
+            "type": "array"
+          },
+          "zone_set_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zone Set Version"
+          },
+          "zones": {
+            "items": {
+              "$ref": "#/components/schemas/ZoneOut"
+            },
+            "maxItems": 200,
+            "title": "Zones",
+            "type": "array"
+          }
+        },
+        "required": [
+          "zone_set_version",
+          "zones",
+          "routes"
+        ],
+        "title": "MapLayersOut",
+        "type": "object"
+      },
       "MapOut": {
         "additionalProperties": false,
         "properties": {
@@ -2188,6 +2632,41 @@
           "style_url"
         ],
         "title": "MapOut",
+        "type": "object"
+      },
+      "MapRouteOut": {
+        "additionalProperties": false,
+        "properties": {
+          "checkpoints": {
+            "items": {
+              "$ref": "#/components/schemas/RouteCheckpointOut"
+            },
+            "title": "Checkpoints",
+            "type": "array"
+          },
+          "destination_zone_id": {
+            "format": "uuid",
+            "title": "Destination Zone Id",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "origin_zone_id": {
+            "format": "uuid",
+            "title": "Origin Zone Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "origin_zone_id",
+          "destination_zone_id",
+          "checkpoints"
+        ],
+        "title": "MapRouteOut",
         "type": "object"
       },
       "MeOut": {
@@ -2444,6 +2923,69 @@
           "vehicle_scope"
         ],
         "title": "MembershipOut",
+        "type": "object"
+      },
+      "MpesaHiddenOut": {
+        "additionalProperties": false,
+        "description": "The caller may not see money, so the figure is withheld rather than shown as nothing.",
+        "properties": {
+          "state": {
+            "const": "hidden",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "MpesaHiddenOut",
+        "type": "object"
+      },
+      "MpesaNotLinkedOut": {
+        "additionalProperties": false,
+        "properties": {
+          "state": {
+            "const": "not_linked",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "MpesaNotLinkedOut",
+        "type": "object"
+      },
+      "MpesaReceivedOut": {
+        "additionalProperties": false,
+        "properties": {
+          "per_trip_cents": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Per Trip Cents"
+          },
+          "received_cents": {
+            "title": "Received Cents",
+            "type": "integer"
+          },
+          "state": {
+            "const": "received",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "received_cents",
+          "per_trip_cents"
+        ],
+        "title": "MpesaReceivedOut",
         "type": "object"
       },
       "NoiseRunOut": {
@@ -3164,6 +3706,164 @@
         "title": "PinLockoutIn",
         "type": "object"
       },
+      "PinResetIn": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "maxLength": 2000,
+            "pattern": "^\\d{6}$",
+            "title": "Code",
+            "type": "string"
+          },
+          "device_id": {
+            "format": "uuid",
+            "title": "Device Id",
+            "type": "string"
+          },
+          "device_secret": {
+            "maxLength": 2000,
+            "pattern": "^rada_ds_[A-Za-z0-9_-]{43}$",
+            "title": "Device Secret",
+            "type": "string"
+          },
+          "phone": {
+            "maxLength": 20,
+            "minLength": 9,
+            "title": "Phone",
+            "type": "string"
+          },
+          "pin": {
+            "maxLength": 2000,
+            "pattern": "^[0-9]{4}$",
+            "title": "Pin",
+            "type": "string"
+          }
+        },
+        "required": [
+          "phone",
+          "code",
+          "device_id",
+          "device_secret",
+          "pin"
+        ],
+        "title": "PinResetIn",
+        "type": "object"
+      },
+      "PinResetOut": {
+        "additionalProperties": false,
+        "properties": {
+          "access_token": {
+            "title": "Access Token",
+            "type": "string"
+          },
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "web",
+              "mobile",
+              "staff"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "new_device": {
+            "title": "New Device",
+            "type": "boolean"
+          },
+          "others_signed_out": {
+            "title": "Others Signed Out",
+            "type": "integer"
+          },
+          "refresh_token": {
+            "title": "Refresh Token",
+            "type": "string"
+          },
+          "session_id": {
+            "format": "uuid",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "token_type": {
+            "const": "Bearer",
+            "default": "Bearer",
+            "title": "Token Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "access_token",
+          "refresh_token",
+          "expires_in",
+          "session_id",
+          "kind",
+          "new_device",
+          "others_signed_out"
+        ],
+        "title": "PinResetOut",
+        "type": "object"
+      },
+      "PinSetIn": {
+        "additionalProperties": false,
+        "properties": {
+          "pin": {
+            "maxLength": 2000,
+            "pattern": "^[0-9]{4}$",
+            "title": "Pin",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pin"
+        ],
+        "title": "PinSetIn",
+        "type": "object"
+      },
+      "PinStatusOut": {
+        "additionalProperties": false,
+        "properties": {
+          "set": {
+            "title": "Set",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "set"
+        ],
+        "title": "PinStatusOut",
+        "type": "object"
+      },
+      "PinVerifyIn": {
+        "additionalProperties": false,
+        "properties": {
+          "device_id": {
+            "format": "uuid",
+            "title": "Device Id",
+            "type": "string"
+          },
+          "device_secret": {
+            "maxLength": 2000,
+            "pattern": "^rada_ds_[A-Za-z0-9_-]{43}$",
+            "title": "Device Secret",
+            "type": "string"
+          },
+          "pin": {
+            "maxLength": 2000,
+            "pattern": "^[0-9]{4}$",
+            "title": "Pin",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_id",
+          "device_secret",
+          "pin"
+        ],
+        "title": "PinVerifyIn",
+        "type": "object"
+      },
       "PlatformVisibilityIn": {
         "additionalProperties": false,
         "description": "The platform default always has a value: there is no layer below it to fall back to.",
@@ -3594,6 +4294,25 @@
         "title": "RevertIn",
         "type": "object"
       },
+      "RouteCheckpointOut": {
+        "additionalProperties": false,
+        "properties": {
+          "lat": {
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "title": "Lon",
+            "type": "number"
+          }
+        },
+        "required": [
+          "lat",
+          "lon"
+        ],
+        "title": "RouteCheckpointOut",
+        "type": "object"
+      },
       "RouteNormOut": {
         "additionalProperties": false,
         "description": "One time-of-day band: from `band_start_hour` to `band_end_hour` (Nairobi, wrapping past midnight; equal for a\nsingle band that runs all day), the trips it was worked out from, and the 25th, 50th and 75th percentile time\n(seconds) and distance (metres).",
@@ -3802,6 +4521,60 @@
         "title": "SessionsOut",
         "type": "object"
       },
+      "SpotOut": {
+        "additionalProperties": false,
+        "properties": {
+          "heading": {
+            "anyOf": [
+              {
+                "maximum": 360.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Degrees, 0 is north; null when the tracker sent none.",
+            "title": "Heading"
+          },
+          "lat": {
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "title": "Lon",
+            "type": "number"
+          },
+          "speed_kmh": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speed Kmh"
+          },
+          "time": {
+            "description": "When the tracker took the fix.",
+            "format": "date-time",
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lat",
+          "lon",
+          "heading",
+          "speed_kmh",
+          "time"
+        ],
+        "title": "SpotOut",
+        "type": "object"
+      },
       "StaffAlertPhoneIn": {
         "additionalProperties": false,
         "properties": {
@@ -3963,6 +4736,39 @@
           "code"
         ],
         "title": "StaffTotpIn",
+        "type": "object"
+      },
+      "StatusCountsOut": {
+        "additionalProperties": false,
+        "properties": {
+          "live": {
+            "minimum": 0.0,
+            "title": "Live",
+            "type": "integer"
+          },
+          "offline": {
+            "minimum": 0.0,
+            "title": "Offline",
+            "type": "integer"
+          },
+          "stopped": {
+            "minimum": 0.0,
+            "title": "Stopped",
+            "type": "integer"
+          },
+          "unknown": {
+            "minimum": 0.0,
+            "title": "Unknown",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "live",
+          "stopped",
+          "offline",
+          "unknown"
+        ],
+        "title": "StatusCountsOut",
         "type": "object"
       },
       "StepUpIn": {
@@ -4461,6 +5267,31 @@
           "new_device"
         ],
         "title": "TokenPairOut",
+        "type": "object"
+      },
+      "TrackPointOut": {
+        "additionalProperties": false,
+        "properties": {
+          "lat": {
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "title": "Lon",
+            "type": "number"
+          },
+          "time": {
+            "format": "date-time",
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lat",
+          "lon",
+          "time"
+        ],
+        "title": "TrackPointOut",
         "type": "object"
       },
       "TrackerAssignIn": {
@@ -5377,6 +6208,95 @@
         "title": "TripOut",
         "type": "object"
       },
+      "TripTrackOut": {
+        "additionalProperties": false,
+        "description": "The trip's own cleaned GPS track, oldest first, never a routed line. No points means no trip data yet.",
+        "properties": {
+          "completeness": {
+            "enum": [
+              "live",
+              "completed",
+              "partial"
+            ],
+            "title": "Completeness",
+            "type": "string"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrackPointOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "fixes_dropped": {
+            "description": "Fixes left out as invalid, duplicate or an impossible jump.",
+            "minimum": 0.0,
+            "title": "Fixes Dropped",
+            "type": "integer"
+          },
+          "fixes_read": {
+            "minimum": 0.0,
+            "title": "Fixes Read",
+            "type": "integer"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/TrackPointOut"
+            },
+            "maxItems": 500,
+            "title": "Points",
+            "type": "array"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrackPointOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "trip_id": {
+            "format": "uuid",
+            "title": "Trip Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trip_id",
+          "completeness",
+          "started_at",
+          "ended_at",
+          "points",
+          "start",
+          "end",
+          "fixes_read",
+          "fixes_dropped"
+        ],
+        "title": "TripTrackOut",
+        "type": "object"
+      },
       "TripsOut": {
         "additionalProperties": false,
         "description": "Newest first. `before` is the next page's cursor, null on the last page.",
@@ -5651,6 +6571,71 @@
           "plate"
         ],
         "title": "VehicleCreateIn",
+        "type": "object"
+      },
+      "VehicleDayFiguresOut": {
+        "additionalProperties": false,
+        "properties": {
+          "average_trip_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Trip S"
+          },
+          "mpesa": {
+            "discriminator": {
+              "mapping": {
+                "hidden": "#/components/schemas/MpesaHiddenOut",
+                "not_linked": "#/components/schemas/MpesaNotLinkedOut",
+                "received": "#/components/schemas/MpesaReceivedOut"
+              },
+              "propertyName": "state"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MpesaReceivedOut"
+              },
+              {
+                "$ref": "#/components/schemas/MpesaNotLinkedOut"
+              },
+              {
+                "$ref": "#/components/schemas/MpesaHiddenOut"
+              }
+            ],
+            "title": "Mpesa"
+          },
+          "plate": {
+            "title": "Plate",
+            "type": "string"
+          },
+          "trip_distance_m": {
+            "title": "Trip Distance M",
+            "type": "integer"
+          },
+          "trips_done": {
+            "title": "Trips Done",
+            "type": "integer"
+          },
+          "vehicle_id": {
+            "format": "uuid",
+            "title": "Vehicle Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trips_done",
+          "trip_distance_m",
+          "average_trip_s",
+          "mpesa",
+          "vehicle_id",
+          "plate"
+        ],
+        "title": "VehicleDayFiguresOut",
         "type": "object"
       },
       "VehicleDayOut": {
@@ -6462,6 +7447,7 @@
   "paths": {
     "/alerts": {
       "get": {
+        "description": "Newest first. Kinds the caller turned off for themselves are left out.",
         "operationId": "alerts_list_alerts_get",
         "parameters": [
           {
@@ -6602,6 +7588,60 @@
           }
         },
         "summary": "Alerts List",
+        "tags": [
+          "alerts"
+        ]
+      }
+    },
+    "/alerts/{alert_id}": {
+      "get": {
+        "description": "One alert, as a push tap opens it (the push carries only `alert_id`). Another fleet's alert, or one outside\nthe caller's vehicle scope, answers 404 `alert_not_found`, the same as an unknown id.",
+        "operationId": "alert_get_alerts__alert_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "alert_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Alert Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Alert Get",
         "tags": [
           "alerts"
         ]
@@ -6811,6 +7851,110 @@
           }
         },
         "summary": "Pin Lockout",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/pin/reset": {
+      "post": {
+        "description": "Sets a new PIN with the SMS code from `/auth/otp/send` on the user's own enrolled phone, ends the PIN lock and\nsigns out everything else: every other session of the user and the push tokens of their other phones. An easy\nPIN answers `400 pin_too_easy` before the code is spent; a wrong or expired code `401 invalid_code`; phone\nrefusals as at sign-in. `others_signed_out` counts the sessions ended that were not on this phone.",
+        "operationId": "pin_reset_auth_pin_reset_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PinResetIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PinResetOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Pin Reset",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/pin/verify": {
+      "post": {
+        "description": "Signs in on an enrolled phone with its secret and the user's PIN, opening a mobile session. A wrong PIN answers\n`401 invalid_pin`; the try that reaches the configured limit (3) and every try while the lock lasts answer\n`429 pin_locked` with Retry-After. A user with no PIN yet `409 pin_not_set`. An unknown phone or a wrong secret\n`401 invalid_device`; to the phone's own holder a waiting or locked phone `401 phone_pending` or `phone_locked`.",
+        "operationId": "pin_verify_auth_pin_verify_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PinVerifyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenPairOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Pin Verify",
         "tags": [
           "auth"
         ]
@@ -9161,6 +10305,38 @@
         ]
       }
     },
+    "/live/layers": {
+      "get": {
+        "description": "The published zones and their learned routes, both read from the set returned first, so a publish between the\nreads cannot mix versions. Null version and empty lists until the fleet first publishes.",
+        "operationId": "layers_live_layers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MapLayersOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Layers",
+        "tags": [
+          "live"
+        ]
+      }
+    },
     "/live/map": {
       "get": {
         "description": "The same for every fleet; asked from inside one so the route answers only a member.",
@@ -9225,6 +10401,38 @@
         ]
       }
     },
+    "/live/status": {
+      "get": {
+        "description": "Each vehicle the member may see as live, stopped, offline or unknown, with the counts. Not paged: the fleet's\nsize bounds it, like `/live/positions`.",
+        "operationId": "status_live_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Status",
+        "tags": [
+          "live"
+        ]
+      }
+    },
     "/live/trips": {
       "get": {
         "operationId": "trips_live_trips_get",
@@ -9284,6 +10492,88 @@
         "summary": "Me",
         "tags": [
           "sessions"
+        ]
+      }
+    },
+    "/me/alert-preferences": {
+      "get": {
+        "description": "Every switch is on until the member turns it off.",
+        "operationId": "preferences_get_me_alert_preferences_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertPreferencesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Preferences Get",
+        "tags": [
+          "alerts"
+        ]
+      },
+      "put": {
+        "description": "Sets every switch; repeating the same body changes nothing. A notice already queued for a kind turned off\nis dropped when the worker claims it.",
+        "operationId": "preferences_put_me_alert_preferences_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlertPreferencesIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertPreferencesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Preferences Put",
+        "tags": [
+          "alerts"
         ]
       }
     },
@@ -9519,6 +10809,81 @@
         "summary": "Phone Verify",
         "tags": [
           "account"
+        ]
+      }
+    },
+    "/me/pin": {
+      "get": {
+        "description": "Whether the caller has a PIN, so the app knows to ask for one after the first SMS sign-in on a phone.",
+        "operationId": "pin_status_me_pin_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PinStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Pin Status",
+        "tags": [
+          "auth"
+        ]
+      },
+      "put": {
+        "description": "The caller's first PIN, from their own mobile session (`403 not_mobile_session` otherwise). An easy PIN\nanswers `400 pin_too_easy`; a user who has one `409 pin_already_set` and changes it through `/auth/pin/reset`.",
+        "operationId": "pin_set_first_me_pin_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PinSetIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Pin Set First",
+        "tags": [
+          "auth"
         ]
       }
     },
@@ -10030,6 +11395,86 @@
         ]
       }
     },
+    "/reports/day-summary": {
+      "get": {
+        "description": "The home screen's day: trips done (paid runs, counted before their money arrives), trip distance, average trip\nand M-Pesa, for the fleet and per vehicle. With `vehicle_id`, that vehicle alone; one outside the caller's scope\nis 404, like one that does not exist.",
+        "operationId": "day_summary_reports_day_summary_get",
+        "parameters": [
+          {
+            "description": "An operating day; today when left out.",
+            "in": "query",
+            "name": "day",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "An operating day; today when left out.",
+              "title": "Day"
+            }
+          },
+          {
+            "in": "query",
+            "name": "vehicle_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vehicle Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DaySummaryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Day Summary",
+        "tags": [
+          "reports"
+        ]
+      }
+    },
     "/reports/fleet-days": {
       "get": {
         "description": "One row per operating day of the range ending on `to`, zeros on a day with nothing.",
@@ -10424,6 +11869,87 @@
         "summary": "Revoke One",
         "tags": [
           "sessions"
+        ]
+      }
+    },
+    "/staff/alert-rules": {
+      "get": {
+        "operationId": "rules_get_staff_alert_rules_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertRulesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Rules Get",
+        "tags": [
+          "staff"
+        ]
+      },
+      "put": {
+        "description": "Every threshold over `expected_version`. On 409 `rules_stale`, reload, show the newer values and set again.\nThe worker reads them on its next run.",
+        "operationId": "rules_put_staff_alert_rules_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlertRulesIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertRulesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Rules Put",
+        "tags": [
+          "staff"
         ]
       }
     },
@@ -13661,6 +15187,60 @@
           }
         },
         "summary": "Trip Get",
+        "tags": [
+          "trips"
+        ]
+      }
+    },
+    "/trips/{trip_id}/track": {
+      "get": {
+        "description": "The trip's own GPS line with invalid fixes, duplicates and impossible jumps left out, simplified to about 10 m\nand at most 500 points. A trip still under way returns what it has so far. The fixes are read only once the trip\nis, so a trip the member may not see is `trip_not_found`.",
+        "operationId": "trip_track_trips__trip_id__track_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "trip_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Trip Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripTrackOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Trip Track",
         "tags": [
           "trips"
         ]

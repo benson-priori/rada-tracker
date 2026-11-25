@@ -22,6 +22,8 @@ const { journeyLine, partialReasons, tripEnd } = await load("tripJourney");
 const { usualTripAt } = await load("norms");
 const { auditActionFilter, auditDetails } = await load("audit");
 const { reportEndDate } = await load("reports");
+const { ALERT_RULE_FIELDS, alertRuleChange, alertRuleDrafts, alertRuleRefusal, alertRuleValue } =
+  await load("alertRules");
 const { contentSecurityPolicy, mapStyleOrigin, DEFAULT_MAP_STYLE_URL } = await load("csp");
 const { serverConfig } = await load("bffConfig");
 const json = (value, status = 200, headers = {}) =>
@@ -1261,4 +1263,70 @@ test("the usual trip is the band of the trip's own departure hour in Nairobi, ap
     current: { band: "All day", usual: "2 h, 0.9 km", basis: "from 6 trips" },
     others: [],
   });
+});
+
+const RULES = {
+  version: 4,
+  tracker_silent_minutes: 30,
+  tracker_parked_minutes: 180,
+  idle_factor_pct: 200,
+  idle_min_minutes: 30,
+  idle_min_samples: 10,
+  idle_lookback_days: 28,
+  idle_day_start: "05:00",
+  idle_day_end: "20:00",
+  updated_at: "2026-11-24T06:00:00Z",
+  updated_by: null,
+};
+
+test("an alert-rules change names every threshold over the version read, and the same values change nothing", () => {
+  const drafts = alertRuleDrafts(RULES);
+  assert.equal(Object.keys(drafts).length, ALERT_RULE_FIELDS.length);
+  assert.deepEqual(alertRuleChange(RULES, drafts), {
+    body: {
+      expected_version: 4,
+      tracker_silent_minutes: 30,
+      tracker_parked_minutes: 180,
+      idle_factor_pct: 200,
+      idle_min_minutes: 30,
+      idle_min_samples: 10,
+      idle_lookback_days: 28,
+      idle_day_start: "05:00",
+      idle_day_end: "20:00",
+    },
+    changed: false,
+    problems: [],
+  });
+  const change = alertRuleChange(RULES, {
+    ...drafts,
+    idle_factor_pct: " 250 ",
+    idle_day_start: "06:30",
+  });
+  assert.equal(change.changed, true);
+  assert.equal(change.body.idle_factor_pct, 250);
+  assert.equal(change.body.idle_day_start, "06:30");
+  assert.equal(alertRuleValue(RULES, ALERT_RULE_FIELDS[0]), "30 minutes");
+  assert.equal(alertRuleValue(RULES, ALERT_RULE_FIELDS[2]), "200 %");
+  assert.equal(alertRuleValue(RULES, ALERT_RULE_FIELDS[6]), "05:00");
+});
+
+test("an alert-rules change names each slip before saving: whole numbers, ranges, clock times and their order", () => {
+  const drafts = alertRuleDrafts(RULES);
+  const problems = (changes) => alertRuleChange(RULES, { ...drafts, ...changes }).problems;
+  assert.match(problems({ idle_min_samples: "10.5" })[0], /whole number of waits/);
+  assert.match(problems({ idle_factor_pct: "-200" })[0], /whole number of %/);
+  assert.match(problems({ idle_factor_pct: "99" })[0], /between 100 and 1000 %/);
+  assert.match(problems({ tracker_silent_minutes: "5" })[0], /between 10 and 1440 minutes/);
+  assert.match(problems({ idle_day_end: "24:00" })[0], /time of day like 05:00/);
+  assert.match(problems({ idle_day_start: "5:00" })[0], /time of day like 05:00/);
+  assert.deepEqual(problems({ tracker_silent_minutes: "200" }), [
+    "A parked vehicle's tracker gets at least as long as a running one's.",
+  ]);
+  assert.deepEqual(problems({ idle_day_start: "20:00", idle_day_end: "05:00" }), [
+    "The idle alerts start before they stop on the same day.",
+  ]);
+  assert.equal(alertRuleChange(RULES, { ...drafts, idle_day_end: "" }).body, null);
+  assert.match(alertRuleRefusal("rules_stale"), /changed the alert rules while you were editing/);
+  assert.match(alertRuleRefusal("rules_invalid"), /Nothing was saved/);
+  assert.equal(alertRuleRefusal("step_up_required"), null);
 });

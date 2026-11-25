@@ -17,8 +17,10 @@ from rada.fleet.models import (
     VehiclePosition,
     VehicleStatus,
     Zone,
+    ZoneRoute,
     ZoneSet,
 )
+from rada.fleet.status import StatusRow
 
 
 class FleetStore:
@@ -118,8 +120,14 @@ class FleetStore:
     async def zones_list(self, actor: UUID, tenant: UUID, zone_set: UUID | None = None) -> list[Zone]:
         return from_rows(Zone, await self.db.call("fleet.zones_list", actor, tenant, zone_set))
 
+    async def zone_routes_list(self, actor: UUID, tenant: UUID, zone_set: UUID | None = None) -> list[ZoneRoute]:
+        return from_rows(ZoneRoute, await self.db.call("fleet.zone_routes_list", actor, tenant, zone_set))
+
     async def latest_positions(self, actor: UUID, tenant: UUID) -> list[VehiclePosition]:
         return from_rows(VehiclePosition, await self.db.call("fleet.latest_positions", actor, tenant))
+
+    async def vehicle_statuses(self, actor: UUID, tenant: UUID) -> list[StatusRow]:
+        return from_rows(StatusRow, await self.db.call("fleet.vehicle_statuses", actor, tenant))
 
     async def learned_places_list(
         self, actor: UUID, tenant: UUID, filter: LearnedPlaceFilter | None = None

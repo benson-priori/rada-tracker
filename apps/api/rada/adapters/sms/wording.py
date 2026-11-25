@@ -331,6 +331,7 @@ class Wording:
 _BILL = {"account": Digits(6, 6), "amount_cents": Money(), "due_on": Day(), "paybill": Digits(5, 7)}
 _PAY = " Pay by M-Pesa to paybill {paybill}, account {account}."
 _CODE = "Rada code: {code}. It expires in 5 minutes. Never share it with anyone."
+_SIGN_IN_CODE = "Rada code: {code}. It expires in 10 minutes. Never share it with anyone."
 _NEVER_SHARE = ("Never share it with anyone.",)
 
 CATALOGUE: Mapping[str, Wording] = {
@@ -338,6 +339,7 @@ CATALOGUE: Mapping[str, Wording] = {
     "alert.low_payment": Wording("Rada: {title}. {body}", {"title": 120, "body": 160}),
     "alert.payment_target_missing": Wording("Rada: {title}. {body}", {"title": 120, "body": 160}),
     "alert.tracker_silent": Wording("Rada: {title}. {body}", {"title": 120, "body": 160}),
+    "alert.idle_at_terminus": Wording("Rada: {title}. {body}", {"title": 120, "body": 160}),
     "install.vehicle_live": Wording(
         "Rada: tracking is live on {plate}. Open the Rada app to see it on the map.", {"plate": 16}
     ),
@@ -358,7 +360,7 @@ CATALOGUE: Mapping[str, Wording] = {
         {name: kind for name, kind in _BILL.items() if name != "due_on"},
         guarded=True,
     ),
-    "identity.sign_in_code": Wording(_CODE, {"code": Digits(6, 6)}, _NEVER_SHARE, guarded=True),
+    "identity.sign_in_code": Wording(_SIGN_IN_CODE, {"code": Digits(6, 6)}, _NEVER_SHARE, guarded=True),
     "identity.phone_change_code": Wording(_CODE, {"code": Digits(6, 6)}, _NEVER_SHARE, guarded=True),
     "identity.step_up_code": Wording(_CODE, {"code": Digits(6, 6)}, _NEVER_SHARE, guarded=True),
     "identity.invite": Wording(

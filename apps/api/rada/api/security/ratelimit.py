@@ -24,7 +24,13 @@ class Rule:
 
 
 CLASSES: dict[str, tuple[Rule, ...]] = {
-    "otp_send": (Rule("otp_send_phone", 3, 3600, "phone"), Rule("otp_send_ip", 20, 3600, "ip")),
+    "otp_send": (
+        Rule("otp_send_gap", 1, 30, "phone"),
+        Rule("otp_send_phone", 3, 3600, "phone"),
+        Rule("otp_send_ip", 20, 3600, "ip"),
+    ),
+    "pin_verify": (Rule("pin_verify_device", 10, 600, "device"), Rule("pin_verify_ip", 30, 600, "ip")),
+    "pin_reset": (Rule("pin_reset_phone", 10, 600, "phone"), Rule("pin_reset_ip", 30, 600, "ip")),
     "otp_verify": (Rule("otp_verify_phone", 10, 600, "phone"), Rule("otp_verify_ip", 30, 600, "ip")),
     "login": (Rule("login_ip", 10, 60, "ip"), Rule("login_email", 5, 900, "email")),
     "totp": (Rule("totp_token", 5, 300, "login_token"), Rule("totp_ip", 30, 300, "ip")),
@@ -47,6 +53,8 @@ FAIL_CLOSED = frozenset(
     {
         "otp_send",
         "otp_verify",
+        "pin_verify",
+        "pin_reset",
         "login",
         "totp",
         "step_up",
@@ -77,6 +85,8 @@ FACTORS = {"normal": 1, "elevated": 2, "high": 5}
 class RateLimitStore(Protocol):
     async def rate_limit_hit(self, key: str, window_seconds: int, limit: int) -> RateHit: ...
 
+    async def rate_limit_clear(self, key: str) -> None: ...
+
 
 class AlertSink(Protocol):
     async def security_alert(self, rule: str, severity: str, subject: str, payload: dict) -> int: ...
@@ -104,6 +114,9 @@ class MemoryRateLimitStore:
             return RateHit(False, len(q), max(int((q[0] - cutoff).total_seconds()) + 1, 1))
         q.append(now)
         return RateHit(True, len(q), 0)
+
+    async def rate_limit_clear(self, key: str) -> None:
+        self.keys.pop(key, None)
 
 
 @dataclass
@@ -250,6 +263,18 @@ class RateLimiter:
         decision = await self.check(class_name, values, dimensions=dimensions)
         if not decision.allowed:
             raise RateLimited("", "rate_limited", {"retry_after": decision.retry_after, "rule": decision.rule})
+
+    async def forget(self, class_name: str, rule_name: str, values: dict[str, str]) -> None:
+        """Ends one rule's wait early, as when a correct code ends the wait before the next code to that phone. A
+        store failure is logged and leaves the wait in place, which only delays the user."""
+        for rule in self.rules(class_name):
+            value = values.get(rule.dimension)
+            if rule.name != rule_name or value is None:
+                continue
+            try:
+                await self.store.rate_limit_clear(f"{rule.name}:{key_hash(value)}")
+            except Exception:
+                log.exception("rate limit clear failed for rule %s", rule.name)
 
     async def observe(self, ip: str, user_id: str | None, status: int, template: str) -> None:
         await self.escalator.record(f"ip:{ip}", status, template)

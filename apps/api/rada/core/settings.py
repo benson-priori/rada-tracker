@@ -116,6 +116,10 @@ class Settings(BaseSettings):
     """Owner phones whose sign-in code also comes back in the send reply, for numbers the SMS gateway refuses.
     Anyone who types one of these numbers gets that owner's code, so list only the numbers that need it and
     empty it once they have signed in."""
+    pin_max_wrong: int = Field(default=3, ge=1, le=10)
+    """Wrong PINs in a row that lock PIN sign-in for the user (the user's notes of 2026-11-24 say 3)."""
+    pin_lock_seconds: int = Field(default=900, ge=60, le=86400)
+    """How long that lock lasts; an SMS code reset ends it early."""
     totp_key: SecretStr | None = None
     sms_webhook_secret: SecretStr | None = None
     daraja_webhook_key: SecretStr | None = None
@@ -221,10 +225,9 @@ class Settings(BaseSettings):
     worker_payment_alert_lookback_seconds: int = Field(default=43200, ge=3600, le=172800)
     worker_payment_alert_low_ratio: float = Field(default=0.5, ge=0.1, le=0.9)
     worker_tracker_silent_interval_seconds: float = Field(default=300.0, gt=0, le=3600, allow_inf_nan=False)
-    worker_tracker_silent_minutes: int = Field(default=30, ge=10, le=1440)
-    """How long a linked tracker whose last fix had the ignition on may send nothing before `tracker_silent`."""
-    worker_tracker_parked_minutes: int = Field(default=180, ge=10, le=1440)
-    """The same for a parked tracker (ignition off or unknown), which reports less often; never under the above."""
+    """How often `tracker_silent` runs. Its windows are staff data (`/staff/alert-rules`), read on every run."""
+    worker_idle_at_terminus_interval_seconds: float = Field(default=300.0, gt=0, le=3600, allow_inf_nan=False)
+    """How often `idle_at_terminus` runs. Its thresholds are staff data (`/staff/alert-rules`), read by the job."""
     worker_notifications_sweep_interval_seconds: float = Field(default=60.0, gt=0, le=3600, allow_inf_nan=False)
     worker_sms_reservations_interval_seconds: float = Field(default=300.0, gt=0, le=3600, allow_inf_nan=False)
     worker_push_receipts_interval_seconds: float = Field(default=300.0, gt=0, le=3600, allow_inf_nan=False)

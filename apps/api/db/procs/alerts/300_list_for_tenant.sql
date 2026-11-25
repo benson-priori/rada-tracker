@@ -7,7 +7,8 @@
 -- unknown key, a mistyped or unparseable value, half a cursor, or a limit out of range).
 -- Invariants: scope-aware like every vehicle read, so a scoped member sees alerts on plates in the scope and never
 -- a fleet-wide one; a money kind (alerts.is_money_kind) is listed only when payments.sees_money, so a filter on
--- such a kind gives an empty page rather than a refusal; the page is cut in the database by (raised_at, id), so the
+-- such a kind gives an empty page rather than a refusal; a kind the actor turned off for themselves
+-- (alerts.muted_kinds) is left out the same way; the page is cut in the database by (raised_at, id), so the
 -- cost follows the page, not the tenant's history.
 create or replace function alerts.list_for_tenant(p_actor uuid, p_tenant uuid, p_filter jsonb default '{}'::jsonb)
 returns setof alerts.alert_t
@@ -23,10 +24,12 @@ declare
     v_before_id uuid;
     v_limit integer;
     v_money boolean;
+    v_muted text[];
 begin
     v_m := tenancy.assert_member(p_actor, p_tenant, 'fleet_view');
     v_money := payments.sees_money(v_m);
     perform billing.require_feature(p_tenant, 'alerts');
+    v_muted := alerts.muted_kinds(p_tenant, p_actor);
     if jsonb_typeof(v_f) <> 'object'
        or exists (select 1 from jsonb_object_keys(v_f) k
                   where k not in ('status', 'kind', 'vehicle', 'since', 'before_at', 'before_id', 'limit'))
@@ -57,6 +60,7 @@ begin
         where a.tenant_id = p_tenant
           and (v_m.vehicle_scope is null or v.plate = any(v_m.vehicle_scope))
           and (v_money or not alerts.is_money_kind(a.kind))
+          and not (a.kind = any(v_muted))
           and (v_f ->> 'status' is null or a.status = v_f ->> 'status')
           and (v_f ->> 'kind' is null or a.kind = v_f ->> 'kind')
           and (v_vehicle is null or a.vehicle_id = v_vehicle)

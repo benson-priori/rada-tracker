@@ -29,7 +29,9 @@ export function normaliseKenyanPhone(value: string): string | null {
       ? raw.slice(2)
       : raw.startsWith("0") && raw.length === 10
         ? `254${raw.slice(1)}`
-        : raw;
+        : /^[71]/.test(raw) && raw.length === 9
+          ? `254${raw}`
+          : raw;
   const phone = `+${digits}`;
 
   return KENYAN_MOBILE.test(phone) ? phone : null;
@@ -138,6 +140,61 @@ export const MeSchema = z.object({
   cooling_until: IsoDateTime.nullable(),
   device_id: Uuid.nullable(),
 });
+
+export const PinCode = z.string().regex(/^[0-9]{4}$/);
+
+// Mirrors the API's `rada/identity/pins.py`; both pass `vectors/pins.json`. Easy: every step +1 or every step -1
+// (wrapping 9 to 0), the first pair repeated (0000, 1212), or a year 1900 to 2099.
+export function isEasyPin(pin: string): boolean {
+  const digits = [...pin].map(Number);
+  const steps = new Set(digits.slice(1).map((digit, i) => (digit - (digits[i] ?? 0) + 10) % 10));
+  const year = Number(pin) >= 1900 && Number(pin) <= 2099;
+
+  return (
+    (steps.size === 1 && (steps.has(1) || steps.has(9))) || pin.slice(0, 2) === pin.slice(2) || year
+  );
+}
+
+const DeviceSecret = z.string().regex(/^rada_ds_[A-Za-z0-9_-]{43}$/);
+
+/** The first PIN of a user, from their own phone's session; a user who has one changes it by SMS code. */
+export const PinSetInputSchema = z
+  .object({
+    pin: PinCode,
+  })
+  .strict();
+
+export const PinStatusSchema = z.object({
+  set: z.boolean(),
+});
+
+/** A PIN sign-in on an enrolled phone: `401 invalid_pin`, then `429 pin_locked` with Retry-After. */
+export const PinVerifyInputSchema = z
+  .object({
+    device_id: Uuid,
+    device_secret: DeviceSecret,
+    pin: PinCode,
+  })
+  .strict();
+
+/** A new PIN by SMS code on an enrolled phone; the user's other phones are signed out. */
+export const PinResetInputSchema = z
+  .object({
+    phone: PhoneE164,
+    code: VerificationCode,
+    device_id: Uuid,
+    device_secret: DeviceSecret,
+    pin: PinCode,
+  })
+  .strict();
+
+export const PinResetSchema = TokenPairSchema.extend({
+  others_signed_out: z.number().int().min(0),
+});
+
+export type PinStatus = z.infer<typeof PinStatusSchema>;
+
+export type PinReset = z.infer<typeof PinResetSchema>;
 
 export const SessionTokensSchema = z.object({
   version: z.literal(1),

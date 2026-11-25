@@ -23,6 +23,10 @@ const modules = {
   tripJourney: "features/trips/src/domain/journey.ts",
   audit: "features/audit/src/domain/models.ts",
   reports: "features/reports/src/domain/models.ts",
+  alertRules: "features/alerts/src/domain/alert-rules.ts",
+  tokens: "packages/design-tokens/src/index.ts",
+  ownerAuthRules: "apps/mobile/owner/src/auth/rules.ts",
+  ownerKeptNavigation: "apps/mobile/owner/src/navigation/kept-state.ts",
 };
 for (const [name, source] of Object.entries(modules)) {
   let code = stripTypeScriptTypes(fs.readFileSync(path.join(root, source), "utf8"), {
@@ -42,6 +46,7 @@ const result = spawnSync(
     "--test-isolation=none",
     path.join(root, "tests/core.test.mjs"),
     path.join(root, "tests/downloads.test.mjs"),
+    path.join(root, "tests/owner-shell.test.mjs"),
   ],
   {
     stdio: "inherit",

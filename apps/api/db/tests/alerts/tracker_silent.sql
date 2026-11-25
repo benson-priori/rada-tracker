@@ -114,9 +114,10 @@ select is((select row(severity, title, body)::text from alerts.alerts where kind
           'the title names the plate and the body the minutes');
 select ok((select (a.payload->>'last_seen_at')::timestamptz = d.last_seen
                   and (a.payload->>'last_fix_at')::timestamptz = l.time
+                  and (a.payload->>'since')::timestamptz = d.last_seen
            from alerts.alerts a, devices.devices d, telemetry.latest l
            where a.kind = 'tracker_silent' and d.imei = :'d1' and l.imei = :'d1'),
-          'the payload carries last_seen and the last fix');
+          'the payload carries last_seen, the last fix and since');
 
 set role rada_worker;
 select is((select row(raised, considered)::text from alerts.job_tracker_silent(p_limit => 1)), '(1,1)',

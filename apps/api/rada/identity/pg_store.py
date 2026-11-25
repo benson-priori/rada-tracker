@@ -18,6 +18,7 @@ from rada.identity.store import (
     PendingPhones,
     PhoneChangeBeginOutcome,
     PhoneChangeOutcome,
+    PinTry,
     Profile,
     RateHit,
     Refreshed,
@@ -210,8 +211,8 @@ class PgIdentityStore:
             "identity.pin_device_register", actor, session_id, device_id, secret_hash, name, platform
         )
 
-    async def pin_device_verify(self, device_id: UUID, secret_hash: str) -> bool:
-        return bool(await self.db.call_value("identity.pin_device_verify", device_id, secret_hash))
+    async def pin_device_verify(self, user_id: UUID, device_id: UUID, secret_hash: str) -> bool:
+        return bool(await self.db.call_value("identity.pin_device_verify", user_id, device_id, secret_hash))
 
     async def pin_device_refusal(self, user_id: UUID, device_id: UUID, secret_hash: str) -> str | None:
         return await self.db.call_value("identity.pin_device_refusal", user_id, device_id, secret_hash)
@@ -239,6 +240,38 @@ class PgIdentityStore:
 
     async def push_token_clear(self, actor: UUID, session_id: UUID) -> bool:
         return bool(await self.db.call_value("identity.push_token_clear", actor, session_id))
+
+    async def pin_status(self, user_id: UUID) -> bool:
+        return bool(await self.db.call_value("identity.pin_status", user_id))
+
+    async def pin_set_first(self, actor: UUID, session_id: UUID, pin_hash: str) -> bool:
+        return bool(await self.db.call_value("identity.pin_set_first", actor, session_id, pin_hash))
+
+    async def pin_verify_begin(
+        self, device_id: UUID, secret_hash: str, max_wrong: int, lock_seconds: int, ip: str, user_agent: str
+    ) -> PinTry:
+        row = await self.db.call_one(
+            "identity.pin_verify_begin",
+            device_id,
+            secret_hash,
+            max_wrong,
+            timedelta(seconds=lock_seconds),
+            ip,
+            user_agent,
+        )
+        return from_row(PinTry, row)
+
+    async def pin_verify_end(
+        self, user_id: UUID, ok: bool, device_id: UUID, ip: str, user_agent: str
+    ) -> datetime | None:
+        return await self.db.call_value("identity.pin_verify_end", user_id, ok, device_id, ip, user_agent)
+
+    async def pin_reset(
+        self, user_id: UUID, device_id: UUID, secret_hash: str, pin_hash: str, ip: str, user_agent: str
+    ) -> int:
+        return int(
+            await self.db.call_value("identity.pin_reset", user_id, device_id, secret_hash, pin_hash, ip, user_agent)
+        )
 
     async def support_grant_create(self, actor: UUID, tenant_id: UUID, until: datetime) -> SupportGrant:
         row = await self.db.call_one("tenancy.support_grant_create", actor, tenant_id, until)
@@ -290,6 +323,9 @@ class PgIdentityStore:
     async def rate_limit_hit(self, key: str, window_seconds: int, limit: int) -> RateHit:
         row = await self.db.call_one("identity.rate_limit_hit", key, window_seconds, limit)
         return RateHit(bool(row["allowed"]), int(row["count"]), int(row["retry_after"]))
+
+    async def rate_limit_clear(self, key: str) -> None:
+        await self.db.call_value("identity.rate_limit_clear", key)
 
     async def budget_hit(self, principal: UUID, day: str, limit: int) -> BudgetHit:
         row = await self.db.call_one("identity.budget_hit", principal, date.fromisoformat(day), limit)

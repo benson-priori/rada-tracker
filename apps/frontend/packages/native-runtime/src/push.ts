@@ -8,6 +8,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform } from "react-native";
 import { z } from "zod";
 
+import { forgetOnReinstall } from "./install";
+
 export type PushSupport = "ready" | "unavailable" | "not_configured";
 export type PushStatus = Exclude<PushSupport, "ready"> | "off" | "on" | "denied";
 
@@ -67,6 +69,7 @@ export function pushRegistration(
   const support: PushSupport =
     demo || !Device.isDevice ? "unavailable" : projectId ? "ready" : "not_configured";
   const key = `${name}.push`;
+  forgetOnReinstall(key);
   const optedIn = async () => (await SecureStore.getItemAsync(key, storageOptions)) === "on";
   const remember = (on: boolean) =>
     on

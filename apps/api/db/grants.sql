@@ -88,7 +88,7 @@ grant execute on function identity.staff_totp_set(uuid, uuid, bytea) to rada_api
 grant execute on function identity.staff_role_set(uuid, uuid, text) to rada_api;
 grant execute on function identity.staff_phone_set(uuid, uuid, text) to rada_api;
 grant execute on function identity.pin_device_register(uuid, uuid, uuid, text, text, text) to rada_api;
-grant execute on function identity.pin_device_verify(uuid, text) to rada_api;
+grant execute on function identity.pin_device_verify(uuid, uuid, text) to rada_api;
 grant execute on function identity.pin_device_refusal(uuid, uuid, text) to rada_api;
 grant execute on function identity.pin_device_lockout(uuid, text) to rada_api;
 grant execute on function identity.pin_device_approve(uuid, uuid, uuid) to rada_api;
@@ -107,6 +107,12 @@ grant execute on function identity.user_contact(uuid) to rada_api;
 grant execute on function identity.phone_change_begin(uuid, text, text, interval) to rada_api;
 grant execute on function identity.phone_change_complete(uuid, text) to rada_api;
 grant execute on function identity.rate_limit_hit(text, integer, integer) to rada_api;
+grant execute on function identity.rate_limit_clear(text) to rada_api;
+grant execute on function identity.pin_status(uuid) to rada_api;
+grant execute on function identity.pin_set_first(uuid, uuid, text) to rada_api;
+grant execute on function identity.pin_verify_begin(uuid, text, integer, interval, text, text) to rada_api;
+grant execute on function identity.pin_verify_end(uuid, boolean, uuid, text, text) to rada_api;
+grant execute on function identity.pin_reset(uuid, uuid, text, text, text, text) to rada_api;
 grant execute on function identity.budget_hit(uuid, date, integer) to rada_api;
 
 -- rada_api, tenancy: tenants, members, invites, support grants, ownership transfers.
@@ -153,7 +159,9 @@ grant execute on function fleet.zone_delete(uuid, uuid, uuid) to rada_api;
 grant execute on function fleet.zone_set_publish(uuid, uuid) to rada_api;
 grant execute on function fleet.zone_set_current(uuid, uuid, boolean) to rada_api;
 grant execute on function fleet.zones_list(uuid, uuid, uuid) to rada_api;
+grant execute on function fleet.zone_routes_list(uuid, uuid, uuid) to rada_api;
 grant execute on function fleet.latest_positions(uuid, uuid) to rada_api;
+grant execute on function fleet.vehicle_statuses(uuid, uuid) to rada_api;
 grant execute on function fleet.place_cache_get(text, integer, integer, integer) to rada_api;
 grant execute on function fleet.place_cache_put(text, integer, integer, integer, double precision, double precision, text, text, text, integer) to rada_api;
 grant execute on function fleet.place_cache_purge(uuid, text, integer, integer, integer, text, integer, boolean) to rada_api;
@@ -190,6 +198,7 @@ grant execute on function install.job_positions(uuid, uuid, timestamptz) to rada
 grant execute on function trips.list_for_day(uuid, uuid, date, uuid, uuid, integer) to rada_api;
 grant execute on function trips.trip_get(uuid, uuid, uuid) to rada_api;
 grant execute on function trips.trip_checkpoints_get(uuid, uuid, uuid) to rada_api;
+grant execute on function trips.trip_track(uuid, uuid, uuid, integer) to rada_api;
 grant execute on function trips.live_for_tenant(uuid, uuid) to rada_api;
 grant execute on function trips.expected_for_route(uuid, uuid, text, timestamptz) to rada_api;
 grant execute on function trips.noise_visibility_get(uuid, uuid) to rada_api;
@@ -218,6 +227,7 @@ grant execute on function payments.cash_handin_set(uuid, uuid, uuid, date, integ
 grant execute on function payments.cash_handin_get(uuid, uuid, uuid, date) to rada_api;
 
 -- rada_api, reports: the fleet and vehicle-day reads and the export rows.
+grant execute on function reports.day_summary(uuid, uuid, date) to rada_api;
 grant execute on function reports.fleet_days(uuid, uuid, date, integer) to rada_api;
 grant execute on function reports.vehicle_days(uuid, uuid, date, integer, text, integer) to rada_api;
 grant execute on function reports.export_rows(uuid, uuid, date, integer, timestamptz, uuid, integer) to rada_api;
@@ -237,6 +247,10 @@ grant execute on function alerts.notifications_list(uuid, uuid, timestamptz, int
 grant execute on function alerts.delivery_report_record(text, text, text, text) to rada_api;
 grant execute on function alerts.quiet_hours_set(uuid, time, time) to rada_api;
 grant execute on function alerts.tenant_cap_set(uuid, uuid, integer) to rada_api;
+grant execute on function alerts.rules_get(uuid) to rada_api;
+grant execute on function alerts.rules_set(uuid, integer, jsonb) to rada_api;
+grant execute on function alerts.preferences_get(uuid, uuid) to rada_api;
+grant execute on function alerts.preferences_set(uuid, uuid, jsonb) to rada_api;
 
 -- rada_worker: outbox, jobs, engine reads, detection.
 grant execute on function core.operating_day(timestamptz) to rada_worker;
@@ -318,6 +332,8 @@ grant execute on function alerts.push_receipt_record(text, text, text) to rada_w
 grant execute on function alerts.job_notifications_sweep() to rada_worker;
 grant execute on function alerts.job_trip_payment_alerts(interval, interval, numeric) to rada_worker;
 grant execute on function alerts.job_tracker_silent(interval, integer, interval) to rada_worker;
+grant execute on function alerts.rules_current() to rada_worker;
+grant execute on function alerts.job_idle_at_terminus(integer) to rada_worker;
 grant execute on function alerts.job_prune(interval, integer) to rada_worker;
 grant execute on function telemetry.positions_since(text, timestamptz, integer) to rada_worker;
 grant execute on function telemetry.job_ensure_partitions(integer) to rada_worker;

@@ -27,6 +27,7 @@ async def test_every_api_call_is_on_the_contract_and_every_api_procedure_is_wrap
     await s.fleet_days(ACTOR, TENANT, DAY, 7)
     await s.vehicle_days(ACTOR, TENANT)
     await s.vehicle_days(ACTOR, TENANT, DAY, 7, "KDA 123A", 200)
+    await s.day_summary(ACTOR, TENANT, DAY)
     await s.export_rows(ACTOR, TENANT, DAY)
     await s.export_rows(ACTOR, TENANT, DAY, 31, ExportCursor(datetime(2026, 10, 1, 4, tzinfo=UTC), TRIP), 1000)
     assert {fn for fn, _ in db.calls} == published("rada_api")

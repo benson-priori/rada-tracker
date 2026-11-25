@@ -147,6 +147,8 @@ def create_app(
     app.include_router(noise.router)
     app.include_router(devices.router)
     app.include_router(alerts.router)
+    app.include_router(alerts.me_router)
+    app.include_router(alerts.staff_router)
     app.include_router(live.router)
     app.include_router(trips.router)
     app.include_router(routes.router)

@@ -11,8 +11,11 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 
 from rada.api.models import FleetDayOut, FleetDaysOut, VehicleDaysOut
+from rada.api.models_reports import DaySummaryOut
 from rada.api.security.deps import current_actor, rate_limited, requires, tenant_scope
 from rada.api.services import Services, services
+from rada.core.errors import NotFound
+from rada.core.opday import operating_day
 from rada.identity.actor import Actor
 
 router = APIRouter(prefix="/reports", tags=["reports"], dependencies=[Depends(rate_limited("api"))])
@@ -33,6 +36,24 @@ async def fleet_days(
     """One row per operating day of the range ending on `to`, zeros on a day with nothing."""
     found = await svc.reports.fleet_days(actor.user_id, tenant, to, days)
     return FleetDaysOut(items=[FleetDayOut.of(d) for d in found])
+
+
+@router.get("/day-summary", response_model=DaySummaryOut, dependencies=[Depends(requires("fleet_view"))])
+async def day_summary(
+    day: Annotated[date | None, Query(description="An operating day; today when left out.")] = None,
+    vehicle_id: UUID | None = None,
+    actor: Actor = Depends(current_actor),
+    tenant: UUID = Depends(tenant_scope),
+    svc: Services = Depends(services),
+) -> DaySummaryOut:
+    """The home screen's day: trips done (paid runs, counted before their money arrives), trip distance, average trip
+    and M-Pesa, for the fleet and per vehicle. With `vehicle_id`, that vehicle alone; one outside the caller's scope
+    is 404, like one that does not exist."""
+    day = day or operating_day(svc.clock.now())
+    found = await svc.reports.day_summary(actor.user_id, tenant, day, vehicle_id)
+    if found is None:
+        raise NotFound("no vehicle in your fleet has this id", "vehicle_not_found")
+    return DaySummaryOut.of(day, found)
 
 
 @router.get("/vehicle-days", response_model=VehicleDaysOut, dependencies=[Depends(requires("fleet_view"))])

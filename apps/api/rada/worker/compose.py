@@ -257,8 +257,6 @@ def check(s: Settings) -> None:
         raise ValueError("sender_pass_exceeds_step_timeout")
     if s.worker_sms_reservation_stale_seconds < 2 * deadline:
         raise ValueError("sms_reservation_window_shorter_than_send")
-    if s.worker_tracker_parked_minutes < s.worker_tracker_silent_minutes:
-        raise ValueError("tracker_parked_shorter_than_silent")
     outside = CALLS_OUTSIDE_BUDGET * command_timeout_s(s.db_worker_statement_timeout_ms)
     if s.worker_engine_vehicle_budget_seconds + outside >= s.worker_step_timeout_seconds:
         raise ValueError("engine_vehicle_budget_exceeds_step_timeout")

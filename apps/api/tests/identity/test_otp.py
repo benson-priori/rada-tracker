@@ -10,7 +10,7 @@ from tests.identity.conftest import IP, OTHER_PHONE, PHONE, UA, sign_in
 async def test_registered_phone_gets_exactly_one_sms_and_signs_in(identity, sms, owner, tenant):
     pair = await sign_in(identity, sms)
     assert pair.kind == "web" and pair.access_token.startswith("rada_at_") and pair.refresh_token.startswith("rada_rt_")
-    assert len(sms.sent) == 1 and sms.sent[0]["to"] == PHONE and "expires in 5 minutes" in sms.sent[0]["body"]
+    assert len(sms.sent) == 1 and sms.sent[0]["to"] == PHONE and "expires in 10 minutes" in sms.sent[0]["body"]
     actor = await identity.actor_for(pair.access_token, None)
     assert actor is not None and actor.user_id == owner and actor.tenant_id == tenant and actor.role == "owner"
 
@@ -63,7 +63,7 @@ async def test_lock_is_uniform_for_unknown_phone(identity, owner):
         await identity.otp_verify(OTHER_PHONE, "123456", "web", ip=IP, user_agent=UA)
 
 
-async def test_code_is_single_use_and_expires_after_five_minutes(identity, sms, clock, owner):
+async def test_code_is_single_use_and_expires_after_ten_minutes(identity, sms, clock, owner):
     r = await identity.otp_send(PHONE, IP)
     await r.send()
     code = sms.sent[-1]["body"].split("Rada code: ")[1][:6]
@@ -73,7 +73,12 @@ async def test_code_is_single_use_and_expires_after_five_minutes(identity, sms, 
     r = await identity.otp_send(PHONE, IP)
     await r.send()
     code = sms.sent[-1]["body"].split("Rada code: ")[1][:6]
-    clock.advance(minutes=6)
+    clock.advance(minutes=9, seconds=59)
+    await identity.otp_verify(PHONE, code, "web", ip=IP, user_agent=UA)
+    r = await identity.otp_send(PHONE, IP)
+    await r.send()
+    code = sms.sent[-1]["body"].split("Rada code: ")[1][:6]
+    clock.advance(minutes=10, seconds=1)
     with pytest.raises(Unauthenticated):
         await identity.otp_verify(PHONE, code, "web", ip=IP, user_agent=UA)
 

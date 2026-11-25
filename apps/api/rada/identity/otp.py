@@ -15,7 +15,7 @@ from rada.identity.tokens import code_hash, new_code
 log = logging.getLogger("rada.identity.otp")
 
 CODE_DIGITS = 6
-CODE_TTL_SECONDS = 300
+CODE_TTL_SECONDS = 600
 LOCK_SECONDS = 1800
 SIGN_IN_CODE = "identity.sign_in_code"
 

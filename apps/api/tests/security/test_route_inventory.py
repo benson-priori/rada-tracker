@@ -23,6 +23,8 @@ PUBLIC = {
     ("POST", "/auth/staff/totp"),
     ("POST", "/auth/refresh"),
     ("POST", "/auth/pin/lockout"),
+    ("POST", "/auth/pin/verify"),
+    ("POST", "/auth/pin/reset"),
     ("GET", "/healthz"),
     ("GET", "/readyz"),
 }
@@ -42,6 +44,8 @@ OWN = {
     ("DELETE", "/me/ownership-transfers/{transfer_id}"),
     ("PUT", "/me/push-token"),
     ("DELETE", "/me/push-token"),
+    ("GET", "/me/pin"),
+    ("PUT", "/me/pin"),
 }
 STEP_UP = {
     ("POST", "/alerts/{alert_id}/acknowledge"): "never",
@@ -53,6 +57,9 @@ STEP_UP = {
     ("POST", "/auth/step-up"): "never",
     ("POST", "/auth/refresh"): "never",
     ("POST", "/auth/pin/lockout"): "never",
+    ("POST", "/auth/pin/verify"): "never",
+    ("POST", "/auth/pin/reset"): "never",
+    ("PUT", "/me/pin"): "never",
     ("POST", "/devices/register"): "never",
     ("PUT", "/me/push-token"): "never",
     ("DELETE", "/me/push-token"): "never",
@@ -66,6 +73,8 @@ STEP_UP = {
     ("POST", "/staff/users/{user_id}/status"): "required",
     ("PUT", "/staff/users/{user_id}/role"): "required",
     ("PUT", "/staff/users/{user_id}/alert-phone"): "required",
+    ("PUT", "/staff/alert-rules"): "required",
+    ("PUT", "/me/alert-preferences"): "never",
     ("POST", "/staff/fleets"): "never",
     ("POST", "/staff/fleets/{tenant_id}/status"): "required",
     ("PATCH", "/staff/fleets/{tenant_id}"): "required",
