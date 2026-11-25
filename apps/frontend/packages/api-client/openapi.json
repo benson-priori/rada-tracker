@@ -3787,6 +3787,118 @@
         "title": "PhoneApprovedOut",
         "type": "object"
       },
+      "PhoneAutoApproval": {
+        "additionalProperties": false,
+        "properties": {
+          "set_at": {
+            "format": "date-time",
+            "title": "Set At",
+            "type": "string"
+          },
+          "until": {
+            "format": "date-time",
+            "title": "Until",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "until",
+          "set_at"
+        ],
+        "title": "PhoneAutoApproval",
+        "type": "object"
+      },
+      "PhoneAutoApprovalItem": {
+        "additionalProperties": false,
+        "description": "A technician whose new phones are approved automatically now.",
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "set_at": {
+            "format": "date-time",
+            "title": "Set At",
+            "type": "string"
+          },
+          "until": {
+            "format": "date-time",
+            "title": "Until",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "name",
+          "phone",
+          "until",
+          "set_at"
+        ],
+        "title": "PhoneAutoApprovalItem",
+        "type": "object"
+      },
+      "PhoneAutoApprovals": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PhoneAutoApprovalItem"
+            },
+            "maxItems": 100,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "PhoneAutoApprovals",
+        "type": "object"
+      },
+      "PhoneAutoApproveIn": {
+        "additionalProperties": false,
+        "properties": {
+          "until": {
+            "format": "date-time",
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "until"
+        ],
+        "title": "PhoneAutoApproveIn",
+        "type": "object"
+      },
       "PhoneChangeIn": {
         "additionalProperties": false,
         "properties": {
@@ -14644,6 +14756,38 @@
         ]
       }
     },
+    "/staff/technician-phones/auto-approvals": {
+      "get": {
+        "description": "The technicians whose new phones are approved automatically now, soonest to end first, at most\n`AUTO_APPROVALS_SHOWN`. A switch past its date is left out; it no longer has any effect.",
+        "operationId": "auto_approvals_staff_technician_phones_auto_approvals_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneAutoApprovals"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Auto Approvals",
+        "tags": [
+          "staff"
+        ]
+      }
+    },
     "/staff/technician-phones/pending": {
       "get": {
         "description": "Oldest first, at most `PENDING_SHOWN`, with each technician's name, number and status (one read, no\nper-person lookups); `user_id` narrows to one technician. `total` counts every waiting phone, shown or not. A\ndisabled technician's phone is listed so it can be declined; approving it answers `409 technician_disabled`.",
@@ -14860,6 +15004,115 @@
           }
         },
         "summary": "Decline Phone",
+        "tags": [
+          "staff"
+        ]
+      }
+    },
+    "/staff/technician-phones/{user_id}/auto-approve": {
+      "delete": {
+        "description": "New phones wait for the office again. Safe to repeat: with no switch on, nothing is written.",
+        "operationId": "stop_auto_approve_staff_technician_phones__user_id__auto_approve_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Stop Auto Approve",
+        "tags": [
+          "staff"
+        ]
+      },
+      "put": {
+        "description": "Until `until`, a phone the technician registers becomes active at once and their other phones are locked, as\nif the office approved it; the database writes `identity.device_auto_approved` each time. A repeat replaces the\ndate. `400 until_invalid` for a date not in the future, `404 technician_unknown` for anyone but a technician,\n`409 user_disabled` for a disabled one.",
+        "operationId": "auto_approve_staff_technician_phones__user_id__auto_approve_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhoneAutoApproveIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneAutoApproval"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Auto Approve",
         "tags": [
           "staff"
         ]

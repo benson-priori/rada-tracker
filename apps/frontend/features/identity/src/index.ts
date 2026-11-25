@@ -10,5 +10,7 @@ export {
   type PendingPhoneOut,
   type PendingPhonesOut,
   type PhoneApprovedOut,
+  type PhoneAutoApproval,
+  type PhoneAutoApprovalItem,
   type PhoneDeclinedOut,
 } from "./infrastructure/phones";

@@ -7,6 +7,11 @@ import {
   PendingPhonesOutSchema,
   type PhoneApprovedOut,
   PhoneApprovedOutSchema,
+  type PhoneAutoApproval,
+  type PhoneAutoApprovalItem,
+  PhoneAutoApprovalSchema,
+  PhoneAutoApprovalsSchema,
+  PhoneAutoApproveInSchema,
   PhoneDecisionInSchema,
   type PhoneDeclinedOut,
   PhoneDeclinedOutSchema,
@@ -17,7 +22,14 @@ import type { PhoneApprovals } from "../application/ports/phones";
 
 const Uuid = z.string().uuid();
 
-export type { PendingPhoneOut, PendingPhonesOut, PhoneApprovedOut, PhoneDeclinedOut };
+export type {
+  PendingPhoneOut,
+  PendingPhonesOut,
+  PhoneApprovedOut,
+  PhoneAutoApproval,
+  PhoneAutoApprovalItem,
+  PhoneDeclinedOut,
+};
 
 export function createPhoneApprovals(http: ApiTransport): PhoneApprovals {
   const decision = (userId: string) => ({
@@ -51,6 +63,24 @@ export function createPhoneApprovals(http: ApiTransport): PhoneApprovals {
         operationPath("phoneDecline", { deviceId: Uuid.parse(deviceId) }),
         PhoneDeclinedOutSchema,
         decision(userId),
+      ),
+    autoApprovals: (signal?: AbortSignal) =>
+      http.request(
+        operationPath("phoneAutoApprovals"),
+        PhoneAutoApprovalsSchema,
+        signal ? { signal } : {},
+      ),
+    autoApprove: (userId: string, until: string) =>
+      http.request(
+        operationPath("phoneAutoApprove", { userId: Uuid.parse(userId) }),
+        PhoneAutoApprovalSchema,
+        { method: "PUT", body: PhoneAutoApproveInSchema.parse({ until }) },
+      ),
+    stopAutoApprove: (userId: string) =>
+      http.request(
+        operationPath("phoneAutoApproveClear", { userId: Uuid.parse(userId) }),
+        z.undefined(),
+        { method: "DELETE" },
       ),
   };
 }

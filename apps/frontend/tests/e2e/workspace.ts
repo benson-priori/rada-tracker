@@ -274,6 +274,8 @@ export class Workspace {
         body = { items: [], total: 0 };
       } else if (resource === "/staff/technician-phones/pending/count") {
         body = { total: 0 };
+      } else if (resource === "/staff/technician-phones/auto-approvals") {
+        body = { items: [] };
       } else if (resource === "/staff/devices/rejected") {
         body = { items: fixtures.data.rejectedDevices };
       } else if (/^\/staff\/devices\/\d{15}\/commands$/.test(resource)) {

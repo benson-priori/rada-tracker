@@ -773,6 +773,32 @@ export const PhoneApprovedOutSchema = z.object({
 });
 export type PhoneApprovedOut = z.infer<typeof PhoneApprovedOutSchema>;
 
+export const PhoneAutoApprovalSchema = z.object({
+  set_at: z.iso.datetime({ offset: true }),
+  until: z.iso.datetime({ offset: true }),
+  user_id: z.guid(),
+});
+export type PhoneAutoApproval = z.infer<typeof PhoneAutoApprovalSchema>;
+
+export const PhoneAutoApprovalItemSchema = z.object({
+  name: z.string().nullable(),
+  phone: z.string().nullable(),
+  set_at: z.iso.datetime({ offset: true }),
+  until: z.iso.datetime({ offset: true }),
+  user_id: z.guid(),
+});
+export type PhoneAutoApprovalItem = z.infer<typeof PhoneAutoApprovalItemSchema>;
+
+export const PhoneAutoApprovalsSchema = z.object({
+  items: z.array(PhoneAutoApprovalItemSchema).max(100),
+});
+export type PhoneAutoApprovals = z.infer<typeof PhoneAutoApprovalsSchema>;
+
+export const PhoneAutoApproveInSchema = z.strictObject({
+  until: z.iso.datetime({ offset: true }),
+});
+export type PhoneAutoApproveIn = z.infer<typeof PhoneAutoApproveInSchema>;
+
 export const PhoneChangeInSchema = z.strictObject({
   phone: z.string().min(9).max(20),
 });
@@ -3278,6 +3304,18 @@ export const apiRoutes = [
     }
   },
   {
+    "operationId": "auto_approvals_staff_technician_phones_auto_approvals_get",
+    "method": "GET",
+    "path": "/staff/technician-phones/auto-approvals",
+    "pathParams": [],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": "PhoneAutoApprovals",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
     "operationId": "pending_phones_staff_technician_phones_pending_get",
     "method": "GET",
     "path": "/staff/technician-phones/pending",
@@ -3330,6 +3368,36 @@ export const apiRoutes = [
     "body": "PhoneDecisionIn",
     "responses": {
       "200": "PhoneDeclinedOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "auto_approve_staff_technician_phones__user_id__auto_approve_put",
+    "method": "PUT",
+    "path": "/staff/technician-phones/{user_id}/auto-approve",
+    "pathParams": [
+      "user_id"
+    ],
+    "query": [],
+    "body": "PhoneAutoApproveIn",
+    "responses": {
+      "200": "PhoneAutoApproval",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "stop_auto_approve_staff_technician_phones__user_id__auto_approve_delete",
+    "method": "DELETE",
+    "path": "/staff/technician-phones/{user_id}/auto-approve",
+    "pathParams": [
+      "user_id"
+    ],
+    "query": [],
+    "body": null,
+    "responses": {
+      "204": null,
       "400": "ErrorEnvelope",
       "default": "ErrorEnvelope"
     }

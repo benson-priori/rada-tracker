@@ -855,6 +855,50 @@ test("a phone still waiting is kept and says so; a locked or unknown one is forg
   }
 });
 
+test("office phone auto-approve checks the technician id and the date before transport", async () => {
+  const calls = [];
+  const user = "00000000-0000-4000-8000-000000000903";
+  const until = "2030-06-30T23:59:59+03:00";
+  const switched = { user_id: user, until, set_at: "2026-11-25T09:00:00Z" };
+  const answers = {
+    GET: { items: [{ ...switched, name: "Wanjiru", phone: null }] },
+    PUT: switched,
+    DELETE: undefined,
+  };
+  const office = createOfficeServices({
+    async request(path, decoder, request) {
+      calls.push({ path, request });
+
+      return decoder.parse(answers[request.method ?? "GET"]);
+    },
+  });
+  const listed = await office.phones.autoApprovals();
+  assert.equal(listed.items[0].name, "Wanjiru");
+  assert.deepEqual(calls.at(-1), { path: "/staff/technician-phones/auto-approvals", request: {} });
+  assert.deepEqual(await office.phones.autoApprove(user, until), switched);
+  assert.deepEqual(calls.at(-1), {
+    path: `/staff/technician-phones/${user}/auto-approve`,
+    request: { method: "PUT", body: { until } },
+  });
+  assert.equal(await office.phones.stopAutoApprove(user), undefined);
+  assert.deepEqual(calls.at(-1), {
+    path: `/staff/technician-phones/${user}/auto-approve`,
+    request: { method: "DELETE" },
+  });
+  for (const [who, when] of [
+    ["not-a-uuid", until],
+    ["../pending", until],
+    [user, "tomorrow"],
+  ]) {
+    assert.throws(() => office.phones.autoApprove(who, when));
+  }
+  assert.throws(() => office.phones.stopAutoApprove("../pending"));
+  assert.equal(calls.length, 3);
+  for (const key of ["phoneAutoApprovals", "phoneAutoApprove", "phoneAutoApproveClear"]) {
+    assert.ok(contracts.isOperationAvailable(key));
+  }
+});
+
 test("office phone approvals check both ids before transport and send only the technician", async () => {
   const calls = [];
   const answer = {

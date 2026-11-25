@@ -21,6 +21,7 @@ import { CustomerDetails } from "./customer-details";
 import { DeletionQueuePanel } from "./deletion-queue";
 import { fleetKindLabel, OnboardCustomer } from "./onboarding";
 import { PhoneApprovalsPanel } from "./phone-approvals";
+import { PhoneAutoApprovalsPanel } from "./phone-auto-approvals";
 import { AddStaff, StaffActions } from "./staff-admin";
 import { StockAdd } from "./stock-add";
 import { TrackerDetails } from "./tracker-details";
@@ -459,6 +460,10 @@ export function Technicians({ services, actor }: { services: OfficeServices; act
         description="Technician identities, their account status and the replacement phones waiting for your approval."
       />
       <PhoneApprovalsPanel
+        services={services}
+        canApprove={actor.permissions.includes("technicians_edit")}
+      />
+      <PhoneAutoApprovalsPanel
         services={services}
         canApprove={actor.permissions.includes("technicians_edit")}
       />
