@@ -361,6 +361,9 @@ export class GoalWorld {
         ? { json: { total: 0 } }
         : null;
     }
+    if (resource === "deletion-requests") {
+      return method === "GET" && !id ? { json: { items: [], next: null } } : null;
+    }
     if (resource !== "devices") {
       return null;
     }
