@@ -17,7 +17,7 @@
 # ci run is green, which deploy.sh asks GitHub with RADA_ARTEFACT_REPO (owner/name) and RADA_ARTEFACT_TOKEN
 # (read-only: Actions and Contents). A rada-web-* unit in RADA_UNITS also installs the web artefact CI built for
 # the commit: from RADA_WEB_ARTEFACT (a local .tar.gz with its .sha256 beside it) or from the prerelease
-# web-<commit> CI publishes on GitHub, and needs
+# web-builds, where CI publishes rada-web-<commit>.tar.gz on GitHub, and needs
 # /etc/rada/web-<app>.env (root 0600: RADA_WEB_ORIGIN, RADA_SESSION_KEY). RADA_MAP_STYLE_URL is set once, in
 # /etc/rada/env; every switch copies it into /etc/rada/web-shared.env, so the style the API hands out and the host
 # the owner web's CSP allows cannot drift. Port 5027 must end up held by rada-listener when it is in RADA_UNITS,
@@ -243,13 +243,13 @@ fetch_web() {
   else
     require_green_ci "$release"
     tarball="rada-web-$release.tar.gz"
-    log "fetching the web release web-$release from $ARTEFACT_REPO"
-    urls="$(github_api "https://api.github.com/repos/$ARTEFACT_REPO/releases/tags/web-$release" | "$PYTHON" -c 'import json,sys
+    log "fetching $tarball from the web-builds prerelease of $ARTEFACT_REPO"
+    urls="$(github_api "https://api.github.com/repos/$ARTEFACT_REPO/releases/tags/web-builds" | "$PYTHON" -c 'import json,sys
 names = [sys.argv[1], sys.argv[1] + ".sha256"]
 assets = {asset["name"]: asset["url"] for asset in json.load(sys.stdin).get("assets") or []}
 sys.exit(1) if any(name not in assets for name in names) else print(*(assets[name] for name in names), sep="\n")' "$tarball")" \
       || urls=""
-    [ -n "$urls" ] || die "CI published no web release web-$release (it is published for main and release-* tags once every CI job passes), or RADA_ARTEFACT_TOKEN cannot read the repository's contents"
+    [ -n "$urls" ] || die "CI published no web build $tarball with its .sha256 in web-builds (it publishes for main and release-* tags once every CI job passes, and keeps the two newest commits), or RADA_ARTEFACT_TOKEN cannot read the repository's contents"
     github_api "$(sed -n 1p <<<"$urls")" application/octet-stream > "$work/$tarball"
     github_api "$(sed -n 2p <<<"$urls")" application/octet-stream > "$work/$tarball.sha256"
     tarball="$work/$tarball"

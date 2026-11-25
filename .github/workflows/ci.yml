@@ -180,13 +180,18 @@ jobs:
     if: always() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/release-'))
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    concurrency:
+      group: web-release-${{ github.sha }}
+      cancel-in-progress: false
     permissions:
       actions: write
       contents: write
     steps:
-      # The web release is the prerelease web-<sha> holding rada-web-<sha>.tar.gz and its .sha256: release assets do
-      # not count toward the account's artifact storage. A run with any job short of success publishes nothing, so
-      # a hand upload can only take a release whose every job passed. This job runs no repository code.
+      # Each web build is rada-web-<sha>.tar.gz and its .sha256, uploaded to the one prerelease web-builds, labelled
+      # with the run that built them: release assets do not count toward the account's artifact storage. web-builds
+      # is created once, on the default branch, because GitHub refuses this token a new release on a commit that
+      # changes a workflow and has no branch. A run with any job short of success publishes nothing, so a hand
+      # upload can only take a build whose every job passed. This job runs no repository code.
       - name: Every job passed
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
         env:
@@ -201,7 +206,7 @@ jobs:
           path: ${{ runner.temp }}/rada-web
           key: rada-web-${{ github.sha }}-${{ github.run_id }}
           fail-on-cache-miss: true
-      - name: Publish web-<sha>, keep the two newest web releases, drop the cache
+      - name: Publish the build to web-builds, keep the two newest builds, drop the cache
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
         env:
           WEB_DIR: ${{ runner.temp }}/rada-web
@@ -213,10 +218,11 @@ jobs:
             const crypto = require('node:crypto');
             const { execFileSync } = require('node:child_process');
             const keep = 2;
+            const tag = 'web-builds';
             const { owner, repo } = context.repo;
             const sha = context.sha;
-            const tag = `web-${sha}`;
             const tarball = `rada-web-${sha}.tar.gz`;
+            const label = `run ${context.runId} attempt ${process.env.RUN_ATTEMPT}`;
             const file = name => path.join(process.env.WEB_DIR, name);
             const files = [tarball, `${tarball}.sha256`];
             const missing = files.filter(name => !fs.existsSync(file(name)));
@@ -230,36 +236,57 @@ jobs:
               ? execFileSync('tar', ['-xzOf', file(tarball), manifest], { encoding: 'utf8' }).match(/^release=(.*)$/m)?.[1]
               : undefined;
             if (built !== sha) return core.setFailed(`The web release's MANIFEST names ${built}, not ${sha}.`);
-            const drop = async release => {
-              await github.rest.repos.deleteRelease({ owner, repo, release_id: release.id });
-              await github.rest.git.deleteRef({ owner, repo, ref: `tags/${release.tag_name}` }).catch(error => {
-                if (![404, 422].includes(error.status)) throw error;
-              });
-            };
-            const releases = await github.paginate(github.rest.repos.listReleases, { owner, repo, per_page: 100 });
-            for (const stale of releases.filter(release => release.tag_name === tag)) await drop(stale);
-            const { data: created } = await github.rest.repos.createRelease({
-              owner, repo, tag_name: tag, target_commitish: sha, name: tag, prerelease: true, make_latest: 'false',
-              body: `Web release for ${sha}, built and checked by run ${context.runId} attempt ${process.env.RUN_ATTEMPT}.`,
+            const branch = context.payload.repository?.default_branch;
+            if (!branch) return core.setFailed(`The push event names no default branch to create ${tag} on.`);
+            const find = () => github.rest.repos.getReleaseByTag({ owner, repo, tag }).then(({ data }) => data, error => {
+              if (error.status === 404) return undefined;
+              throw error;
             });
+            const create = async () => {
+              try {
+                const { data } = await github.rest.repos.createRelease({
+                  owner, repo, tag_name: tag, target_commitish: branch, name: tag, prerelease: true, make_latest: 'false',
+                  body: 'Web builds CI published once every job passed. Each rada-web-<sha>.tar.gz and its .sha256 are labelled with the run that built them; CI keeps the two newest commits.',
+                });
+                return data;
+              } catch (error) {
+                const raced = error.status === 422 && (await find());
+                if (!raced) throw error;
+                return raced;
+              }
+            };
+            const release = (await find()) ?? (await create());
+            const remove = asset => github.rest.repos.deleteReleaseAsset({ owner, repo, asset_id: asset.id }).catch(error => {
+              if (error.status !== 404) throw error;
+            });
+            const assets = await github.paginate(github.rest.repos.listReleaseAssets, {
+              owner, repo, release_id: release.id, per_page: 100,
+            });
+            for (const stale of assets.filter(asset => files.includes(asset.name))) await remove(stale);
             for (const name of files) {
               const data = fs.readFileSync(file(name));
               await github.rest.repos.uploadReleaseAsset({
-                owner, repo, release_id: created.id, name, data,
+                owner, repo, release_id: release.id, name, label, data,
                 headers: { 'content-type': 'application/octet-stream', 'content-length': data.length },
               });
             }
-            const older = releases
-              .filter(release => release.prerelease && release.tag_name.startsWith('web-') && release.tag_name !== tag)
-              .sort((a, b) => b.created_at.localeCompare(a.created_at))
-              .slice(keep - 1);
-            for (const release of older) await drop(release);
+            const builds = new Map();
+            for (const asset of assets) {
+              const commit = asset.name.match(/^rada-web-([0-9a-f]{40})\.tar\.gz(\.sha256)?$/)?.[1];
+              if (!commit || commit === sha) continue;
+              const build = builds.get(commit) ?? { at: '', assets: [] };
+              build.assets.push(asset);
+              if (asset.created_at > build.at) build.at = asset.created_at;
+              builds.set(commit, build);
+            }
+            const older = [...builds.values()].sort((a, b) => b.at.localeCompare(a.at)).slice(keep - 1);
+            for (const build of older) for (const asset of build.assets) await remove(asset);
             try {
               await github.rest.actions.deleteActionsCacheByKey({ owner, repo, key: `rada-web-${sha}-${context.runId}` });
             } catch (error) {
-              core.warning(`Published ${tag}, but its cache stays until GitHub evicts it: ${error.message}`);
+              core.warning(`Published ${tarball} to ${tag}, but its cache stays until GitHub evicts it: ${error.message}`);
             }
-            core.notice(`Published ${tag}; removed ${older.length} older web release(s).`);
+            core.notice(`Published ${tarball} to ${tag} (${label}); removed ${older.length} older build(s).`);
 
   frontend-monitor:
     name: Monitor frontend CI and open develop PR

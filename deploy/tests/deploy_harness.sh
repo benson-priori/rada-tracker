@@ -70,12 +70,13 @@ case "$url" in
     if [ -f "$HARNESS_STATE/ci-red" ]; then c=failure; else c=success; fi
     echo '{"total_count":2,"workflow_runs":[{"name":"codeql","conclusion":"success"},{"name":"ci","conclusion":"'"$c"'"}]}'
     exit 0 ;;
-  https://api.github.com/*"/releases/tags/web-"*)
+  https://api.github.com/*"/releases/tags/web-builds")
     [ ! -f "$HARNESS_STATE/no-release" ] || exit 22
-    name="rada-web-${url##*/releases/tags/web-}.tar.gz"
+    name="rada-web-$(cat "$HARNESS_STATE/git-head").tar.gz"
+    other='{"name":"rada-web-0000000000000000000000000000000000000000.tar.gz","url":"https://api.github.com/repos/harness/rada/releases/assets/5"},'
     sum=',{"name":"'"$name"'.sha256","url":"https://api.github.com/repos/harness/rada/releases/assets/8"}'
     [ ! -f "$HARNESS_STATE/no-sum" ] || sum=
-    echo '{"prerelease":true,"assets":[{"name":"'"$name"'","url":"https://api.github.com/repos/harness/rada/releases/assets/7"}'"$sum"']}'
+    echo '{"tag_name":"web-builds","prerelease":true,"assets":['"$other"'{"name":"'"$name"'","url":"https://api.github.com/repos/harness/rada/releases/assets/7"}'"$sum"']}'
     exit 0 ;;
   https://api.github.com/*/releases/assets/7) cat "$HARNESS_STATE/web.tar.gz"; exit 0 ;;
   https://api.github.com/*/releases/assets/8) cat "$HARNESS_STATE/web.tar.gz.sha256"; exit 0 ;;
@@ -324,13 +325,14 @@ touch "$HARNESS_STATE/nginx-bad"
 run_deploy "$WORK/out15d" check v2
 check "a failing nginx -t fails the dry run" "[ $rc = 1 ] && grep -q 'nginx -t fails' $WORK/out15d"
 
-echo "scenario 16: the web artefact comes from the commit's CI prerelease, with the token kept off argv"
+echo "scenario 16: the web artefact is the commit's build in CI's web-builds prerelease, with the token kept off argv"
 reset_state; web_env github "$WORK/artefact"
 run_deploy "$WORK/out16" "$WEB_SHA"
 REL="$RADA_DEPLOY_BASE/releases/$WEB_SHA"
 check "exit 0, the commit's web tree installed" "[ $rc = 0 ] && [ -f $REL/web/office/apps/web/office/server.js ] && grep -qx 'release=$WEB_SHA' $REL/web/MANIFEST"
-check "asked GitHub for that commit's prerelease over https only" "grep -q -- \"curl-argv .*--proto =https --proto-redir =https .*releases/tags/web-$WEB_SHA\" $HARNESS_LOG"
-check "downloaded both assets as raw bytes" "grep -q 'releases/assets/7$' $HARNESS_LOG && grep -q 'releases/assets/8$' $HARNESS_LOG && grep -qF 'Accept: application/octet-stream' $HARNESS_STATE/curl-config"
+check "asked GitHub for the web-builds prerelease over https only" "grep -q -- \"curl-argv .*--proto =https --proto-redir =https .*releases/tags/web-builds\" $HARNESS_LOG"
+check "downloaded both of the commit's assets as raw bytes" "grep -q 'releases/assets/7$' $HARNESS_LOG && grep -q 'releases/assets/8$' $HARNESS_LOG && grep -qF 'Accept: application/octet-stream' $HARNESS_STATE/curl-config"
+check "never downloaded another commit's build" "! grep -q 'releases/assets/5' $HARNESS_LOG"
 check "the token travels on stdin, never in argv or the output" "grep -qF 'Authorization: Bearer $TOKEN' $HARNESS_STATE/curl-config && ! grep -qF '$TOKEN' $HARNESS_LOG && ! grep -qF '$TOKEN' $WORK/out16"
 check "downloaded inside the egress window" "log_order 'rada-egress open' 'curl-argv' && log_order 'curl-argv' 'rada-egress close'"
 
@@ -341,13 +343,13 @@ reset_state; web_env github "$WORK/swapped"
 run_deploy "$WORK/out17" "$WEB_SHA"
 check "refused before any unit, egress closed" "[ $rc = 1 ] && grep -q 'built from another commit' $WORK/out17 && ! log_has 'systemctl restart' && log_order 'rada-egress open' 'rada-egress close'"
 
-echo "scenario 18: no web release for the commit, or one without its checksum, no deploy"
+echo "scenario 18: no web build for the commit, or one without its checksum, no deploy"
 reset_state; web_env github "$WORK/artefact"; touch "$HARNESS_STATE/no-release"
 run_deploy "$WORK/out18" "$WEB_SHA"
-check "refused naming the web release" "[ $rc = 1 ] && grep -q 'CI published no web release web-$WEB_SHA' $WORK/out18 && ! log_has 'systemctl restart'"
+check "refused naming the web build" "[ $rc = 1 ] && grep -q 'CI published no web build rada-web-$WEB_SHA.tar.gz' $WORK/out18 && ! log_has 'systemctl restart'"
 reset_state; web_env github "$WORK/artefact"; touch "$HARNESS_STATE/no-sum"
 run_deploy "$WORK/out18b" "$WEB_SHA"
-check "a release without the .sha256 is refused before any download" "[ $rc = 1 ] && grep -q 'CI published no web release web-$WEB_SHA' $WORK/out18b && ! grep -q 'releases/assets/' $HARNESS_LOG && ! log_has 'systemctl restart'"
+check "a build without the .sha256 is refused before any download" "[ $rc = 1 ] && grep -q 'CI published no web build rada-web-$WEB_SHA.tar.gz' $WORK/out18b && ! grep -q 'releases/assets/' $HARNESS_LOG && ! log_has 'systemctl restart'"
 
 echo "scenario 19: a release from git ships only when its commit's CI run is green, with or without web units"
 reset_state; web_env github "$WORK/artefact"; touch "$HARNESS_STATE/ci-red"
