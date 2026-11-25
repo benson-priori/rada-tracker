@@ -46,6 +46,8 @@ OWN = {
     ("DELETE", "/me/push-token"),
     ("GET", "/me/pin"),
     ("PUT", "/me/pin"),
+    ("GET", "/me/deletion-request"),
+    ("POST", "/me/deletion-request"),
 }
 STEP_UP = {
     ("POST", "/alerts/{alert_id}/acknowledge"): "never",
@@ -105,6 +107,9 @@ STEP_UP = {
     ("POST", "/staff/devices/{imei}/quarantine/clear"): "required",
     ("POST", "/staff/technician-phones/{device_id}/approve"): "required",
     ("POST", "/staff/technician-phones/{device_id}/decline"): "required",
+    ("POST", "/me/deletion-request"): "required",
+    ("POST", "/staff/deletion-requests/{request_id}/complete"): "required",
+    ("POST", "/staff/deletion-requests/{request_id}/decline"): "required",
     ("POST", "/payments/{payment_id}/assign"): "never",
     ("PUT", "/payments/vehicles/{vehicle_id}/cash-handin"): "never",
     ("PUT", "/staff/sms-wordings/{key}"): "required",

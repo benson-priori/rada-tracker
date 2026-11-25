@@ -7,6 +7,7 @@ from rada.adapters.totp import Rfc6238Verifier
 from rada.core.errors import Forbidden, Invalid
 from rada.core.settings import Settings
 from rada.identity.actor import Actor
+from rada.identity.deletion import AccountDeletion
 from rada.identity.devices import DeviceRegistration, Devices
 from rada.identity.errors import Unauthenticated
 from rada.identity.otp import Otp, OtpSendResult
@@ -76,6 +77,7 @@ class Identity:
         self.sessions = Sessions(store, self.clock)
         self.otp = Otp(store, sms, self.clock, pepper, wordings, on_screen_phones(settings))
         self.devices = Devices(store)
+        self.deletion = AccountDeletion(store)
         self.stepup = StepUp(store, sms, self.clock, pepper, verifier, box, wordings, self.devices)
         self.staff = Staff(store, self.clock, box, verifier, breach_checker or RefuseBreachCheck(), self.sessions)
         self.support = Support(store, self.clock)

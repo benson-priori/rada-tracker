@@ -16,6 +16,7 @@ from rada.adapters.sms.wording_admin import SmsWordingAdmin
 from rada.alerts.store import AlertsStore
 from rada.api.routers import (
     alerts,
+    deletion,
     devices,
     engine_thresholds,
     fleet,
@@ -29,6 +30,7 @@ from rada.api.routers import (
     routes,
     sms_wordings,
     staff,
+    staff_deletions,
     staff_install,
     staff_noise,
     staff_phones,
@@ -156,6 +158,8 @@ def create_app(
     app.include_router(install.router)
     app.include_router(staff_install.router)
     app.include_router(staff_phones.router)
+    app.include_router(staff_deletions.router)
+    app.include_router(deletion.router)
     if "daraja" in s.payment_sources:
         app.include_router(_daraja_webhooks(s, db, clock, closers))
 

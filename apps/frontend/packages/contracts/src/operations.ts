@@ -625,6 +625,21 @@ export const operations: readonly OperationDefinition[] = (
       path: "/staff/technician-phones/{deviceId}/decline",
       confirmed: true,
     },
+    { key: "deletionRequestOpen", method: "POST", path: "/me/deletion-request", confirmed: true },
+    { key: "deletionRequestMine", method: "GET", path: "/me/deletion-request", confirmed: true },
+    { key: "deletionRequests", method: "GET", path: "/staff/deletion-requests", confirmed: true },
+    {
+      key: "deletionRequestComplete",
+      method: "POST",
+      path: "/staff/deletion-requests/{requestId}/complete",
+      confirmed: true,
+    },
+    {
+      key: "deletionRequestDecline",
+      method: "POST",
+      path: "/staff/deletion-requests/{requestId}/decline",
+      confirmed: true,
+    },
   ] satisfies OperationDefinition[]
 ).map((binding) => {
   const route = generated.apiRoutes.find(

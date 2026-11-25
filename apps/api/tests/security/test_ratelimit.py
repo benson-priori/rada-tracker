@@ -220,10 +220,28 @@ def test_every_class_has_an_ip_or_principal_rule_and_auth_classes_fail_closed():
     assert "export" in FAIL_CLOSED, "an export reads a whole range of records, so it runs only behind its limit"
     assert "phone_approve" in FAIL_CLOSED, "approving a phone hands it an account, so it never runs unlimited"
     assert "phone_decline" in FAIL_CLOSED, "declining a phone locks it for good, so it never runs unlimited"
+    assert "deletion_request" in FAIL_CLOSED, (
+        "a deletion request signs the member out everywhere, so it never runs unlimited"
+    )
+    assert "deletion_complete" in FAIL_CLOSED, "completing a deletion erases an account, so it never runs unlimited"
+    assert "deletion_decline" in FAIL_CLOSED, (
+        "declining a deletion answers a member for good, so it never runs unlimited"
+    )
     assert "api" not in FAIL_CLOSED
     with pytest.raises(ValueError):
         RateLimiter.rules("nope")
     assert Decision(True).retry_after == 0
+
+
+async def test_a_member_may_ask_for_deletion_three_times_an_hour():
+    clock = FakeClock()
+    limiter = RateLimiter(MemoryRateLimitStore(clock), Escalator(clock))
+    who = {"user": "u-1", "ip": "1.2.3.4"}
+    for _ in range(3):
+        assert (await limiter.check("deletion_request", who)).allowed
+    refused = await limiter.check("deletion_request", who)
+    assert not refused.allowed and refused.retry_after > 0
+    assert (await limiter.check("deletion_request", {"user": "u-2", "ip": "1.2.3.4"})).allowed
 
 
 async def test_disabled_limiter_allows_everything():

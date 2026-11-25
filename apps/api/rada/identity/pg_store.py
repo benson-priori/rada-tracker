@@ -5,6 +5,7 @@ from uuid import UUID
 from rada.core.db import Db
 from rada.core.records import from_row, from_rows
 from rada.identity.actor import Membership
+from rada.identity.deletion import DeletionDecision, DeletionOpened, DeletionRequest, QueuedDeletion
 from rada.identity.store import (
     PENDING_PAGE,
     BudgetHit,
@@ -240,6 +241,29 @@ class PgIdentityStore:
 
     async def push_token_clear(self, actor: UUID, session_id: UUID) -> bool:
         return bool(await self.db.call_value("identity.push_token_clear", actor, session_id))
+
+    async def deletion_request_open(self, actor: UUID, reason: str | None) -> DeletionOpened:
+        row = (await self.db.call("identity.deletion_request_open", actor, reason))[0]
+        request = DeletionRequest(row["id"], row["status"], row["reason"], row["requested_at"], row["due_by"])
+        return DeletionOpened(request, bool(row["created"]))
+
+    async def deletion_request_get(self, actor: UUID) -> DeletionRequest | None:
+        rows = from_rows(DeletionRequest, await self.db.call("identity.deletion_request_get", actor))
+        return rows[0] if rows else None
+
+    async def deletion_requests_list(
+        self, actor: UUID, after_requested_at: datetime | None, after_id: UUID | None, limit: int
+    ) -> list[QueuedDeletion]:
+        rows = await self.db.call("identity.deletion_requests_list", actor, after_requested_at, after_id, limit)
+        return from_rows(QueuedDeletion, rows)
+
+    async def deletion_request_complete(self, actor: UUID, request_id: UUID) -> DeletionDecision:
+        rows = await self.db.call("identity.deletion_request_complete", actor, request_id)
+        return from_rows(DeletionDecision, rows)[0]
+
+    async def deletion_request_decline(self, actor: UUID, request_id: UUID, reason: str) -> DeletionDecision:
+        rows = await self.db.call("identity.deletion_request_decline", actor, request_id, reason)
+        return from_rows(DeletionDecision, rows)[0]
 
     async def pin_status(self, user_id: UUID) -> bool:
         return bool(await self.db.call_value("identity.pin_status", user_id))

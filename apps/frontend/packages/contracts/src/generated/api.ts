@@ -216,6 +216,63 @@ export const DaySummaryOutSchema = z.object({
 });
 export type DaySummaryOut = z.infer<typeof DaySummaryOutSchema>;
 
+export const DeletionCursorSchema = z.object({
+  id: z.guid(),
+  requested_at: z.iso.datetime({ offset: true }),
+});
+export type DeletionCursor = z.infer<typeof DeletionCursorSchema>;
+
+export const DeletionDecisionInSchema = z.strictObject({
+  reason: z.string().min(1).max(200),
+});
+export type DeletionDecisionIn = z.infer<typeof DeletionDecisionInSchema>;
+
+export const DeletionDecisionOutSchema = z.object({
+  decided_at: z.iso.datetime({ offset: true }),
+  id: z.guid(),
+  status: z.enum(["open", "completed", "declined"]),
+});
+export type DeletionDecisionOut = z.infer<typeof DeletionDecisionOutSchema>;
+
+export const DeletionQueueItemSchema = z.object({
+  due_by: z.iso.datetime({ offset: true }),
+  email: z.string().nullable(),
+  id: z.guid(),
+  kind: z.string(),
+  name: z.string().nullable(),
+  phone: z.string().nullable(),
+  reason: z.string().nullable(),
+  requested_at: z.iso.datetime({ offset: true }),
+  user_id: z.guid(),
+});
+export type DeletionQueueItem = z.infer<typeof DeletionQueueItemSchema>;
+
+export const DeletionQueueSchema = z.object({
+  items: z.array(DeletionQueueItemSchema),
+  next: DeletionCursorSchema.nullable(),
+});
+export type DeletionQueue = z.infer<typeof DeletionQueueSchema>;
+
+export const DeletionRequestSchema = z.object({
+  due_by: z.iso.datetime({ offset: true }),
+  id: z.guid(),
+  reason: z.string().nullable(),
+  requested_at: z.iso.datetime({ offset: true }),
+  status: z.enum(["open", "completed", "declined"]),
+});
+export type DeletionRequest = z.infer<typeof DeletionRequestSchema>;
+
+export const DeletionRequestInSchema = z.strictObject({
+  reason: z.string().min(1).max(200).nullable().optional(),
+});
+export type DeletionRequestIn = z.infer<typeof DeletionRequestInSchema>;
+
+export const DeletionRequestOpenedSchema = z.object({
+  created: z.boolean(),
+  request: DeletionRequestSchema,
+});
+export type DeletionRequestOpened = z.infer<typeof DeletionRequestOpenedSchema>;
+
 export const DeviceOutSchema = z.object({
   device_id: z.guid(),
   device_secret: z.string(),
@@ -607,6 +664,11 @@ export const MembersOutSchema = z.object({
   items: z.array(MemberOutSchema),
 });
 export type MembersOut = z.infer<typeof MembersOutSchema>;
+
+export const MyDeletionRequestSchema = z.object({
+  request: DeletionRequestSchema.nullable(),
+});
+export type MyDeletionRequest = z.infer<typeof MyDeletionRequestSchema>;
 
 export const NoiseRunOutSchema = z.object({
   distance_m: z.int().nullable(),
@@ -1446,6 +1508,10 @@ export const apiQueries = {
     what: z.string().regex(new RegExp("^[a-z0-9_.]{1,64}$")).optional(),
     before: z.coerce.number().int().min(1).optional(),
     limit: z.coerce.number().int().min(1).max(500).optional(),
+  }),
+  deletion_queue_staff_deletion_requests_get: z.strictObject({
+    after_requested_at: z.iso.datetime({ offset: true }).optional(),
+    after_id: z.guid().optional(),
   }),
   devices_list_staff_devices_get: z.strictObject({
     status: z.enum(["stock", "assigned", "online", "offline", "tamper", "retired"]).optional(),
@@ -2307,6 +2373,31 @@ export const apiRoutes = [
     }
   },
   {
+    "operationId": "my_deletion_request_me_deletion_request_get",
+    "method": "GET",
+    "path": "/me/deletion-request",
+    "pathParams": [],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": "MyDeletionRequest",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "request_deletion_me_deletion_request_post",
+    "method": "POST",
+    "path": "/me/deletion-request",
+    "pathParams": [],
+    "query": [],
+    "body": "DeletionRequestIn",
+    "responses": {
+      "200": "DeletionRequestOpened",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
     "operationId": "my_transfers_me_ownership_transfers_get",
     "method": "GET",
     "path": "/me/ownership-transfers",
@@ -2682,6 +2773,52 @@ export const apiRoutes = [
     "body": null,
     "responses": {
       "200": "AuditPageOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "deletion_queue_staff_deletion_requests_get",
+    "method": "GET",
+    "path": "/staff/deletion-requests",
+    "pathParams": [],
+    "query": [
+      "after_requested_at",
+      "after_id"
+    ],
+    "body": null,
+    "responses": {
+      "200": "DeletionQueue",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "complete_deletion_staff_deletion_requests__request_id__complete_post",
+    "method": "POST",
+    "path": "/staff/deletion-requests/{request_id}/complete",
+    "pathParams": [
+      "request_id"
+    ],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": "DeletionDecisionOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "decline_deletion_staff_deletion_requests__request_id__decline_post",
+    "method": "POST",
+    "path": "/staff/deletion-requests/{request_id}/decline",
+    "pathParams": [
+      "request_id"
+    ],
+    "query": [],
+    "body": "DeletionDecisionIn",
+    "responses": {
+      "200": "DeletionDecisionOut",
       "400": "ErrorEnvelope",
       "default": "ErrorEnvelope"
     }
