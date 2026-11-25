@@ -1,5 +1,6 @@
 -- Completing an account deletion erases the person's name, phone and email and disables the account, so a disabled
 -- user may now have neither phone nor email. Everyone active still needs one of them to sign in.
+-- dynamic-sql-reviewed-by: Benson Kimathi
 do $$
 declare
     v_name text;
