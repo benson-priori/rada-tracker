@@ -8,5 +8,7 @@ const ExtraSchema = z.object({ googleMaps: z.object({ ios: z.boolean(), android:
 export function googleMapsKeyed(): boolean {
   const keyed = ExtraSchema.safeParse(Constants.expoConfig?.extra).data?.googleMaps;
 
-  return Platform.OS === "ios" ? keyed?.ios === true : Platform.OS === "android" && keyed?.android === true;
+  return Platform.OS === "ios"
+    ? keyed?.ios === true
+    : Platform.OS === "android" && keyed?.android === true;
 }

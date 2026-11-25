@@ -84,7 +84,9 @@ export function NativeMap({
   if (!googleMaps && Platform.OS !== "ios") {
     return (
       <View style={[styles.map, styles.empty, style]} accessibilityLabel={label}>
-        <Text style={styles.emptyText}>The map is not available in this version of the app yet.</Text>
+        <Text style={styles.emptyText}>
+          The map is not available in this version of the app yet.
+        </Text>
       </View>
     );
   }
