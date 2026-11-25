@@ -267,9 +267,7 @@ test("office staff approve a technician's new phones automatically until a day e
 
   await expect(panel).toContainText(`a new phone ${tech.name} registers works at once.`);
   await expect(on).toHaveCount(0);
-  await panel
-    .getByRole("button", { name: `Turn off automatic approval for ${tech.name}` })
-    .click();
+  await panel.getByRole("button", { name: `Turn off automatic approval for ${tech.name}` }).click();
   const off = page.getByRole("dialog", { name: "Turn off automatic approval?" });
   await expect(off).toContainText("Phones already approved keep working.");
   await off.getByRole("button", { name: "Turn off", exact: true }).click();

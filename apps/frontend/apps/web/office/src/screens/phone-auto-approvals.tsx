@@ -228,9 +228,8 @@ function TurnOn({
       </label>
       <Notice tone="warning">
         Until that day ends (East Africa Time), any new phone this technician registers can sign in
-        at once without your approval. Use it only for an
-        account you control, such as a store review account. This needs a fresh authenticator check
-        and is written to the audit log.
+        at once without your approval. Use it only for an account you control, such as a store
+        review account. This needs a fresh authenticator check and is written to the audit log.
       </Notice>
     </Switch>
   );
