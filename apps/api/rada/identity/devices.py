@@ -1,11 +1,19 @@
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import datetime
 from uuid import UUID, uuid4
 
 from rada.core.errors import Conflict, Forbidden, NotFound, RadaError
 from rada.identity.actor import Actor
 from rada.identity.errors import PhoneRefused
-from rada.identity.store import PENDING_PAGE, IdentityStore, MobileDevice, PendingPhones
+from rada.identity.store import (
+    PENDING_PAGE,
+    AutoApproval,
+    AutoApprovedTechnician,
+    IdentityStore,
+    MobileDevice,
+    PendingPhones,
+)
 from rada.identity.tokens import new_token, token_hash, token_kind
 
 
@@ -78,9 +86,26 @@ class Devices:
 
     async def pending(self, actor: Actor, user_id: UUID | None = None, limit: int = PENDING_PAGE) -> PendingPhones:
         """The technicians' phones waiting for staff approval, oldest first, at most `limit`, or only `user_id`'s."""
-        if not actor.can("technicians_view"):
-            raise Forbidden(code="permission_denied")
+        _require(actor, "technicians_view")
         return await self.store.pin_devices_pending(actor.user_id, user_id, limit)
+
+    async def auto_approve(self, actor: Actor, user_id: UUID, until: datetime) -> AutoApproval:
+        """Until `until`, a new phone the technician registers becomes active at once, as if the office approved it,
+        so a store review account can sign in on any phone without waiting. A repeat replaces the date. The database
+        refuses a date not in the future (`until_invalid`), anyone but a technician (`technician_unknown`) and a
+        disabled technician (`user_disabled`), and audits the switch."""
+        _require(actor, "technicians_edit")
+        return await self.store.phone_auto_approve_set(actor.user_id, user_id, until)
+
+    async def stop_auto_approve(self, actor: Actor, user_id: UUID) -> bool:
+        """New phones wait for the office again. False when there was no switch, so nothing was written."""
+        _require(actor, "technicians_edit")
+        return await self.store.phone_auto_approve_clear(actor.user_id, user_id)
+
+    async def auto_approvals(self, actor: Actor) -> list[AutoApprovedTechnician]:
+        """The switches still in date, soonest to end first."""
+        _require(actor, "technicians_view")
+        return await self.store.phone_auto_approvals_list(actor.user_id)
 
     async def approve(self, actor: Actor, user_id: UUID, device_id: UUID) -> PhoneDecision:
         """Makes a waiting phone the user's single active one; their other active phone is locked and signed out,
@@ -99,8 +124,7 @@ class Devices:
     async def _decide(
         self, actor: Actor, user_id: UUID, device_id: UUID, decide: Callable[[UUID, UUID, UUID], Awaitable[bool]]
     ) -> PhoneDecision:
-        if not actor.can("technicians_edit"):
-            raise Forbidden(code="permission_denied")
+        _require(actor, "technicians_edit")
         try:
             changed = await decide(actor.user_id, user_id, device_id)
         except (NotFound, Conflict) as e:
@@ -115,3 +139,8 @@ class Devices:
             if d.device_id == device_id:
                 return d
         raise NotFound("the phone is not one of the user's", "phone_unknown")
+
+
+def _require(actor: Actor, permission: str) -> None:
+    if not actor.can(permission):
+        raise Forbidden(code="permission_denied")

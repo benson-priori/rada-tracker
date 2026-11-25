@@ -8,6 +8,8 @@ from rada.identity.actor import Membership
 from rada.identity.deletion import DeletionDecision, DeletionOpened, DeletionRequest, QueuedDeletion
 from rada.identity.store import (
     PENDING_PAGE,
+    AutoApproval,
+    AutoApprovedTechnician,
     BudgetHit,
     Contact,
     Invite,
@@ -235,6 +237,15 @@ class PgIdentityStore:
     ) -> PendingPhones:
         rows = await self.db.call("identity.pin_devices_pending", actor, user_id, limit)
         return PendingPhones(from_rows(PendingPhone, rows), rows[0]["total"] if rows else 0)
+
+    async def phone_auto_approve_set(self, actor: UUID, user_id: UUID, until: datetime) -> AutoApproval:
+        return from_row(AutoApproval, await self.db.call_one("identity.phone_auto_approve_set", actor, user_id, until))
+
+    async def phone_auto_approve_clear(self, actor: UUID, user_id: UUID) -> bool:
+        return bool(await self.db.call_value("identity.phone_auto_approve_clear", actor, user_id))
+
+    async def phone_auto_approvals_list(self, actor: UUID) -> list[AutoApprovedTechnician]:
+        return from_rows(AutoApprovedTechnician, await self.db.call("identity.phone_auto_approvals_list", actor))
 
     async def push_token_set(self, actor: UUID, session_id: UUID, token: str) -> None:
         await self.db.call_value("identity.push_token_set", actor, session_id, token)

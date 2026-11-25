@@ -3,12 +3,14 @@ registers another gets it as `pending` (`POST /devices/register`) and cannot sig
 Approving hands that phone the technician's account and locks the old one, so it needs `technicians_edit`, a fresh
 step-up and its own fail-closed rate class; declining locks the waiting phone for good, under the same gates and a
 class of its own. The technician is texted once an approval has committed, and the answer says how that SMS went.
-These are the technicians' phones, not the trackers of `/staff/devices`."""
+Auto-approval lets one technician's new phones become active on registration until a date, for a store review
+account; switching it on or off needs the same permission and step-up, under a fail-closed class of its own. These
+are the technicians' phones, not the trackers of `/staff/devices`."""
 
 import logging
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Request, Response
 
 from rada.api.models_phones import (
     PENDING_SHOWN,
@@ -16,6 +18,10 @@ from rada.api.models_phones import (
     PendingPhoneOut,
     PendingPhonesOut,
     PhoneApprovedOut,
+    PhoneAutoApproval,
+    PhoneAutoApprovalItem,
+    PhoneAutoApprovals,
+    PhoneAutoApproveIn,
     PhoneDecisionIn,
     PhoneDeclinedOut,
     PhoneOut,
@@ -30,6 +36,7 @@ router = APIRouter(prefix="/staff/technician-phones", tags=["staff"], dependenci
 EDIT = [Depends(requires("technicians_edit")), Depends(requires_step_up)]
 APPROVE = [Depends(rate_limited("phone_approve")), *EDIT]
 DECLINE = [Depends(rate_limited("phone_decline")), *EDIT]
+AUTO_APPROVE = [Depends(rate_limited("phone_auto_approve")), *EDIT]
 VIEW = [Depends(requires("technicians_view"))]
 APPROVED_SMS = SmsWait(log, "phone_approved_sms_failed")
 
@@ -84,3 +91,32 @@ async def decline_phone(
     if decision.changed:
         log.info("phone_declined actor=%s user=%s device=%s", actor.user_id, body.user_id, device_id)
     return PhoneDeclinedOut(phone=PhoneOut.of(decision.phone), changed=decision.changed)
+
+
+@router.get("/auto-approvals", response_model=PhoneAutoApprovals, dependencies=VIEW)
+async def auto_approvals(request: Request, actor: Actor = Depends(current_actor)) -> PhoneAutoApprovals:
+    """The technicians whose new phones are approved automatically now, soonest to end first, at most
+    `AUTO_APPROVALS_SHOWN`. A switch past its date is left out; it no longer has any effect."""
+    found = await runtime(request).identity.devices.auto_approvals(actor)
+    return PhoneAutoApprovals(items=[PhoneAutoApprovalItem.of(t) for t in found])
+
+
+@router.put("/{user_id}/auto-approve", response_model=PhoneAutoApproval, dependencies=AUTO_APPROVE)
+async def auto_approve(
+    user_id: UUID, body: PhoneAutoApproveIn, request: Request, actor: Actor = Depends(current_actor)
+) -> PhoneAutoApproval:
+    """Until `until`, a phone the technician registers becomes active at once and their other phones are locked, as
+    if the office approved it; the database writes `identity.device_auto_approved` each time. A repeat replaces the
+    date. `400 until_invalid` for a date not in the future, `404 technician_unknown` for anyone but a technician,
+    `409 user_disabled` for a disabled one."""
+    switch = await runtime(request).identity.devices.auto_approve(actor, user_id, body.until)
+    log.info("phone_auto_approve_set actor=%s user=%s until=%s", actor.user_id, user_id, switch.until.isoformat())
+    return PhoneAutoApproval.of(switch)
+
+
+@router.delete("/{user_id}/auto-approve", status_code=204, dependencies=AUTO_APPROVE)
+async def stop_auto_approve(user_id: UUID, request: Request, actor: Actor = Depends(current_actor)) -> Response:
+    """New phones wait for the office again. Safe to repeat: with no switch on, nothing is written."""
+    if await runtime(request).identity.devices.stop_auto_approve(actor, user_id):
+        log.info("phone_auto_approve_cleared actor=%s user=%s", actor.user_id, user_id)
+    return Response(status_code=204)

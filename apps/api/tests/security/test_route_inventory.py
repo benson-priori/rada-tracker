@@ -107,6 +107,8 @@ STEP_UP = {
     ("POST", "/staff/devices/{imei}/quarantine/clear"): "required",
     ("POST", "/staff/technician-phones/{device_id}/approve"): "required",
     ("POST", "/staff/technician-phones/{device_id}/decline"): "required",
+    ("PUT", "/staff/technician-phones/{user_id}/auto-approve"): "required",
+    ("DELETE", "/staff/technician-phones/{user_id}/auto-approve"): "required",
     ("POST", "/me/deletion-request"): "required",
     ("POST", "/staff/deletion-requests/{request_id}/complete"): "required",
     ("POST", "/staff/deletion-requests/{request_id}/decline"): "required",

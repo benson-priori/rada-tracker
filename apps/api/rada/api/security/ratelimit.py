@@ -47,6 +47,10 @@ CLASSES: dict[str, tuple[Rule, ...]] = {
     "transfer_start": (Rule("transfer_start_user", 3, 86400, "user"), Rule("transfer_start_ip", 10, 3600, "ip")),
     "phone_approve": (Rule("phone_approve_user", 10, 3600, "user"), Rule("phone_approve_ip", 30, 3600, "ip")),
     "phone_decline": (Rule("phone_decline_user", 30, 3600, "user"), Rule("phone_decline_ip", 60, 3600, "ip")),
+    "phone_auto_approve": (
+        Rule("phone_auto_approve_user", 10, 3600, "user"),
+        Rule("phone_auto_approve_ip", 30, 3600, "ip"),
+    ),
     "deletion_request": (Rule("deletion_request_user", 3, 3600, "user"), Rule("deletion_request_ip", 10, 3600, "ip")),
     "deletion_complete": (
         Rule("deletion_complete_user", 30, 3600, "user"),
@@ -76,6 +80,7 @@ FAIL_CLOSED = frozenset(
         "transfer_start",
         "phone_approve",
         "phone_decline",
+        "phone_auto_approve",
         "deletion_request",
         "deletion_complete",
         "deletion_decline",

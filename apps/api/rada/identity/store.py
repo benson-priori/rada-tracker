@@ -165,6 +165,31 @@ PENDING_PAGE = 100
 
 
 @dataclass(frozen=True, slots=True)
+class AutoApproval:
+    """A technician whose new phones become active on registration, without waiting for the office, until `until`
+    (`identity.phone_auto_approve_set`)."""
+
+    user_id: UUID
+    until: datetime
+    set_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class AutoApprovedTechnician:
+    """A switch still in date, with who it is for (`identity.phone_auto_approvals_list`)."""
+
+    user_id: UUID
+    name: str | None
+    phone: str | None
+    until: datetime
+    set_at: datetime
+
+
+AUTO_APPROVALS_SHOWN = 100
+"""The most switches one read returns, the bound `identity.phone_auto_approvals_list` enforces."""
+
+
+@dataclass(frozen=True, slots=True)
 class Profile:
     user_id: UUID
     kind: str
@@ -271,6 +296,12 @@ class IdentityStore(Protocol):
     async def pin_devices_pending(
         self, actor: UUID, user_id: UUID | None = None, limit: int = PENDING_PAGE
     ) -> PendingPhones: ...
+
+    async def phone_auto_approve_set(self, actor: UUID, user_id: UUID, until: datetime) -> AutoApproval: ...
+
+    async def phone_auto_approve_clear(self, actor: UUID, user_id: UUID) -> bool: ...
+
+    async def phone_auto_approvals_list(self, actor: UUID) -> list[AutoApprovedTechnician]: ...
 
     async def push_token_set(self, actor: UUID, session_id: UUID, token: str) -> None: ...
 

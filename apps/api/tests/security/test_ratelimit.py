@@ -220,6 +220,9 @@ def test_every_class_has_an_ip_or_principal_rule_and_auth_classes_fail_closed():
     assert "export" in FAIL_CLOSED, "an export reads a whole range of records, so it runs only behind its limit"
     assert "phone_approve" in FAIL_CLOSED, "approving a phone hands it an account, so it never runs unlimited"
     assert "phone_decline" in FAIL_CLOSED, "declining a phone locks it for good, so it never runs unlimited"
+    assert "phone_auto_approve" in FAIL_CLOSED, (
+        "auto-approval lets new phones take an account unreviewed, so switching it never runs unlimited"
+    )
     assert "deletion_request" in FAIL_CLOSED, (
         "a deletion request signs the member out everywhere, so it never runs unlimited"
     )

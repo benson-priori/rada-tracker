@@ -11,7 +11,10 @@ from rada.identity import policy
 from rada.identity.actor import Membership
 from rada.identity.ports import Clock
 from rada.identity.store import (
+    AUTO_APPROVALS_SHOWN,
     PENDING_PAGE,
+    AutoApproval,
+    AutoApprovedTechnician,
     BudgetHit,
     Contact,
     MobileDevice,
@@ -133,6 +136,7 @@ class MemoryIdentityStore:
         self.users: dict[UUID, _User] = {}
         self.sessions: dict[UUID, _Session] = {}
         self.devices: dict[UUID, _Device] = {}
+        self.auto_approvals: dict[UUID, AutoApproval] = {}
         self.push_tokens: dict[UUID, str] = {}
         self.pins: dict[UUID, _Pin] = {}
         self.grants: dict[UUID, datetime] = {}
@@ -677,6 +681,37 @@ class MemoryIdentityStore:
             for d, u in waiting[:limit]
         ]
         return PendingPhones(items, len(waiting))
+
+    async def phone_auto_approve_set(self, actor: UUID, user_id: UUID, until: datetime) -> AutoApproval:
+        if not self._staff_with(actor, "technicians_edit"):
+            raise Forbidden(code="permission_denied")
+        now = self.now()
+        if until <= now:
+            raise Invalid(code="until_invalid")
+        u = self.users.get(user_id)
+        if u is None or u.kind != "technician":
+            raise NotFound(code="technician_unknown")
+        if u.status != "active":
+            raise Conflict(code="user_disabled")
+        self.auto_approvals[user_id] = AutoApproval(user_id, until, now)
+        self._record(actor, "identity.phone_auto_approve_set", {"user_id": str(user_id), "until": until.isoformat()})
+        return self.auto_approvals[user_id]
+
+    async def phone_auto_approve_clear(self, actor: UUID, user_id: UUID) -> bool:
+        if not self._staff_with(actor, "technicians_edit"):
+            raise Forbidden(code="permission_denied")
+        if self.auto_approvals.pop(user_id, None) is None:
+            return False
+        self._record(actor, "identity.phone_auto_approve_cleared", {"user_id": str(user_id)})
+        return True
+
+    async def phone_auto_approvals_list(self, actor: UUID) -> list[AutoApprovedTechnician]:
+        if not self._staff_with(actor, "technicians_view"):
+            raise Forbidden(code="permission_denied")
+        now = self.now()
+        live = sorted((a for a in self.auto_approvals.values() if a.until > now), key=lambda a: (a.until, a.user_id))
+        shown = [(a, self.users[a.user_id]) for a in live[:AUTO_APPROVALS_SHOWN]]
+        return [AutoApprovedTechnician(a.user_id, u.name, u.phone, a.until, a.set_at) for a, u in shown]
 
     def _mobile_device(self, actor: UUID, session_id: UUID, *, active: bool) -> UUID:
         s = self.sessions.get(session_id)
