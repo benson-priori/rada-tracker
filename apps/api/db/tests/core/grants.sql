@@ -101,6 +101,8 @@ insert into expected(role, fn) values
     ('rada_api', 'identity.pin_verify_begin(uuid,text,integer,interval,text,text)'),
     ('rada_api', 'identity.pin_verify_end(uuid,boolean,uuid,text,text)'),
     ('rada_api', 'identity.pin_reset(uuid,uuid,text,text,text,text)'),
+    ('rada_api', 'identity.deletion_request_open(uuid,text)'),
+    ('rada_api', 'identity.deletion_request_get(uuid)'),
     ('rada_api', 'identity.budget_hit(uuid,date,integer)'),
     ('rada_api', 'tenancy.tenant_create(uuid,text,text,uuid)'),
     ('rada_api', 'tenancy.tenant_get(uuid,uuid)'),

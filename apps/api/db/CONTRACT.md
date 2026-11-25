@@ -630,6 +630,19 @@ not_mobile_session` unless an unrevoked mobile session of the actor. Returns whe
 `rada_worker`, no audit row: stops using a token Expo reported unregistered. `p_reason` is a code
 `^[a-z][a-z0-9_]{0,63}$` (`RD400 reason_invalid`). Returns whether a live token was disabled.
 
+### Account deletion (migration 0071)
+
+#### `identity.deletion_request_open(p_actor uuid, p_reason text) returns table(id uuid, status text, reason text, requested_at timestamptz, due_by timestamptz, created boolean)`
+An owner app or Fundi user asks for their account to be deleted (`POST /me/deletion-request`, behind a current
+step-up). `p_reason` is trimmed, blank is none, at most 200 characters (`RD400 reason_invalid`); a staff account is
+`RD403 not_mobile_user`. One open request per person: a repeat returns the open one with `created = false`.
+`due_by` is `requested_at` plus 30 days. Every call revokes all the caller's live sessions (the calling one too)
+with their step-up grants and deletes the push tokens of all their phones, so the app signs out after it. Audited
+`identity.deletion_requested` only when created.
+
+#### `identity.deletion_request_get(p_actor uuid) returns table(id uuid, status text, reason text, requested_at timestamptz, due_by timestamptz)`
+The caller's open request, or no row (`GET /me/deletion-request`).
+
 ### Abuse controls and alerts
 
 #### `identity.rate_limit_hit(p_key text, p_window_seconds integer, p_limit integer) returns table(allowed boolean, count integer, retry_after integer)`
@@ -3754,3 +3767,7 @@ transaction left behind (`db/REVIEW.md`, enforced by `db/tests/core/conventions.
   of the member's list. `alerts.job_tracker_silent` adds `since` to its payload. No change to an existing
   signature, grant or return. New hints `rules_invalid`, `preferences_invalid` (RD400) and `rules_stale` (RD409);
   new error code `recipient_muted`.
+- 2026-11-25 (account deletion from the apps): migration `0071_deletion_requests.sql` adds
+  `identity.deletion_requests` (one open request per person, kept after the erasure). New for rada_api
+  `identity.deletion_request_open(uuid, text)` and `identity.deletion_request_get(uuid)`. No other signature, grant
+  or return change. New hint `reason_invalid` (RD400) on this path; `not_mobile_user` (RD403) reused.
