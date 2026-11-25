@@ -1,10 +1,11 @@
 "use client";
 
 import type { Me } from "@rada/contracts";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 
 import { Button } from "./index";
 import { scopedPath } from "./navigation";
+import { PageTitleTargetContext } from "./page-title";
 interface NavItem {
   label: string;
   href: string;
@@ -41,6 +42,7 @@ export function PortalShell({
   alert?: PortalAlert | null;
   children: ReactNode;
 }) {
+  const [pageTitleTarget, setPageTitleTarget] = useState<HTMLDivElement | null>(null);
   const visible = nav.filter(
     (item) => !item.permission || actor.permissions.includes(item.permission),
   );
@@ -98,12 +100,7 @@ export function PortalShell({
       </aside>
       <div className="portal-main">
         <header className="portal-topbar">
-          <div>
-            <span className="status-dot" />
-            {kind === "office" ? "Operations workspace" : "Fleet workspace"}
-            <span className="topbar-divider" />
-            Africa / Nairobi
-          </div>
+          <div className="portal-header-title" ref={setPageTitleTarget} />
           <div className="topbar-actions">
             {actor.memberships.length > 1 ? (
               <select
@@ -153,7 +150,9 @@ export function PortalShell({
           </div>
         ) : null}
         <main id="main" className="portal-content">
-          {children}
+          <PageTitleTargetContext.Provider value={pageTitleTarget}>
+            {children}
+          </PageTitleTargetContext.Provider>
         </main>
         <footer className="portal-footer">
           <span>Rada · clarity for every journey</span>
