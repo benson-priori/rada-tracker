@@ -71,18 +71,19 @@ MochaHost:
 
    Check from the laptop: `nslookup api.radatrack.veripay.ke` answers `164.90.218.101`, and the other two answer
    `<mocha ip>`. Ports 80 and 443 are already open on the droplet, since Business Central uses them.
-3. **The release: push the branch, then a `release-` tag.** CI builds the web artefact only for a push to `main`
-   or a `release-*` tag. The tag needs no merge, so use it. First check that Actions storage has room: Settings,
-   Billing, Actions storage; delete old artefacts if it is full, or the upload fails. Then, from the laptop, with
-   the release committed on `feat/frontend`:
+3. **The release: push the branch, then a `release-` tag.** CI publishes the web release only for a push to
+   `main` or a `release-*` tag, and only once every job passed. The tag needs no merge, so use it. The build goes
+   from job to job through the Actions cache and is published as a GitHub prerelease, so it never counts toward the
+   account's Actions storage. Then, from the laptop, with the release committed on `feat/frontend`:
    ```
    git push origin feat/frontend
    git tag release-<yyyy-mm-dd>
    git push origin release-<yyyy-mm-dd>
    git rev-parse "release-<yyyy-mm-dd>^{commit}"     # the full SHA: <sha> in every command below
    ```
-   The tag's CI run uploads `rada-web-<sha>`, kept for 14 days. A push of the branch alone runs CI but uploads
-   nothing.
+   The tag's CI run publishes the prerelease `web-<sha>`, holding `rada-web-<sha>.tar.gz` and its `.sha256`. Only
+   the two newest web releases are kept; each new one deletes the older ones. A push of the branch alone runs CI
+   but publishes nothing.
 
    **Only a green commit ships, on both hosts.** Wait until the tag's whole run has finished, then check it:
    ```
@@ -93,13 +94,13 @@ MochaHost:
    tag a new commit.
    - On the droplet, deploy.sh asks GitHub the same question before it clones, and refuses with
      `no green CI run for <sha>`.
-   - On MochaHost, nothing asks for you, so this check is the gate. CI's `web-release-guard` job also deletes
-     the artefact of any run where a job fell short. But it runs last, so an artefact that exists proves nothing
-     until the run has finished green.
+   - On MochaHost, nothing asks for you, so this check is the gate. CI's `web-release-guard` job runs last and
+     publishes `web-<sha>` only when every other job passed, so a run where a job fell short publishes nothing.
 4. **A read-only token for CI's answers.** Every droplet deploy from git needs it, for the green-CI check (and,
    later, the web artefact). GitHub, Settings, Developer settings, Fine-grained tokens, Generate:
    - Resource owner `Benson-Kim`, only the repository `rada-tracker`.
-   - Repository permissions: **Actions: Read-only**, nothing else (Metadata is added by GitHub).
+   - Repository permissions: **Actions: Read-only** and **Contents: Read-only** (for the web release), nothing
+     else (Metadata is added by GitHub).
    - Expiry: 90 days. Write the date in `docs/ops/dependencies.md`.
 5. **Africa's Talking.** The live username, its API key and the approved sender ID, for sign-in codes. The first
    deploy (2026-10-30) runs on AT's **sandbox**, because the user has only sandbox access so far:
@@ -249,12 +250,11 @@ the download.
 
 ### 2. The release onto the host (15 minutes)
 
-1. Check the run is green ("before the window", step 3). Then, on the run's page in GitHub Actions, under
-   Artifacts, download `rada-web-<sha>`. It is a zip holding `rada-web-<sha>.tar.gz` and its `.sha256`.
+1. Check the run is green ("before the window", step 3). Then, on the repository's Releases page, open the
+   prerelease `web-<sha>` and download both `rada-web-<sha>.tar.gz` and `rada-web-<sha>.tar.gz.sha256`.
 2. On the laptop, in Git Bash, in the download folder (relative paths only; Git Bash's tar reads `C:/` as a
    remote host):
    ```
-   unzip rada-web-<sha>.zip
    sha256sum -c rada-web-<sha>.tar.gz.sha256      # rada-web-<sha>.tar.gz: OK
    ```
    Anything but `OK` means a damaged or wrong file: download it again, never upload it.
@@ -415,13 +415,13 @@ being true at the swap. Run deploy.sh directly.
 1. The tag's push run on origin and its run on benson-priori are all green, keep-guard included. Read benson-priori
    runs with `GH_TOKEN="$(gh auth token --user benson-priori)" gh run view <id> -R benson-priori/rada-tracker --json
    jobs --jq '.jobs[] | "\(.name) \(.conclusion)"'`. Never use `gh auth switch`.
-2. The artefact, from the laptop. The bytes go straight from GitHub to the droplet:
+2. The web release, from the laptop (it needs curl and node). The bytes go straight from GitHub to the droplet:
    ```
    GH_TOKEN="$(gh auth token --user benson-priori)" bash deploy/fetch-web-artefact.sh root@<droplet tailscale ip> \
      benson-priori/rada-tracker <sha> <tag run id>
    ```
-   It stops unless the digest, the tarball's `.sha256` and the MANIFEST's `release=<sha>` all match. It ends by
-   printing `RADA_WEB_ARTEFACT=/opt/rada/web-artefact/rada-web-<sha>.tar.gz`.
+   It stops unless `web-<sha>` was published by that run, both files match the digests GitHub recorded for them,
+   the tarball passes its `.sha256` and the MANIFEST names `release=<sha>`. It ends by printing `RADA_WEB_ARTEFACT=/opt/rada/web-artefact/rada-web-<sha>.tar.gz`.
 3. On the droplet: note main's postmaster pid (`systemctl show -p MainPID --value postgresql@16-main`). Then run
    `git -C /root/rada-src fetch -q origin && git -C /root/rada-src checkout -q <sha>`, and look at
    `git -C /root/rada-src diff --stat <current> <sha> -- apps/api/db` to see which migrations will run.
@@ -483,10 +483,10 @@ one only if the user wants it, just before the window, and delete it after a wee
 | `nginx-rada.sh install` stops at certbot | `api.radatrack` does not answer `164.90.218.101` yet, or the port-80 site was refused | check `nslookup`; the port-80 site is harmless left in place; run `install` again |
 | `set RADA_ARTEFACT_REPO and RADA_ARTEFACT_TOKEN` | droplet step 3 skipped | add both lines; every deploy from git needs them |
 | `no green CI run for <sha>` | a CI job failed on that commit, or the run has not finished | fix and push a new commit and tag, or wait for the run; never deploy around it |
-| `curl: (22) ... 401` or `403` during the CI check | the token expired, or lacks Actions: read on `rada-tracker` | issue a new token ("before the window", step 4) and update `RADA_ARTEFACT_TOKEN` |
+| `curl: (22) ... 401` or `403` during the CI check | the token expired, or lacks Actions: read or Contents: read on `rada-tracker` | issue a new token ("before the window", step 4) and update `RADA_ARTEFACT_TOKEN` |
 | `RADA_GEOCODER is not a known adapter; valid: ...` | the release predates adapters' `none` geocoder | deploy a commit that has it; do not switch to `fake` |
 | `rada-api is not ready` | a missing secret (`RADA_OTP_PEPPER`, `RADA_TOTP_KEY`), Africa's Talking credentials, or a malformed `RADA_API_CLIENT_IP_KEYS` | the script already fell back; fix `/etc/rada/env` and deploy again |
-| No `rada-web-<sha>` under the run's Artifacts | the run is not finished, a job failed (the guard deleted it), the commit has no `release-*` tag, or 14 days passed | wait, or fix and tag a new commit |
+| No prerelease `web-<sha>`, or `CI published no web release web-<sha>` | the run is not finished, a job failed (the guard then publishes nothing), the commit has no `release-*` tag, or two newer web releases replaced it | wait, or fix and tag a new commit; for an older commit, re-run its tag run |
 | AutoSSL fails for a web domain | its DNS does not answer `<mocha ip>` yet | check `nslookup`, then run AutoSSL again |
 | "Web application could not be started" | a missing or malformed variable; the app's log names it | fix it in Setup Node.js App and restart |
 | `/api/health/ready` answers `not_ready` | the same | the same |
