@@ -1,4 +1,5 @@
 import { brand, brandFonts } from "@rada/design-tokens";
+import { googleMapsKeyed } from "@rada/native-runtime";
 import { useMemo } from "react";
 import { Platform, type StyleProp, StyleSheet, Text, View, type ViewStyle } from "react-native";
 import MapView, { Circle, Marker, Polyline, PROVIDER_GOOGLE } from "react-native-maps";
@@ -79,9 +80,18 @@ export function NativeMap({
     );
   }
 
+  const googleMaps = googleMapsKeyed();
+  if (!googleMaps && Platform.OS !== "ios") {
+    return (
+      <View style={[styles.map, styles.empty, style]} accessibilityLabel={label}>
+        <Text style={styles.emptyText}>The map is not available in this version of the app yet.</Text>
+      </View>
+    );
+  }
+
   return (
     <MapView
-      provider={PROVIDER_GOOGLE}
+      provider={googleMaps ? PROVIDER_GOOGLE : undefined}
       style={[styles.map, style]}
       initialRegion={region}
       accessibilityLabel={label}

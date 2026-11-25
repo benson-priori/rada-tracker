@@ -12,8 +12,9 @@ const BuildEnvSchema = z.object({
 /**
  * app.json plus the Google Maps SDK keys and, on Android, Firebase's google-services.json for push. The keys are EAS
  * environment variables, restricted in Google Cloud to ke.rada.owner; GOOGLE_SERVICES_JSON is an EAS file variable,
- * so it holds the path EAS wrote the file to. None of them is ever committed. A store or preview build without what
- * its platform needs stops here instead of shipping a map that cannot load or push that cannot arrive.
+ * so it holds the path EAS wrote the file to. None of them is ever committed. An Android store or preview build without
+ * google-services.json stops here instead of shipping push that cannot arrive. The Maps keys are optional: `extra`
+ * records which platforms have one, and without it iOS draws Apple Maps and Android shows a notice in the map's place.
  */
 export default ({ config }: ConfigContext): ExpoConfig => {
   const env = BuildEnvSchema.parse(process.env);
@@ -23,14 +24,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   const profile = env.EAS_BUILD_PROFILE;
   const platform = env.EAS_BUILD_PLATFORM;
   const needed: Record<string, string | undefined> =
-    platform === "ios"
-      ? { GOOGLE_MAPS_IOS_API_KEY: iosGoogleMapsApiKey }
-      : platform === "android"
-        ? {
-            GOOGLE_MAPS_ANDROID_API_KEY: androidGoogleMapsApiKey,
-            GOOGLE_SERVICES_JSON: googleServicesFile,
-          }
-        : {};
+    platform === "android" ? { GOOGLE_SERVICES_JSON: googleServicesFile } : {};
   const missing = Object.keys(needed).filter((name) => !needed[name]);
   if ((profile === "preview" || profile === "production") && missing.length > 0) {
     throw new Error(
@@ -42,6 +36,10 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     ...config,
     name: config.name ?? "Rada",
     slug: config.slug ?? "rada-owner",
+    extra: {
+      ...config.extra,
+      googleMaps: { ios: Boolean(iosGoogleMapsApiKey), android: Boolean(androidGoogleMapsApiKey) },
+    },
     android: {
       ...config.android,
       ...(googleServicesFile ? { googleServicesFile } : {}),
