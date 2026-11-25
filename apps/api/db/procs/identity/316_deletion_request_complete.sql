@@ -1,6 +1,6 @@
 -- identity.deletion_request_complete: staff carry out an open account deletion request. The person's name, phone and
 -- email are erased, the account is disabled, their memberships end, every session is revoked, their phones are
--- locked and their push tokens deleted. Trips and money records stay with the tenant.
+-- locked, their push tokens deleted and their PIN deleted. Trips and money records stay with the tenant.
 -- Callers: rada_api (staff with customers_edit).
 -- Parameters: p_actor (staff), p_request (the request).
 -- Raises: RD403 from identity.assert_staff; RD404 deletion_request_not_found; RD409 deletion_request_state (not open);
@@ -44,6 +44,7 @@ begin
     select count(*) into v_memberships from ended;
     v_sessions := identity.revoke_sessions_of(v_user, null);
     delete from identity.push_tokens t using identity.devices d where d.id = t.device_id and d.user_id = v_user;
+    delete from identity.pins p where p.user_id = v_user;
     update identity.devices d set status = 'locked' where d.user_id = v_user and d.status <> 'locked';
     update identity.users u
     set name = null, phone = null, email = null, status = 'disabled', updated_at = now()

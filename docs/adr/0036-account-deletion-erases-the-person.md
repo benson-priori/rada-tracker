@@ -74,7 +74,5 @@ accounts, so both need this.
   the request.
 - A solo owner's tenant can be left with no active owner. Its records stay, and its billing goes on until staff
   close or suspend it.
-- **Open:** completion does not yet delete the person's row in `identity.pins` (migration 0070), which holds the
-  argon2id hash of their PIN. The apps tell the person their PIN is erased. The hash can no longer be used, because
-  the account is disabled and has no phone, but the code and the promise should match: `deletion_request_complete`
-  should delete that row too.
+- Completion also deletes the person's row in `identity.pins` (migration 0070), which holds the argon2id hash of
+  their PIN, so the apps' promise that the PIN is erased holds.

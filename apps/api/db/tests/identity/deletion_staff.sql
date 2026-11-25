@@ -2,7 +2,7 @@
 -- customers complete or decline; a decline needs a reason and ends the request; completing erases the person's
 -- details, disables the account, ends memberships, signs them out, locks their phones and drops their push tokens;
 -- the active owner of a tenant that still has other members cannot be erased.
-select plan(26);
+select plan(27);
 
 select tap.mk_user('staff', 'ops') as ops \gset
 select tap.mk_user('staff', 'support') as sup \gset
@@ -32,6 +32,7 @@ update identity.devices set status = 'active' where id = :'da';
 select session_id as ma from identity.session_create(:'a', 'mobile', tap.hash('at-ma'), tap.hash('rt-ma'),
     now() + interval '15 minutes', 1800, now() + interval '30 days', :'da', false, '1.2.3.4', 'tap-ua') \gset
 select identity.push_token_set(:'a', :'ma', :'ta_token');
+insert into identity.pins(user_id, pin_hash) values (:'a', '$argon2id$v=19$m=65536,t=3,p=4$' || md5('del-pin-a'));
 
 select tap.throws_hint(format('select * from identity.deletion_requests_list(%L)', :'a'),
                        'RD403', 'not_staff', 'an app user cannot read the queue');
@@ -87,6 +88,7 @@ select is((select count(*)::integer from identity.push_tokens t join identity.de
            where d.user_id = :'a'), 0, 'the push tokens are gone');
 select is((select string_agg(distinct status, ',') from identity.devices where user_id = :'a'), 'locked',
           'the phones are locked');
+select is((select count(*)::integer from identity.pins where user_id = :'a'), 0, 'the PIN hash is gone');
 select is((select status from tenancy.memberships where user_id = :'a'), 'removed', 'the membership ended');
 select is((select meta->>'user_id' from audit.log where actor = :'ops' and what = 'identity.deletion_completed'),
           :'a'::text, 'the completion is audited');
