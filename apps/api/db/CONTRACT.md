@@ -643,6 +643,25 @@ with their step-up grants and deletes the push tokens of all their phones, so th
 #### `identity.deletion_request_get(p_actor uuid) returns table(id uuid, status text, reason text, requested_at timestamptz, due_by timestamptz)`
 The caller's open request, or no row (`GET /me/deletion-request`).
 
+#### `identity.deletion_requests_list(p_actor uuid, p_after_requested_at timestamptz default null, p_after_id uuid default null, p_limit integer default 50) returns table(id uuid, user_id uuid, kind text, name text, phone text, email text, reason text, requested_at timestamptz, due_by timestamptz)`
+Staff with `customers_view` read the open requests, oldest first (`RD403` from `assert_staff`). Keyset paged on
+`(requested_at, id)`: pass the last row's pair for the next page, nulls for the first. `p_limit` 1..100
+(`RD400 limit_invalid`).
+
+#### `identity.deletion_request_complete(p_actor uuid, p_request uuid) returns table(id uuid, status text, decided_at timestamptz)`
+Staff with `customers_edit` carry out an open request. The person's name, phone and email become null, the account
+is disabled, their active memberships are removed, every session is revoked, their phones are locked and their push
+tokens deleted. Trips, payments and billing stay with the tenant; the request row stays as the record with
+`decided_by`. `RD404 deletion_request_not_found`; `RD409 deletion_request_state` when it is not open; `RD409
+sole_owner` when the person is the active owner of a tenant that still has other active members (a lone owner is
+erased and the tenant keeps its records). Audited `identity.deletion_completed` with the request and user ids and
+the counts, never the erased details.
+
+#### `identity.deletion_request_decline(p_actor uuid, p_request uuid, p_reason text) returns table(id uuid, status text, decided_at timestamptz)`
+Staff with `customers_edit` decline an open request. `p_reason` is trimmed and required, 1..200 characters
+(`RD400 reason_invalid`), stored as `decline_reason`. Same `RD404`/`RD409 deletion_request_state` as complete; the
+account is untouched. Audited `identity.deletion_declined`.
+
 ### Abuse controls and alerts
 
 #### `identity.rate_limit_hit(p_key text, p_window_seconds integer, p_limit integer) returns table(allowed boolean, count integer, retry_after integer)`
@@ -3771,3 +3790,9 @@ transaction left behind (`db/REVIEW.md`, enforced by `db/tests/core/conventions.
   `identity.deletion_requests` (one open request per person, kept after the erasure). New for rada_api
   `identity.deletion_request_open(uuid, text)` and `identity.deletion_request_get(uuid)`. No other signature, grant
   or return change. New hint `reason_invalid` (RD400) on this path; `not_mobile_user` (RD403) reused.
+- 2026-11-25 (staff deletion queue): migration `0072_deletion_erasure.sql` replaces the users check that a person
+  has a phone or an email with `users_reachable`, which also allows neither on a disabled account. New for rada_api
+  `identity.deletion_requests_list(uuid, timestamptz, uuid, integer)`, `identity.deletion_request_complete(uuid,
+  uuid)` and `identity.deletion_request_decline(uuid, uuid, text)`. No other signature, grant or return change. New
+  hints `deletion_request_not_found` (RD404), `deletion_request_state` and `sole_owner` (RD409); `limit_invalid` and
+  `reason_invalid` (RD400) reused.
