@@ -85,15 +85,15 @@ class Pins:
         )
 
     async def reset(
-        self, phone: str, code: str, device_id: UUID, device_secret: str, pin: str, *, ip: str, user_agent: str
+        self, email: str, code: str, device_id: UUID, device_secret: str, pin: str, *, ip: str, user_agent: str
     ) -> PinReset:
-        """Phone, SMS code, new PIN. An easy PIN is refused before the code is spent; a right code is spent even when
-        the phone is then refused, as at sign-in. Another user's phone, even with its own secret, is
+        """Email, verification code, new PIN. An easy PIN is refused before the code is spent; a right code is spent
+        even when the phone is then refused, as at sign-in. Another user's phone, even with its own secret, is
         `invalid_device`."""
         _refuse(pin)
         if token_kind(device_secret) != "ds":
             raise Unauthenticated(code="invalid_device")
-        verified = await self.otp.verify(phone, code, ip, user_agent)
+        verified = await self.otp.verify(email, code, ip, user_agent)
         if verified.kind == "staff":
             raise Unauthenticated(code="invalid_code")
         await self.devices.admit(verified.user_id, device_id, device_secret)

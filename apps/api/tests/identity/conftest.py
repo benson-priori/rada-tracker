@@ -1,9 +1,11 @@
 import base64
+import re
 from uuid import uuid4
 
 import pytest
 from pydantic import SecretStr
 
+from rada.adapters.email import FakeEmailGateway
 from rada.adapters.sms.wording import RenderRefused, SeedWordings, Template, validate
 from rada.adapters.totp import port as totp
 from rada.core.settings import Settings
@@ -15,6 +17,8 @@ from rada.identity.testing import FakeBreachChecker, FakeClock, FakeSms
 
 PHONE = "+254712345678"
 OTHER_PHONE = "+254722000111"
+EMAIL = "owner@rada.example"
+OTHER_EMAIL = "other@rada.example"
 STAFF_EMAIL = "mercy@rada.example"
 STAFF_PASSWORD = "a long staff passphrase 2026"
 TOTP_KEY = base64.urlsafe_b64encode(bytes(range(32))).decode()
@@ -57,6 +61,11 @@ def sms():
 
 
 @pytest.fixture
+def email():
+    return FakeEmailGateway()
+
+
+@pytest.fixture
 def store(clock):
     return MemoryIdentityStore(clock)
 
@@ -72,8 +81,10 @@ def wordings():
 
 
 @pytest.fixture
-def identity(store, sms, clock, breach, wordings):
-    return Identity(store, sms, settings_for_tests(), clock=clock, breach_checker=breach, wordings=wordings)
+def identity(store, sms, email, clock, breach, wordings):
+    return Identity(
+        store, sms, settings_for_tests(), email=email, clock=clock, breach_checker=breach, wordings=wordings
+    )
 
 
 @pytest.fixture
@@ -83,7 +94,7 @@ def tenant():
 
 @pytest.fixture
 def owner(store, tenant):
-    return store.seed_user("owner_user", phone=PHONE, memberships=[(tenant, "owner", None)])
+    return store.seed_user("owner_user", phone=PHONE, email=EMAIL, memberships=[(tenant, "owner", None)])
 
 
 @pytest.fixture
@@ -105,9 +116,16 @@ def staff(store, staff_secret):
     )
 
 
-async def sign_in(identity, sms, phone=PHONE, client="web", **kw):
-    r = await identity.otp_send(phone, IP)
+def otp_code(email_gw: FakeEmailGateway) -> str:
+    m = re.search(r"\b(\d{6})\b", email_gw.sent[-1].body_text)
+    assert m is not None
+    return m.group(1)
+
+
+async def sign_in(identity, email_gw=None, email=EMAIL, client="web", **kw):
+    gw = email_gw if isinstance(email_gw, FakeEmailGateway) else identity.otp.email
+    r = await identity.otp_send(email, IP)
     assert r.outcome == "sent" and r.send is not None
     await r.send()
-    code = sms.sent[-1]["body"].split("Rada code: ")[1][:6]
-    return await identity.otp_verify(phone, code, client, ip=IP, user_agent=UA, **kw)
+    code = otp_code(gw)
+    return await identity.otp_verify(email, code, client, ip=IP, user_agent=UA, **kw)

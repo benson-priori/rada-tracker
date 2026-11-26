@@ -1180,6 +1180,20 @@ legend {
   padding-top: 12px;
   border-top: 1px solid var(--rada-line);
 }
+.otp-code-input {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.35em;
+  font-size: 18px;
+  font-weight: 600;
+  text-align: center;
+}
+.otp-resend-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
 .mobile-nav-select {
   display: none;
 }

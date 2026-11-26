@@ -45,7 +45,7 @@ export const pinGateway = {
       {
         method: "POST",
         body: PinResetInputSchema.parse({
-          phone: device.phone,
+          email: device.email,
           code,
           device_id: device.device_id,
           device_secret: device.device_secret,

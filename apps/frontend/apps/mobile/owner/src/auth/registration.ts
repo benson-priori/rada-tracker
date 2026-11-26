@@ -2,14 +2,14 @@ import type { DeviceEnrolment, NativeSession } from "@rada/native-runtime";
 
 import { glance } from "./biometric";
 
-/** Registers this phone for a number once its SMS code checks out. A glance PIN kept for the previous
- *  registration goes with it, so another owner's PIN never stays on the phone or gets sent for this number. */
+/** Registers this phone for an account once its email code checks out. A glance PIN kept for the previous
+ *  registration goes with it, so another owner's PIN never stays on the phone or gets sent for this account. */
 export async function registerPhone(
   session: NativeSession,
-  phone: string,
+  email: string,
   code: string,
 ): Promise<DeviceEnrolment> {
-  const enrolment = await session.enrolDevice(phone, code);
+  const enrolment = await session.enrolDevice(email, code);
   try {
     await glance.turnOff();
   } catch (caught) {

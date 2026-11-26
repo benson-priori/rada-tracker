@@ -12,10 +12,11 @@ import {
 import { ApiError } from "@rada/api-client";
 import { formatDate, formatTime } from "@rada/format";
 import { Button, DetailList, Notice, PageTitle, Panel, Spinner } from "@rada/ui-web";
-import { ErrorNotice, StepUpForm, useMutation, useResource } from "@rada/ui-web/client";
+import { ErrorNotice, useMutation, useResource } from "@rada/ui-web/client";
 import { useCallback, useState } from "react";
 
 import type { OfficeServices } from "../services";
+import { OfficeStepUp } from "./email-step-up";
 
 type Outcome = "saved" | "unchanged" | "stale";
 
@@ -86,8 +87,8 @@ function ChangeForm({
 
   if (code === "step_up_required" && pending) {
     return (
-      <StepUpForm
-        verify={(stepCode) => services.identity.stepUp("totp", stepCode)}
+      <OfficeStepUp
+        services={services}
         onVerified={() => void submit(pending)}
         onCancel={() => {
           write.reset();
@@ -182,7 +183,7 @@ export default function AlertRulesScreen({ services }: { services: OfficeService
       <PageTitle
         eyebrow="ALERTS"
         title="Alert rules"
-        description="These thresholds decide when fleet owners hear that a tracker has gone silent or that a vehicle has stood at a terminus longer than usual. The usual wait is learned from each fleet's own trips. A change applies on the next run of the alert jobs, within minutes, and needs a fresh authenticator check."
+        description="These thresholds decide when fleet owners hear that a tracker has gone silent or that a vehicle has stood at a terminus longer than usual. The usual wait is learned from each fleet's own trips. A change applies on the next run of the alert jobs, within minutes, and needs a fresh email code check."
       />
       {outcome === "saved" ? (
         <Notice>Saved. The alert jobs use the new rules from their next run.</Notice>

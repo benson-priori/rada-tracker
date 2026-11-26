@@ -19,7 +19,7 @@ export interface IdentityGateway {
   sessions(this: void, signal?: AbortSignal): Promise<SessionsOut>;
   revoke(this: void, sessionId: string): Promise<void>;
   stepUpSend(this: void): Promise<OtpSentOut>;
-  stepUp(this: void, method: "totp" | "sms_code", code: string): Promise<StepUpOut>;
+  stepUp(this: void, method: "email_code", code: string): Promise<StepUpOut>;
   staff(this: void, params?: ListParams, signal?: AbortSignal): Promise<Page<UserOut>>;
   technicians(this: void, params?: ListParams, signal?: AbortSignal): Promise<Page<UserOut>>;
   owners(this: void, params?: ListParams, signal?: AbortSignal): Promise<Page<UserOut>>;

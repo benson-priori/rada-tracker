@@ -20,7 +20,8 @@ export default function Page() {
       <h2>What we collect</h2>
       <ul>
         <li>
-          Your name and mobile phone number, to create your account and send sign-in codes by SMS.
+          Your name, email address and mobile phone number, to create your account and send sign-in
+          codes by email.
         </li>
         <li>The PIN you choose, to protect sign-in on your phone.</li>
         <li>

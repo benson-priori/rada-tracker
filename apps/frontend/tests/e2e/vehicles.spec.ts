@@ -87,7 +87,7 @@ test("an owner adds a vehicle by its plate as typed, links its tracker after a t
     tracker.getByText(`From now tracker ${IMEI} tracks KDM 295M.`, { exact: false }),
   ).toBeVisible();
   await tracker.getByRole("button", { name: "Confirm link", exact: true }).click();
-  await tracker.getByLabel("Code from the SMS").fill("123456");
+  await tracker.getByLabel("Code from your email").fill("123456");
   await tracker.getByRole("button", { name: "Verify and continue", exact: true }).click();
   await expect(details.getByText(IMEI, { exact: true })).toBeVisible();
 
@@ -102,7 +102,7 @@ test("an owner adds a vehicle by its plate as typed, links its tracker after a t
     { method: "POST", path: "/fleet/vehicles", body: { plate: "kdm295m", model: null } },
     link,
     { method: "POST", path: "/auth/step-up/send", body: {} },
-    { method: "POST", path: "/auth/step-up", body: { method: "sms_code", code: "123456" } },
+    { method: "POST", path: "/auth/step-up", body: { method: "email_code", code: "123456" } },
     link,
     { method: "DELETE", path: TRACKER, body: null },
   ]);

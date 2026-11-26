@@ -23,25 +23,25 @@ function useResendCountdown(sentAt: number | null): number {
   return sentAt === null ? 0 : Math.min(left, RESEND_GAP_SECONDS);
 }
 
-/** One field for the six-digit SMS code, so the phone can fill it from the message, with a resend timer. */
+/** One field for the six-digit email code, so the phone can fill it from the message, with a resend timer. */
 export function CodeStep({
-  phone,
+  email,
   sentAt,
   busy,
   error,
   submitLabel,
   onSubmit,
   onResend,
-  onChangeNumber,
+  onChangeEmail,
 }: {
-  phone: string;
+  email: string;
   sentAt: number | null;
   busy: boolean;
   error: unknown;
   submitLabel: string;
   onSubmit: (code: string) => void;
   onResend: () => void;
-  onChangeNumber: () => void;
+  onChangeEmail: () => void;
 }) {
   const [code, setCode] = useState("");
   const wait = useResendCountdown(sentAt);
@@ -55,7 +55,7 @@ export function CodeStep({
     <>
       <Heading>Enter the code</Heading>
       <Body>
-        {`We sent a six digit code by SMS to ${phone}. It expires in ${CODE_LIFETIME_MINUTES} minutes.`}
+        {`We sent a six digit code by email to ${email}. It expires in ${CODE_LIFETIME_MINUTES} minutes.`}
       </Body>
       <CodeField value={code} onChange={setCode} onSubmit={submit} />
       <Problem error={error} />
@@ -69,7 +69,7 @@ export function CodeStep({
         disabled={busy || wait > 0}
         onPress={onResend}
       />
-      <LinkButton label="Change number" disabled={busy} onPress={onChangeNumber} />
+      <LinkButton label="Change email" disabled={busy} onPress={onChangeEmail} />
     </>
   );
 }

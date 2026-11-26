@@ -3354,15 +3354,14 @@
       "OtpSendIn": {
         "additionalProperties": false,
         "properties": {
-          "phone": {
-            "maxLength": 20,
-            "minLength": 9,
-            "title": "Phone",
+          "email": {
+            "maxLength": 254,
+            "title": "Email",
             "type": "string"
           }
         },
         "required": [
-          "phone"
+          "email"
         ],
         "title": "OtpSendIn",
         "type": "object"
@@ -3435,10 +3434,9 @@
             ],
             "title": "Device Secret"
           },
-          "phone": {
-            "maxLength": 20,
-            "minLength": 9,
-            "title": "Phone",
+          "email": {
+            "maxLength": 254,
+            "title": "Email",
             "type": "string"
           },
           "trusted": {
@@ -3448,7 +3446,7 @@
           }
         },
         "required": [
-          "phone",
+          "email",
           "code"
         ],
         "title": "OtpVerifyIn",
@@ -3631,6 +3629,18 @@
       "PendingLoginOut": {
         "additionalProperties": false,
         "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "pattern": "^\\d{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
           "expires_in": {
             "title": "Expires In",
             "type": "integer"
@@ -4114,10 +4124,9 @@
             "title": "Device Secret",
             "type": "string"
           },
-          "phone": {
-            "maxLength": 20,
-            "minLength": 9,
-            "title": "Phone",
+          "email": {
+            "maxLength": 254,
+            "title": "Email",
             "type": "string"
           },
           "pin": {
@@ -4128,7 +4137,7 @@
           }
         },
         "required": [
-          "phone",
+          "email",
           "code",
           "device_id",
           "device_secret",
@@ -5047,7 +5056,7 @@
       },
       "StaffSignedInOut": {
         "additionalProperties": false,
-        "description": "A password-only staff user's sign-in: the session itself, with no TOTP step.",
+        "description": "A password-only staff user's sign-in: the session itself, with no OTP step.",
         "properties": {
           "access_token": {
             "title": "Access Token",
@@ -5190,9 +5199,8 @@
           },
           "method": {
             "enum": [
-              "sms_code",
-              "device",
-              "totp"
+              "email_code",
+              "device"
             ],
             "title": "Method",
             "type": "string"
@@ -8150,7 +8158,7 @@
     },
     "/auth/otp/verify": {
       "post": {
-        "description": "Checks the code and opens a session; a wrong or expired code answers `401 invalid_code`. A mobile sign-in also\nproves the phone with its device id and secret. An unknown phone, another person's phone or a wrong secret\nanswers `401 invalid_device`. To the phone's own user holding its own secret, a phone still waiting for the\noffice answers `401 phone_pending`, and a locked one (declined by the office, retired when another phone was\napproved, or a PIN lockout) `401 phone_locked`, so the app can keep the first and forget the second. A correct\ncode is spent even when the phone is refused.",
+        "description": "Checks the email code and opens a session; a wrong or expired code answers `401 invalid_code`. A mobile sign-in\nalso proves the phone with its device id and secret. An unknown phone, another person's phone or a wrong secret\nanswers `401 invalid_device`. To the phone's own user holding its own secret, a phone still waiting for the\noffice answers `401 phone_pending`, and a locked one (declined by the office, retired when another phone was\napproved, or a PIN lockout) `401 phone_locked`, so the app can keep the first and forget the second. A correct\ncode is spent even when the phone is refused.",
         "operationId": "otp_verify_auth_otp_verify_post",
         "requestBody": {
           "content": {
@@ -8246,7 +8254,7 @@
     },
     "/auth/pin/reset": {
       "post": {
-        "description": "Sets a new PIN with the SMS code from `/auth/otp/send` on the user's own enrolled phone, ends the PIN lock and\nsigns out everything else: every other session of the user and the push tokens of their other phones. An easy\nPIN answers `400 pin_too_easy` before the code is spent; a wrong or expired code `401 invalid_code`; phone\nrefusals as at sign-in. `others_signed_out` counts the sessions ended that were not on this phone.",
+        "description": "Sets a new PIN with the email code from `/auth/otp/send` on the user's own enrolled phone, ends the PIN lock\nand signs out everything else: every other session of the user and the push tokens of their other phones. An easy\nPIN answers `400 pin_too_easy` before the code is spent; a wrong or expired code `401 invalid_code`; phone\nrefusals as at sign-in. `others_signed_out` counts the sessions ended that were not on this phone.",
         "operationId": "pin_reset_auth_pin_reset_post",
         "requestBody": {
           "content": {

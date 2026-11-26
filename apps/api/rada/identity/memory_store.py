@@ -17,6 +17,7 @@ from rada.identity.store import (
     AutoApprovedTechnician,
     BudgetHit,
     Contact,
+    EmailOtpIssued,
     MobileDevice,
     OtpIssued,
     OtpVerified,
@@ -33,7 +34,9 @@ from rada.identity.store import (
     SessionInfo,
     SessionKind,
     StaffCredentials,
+    StaffOtpVerified,
     StepUpCodeIssued,
+    StepUpEmailIssued,
     StepUpVerifyOutcome,
     SupportGrant,
     TotpRecord,
@@ -141,8 +144,11 @@ class MemoryIdentityStore:
         self.pins: dict[UUID, _Pin] = {}
         self.grants: dict[UUID, datetime] = {}
         self.pending_logins: dict[str, tuple[UUID, datetime]] = {}
+        self.pending_login_otps: dict[str, tuple[UUID, str, int, datetime]] = {}
         self.otp_codes: dict[str, _Code] = {}
         self.otp_attempts: dict[str, _Attempts] = {}
+        self.email_otp_codes: dict[str, _Code] = {}
+        self.email_otp_attempts: dict[str, _Attempts] = {}
         self.stepup_codes: dict[UUID, _Code] = {}
         self.stepup_attempts: dict[UUID, _Attempts] = {}
         self.phone_changes: dict[UUID, tuple[str, _Code]] = {}
@@ -193,6 +199,17 @@ class MemoryIdentityStore:
     def user_by_email(self, email: str) -> _User | None:
         return next(
             (u for u in self.users.values() if u.email == email.lower() and u.kind == "staff" and u.status == "active"),
+            None,
+        )
+
+    def otp_user_by_email(self, email: str) -> _User | None:
+        clean = email.strip().lower()
+        return next(
+            (
+                u
+                for u in self.users.values()
+                if u.email == clean and u.kind in ("owner_user", "technician") and u.status == "active"
+            ),
             None,
         )
 
@@ -269,6 +286,59 @@ class MemoryIdentityStore:
         del self.otp_codes[phone]
         attempts.wrong = 0
         self._event("otp_verify", "ok", user_id=user.user_id, phone_last3=phone[-3:], ip=ip, user_agent=user_agent)
+        return OtpVerified("ok", user.user_id, user.kind)
+
+    async def email_otp_issue(self, email: str, ip: str, code_hash: str, ttl_seconds: int) -> EmailOtpIssued:
+        clean = email.strip().lower()
+        now = self.now()
+        attempts = self.email_otp_attempts.get(clean)
+        if attempts and attempts.locked_until and now < attempts.locked_until:
+            self._event("otp_issue", "locked", ip=ip)
+            return EmailOtpIssued("locked")
+        if not self._hit(f"otp_send:email:{clean}", 3600, OTP_PHONE_PER_HOUR).allowed:
+            self._event("otp_issue", "email_limited", ip=ip)
+            return EmailOtpIssued("email_limited")
+        if not self._hit(f"otp_send:ip:{ip}", 3600, OTP_IP_PER_HOUR).allowed:
+            self._event("otp_issue", "ip_limited", ip=ip)
+            return EmailOtpIssued("ip_limited")
+        user = self.otp_user_by_email(clean)
+        if user is None:
+            self._event("otp_issue", "unknown_email", ip=ip)
+            return EmailOtpIssued("unknown_email")
+        self.email_otp_codes[clean] = _Code(code_hash, now + timedelta(seconds=ttl_seconds))
+        self._event("otp_issue", "sent", user_id=user.user_id, ip=ip)
+        return EmailOtpIssued("sent", user.user_id)
+
+    async def email_otp_verify(self, email: str, code_hash: str, ip: str, user_agent: str) -> OtpVerified:
+        clean = email.strip().lower()
+        now = self.now()
+        attempts = self.email_otp_attempts.setdefault(clean, _Attempts())
+        if attempts.locked_until and now < attempts.locked_until:
+            self._event("otp_verify", "locked", ip=ip)
+            return OtpVerified("locked")
+        if attempts.locked_until and now >= attempts.locked_until:
+            attempts.wrong, attempts.locked_until = 0, None
+
+        def fail(outcome: str) -> OtpVerified:
+            attempts.wrong += 1
+            if attempts.wrong >= OTP_MAX_WRONG:
+                attempts.locked_until = now + timedelta(seconds=OTP_LOCK_SECONDS)
+                self._event("otp_verify", "locked", ip=ip)
+                return OtpVerified("locked")
+            self._event("otp_verify", outcome, ip=ip)
+            return OtpVerified(outcome)
+
+        code = self.email_otp_codes.get(clean)
+        user = self.otp_user_by_email(clean)
+        if code is None or user is None:
+            return fail("unknown")
+        if now > code.expires_at:
+            return fail("expired")
+        if code.code_hash != code_hash:
+            return fail("wrong")
+        del self.email_otp_codes[clean]
+        attempts.wrong = 0
+        self._event("otp_verify", "ok", user_id=user.user_id, ip=ip, user_agent=user_agent)
         return OtpVerified("ok", user.user_id, user.kind)
 
     async def session_create(
@@ -416,6 +486,7 @@ class MemoryIdentityStore:
                 self.grants.pop(s.session_id, None)
                 n += 1
         self.pending_logins = {k: v for k, v in self.pending_logins.items() if v[0] != user_id}
+        self.pending_login_otps = {k: v for k, v in self.pending_login_otps.items() if v[0] != user_id}
         self._record(actor, "identity.sessions_revoked_all", {"user_id": str(user_id), "count": n})
         return n
 
@@ -451,6 +522,20 @@ class MemoryIdentityStore:
             return StepUpCodeIssued("limited")
         self.stepup_codes[session_id] = _Code(code_hash, self.now() + timedelta(seconds=ttl_seconds))
         return StepUpCodeIssued("sent", self.users[s.user_id].phone)
+
+    async def stepup_email_issue(self, session_id: UUID, code_hash: str, ttl_seconds: int) -> StepUpEmailIssued:
+        s = self.sessions.get(session_id)
+        if s is None or s.revoked_at is not None or self.now() > s.absolute_expires_at:
+            raise NotFound(code="session_unknown")
+        u = self.users[s.user_id]
+        if u.status != "active":
+            raise NotFound(code="session_unknown")
+        if not u.email:
+            raise Invalid(code="email_missing")
+        if not self._hit(f"stepup_send:{session_id}", 3600, STEPUP_PER_HOUR).allowed:
+            return StepUpEmailIssued("limited")
+        self.stepup_codes[session_id] = _Code(code_hash, self.now() + timedelta(seconds=ttl_seconds))
+        return StepUpEmailIssued("sent", u.email)
 
     async def stepup_code_verify(self, session_id: UUID, code_hash: str) -> StepUpVerifyOutcome:
         now = self.now()
@@ -509,6 +594,38 @@ class MemoryIdentityStore:
         if item is None or self.now() > item[1]:
             return None
         return item[0]
+
+    async def staff_login_otp_create(
+        self, user_id: UUID, token_hash: str, code_hash: str, expires_at: datetime
+    ) -> None:
+        now = self.now()
+        self.pending_login_otps = {
+            k: v for k, v in self.pending_login_otps.items() if not (v[0] == user_id and v[3] <= now)
+        }
+        self.pending_login_otps[token_hash] = (user_id, code_hash, 0, expires_at)
+
+    async def staff_login_otp_verify(
+        self, token_hash: str, code_hash: str, ip: str, user_agent: str
+    ) -> StaffOtpVerified:
+        row = self.pending_login_otps.get(token_hash)
+        if row is None:
+            return StaffOtpVerified("invalid")
+        user_id, expected_hash, wrong, expires_at = row
+        if self.now() >= expires_at:
+            self.pending_login_otps.pop(token_hash, None)
+            return StaffOtpVerified("invalid")
+        if expected_hash == code_hash:
+            self.pending_login_otps.pop(token_hash, None)
+            self._event("staff_totp", "ok", user_id=user_id, ip=ip, user_agent=user_agent)
+            return StaffOtpVerified("ok", user_id)
+        wrong += 1
+        if wrong >= 5:
+            self.pending_login_otps.pop(token_hash, None)
+            self._event("staff_totp", "locked", user_id=user_id, ip=ip, user_agent=user_agent)
+            return StaffOtpVerified("locked")
+        self.pending_login_otps[token_hash] = (user_id, expected_hash, wrong, expires_at)
+        self._event("staff_totp", "wrong", user_id=user_id, ip=ip, user_agent=user_agent)
+        return StaffOtpVerified("wrong")
 
     async def staff_password_only(self, user_id: UUID) -> bool:
         u = self.users.get(user_id)

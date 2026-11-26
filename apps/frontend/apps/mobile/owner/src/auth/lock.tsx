@@ -48,17 +48,17 @@ export function OwnerLock({
   session,
   locked,
   onUnlocked,
-  onChangeNumber,
+  onChangeEmail,
   children,
 }: {
   session: NativeSession;
   locked: boolean;
   onUnlocked: (result: SignedIn) => void;
-  onChangeNumber: () => void;
+  onChangeEmail: () => void;
   children: ReactNode;
 }) {
   const [resetting, setResetting] = useState<"forgot" | "first" | null>(null);
-  const [phone, setPhone] = useState<string | null>(null);
+  const [email, setEmail] = useState<string | null>(null);
   useEffect(() => {
     if (!locked) {
       setResetting(null);
@@ -66,7 +66,7 @@ export function OwnerLock({
       return;
     }
     Keyboard.dismiss();
-    void session.device().then((device) => setPhone(device?.phone ?? null));
+    void session.device().then((device) => setEmail(device?.email ?? null));
     const subscription = BackHandler.addEventListener("hardwareBackPress", () => true);
 
     return () => subscription.remove();
@@ -80,8 +80,8 @@ export function OwnerLock({
             {resetting ? (
               <PinReset
                 session={session}
-                fixedPhone={phone}
-                initialPhone={phone ?? ""}
+                fixedEmail={email}
+                initialEmail={email ?? ""}
                 onUpdated={(pin, notice) => onUnlocked({ pin, viaGlance: false, notice })}
                 onFinish={() => undefined}
                 onCancel={() => setResetting(null)}
@@ -90,11 +90,11 @@ export function OwnerLock({
             ) : (
               <PinEntry
                 session={session}
-                phone={phone}
+                email={email}
                 onSignedIn={(pin, viaGlance) => onUnlocked({ pin, viaGlance, notice: null })}
                 onForgot={() => setResetting("forgot")}
                 onNoPin={() => setResetting("first")}
-                onChangeNumber={onChangeNumber}
+                onChangeEmail={onChangeEmail}
               />
             )}
           </AuthFrame>

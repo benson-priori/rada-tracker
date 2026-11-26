@@ -217,7 +217,7 @@ test("an owner changes their phone after a texted step-up, and only a valid code
 
   await phone.fill(" 0722 000 111 ");
   await send.click();
-  await panel.getByLabel("Code from the SMS").fill("123456");
+  await panel.getByLabel("Code from your email").fill("123456");
   await panel.getByRole("button", { name: "Verify and continue", exact: true }).click();
   await expect(
     panel.getByText("If 0722 000 111 can receive texts, we have sent it a six-digit code.", {
@@ -254,7 +254,7 @@ test("an owner changes their phone after a texted step-up, and only a valid code
   expect(writes).toEqual([
     begin,
     { path: "/auth/step-up/send", body: {} },
-    { path: "/auth/step-up", body: { method: "sms_code", code: "123456" } },
+    { path: "/auth/step-up", body: { method: "email_code", code: "123456" } },
     begin,
     { path: "/me/phone/verify", body: { code: "654321" } },
     { path: "/me/phone/verify", body: { code: "111222" } },
@@ -274,7 +274,7 @@ test("actual BFF protects session reads and revocation with cookies, origin and 
     (
       await request.post("http://127.0.0.1:3000/api/auth/otp/verify", {
         headers: { Origin: "http://127.0.0.1:3000", "X-Rada-Client": "web" },
-        data: { phone: "+254712345678", code: "123456" },
+        data: { email: "james.kamau@example.invalid", code: "123456" },
       })
     ).status(),
   ).toBe(200);

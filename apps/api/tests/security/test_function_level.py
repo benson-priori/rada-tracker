@@ -2,7 +2,15 @@
 
 import pytest
 
-from tests.security.conftest import MANAGER_PHONE, MEMBER_PHONE, OWNER_PHONE, TECH_PHONE, bearer, otp_login, staff_login
+from tests.security.conftest import (
+    MANAGER_EMAIL,
+    MEMBER_EMAIL,
+    OWNER_EMAIL,
+    TECH_EMAIL,
+    bearer,
+    otp_login,
+    staff_login,
+)
 
 STAFF_ROUTES = [("GET", "/office/devices"), ("POST", "/office/devices/354002395635202/stock")]
 TRICKS = [
@@ -18,10 +26,10 @@ TRICKS = [
 ]
 
 
-@pytest.mark.parametrize("phone", [OWNER_PHONE, MANAGER_PHONE, MEMBER_PHONE, TECH_PHONE])
+@pytest.mark.parametrize("email", [OWNER_EMAIL, MANAGER_EMAIL, MEMBER_EMAIL, TECH_EMAIL])
 @pytest.mark.parametrize("method,path", STAFF_ROUTES)
-async def test_non_staff_tokens_cannot_reach_staff_routes(client, world, phone, method, path):
-    tokens = await otp_login(client, world, phone=phone)
+async def test_non_staff_tokens_cannot_reach_staff_routes(client, world, email, method, path):
+    tokens = await otp_login(client, world, email=email)
     r = await client.request(method, path, headers=bearer(tokens))
     assert r.status_code == 403 and r.json()["error"]["code"] == "permission_denied"
 
@@ -29,7 +37,7 @@ async def test_non_staff_tokens_cannot_reach_staff_routes(client, world, phone, 
 @pytest.mark.parametrize("path", TRICKS)
 @pytest.mark.parametrize("method", ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"])
 async def test_path_and_method_tricks_never_open_a_staff_route(client, world, path, method):
-    tokens = await otp_login(client, world, phone=TECH_PHONE)
+    tokens = await otp_login(client, world, email=TECH_EMAIL)
     r = await client.request(
         method, path, headers={**bearer(tokens), "X-HTTP-Method-Override": "GET", "X-Original-Method": "GET"}
     )
@@ -51,7 +59,7 @@ async def test_staff_matrix_on_sample_routes(client, world):
 
 
 async def test_technician_reaches_only_technician_routes(client, world):
-    tokens = await otp_login(client, world, phone=TECH_PHONE)
+    tokens = await otp_login(client, world, email=TECH_EMAIL)
     assert (await client.get("/jobs", headers=bearer(tokens))).status_code == 200
     r = await client.get(f"/vehicles/{world.v1}", headers=bearer(tokens))
     assert r.status_code == 403 and r.json()["error"]["code"] == "permission_denied"

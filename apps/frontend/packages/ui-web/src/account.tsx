@@ -95,10 +95,6 @@ export function AccountView({
                   value: details.has_password ? "Configured" : "Not configured",
                 },
                 {
-                  label: "Authenticator",
-                  value: details.has_totp ? "Configured" : "Not configured",
-                },
-                {
                   label: "Cooling period",
                   value: details.cooling_until
                     ? `Until ${formatDate(details.cooling_until)}`

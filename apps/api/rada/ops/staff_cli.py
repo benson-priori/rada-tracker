@@ -25,7 +25,6 @@ from rada.identity import passwords, policy
 from rada.identity.actor import Actor
 from rada.identity.pg_store import PgIdentityStore
 from rada.identity.phones import normalise_phone, phone_last3
-from rada.identity.service import totp_box
 from rada.identity.sessions import Sessions
 from rada.identity.staff import Staff
 from rada.identity.users import IdentityUsers, User, UserFilter
@@ -108,7 +107,21 @@ def read_phone(stdin: TextIO, ask: Callable[[str], str] = getpass.getpass) -> st
 
 def staff_domain(s: Settings, db: Db) -> Staff:
     store, clock = PgIdentityStore(db), SystemClock()
-    return Staff(store, clock, totp_box(s), totp.select(s), breach.select(s), Sessions(store, clock))
+    from rada.adapters import email
+    from rada.identity.service import on_screen_emails, otp_pepper, totp_box_optional
+
+    return Staff(
+        store,
+        clock,
+        totp_box_optional(s),
+        totp.select(s),
+        breach.select(s),
+        Sessions(store, clock),
+        email=email.select(s, clock=clock),
+        pepper=otp_pepper(s),
+        on_screen_emails=on_screen_emails(s),
+        on_screen_all=s.otp_on_screen_all,
+    )
 
 
 async def acting(users: IdentityUsers, actor: UUID) -> Actor:
@@ -130,7 +143,7 @@ async def staff_user(users: IdentityUsers, actor: Actor, user: UUID) -> User:
 async def create(args: argparse.Namespace, db: Db, s: Settings) -> int:
     user = await IdentityUsers(db).user_create(args.actor, "staff", None, args.email, args.name, args.role)
     print(f"created staff user {user} ({args.role})")
-    print(f"next: radactl staff password {user} --actor ..., then radactl staff totp {user} --actor ...")
+    print(f"next: radactl staff password {user} --actor ... (sign-in uses email OTP)")
     return 0
 
 
@@ -228,7 +241,7 @@ def add_staff_commands(sub: argparse._SubParsersAction, handlers: dict) -> None:
         "staff", help="staff users: create, set a password, enrol an authenticator, set the alert phone, disable"
     )
     s = staff.add_subparsers(dest="action", required=True)
-    cr = s.add_parser("create", parents=[actor], help="add a staff user; it signs in once it has a password and TOTP")
+    cr = s.add_parser("create", parents=[actor], help="add a staff user; it signs in once it has a password")
     cr.add_argument("--email", required=True)
     cr.add_argument("--name", required=True)
     cr.add_argument("--role", required=True, choices=sorted(policy.STAFF_ROLES))

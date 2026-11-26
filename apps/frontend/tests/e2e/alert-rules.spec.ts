@@ -3,7 +3,8 @@ import { expect, test } from "@playwright/test";
 import fixtures from "../../packages/demo-data/src/fixtures.json";
 import { Workspace } from "./workspace";
 
-const ROUTES = /\/api\/(?:auth\/me|rada\/(?:staff\/alert-rules|auth\/step-up))(?:\?.*)?$/;
+const ROUTES =
+  /\/api\/(?:auth\/me|rada\/(?:staff\/alert-rules|auth\/step-up(?:\/send)?))(?:\?.*)?$/;
 const PEER = "7d1c5a2e-0000-4000-8000-000000000002";
 const FACTOR = "Alert when a vehicle has waited longer than this share of the usual wait";
 const LOOKBACK = "Learn the usual wait from the last";
@@ -82,7 +83,9 @@ test("office staff change the alert rules over the version read, after a step-up
     }
     const body = request.postDataJSON() as Change;
     writes.push({ method: request.method(), path, body });
-    if (path === "/auth/step-up") {
+    if (path === "/auth/step-up/send") {
+      await route.fulfill({ status: 202, json: { status: "sent_if_registered" } });
+    } else if (path === "/auth/step-up") {
       steppedUp = true;
       await route.fulfill({ json: { until: "2026-11-24T09:05:00Z" } });
     } else if (!steppedUp) {
@@ -119,7 +122,7 @@ test("office staff change the alert rules over the version read, after a step-up
   await expect(factor).toHaveValue("200");
   await factor.fill("250");
   await page.getByRole("button", { name: "Save the alert rules", exact: true }).click();
-  await page.getByLabel("Authenticator code").fill("123456");
+  await page.getByLabel("Code from your email").fill("123456");
   await page.getByRole("button", { name: "Verify and continue", exact: true }).click();
   await expect(
     page.getByText("Someone changed the alert rules while you were editing."),
@@ -151,7 +154,8 @@ test("office staff change the alert rules over the version read, after a step-up
   const v3 = { ...v2, version: 3, idle_factor_pct: 250 };
   expect(writes).toEqual([
     { method: "PUT", path: "/staff/alert-rules", body: sent(SEED, { idle_factor_pct: 250 }) },
-    { method: "POST", path: "/auth/step-up", body: { method: "totp", code: "123456" } },
+    { method: "POST", path: "/auth/step-up/send", body: {} },
+    { method: "POST", path: "/auth/step-up", body: { method: "email_code", code: "123456" } },
     { method: "PUT", path: "/staff/alert-rules", body: sent(SEED, { idle_factor_pct: 250 }) },
     { method: "PUT", path: "/staff/alert-rules", body: sent(v2, { idle_factor_pct: 250 }) },
     { method: "PUT", path: "/staff/alert-rules", body: sent(v3, { idle_lookback_days: 90 }) },

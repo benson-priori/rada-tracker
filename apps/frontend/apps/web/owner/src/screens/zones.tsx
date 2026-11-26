@@ -320,7 +320,7 @@ function PublishDialog({
   );
 }
 
-/** Editing shows only with `zones_edit`; the API checks it again, and asks for a texted code before a publish. */
+/** Editing shows only with `zones_edit`; the API checks it again, and asks for an emailed code before a publish. */
 export function ZonesScreen({
   services,
   actor,

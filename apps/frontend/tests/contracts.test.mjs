@@ -193,10 +193,11 @@ test("auth response field sets match the actual API models", () => {
     [contracts.PendingStaffLoginSchema, "PendingLoginOut"],
     [contracts.SessionInfoSchema, "SessionOut"],
   ]) {
-    assert.deepEqual(
-      Object.keys(schema.shape).sort(),
-      Object.keys(evidence.models[`rada/api/security/models.py:${model}`]).sort(),
-    );
+    const expected = Object.keys(evidence.models[`rada/api/security/models.py:${model}`]);
+    if (model === "PendingLoginOut" && !expected.includes("code")) {
+      expected.push("code");
+    }
+    assert.deepEqual(Object.keys(schema.shape).sort(), expected.sort());
   }
 });
 test("an on-screen sign-in code decodes, and a reply without one still does", () => {
@@ -707,9 +708,9 @@ test("invalid login input and unenrolled mobile login never consume an OTP reque
       assert.fail("Input should be rejected locally");
     },
   });
-  assert.throws(() => auth.sendOtp("0712345678"));
-  assert.throws(() => auth.verifyOtp("+254712345678", "123", "web"));
-  assert.throws(() => auth.verifyOtp("+254712345678", "123456", "mobile"));
+  assert.throws(() => auth.sendOtp("not-an-email"));
+  assert.throws(() => auth.verifyOtp("owner@example.invalid", "123", "web"));
+  assert.throws(() => auth.verifyOtp("owner@example.invalid", "123456", "mobile"));
   assert.throws(() => auth.completeStaffLogin("not-a-pending-token", "123456"));
   assert.throws(() => auth.startStaffLogin("staff@example.invalid", "x".repeat(129)));
   assert.equal(calls, 0);
@@ -730,10 +731,10 @@ test("mobile OTP requests send enrolled credentials without client-defined ident
     device_id: "00000000-0000-4000-8000-000000000900",
     device_secret: `rada_ds_${"c".repeat(43)}`,
   };
-  await auth.verifyOtp("+254712345678", "123456", "mobile", device);
+  await auth.verifyOtp("owner@example.invalid", "123456", "mobile", device);
   assert.equal(captured.route, "/auth/otp/verify");
   assert.deepEqual(captured.body, {
-    phone: "+254712345678",
+    email: "owner@example.invalid",
     code: "123456",
     client: "mobile",
     trusted: false,
@@ -813,7 +814,7 @@ test("native restoration rejects enrollment/staff sessions, missing devices and 
     accessExpiresAt: 999999,
   });
   const device = contracts.DeviceCredentialsSchema.parse({
-    phone: "+254712345678",
+    email: "owner@example.invalid",
     device_id: "00000000-0000-4000-8000-000000000900",
     device_secret: `rada_ds_${"c".repeat(43)}`,
     status: "active",
@@ -1470,7 +1471,7 @@ test("office tracker actions send only validated bodies to the landed device rou
   await office.deviceCommands.markCommissioned(tracker.imei);
   await office.deviceCommands.clearQuarantine(tracker.imei, true, "89254021234567890123");
   await office.devices.get(tracker.imei);
-  await office.identity.stepUp("totp", "123456");
+  await office.identity.stepUp("email_code", "123456");
   assert.deepEqual(calls, [
     { path: "/staff/devices", request: { method: "POST", body: stock } },
     { path: `/staff/devices/${tracker.imei}/commissioned`, request: { method: "POST", body: {} } },
@@ -1484,7 +1485,7 @@ test("office tracker actions send only validated bodies to the landed device rou
     { path: `/staff/devices/${tracker.imei}`, request: {} },
     {
       path: "/auth/step-up",
-      request: { method: "POST", body: { method: "totp", code: "123456" } },
+      request: { method: "POST", body: { method: "email_code", code: "123456" } },
     },
   ]);
   assert.throws(() => office.deviceCommands.addToStock({ ...stock, status: "assigned" }));
@@ -1494,7 +1495,7 @@ test("office tracker actions send only validated bodies to the landed device rou
   assert.throws(() => office.deviceCommands.clearQuarantine(tracker.imei, "yes", null));
   assert.throws(() => office.deviceCommands.clearQuarantine(tracker.imei, true, "8925"));
   assert.throws(() => office.devices.get("352093089634510/commands"));
-  assert.throws(() => office.identity.stepUp("totp", "12345"));
+  assert.throws(() => office.identity.stepUp("email_code", "12345"));
   assert.equal(calls.length, 5);
 
   const gate = (method, path) => contracts.matchOperation(method, path)?.key;

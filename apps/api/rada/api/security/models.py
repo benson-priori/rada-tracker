@@ -59,11 +59,11 @@ Pin = Annotated[str, Field(pattern=PIN_PATTERN)]
 
 
 class OtpSendIn(StrictModel):
-    phone: PhoneE164
+    email: Email
 
 
 class OtpVerifyIn(StrictModel):
-    phone: PhoneE164
+    email: Email
     code: OtpCode
     client: Literal["web", "mobile"] = "web"
     trusted: bool = False
@@ -82,7 +82,7 @@ class StaffTotpIn(StrictModel):
 
 
 class StepUpIn(StrictModel):
-    method: Literal["sms_code", "device", "totp"]
+    method: Literal["email_code", "device"]
     code: Annotated[str, Field(pattern=r"^\d{6}$")] | None = None
     device_secret: DeviceSecret | None = None
 
@@ -107,7 +107,7 @@ class PinVerifyIn(StrictModel):
 
 
 class PinResetIn(StrictModel):
-    phone: PhoneE164
+    email: Email
     code: OtpCode
     device_id: UUID
     device_secret: DeviceSecret
@@ -178,10 +178,11 @@ class PendingLoginOut(ResponseModel):
     login_token: str
     expires_in: int
     totp_required: Literal[True] = True
+    code: OtpCode | None = None
 
 
 class StaffSignedInOut(TokenPairOut):
-    """A password-only staff user's sign-in: the session itself, with no TOTP step."""
+    """A password-only staff user's sign-in: the session itself, with no OTP step."""
 
     totp_required: Literal[False] = False
 

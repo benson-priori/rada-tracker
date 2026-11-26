@@ -20,7 +20,7 @@ from rada.adapters.cli import selected_adapters
 from rada.adapters.errors import AdapterError
 from rada.core.settings import Settings
 from rada.devices.tls import TlsMisconfigured, tls_endpoint
-from rada.identity.service import otp_pepper, totp_box
+from rada.identity.service import otp_pepper, totp_box_optional
 from rada.ops.drills import require_encrypted_upload
 from rada.worker.compose import check as worker_check
 
@@ -50,7 +50,7 @@ DEPLOY_KEYS = frozenset(
 ALWAYS = ("RADA_DB_ADMIN_DSN", "RADA_DB_OWNER_DSN", "RADA_ENVIRONMENT")
 UNITS: Mapping[str, tuple[str, ...]] = {
     "rada-listener": ("RADA_DB_LISTENER_DSN",),
-    "rada-api": ("RADA_DB_API_DSN", "RADA_OTP_PEPPER", "RADA_TOTP_KEY", "RADA_WEB_APP_URL"),
+    "rada-api": ("RADA_DB_API_DSN", "RADA_OTP_PEPPER", "RADA_WEB_APP_URL"),
     "rada-worker": ("RADA_DB_WORKER_DSN",),
     "rada-web-office": (),
     "rada-web-owner": (),
@@ -299,7 +299,7 @@ def value_faults(s: Settings, values: Mapping[str, str], units: list[str]) -> li
     if "RADA_OPS_PORT" in values:
         faults.append(Fault("RADA_OPS_PORT", "is set by each unit, which ignores this file's value; remove it"))
     if "rada-api" in units:
-        for key, rule in (("RADA_OTP_PEPPER", otp_pepper), ("RADA_TOTP_KEY", totp_box)):
+        for key, rule in (("RADA_OTP_PEPPER", otp_pepper), ("RADA_TOTP_KEY", totp_box_optional)):
             try:
                 rule(s)
             except (RuntimeError, ValueError) as e:

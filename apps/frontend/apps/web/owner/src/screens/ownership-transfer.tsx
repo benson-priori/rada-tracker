@@ -139,7 +139,7 @@ function StartTransfer({
             <Notice tone="error">Enter a Kenyan mobile number, like 0712 345 678.</Notice>
           ) : null}
           {mutation.error ? <ErrorNotice error={mutation.error} /> : null}
-          <Notice>You may first be asked for a code we text to your phone.</Notice>
+          <Notice>You may first be asked for a code we email to you.</Notice>
           <div className="form-actions">
             <Button className="ghost" disabled={mutation.pending} onClick={onClose}>
               Cancel
@@ -339,7 +339,7 @@ function IncomingTransfer({
           <>
             {accept.error ? <ErrorNotice error={accept.error} /> : null}
             {decline.error ? <ErrorNotice error={decline.error} /> : null}
-            <Notice>Accepting may first ask for a code we text to your phone.</Notice>
+            <Notice>Accepting may first ask for a code we email to you.</Notice>
             <div className="form-actions">
               <Button
                 className="ghost"

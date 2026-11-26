@@ -64,7 +64,9 @@ grant execute on function alerts.auto_zones_hold_set(uuid, integer) to rada_api;
 -- rada_api, identity: permissions, OTP, sessions, step-up, staff credentials, mobile devices, users, abuse controls.
 grant execute on function identity.list_role_permissions() to rada_api;
 grant execute on function identity.otp_issue(text, text, text, interval) to rada_api;
+grant execute on function identity.email_otp_issue(text, text, text, interval) to rada_api;
 grant execute on function identity.otp_verify(text, text, text, text) to rada_api;
+grant execute on function identity.email_otp_verify(text, text, text, text) to rada_api;
 grant execute on function identity.session_create(uuid, text, text, text, timestamptz, integer, timestamptz, uuid,
     boolean, text, text) to rada_api;
 grant execute on function identity.session_get_actor(text) to rada_api;
@@ -74,12 +76,15 @@ grant execute on function identity.sessions_revoke_all(uuid, uuid) to rada_api;
 grant execute on function identity.sessions_list(uuid) to rada_api;
 grant execute on function identity.stepup_grant(uuid, timestamptz) to rada_api;
 grant execute on function identity.stepup_code_issue(uuid, text, interval) to rada_api;
+grant execute on function identity.stepup_email_issue(uuid, text, interval) to rada_api;
 grant execute on function identity.stepup_code_verify(uuid, text) to rada_api;
 grant execute on function identity.staff_password_verify_begin(text, text) to rada_api;
 grant execute on function identity.staff_password_verify_end(uuid, boolean, text, text) to rada_api;
 grant execute on function identity.staff_login_pending_create(uuid, text, timestamptz) to rada_api;
+grant execute on function identity.staff_login_otp_create(uuid, text, text, timestamptz) to rada_api;
 grant execute on function identity.staff_login_pending_get(text) to rada_api;
 grant execute on function identity.staff_login_pending_consume(text) to rada_api;
+grant execute on function identity.staff_login_otp_verify(text, text, text, text) to rada_api;
 grant execute on function identity.staff_password_only(uuid) to rada_api;
 grant execute on function identity.staff_totp_get(uuid) to rada_api;
 grant execute on function identity.staff_totp_accept(uuid, bigint) to rada_api;

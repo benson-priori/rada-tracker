@@ -1,4 +1,5 @@
 import base64
+import re
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
@@ -7,6 +8,7 @@ import pytest
 from fastapi import APIRouter, Depends, FastAPI
 from pydantic import SecretStr
 
+from rada.adapters.email import FakeEmailGateway
 from rada.adapters.sms.wording import SeedWordings
 from rada.adapters.totp import port as totp
 from rada.api.security.app import install_security
@@ -33,6 +35,11 @@ MANAGER_PHONE = "+254722000111"
 MEMBER_PHONE = "+254733000222"
 OTHER_OWNER_PHONE = "+254700111222"
 TECH_PHONE = "+254701774310"
+OWNER_EMAIL = "owner@rada.example"
+MANAGER_EMAIL = "manager@rada.example"
+MEMBER_EMAIL = "member@rada.example"
+OTHER_OWNER_EMAIL = "other@rada.example"
+TECH_EMAIL = "tech@rada.example"
 STAFF_EMAIL = "mercy@rada.example"
 STAFF_PASSWORD = "a long staff passphrase 2026"
 TOTP_KEY = base64.urlsafe_b64encode(bytes(range(32))).decode()
@@ -110,18 +117,27 @@ def sample_routes(vehicles: dict[tuple[UUID, UUID], str]) -> APIRouter:
 
 @pytest.fixture
 def world():
-    clock, sms, breach = FakeClock(), FakeSms(), FakeBreachChecker()
+    clock, sms, email, breach = FakeClock(), FakeSms(), FakeEmailGateway(), FakeBreachChecker()
     store = MemoryIdentityStore(clock)
     settings = make_settings()
-    identity = Identity(store, sms, settings, clock=clock, breach_checker=breach, wordings=SeedWordings())
+    identity = Identity(store, sms, settings, email=email, clock=clock, breach_checker=breach, wordings=SeedWordings())
     t1, t2 = uuid4(), uuid4()
     v1, v2 = uuid4(), uuid4()
     vehicles = {(t1, v1): "KDK 412B", (t2, v2): "KDN 630C"}
-    owner = store.seed_user("owner_user", phone=OWNER_PHONE, memberships=[(t1, "owner", None)])
-    manager = store.seed_user("owner_user", phone=MANAGER_PHONE, memberships=[(t1, "manager", None)])
-    member = store.seed_user("owner_user", phone=MEMBER_PHONE, memberships=[(t1, "member", frozenset({"KDR 215J"}))])
-    other = store.seed_user("owner_user", phone=OTHER_OWNER_PHONE, memberships=[(t2, "owner", None)])
-    tech = store.seed_user("technician", phone=TECH_PHONE, role="in_house")
+    owner = store.seed_user("owner_user", phone=OWNER_PHONE, email=OWNER_EMAIL, memberships=[(t1, "owner", None)])
+    manager = store.seed_user(
+        "owner_user", phone=MANAGER_PHONE, email=MANAGER_EMAIL, memberships=[(t1, "manager", None)]
+    )
+    member = store.seed_user(
+        "owner_user",
+        phone=MEMBER_PHONE,
+        email=MEMBER_EMAIL,
+        memberships=[(t1, "member", frozenset({"KDR 215J"}))],
+    )
+    other = store.seed_user(
+        "owner_user", phone=OTHER_OWNER_PHONE, email=OTHER_OWNER_EMAIL, memberships=[(t2, "owner", None)]
+    )
+    tech = store.seed_user("technician", phone=TECH_PHONE, email=TECH_EMAIL, role="in_house")
     secret = totp.generate_secret()
     staff_id = uuid4()
     staff = store.seed_user(
@@ -138,6 +154,7 @@ def world():
     return SimpleNamespace(
         clock=clock,
         sms=sms,
+        email=email,
         store=store,
         settings=settings,
         identity=identity,
@@ -164,12 +181,18 @@ async def client(world):
         yield c
 
 
-async def otp_login(http, world, phone=OWNER_PHONE, ip="41.90.1.2", client="web", **body):
-    r = await http.post("/auth/otp/send", json={"phone": phone}, headers={"X-Real-IP": ip})
+def email_code(world) -> str:
+    m = re.search(r"\b(\d{6})\b", world.email.sent[-1].body_text)
+    assert m is not None
+    return m.group(1)
+
+
+async def otp_login(http, world, email=OWNER_EMAIL, ip="41.90.1.2", client="web", **body):
+    r = await http.post("/auth/otp/send", json={"email": email}, headers={"X-Real-IP": ip})
     assert r.status_code == 202, r.text
-    code = world.sms.sent[-1]["body"].split("Rada code: ")[1][:6]
+    code = email_code(world)
     r = await http.post(
-        "/auth/otp/verify", json={"phone": phone, "code": code, "client": client, **body}, headers={"X-Real-IP": ip}
+        "/auth/otp/verify", json={"email": email, "code": code, "client": client, **body}, headers={"X-Real-IP": ip}
     )
     assert r.status_code == 200, r.text
     return r.json()
@@ -180,7 +203,7 @@ async def staff_login(client, world, ip="41.90.1.2"):
         "/auth/staff/login", json={"email": STAFF_EMAIL, "password": STAFF_PASSWORD}, headers={"X-Real-IP": ip}
     )
     assert r.status_code == 200, r.text
-    code = totp.totp_code(world.staff_secret, world.clock.now())
+    code = email_code(world)
     r = await client.post(
         "/auth/staff/totp", json={"login_token": r.json()["login_token"], "code": code}, headers={"X-Real-IP": ip}
     )

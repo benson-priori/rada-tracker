@@ -72,7 +72,7 @@ test("no owner style puts white text on an orange background", () => {
   }
 });
 
-test("phone and code fields are at least 16 pt so iOS does not zoom", () => {
+test("email and code fields are at least 16 pt so iOS does not zoom", () => {
   assert.equal(MIN_INPUT_FONT_SIZE, 16);
   const ui = source("apps/mobile/owner/src/auth/ui.tsx");
   assert.match(ui, /fontSize: Math\.max\(MIN_INPUT_FONT_SIZE, \d+\)/);
@@ -80,25 +80,25 @@ test("phone and code fields are at least 16 pt so iOS does not zoom", () => {
   assert.ok(Number(code.match(/fontSize: (\d+)/)?.[1]) >= 16, "code field font size");
 });
 
-test("the phone field keeps exactly what the owner types and normalises only on submit", () => {
+test("the email field keeps exactly what the owner types and normalises only on submit", () => {
   const ui = source("apps/mobile/owner/src/auth/ui.tsx");
   const field = ui.slice(
-    ui.indexOf("export function PhoneField"),
+    ui.indexOf("export function EmailField"),
     ui.indexOf("export function CodeField"),
   );
   assert.match(field, /onChangeText=\{onChange\}/);
   const step = source("apps/mobile/owner/src/auth/phone-step.tsx");
   assert.match(step, /onChange=\{setTyped\}/);
-  assert.match(step, /const phone = normaliseKenyanPhone\(typed\);/);
+  assert.match(step, /const email = normaliseEmail\(typed\);/);
   assert.doesNotMatch(step, /setTyped\((?!initial)[^)]/);
 });
 
-test("the code field is one input the phone can fill from the SMS", () => {
+test("the code field is one input the phone can fill from the email", () => {
   const ui = source("apps/mobile/owner/src/auth/ui.tsx");
   const field = ui.slice(ui.indexOf("export function CodeField"), ui.indexOf("const KEYS"));
   assert.equal(field.match(/<TextInput/g)?.length, 1);
   assert.match(field, /textContentType="oneTimeCode"/);
-  assert.match(field, /autoComplete="sms-otp"/);
+  assert.match(field, /autoComplete="one-time-code"/);
   assert.match(field, /maxLength=\{6\}/);
   assert.match(field, /onChangeText=\{\(text\) => onChange\(codeFromInput\(text\)\)\}/);
 });
@@ -257,7 +257,7 @@ test("new faces or fingerprints turn the glance off, say so, and offer it again 
   assert.match(entry, /sign-in with a glance was turned off/);
 });
 
-test("a PIN tried on an account with no PIN goes straight to setting one by SMS", () => {
+test("a PIN tried on an account with no PIN goes straight to setting one by email", () => {
   const entry = source("apps/mobile/owner/src/auth/pin-entry.tsx");
   assert.match(
     entry,

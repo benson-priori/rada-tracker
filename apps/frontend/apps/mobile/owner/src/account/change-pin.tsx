@@ -6,22 +6,22 @@ import { PinReset } from "../auth/pin-reset";
 import { AuthFrame } from "../auth/ui";
 import { useOwnerSession } from "../context";
 
-/** Change PIN while signed in: a code to this phone's own number, then the new PIN twice. */
+/** Change PIN while signed in: a code to this account's email, then the new PIN twice. */
 export function ChangePinScreen() {
   const session = useOwnerSession();
   const navigation = useNavigation();
-  const [phone, setPhone] = useState<string | null>(null);
+  const [email, setEmail] = useState<string | null>(null);
   useEffect(() => {
-    void session.device().then((device) => setPhone(device?.phone ?? null));
+    void session.device().then((device) => setEmail(device?.email ?? null));
   }, [session]);
 
   return (
     <AuthFrame>
-      {phone ? (
+      {email ? (
         <PinReset
           session={session}
-          fixedPhone={phone}
-          initialPhone={phone}
+          fixedEmail={email}
+          initialEmail={email}
           onUpdated={(pin) =>
             void glance
               .isOn()

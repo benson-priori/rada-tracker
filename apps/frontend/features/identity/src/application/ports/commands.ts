@@ -1,7 +1,7 @@
 import type { UserOut } from "@rada/contracts";
 
-/** Office onboards a fleet owner by phone; the owner then signs in with a code sent there. The API normalises the
- *  number (0712…, 254712… or +254712…) and refuses one already registered. */
+/** Office onboards a fleet owner with contact details; the owner signs in with a 6-digit email code. The API
+ *  normalises the phone number (0712…, 254712… or +254712…) and refuses one already registered. */
 export interface OnboardOwner {
   name: string;
   phone: string;
@@ -18,7 +18,7 @@ export interface NewStaff {
 export type StaffRole = "super" | "ops" | "finance" | "support";
 
 export interface UserCommands {
-  /** Creates the account only: the password and authenticator are set on the server with radactl. */
+  /** Creates the account only: the password is set on the server with radactl. */
   createStaff(input: NewStaff): Promise<UserOut>;
   /** `staff_manage` and a fresh step-up. At most two super admins, never none active. */
   setStaffRole(userId: string, role: StaffRole): Promise<void>;

@@ -217,9 +217,6 @@ export function NativeAccount({
                 <Text style={styles.detail}>
                   Password: {profile.data.has_password ? "Configured" : "Not configured"}
                 </Text>
-                <Text style={styles.detail}>
-                  Authenticator: {profile.data.has_totp ? "Configured" : "Not configured"}
-                </Text>
               </NativeCard>
             ) : null}
             <NativeCard>

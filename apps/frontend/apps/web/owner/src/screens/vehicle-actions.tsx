@@ -84,7 +84,7 @@ export function AddVehicle({
   );
 }
 
-/** Linking, replacing or unlinking a tracker takes effect now, so each is confirmed and needs a texted code. */
+/** Linking, replacing or unlinking a tracker takes effect now, so each is confirmed and needs an emailed code. */
 export function TrackerLink({
   services,
   vehicle,
@@ -156,7 +156,7 @@ export function TrackerLink({
                 : current
                   ? `From now tracker ${typed} replaces ${current} on ${vehicle.plate}.`
                   : `From now tracker ${typed} tracks ${vehicle.plate}.`}{" "}
-              You may be asked for a code we text to your phone.
+              You may be asked for a code we email to you.
             </Notice>
             {mutation.error ? <ErrorNotice error={mutation.error} /> : null}
             <div className="form-actions">
@@ -345,7 +345,7 @@ export function VehicleStatusChange({
               {chosen === "active"
                 ? `${vehicle.plate} becomes active again. Its tracker and payment target are not restored.`
                 : `From now ${vehicle.plate} is ${chosen}: its tracker link and payment target end, and making it active again restores neither.`}{" "}
-              You may be asked for a code we text to your phone.
+              You may be asked for a code we email to you.
             </Notice>
             {mutation.error ? <ErrorNotice error={mutation.error} /> : null}
             <div className="form-actions">

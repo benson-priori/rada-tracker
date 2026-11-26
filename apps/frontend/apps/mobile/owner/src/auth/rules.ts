@@ -3,7 +3,7 @@ export const CODE_LENGTH = 6;
 export const RESEND_GAP_SECONDS = 30;
 export const CODE_LIFETIME_MINUTES = 10;
 
-/** The SMS code as the field should hold it: a typed, pasted or auto-filled code keeps its first six digits. */
+/** The email code as the field should hold it: a typed, pasted or auto-filled code keeps its first six digits. */
 export function codeFromInput(text: string): string {
   return text.replace(/\D/g, "").slice(0, CODE_LENGTH);
 }
@@ -66,13 +66,17 @@ export function waitText(seconds: number): string {
 const SIGN_IN_ERRORS: Readonly<Record<string, string>> = {
   invalid_pin: "That PIN is not right. Try again.",
   pin_locked: "Too many wrong PINs. Sign-in is paused for a while.",
-  pin_not_set: "Your account has no PIN yet. Tap Forgot PIN? to set one with a code sent by SMS.",
-  invalid_code: "That code is not right or has expired. Check the SMS or send a new code.",
+  pin_not_set: "Your account has no PIN yet. Tap Forgot PIN? to set one with a code sent by email.",
+  invalid_code: "That code is not right or has expired. Check your email or send a new code.",
+  email_invalid: "Enter a valid email address.",
+  email_missing: "This account does not have an email address yet. Contact the Rada office.",
+  email_undeliverable: "We could not deliver a code to that email address.",
+  email_unavailable: "Email delivery is temporarily unavailable. Wait a moment, then try again.",
   pin_too_easy: NEW_PIN_PROBLEMS.easy,
   too_many_attempts: "Too many wrong codes. Wait a moment, then send a new code.",
   phone_pending: "This phone is waiting for approval from the Rada office.",
-  phone_locked: "This phone can no longer sign in. Sign in again with a code sent by SMS.",
-  invalid_device: "This phone is not registered. Sign in again with a code sent by SMS.",
+  phone_locked: "This phone can no longer sign in. Sign in again with a code sent by email.",
+  invalid_device: "This phone is not registered. Sign in again with a code sent by email.",
   rate_limited: "Too many tries. Wait a moment, then try again.",
 };
 

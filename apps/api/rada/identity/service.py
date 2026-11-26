@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
+from rada.adapters.email import FakeEmailGateway
 from rada.adapters.sms.wording import Wordings
 from rada.adapters.totp import Rfc6238Verifier
 from rada.core.errors import Forbidden, Invalid
@@ -15,7 +16,7 @@ from rada.identity.otp import Otp, OtpSendResult
 from rada.identity.phone_change import PhoneChange, PhoneChangeStarted
 from rada.identity.phones import normalise_phone
 from rada.identity.pin_signin import PinReset, Pins
-from rada.identity.ports import BreachedPasswordChecker, Clock, SmsSender, TotpVerifier
+from rada.identity.ports import BreachedPasswordChecker, Clock, EmailSender, SmsSender, TotpVerifier
 from rada.identity.secretbox import SecretBox
 from rada.identity.sessions import Sessions, TokenPair
 from rada.identity.staff import PendingLogin, Staff
@@ -54,9 +55,19 @@ def on_screen_phones(settings: Settings) -> frozenset[str]:
         raise RuntimeError("RADA_OTP_ON_SCREEN_PHONES takes Kenyan phone numbers, comma-separated") from e
 
 
+def on_screen_emails(settings: Settings) -> frozenset[str]:
+    return frozenset(email.strip().lower() for email in settings.otp_on_screen_emails if email.strip())
+
+
 def totp_box(settings: Settings) -> SecretBox:
     if settings.totp_key is None:
-        raise RuntimeError("RADA_TOTP_KEY is required to start the API")
+        raise RuntimeError("RADA_TOTP_KEY is required for TOTP enrolment")
+    return SecretBox.from_setting(settings.totp_key.get_secret_value())
+
+
+def totp_box_optional(settings: Settings) -> SecretBox | None:
+    if settings.totp_key is None or not settings.totp_key.get_secret_value().strip():
+        return None
     return SecretBox.from_setting(settings.totp_key.get_secret_value())
 
 
@@ -67,39 +78,56 @@ class Identity:
         sms: SmsSender,
         settings: Settings,
         *,
+        email: EmailSender | None = None,
         clock: Clock | None = None,
         totp_verifier: TotpVerifier | None = None,
         breach_checker: BreachedPasswordChecker | None = None,
         wordings: Wordings,
     ):
         pepper = otp_pepper(settings)
-        box = totp_box(settings)
+        box = totp_box_optional(settings)
         self.clock = clock or SystemClock()
         verifier = totp_verifier or Rfc6238Verifier()
+        email_sender: EmailSender = email if email is not None else FakeEmailGateway()
         self.store = store
         self.sessions = Sessions(store, self.clock)
-        on_screen = on_screen_phones(settings)
-        self.otp = Otp(store, sms, self.clock, pepper, wordings, on_screen, on_screen_all=settings.otp_on_screen_all)
+        on_screen = on_screen_emails(settings)
+        self.otp = Otp(
+            store,
+            email_sender,
+            self.clock,
+            pepper,
+            on_screen,
+            on_screen_all=settings.otp_on_screen_all,
+        )
         self.devices = Devices(store)
         self.deletion = AccountDeletion(store)
         self.stepup = StepUp(
             store,
-            sms,
+            email_sender,
             self.clock,
             pepper,
-            verifier,
-            box,
-            wordings,
             self.devices,
             on_screen,
             on_screen_all=settings.otp_on_screen_all,
         )
         if settings.otp_on_screen_all:
             log.warning(
-                "otp_on_screen_all is ON: every sign-in and step-up code is returned to the caller, removing "
-                "the phone-possession factor; keep this off in production and revert once delivery works"
+                "otp_on_screen_all is ON: every sign-in and step-up code is returned to the caller; "
+                "keep this off in production once AWS SES email delivery is live"
             )
-        self.staff = Staff(store, self.clock, box, verifier, breach_checker or RefuseBreachCheck(), self.sessions)
+        self.staff = Staff(
+            store,
+            self.clock,
+            box,
+            verifier,
+            breach_checker or RefuseBreachCheck(),
+            self.sessions,
+            email=email_sender,
+            pepper=pepper,
+            on_screen_emails=on_screen,
+            on_screen_all=settings.otp_on_screen_all,
+        )
         self.support = Support(store, self.clock)
         self.phone = PhoneChange(store, sms, self.clock, pepper, wordings)
         self.pins = Pins(
@@ -112,12 +140,12 @@ class Identity:
             lock_seconds=settings.pin_lock_seconds,
         )
 
-    async def otp_send(self, phone: str, ip: str) -> OtpSendResult:
-        return await self.otp.send(phone, ip)
+    async def otp_send(self, email: str, ip: str) -> OtpSendResult:
+        return await self.otp.send(email, ip)
 
     async def otp_verify(
         self,
-        phone: str,
+        email: str,
         code: str,
         client: Client,
         *,
@@ -127,7 +155,7 @@ class Identity:
         device_secret: str | None = None,
         trusted: bool = False,
     ) -> TokenPair:
-        verified = await self.otp.verify(phone, code, ip, user_agent)
+        verified = await self.otp.verify(email, code, ip, user_agent)
         if verified.kind == "staff":
             raise Unauthenticated(code="invalid_code")
         if client == "mobile":
@@ -236,9 +264,9 @@ class Identity:
         return await self.pins.verify(device_id, device_secret, pin, ip=ip, user_agent=user_agent)
 
     async def pin_reset(
-        self, phone: str, code: str, device_id: UUID, device_secret: str, pin: str, *, ip: str, user_agent: str
+        self, email: str, code: str, device_id: UUID, device_secret: str, pin: str, *, ip: str, user_agent: str
     ) -> PinReset:
-        return await self.pins.reset(phone, code, device_id, device_secret, pin, ip=ip, user_agent=user_agent)
+        return await self.pins.reset(email, code, device_id, device_secret, pin, ip=ip, user_agent=user_agent)
 
     async def push_token_set(self, actor: Actor, token: str) -> None:
         await self.store.push_token_set(actor.user_id, actor.session_id, token)

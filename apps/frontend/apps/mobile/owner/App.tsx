@@ -29,7 +29,7 @@ export default function App() {
   const [navigationReady, setNavigationReady] = useState(0);
   const [kept] = useState(() => new KeptNavigation());
   const [booted, setBooted] = useState(false);
-  const [startAtPhone, setStartAtPhone] = useState(false);
+  const [startAtEmail, setStartAtEmail] = useState(false);
   const [after, setAfter] = useState<SignedIn | null>(null);
   const { tap, done } = usePushTap(!session.demo);
   const ready = fontsLoaded || fontError !== null;
@@ -68,14 +68,14 @@ export default function App() {
   ]);
   const signedIn = useCallback(
     (result: SignedIn) => {
-      setStartAtPhone(false);
+      setStartAtEmail(false);
       setAfter(result);
       unlock();
     },
     [unlock],
   );
-  const changeNumber = useCallback(() => {
-    setStartAtPhone(true);
+  const changeEmail = useCallback(() => {
+    setStartAtEmail(true);
     void session.logout();
   }, [session]);
   const closeAfter = useCallback(() => setAfter(null), []);
@@ -103,7 +103,7 @@ export default function App() {
         </SafeAreaView>
       ) : !session.actor ? (
         booted ? (
-          <OwnerSignIn session={session} startAtPhone={startAtPhone} onSignedIn={signedIn} />
+          <OwnerSignIn session={session} startAtEmail={startAtEmail} onSignedIn={signedIn} />
         ) : (
           <NativeLoading />
         )
@@ -112,7 +112,7 @@ export default function App() {
           session={session}
           locked={lock.locked}
           onUnlocked={signedIn}
-          onChangeNumber={changeNumber}
+          onChangeEmail={changeEmail}
         >
           <OwnerContext.Provider key={nativeScopeKey(session.actor)} value={session}>
             <NavigationContainer

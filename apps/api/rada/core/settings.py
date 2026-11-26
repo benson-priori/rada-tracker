@@ -66,6 +66,13 @@ class Settings(BaseSettings):
 
     push_gateway: str = "none"
     expo_access_token: SecretStr | None = None
+    email_gateway: str = "fake"
+    aws_region: str = "eu-west-1"
+    aws_access_key_id: str | None = None
+    aws_secret_access_key: SecretStr | None = None
+    ses_sender_email: str | None = None
+    ses_sender_name: str = "Rada"
+    ses_max_retries: int = Field(default=3, ge=1, le=5)
     totp_verifier: str = "rfc6238"
     breached_password_checker: str = "fake"
     object_store: str = "disk"
@@ -73,7 +80,7 @@ class Settings(BaseSettings):
     """Installation photos; the API unit's `StateDirectory`, so only `rada` can read or write it."""
     object_timeout_seconds: float = 10.0
 
-    @field_validator("payment_sources", "otp_on_screen_phones", mode="before")
+    @field_validator("payment_sources", "otp_on_screen_phones", "otp_on_screen_emails", mode="before")
     @classmethod
     def _split_csv(cls, value: object) -> object:
         if isinstance(value, str):
@@ -113,14 +120,12 @@ class Settings(BaseSettings):
 
     otp_pepper: SecretStr | None = None
     otp_on_screen_phones: Annotated[tuple[str, ...], NoDecode] = ()
-    """Owner phones whose sign-in code also comes back in the send reply, for numbers the SMS gateway refuses.
-    Anyone who types one of these numbers gets that owner's code, so list only the numbers that need it and
-    empty it once they have signed in."""
+    """Legacy stopgap list of phones; kept for backward compatibility."""
+    otp_on_screen_emails: Annotated[tuple[str, ...], NoDecode] = ()
+    """Emails whose sign-in or step-up code also comes back in the send reply, for dev/testing without SES."""
     otp_on_screen_all: bool = False
-    """STOPGAP for when the SMS gateway delivers to no one: true makes every sign-in and step-up code come back
-    in the send reply, so the app shows it on screen for anyone, not just `otp_on_screen_phones`. It drops the
-    phone-possession factor — whoever types a number receives that account's code, which enables account
-    takeover — so keep it false in production and revert it the moment SMS or email delivery works.
+    """STOPGAP for when email delivery is off: true makes every sign-in and step-up code come back in the reply,
+    so the app shows it on screen. Keep false in production once AWS SES delivery is live.
     `RADA_OTP_ON_SCREEN_ALL`."""
     pin_max_wrong: int = Field(default=3, ge=1, le=10)
     """Wrong PINs in a row that lock PIN sign-in for the user (the user's notes of 2026-11-24 say 3)."""

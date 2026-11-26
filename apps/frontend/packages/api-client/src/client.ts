@@ -349,6 +349,21 @@ function errorMessage(status: number, code: string, outcome: FailureOutcome): st
   if (code === "email_in_use") {
     return "That email address is already registered to a Rada account.";
   }
+  if (code === "email_invalid") {
+    return "Enter a valid email address.";
+  }
+  if (code === "email_missing") {
+    return "This account has no email address on file. Ask Rada support to add one.";
+  }
+  if (code === "email_undeliverable") {
+    return "We could not deliver the verification email to that address. Check it or ask Rada support.";
+  }
+  if (code === "email_unavailable") {
+    return "Email delivery is temporarily unavailable. Try again shortly.";
+  }
+  if (code === "too_many_attempts") {
+    return "Too many wrong codes. Wait a moment, then request a new code.";
+  }
   if (code === "user_unknown") {
     return "That account could not be found, or it is no longer active.";
   }

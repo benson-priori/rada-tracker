@@ -1,62 +1,97 @@
 "use client";
 
 import { ApiError } from "@rada/api-client";
-import { normaliseKenyanPhone, OtpSentSchema } from "@rada/contracts";
-import { type FormEvent, useCallback, useState } from "react";
+import { normaliseEmail, OtpSentSchema, VerificationCode } from "@rada/contracts";
+import { type FormEvent, useCallback, useEffect, useState } from "react";
 import { z } from "zod";
 
 import { readableError, useMutation } from "./hooks";
 import { Button, Notice } from "./index";
 import { browserClient } from "./session";
 
+const RESEND_COOLDOWN_SECONDS = 30;
+const CODE_PATTERN = /^\d{6}$/;
+
+function formatCountdown(seconds: number): string {
+  const minutes = Math.floor(seconds / 60)
+    .toString()
+    .padStart(2, "0");
+  const remainder = (seconds % 60).toString().padStart(2, "0");
+
+  return `${minutes}:${remainder}`;
+}
+
 function useLoginFlow(mode: "owner" | "office", complete: () => Promise<void>) {
   const [stage, setStage] = useState<"identity" | "code">("identity");
-  const [phone, setPhone] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [shownCode, setShownCode] = useState<string | null>(null);
+  const [resent, setResent] = useState(false);
+  const [resendSeconds, setResendSeconds] = useState(0);
+
+  useEffect(() => {
+    if (stage !== "code" || resendSeconds <= 0) {
+      return;
+    }
+    const timer = setInterval(() => {
+      setResendSeconds((current) => (current > 1 ? current - 1 : 0));
+    }, 1000);
+
+    return () => clearInterval(timer);
+  }, [stage, resendSeconds]);
+
   const submit = useCallback(async () => {
     const client = browserClient("/api");
     if (stage === "identity") {
+      const normalised = normaliseEmail(email);
+      if (!normalised) {
+        throw new ApiError(400, "email_invalid");
+      }
       if (mode === "owner") {
-        const e164 = normaliseKenyanPhone(phone);
-        if (!e164) {
-          throw new ApiError(400, "phone_invalid");
-        }
         const sent = await client.request("/auth/otp/send", OtpSentSchema, {
           method: "POST",
           body: {
-            phone: e164,
+            email: normalised,
           },
         });
-        setPhone(e164);
+        setEmail(normalised);
         setShownCode(sent.code ?? null);
         setCode(sent.code ?? "");
+        setResent(false);
+        setResendSeconds(RESEND_COOLDOWN_SECONDS);
       } else {
         const started = await client.request(
           "/auth/staff/login",
           z.object({
             totp_required: z.boolean(),
+            code: VerificationCode.nullable().optional(),
           }),
           {
             method: "POST",
             body: {
-              email,
+              email: normalised,
               password,
             },
           },
         );
+        setEmail(normalised);
         setPassword("");
         if (!started.totp_required) {
           await complete();
 
           return;
         }
+        setShownCode(started.code ?? null);
+        setCode(started.code ?? "");
+        setResent(false);
       }
       setStage("code");
 
       return;
+    }
+    if (!CODE_PATTERN.test(code)) {
+      throw new ApiError(400, "invalid_code");
     }
     await client.request(
       mode === "owner" ? "/auth/otp/verify" : "/auth/staff/totp",
@@ -68,7 +103,7 @@ function useLoginFlow(mode: "owner" | "office", complete: () => Promise<void>) {
         body:
           mode === "owner"
             ? {
-                phone,
+                email,
                 code,
               }
             : {
@@ -77,24 +112,44 @@ function useLoginFlow(mode: "owner" | "office", complete: () => Promise<void>) {
       },
     );
     setCode("");
+    setShownCode(null);
+    setResent(false);
     await complete();
-  }, [mode, stage, phone, email, password, code, complete]);
+  }, [mode, stage, email, password, code, complete]);
+
+  const resendAction = useCallback(async () => {
+    const client = browserClient("/api");
+    const sent = await client.request("/auth/otp/send", OtpSentSchema, {
+      method: "POST",
+      body: {
+        email,
+      },
+    });
+    setShownCode(sent.code ?? null);
+    setCode(sent.code ?? "");
+    setResent(true);
+    setResendSeconds(RESEND_COOLDOWN_SECONDS);
+  }, [email]);
+
   const mutation = useMutation(submit);
+  const resendMutation = useMutation(resendAction);
+
   const restart = () => {
-    if (mutation.pending) {
+    if (mutation.pending || resendMutation.pending) {
       return;
     }
     setStage("identity");
     setPassword("");
     setCode("");
     setShownCode(null);
+    setResent(false);
+    setResendSeconds(0);
     mutation.reset();
+    resendMutation.reset();
   };
 
   return {
     stage,
-    phone,
-    setPhone,
     email,
     setEmail,
     password,
@@ -102,7 +157,10 @@ function useLoginFlow(mode: "owner" | "office", complete: () => Promise<void>) {
     code,
     setCode,
     shownCode,
+    resent,
+    resendSeconds,
     mutation,
+    resendMutation,
     restart,
   };
 }
@@ -117,9 +175,14 @@ export function LoginCard({
   demo?: boolean;
 }) {
   const flow = useLoginFlow(mode, onComplete);
+  const busy = flow.mutation.pending || flow.resendMutation.pending;
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     void flow.mutation.run(undefined);
+  };
+  const resend = () => {
+    flow.mutation.reset();
+    void flow.resendMutation.run(undefined);
   };
 
   return (
@@ -147,17 +210,17 @@ export function LoginCard({
         </div>
       </section>
       <section className="auth-form-wrap">
-        <form className="auth-card" onSubmit={submit}>
+        <form className="auth-card" noValidate onSubmit={submit}>
           <span className="eyebrow">{mode === "office" ? "RADA OFFICE" : "WELCOME TO RADA"}</span>
           <h2>{flow.stage === "code" ? "One more check." : "Welcome back."}</h2>
           <p>
             {flow.stage === "code"
               ? mode === "owner"
-                ? `If ${flow.phone} is registered, we sent it a six digit code by SMS.`
-                : "Enter the code from your authenticator app."
+                ? `If ${flow.email} is registered, we sent it a six digit code by email.`
+                : `Enter the six digit code sent to ${flow.email}.`
               : mode === "owner"
-                ? "Sign in with the phone number registered to your account."
-                : "Sign in with your staff account. Your authenticator is required."}
+                ? "Sign in with the email address registered to your account."
+                : "Sign in with your staff account. We will email a six digit verification code."}
           </p>
           {demo ? (
             <>
@@ -171,16 +234,16 @@ export function LoginCard({
               {flow.stage === "identity" ? (
                 mode === "owner" ? (
                   <label>
-                    Phone number
+                    Email address
                     <input
-                      type="tel"
-                      inputMode="tel"
-                      autoComplete="tel"
+                      type="email"
+                      inputMode="email"
+                      autoComplete="email"
                       required
-                      maxLength={20}
-                      value={flow.phone}
-                      onChange={(event) => flow.setPhone(event.target.value)}
-                      placeholder="0712 345 678"
+                      maxLength={254}
+                      value={flow.email}
+                      onChange={(event) => flow.setEmail(event.target.value)}
+                      placeholder="you@example.com"
                     />
                   </label>
                 ) : (
@@ -212,24 +275,53 @@ export function LoginCard({
               ) : (
                 <>
                   {flow.shownCode ? <Notice>Your code: {flow.shownCode}</Notice> : null}
+                  {flow.resent ? <Notice>A new code was sent to your email.</Notice> : null}
                   <label>
                     Six digit code
                     <input
+                      className="otp-code-input"
                       inputMode="numeric"
                       autoComplete="one-time-code"
                       pattern="[0-9]{6}"
                       maxLength={6}
+                      placeholder="000000"
                       required
                       value={flow.code}
-                      onChange={(event) => flow.setCode(event.target.value.replace(/\D/g, ""))}
+                      onChange={(event) =>
+                        flow.setCode(event.target.value.replace(/\D/g, "").slice(0, 6))
+                      }
                     />
                   </label>
+                  {mode === "owner" ? (
+                    <div className="otp-resend-row">
+                      {flow.resendSeconds > 0 ? (
+                        <span className="muted">
+                          Didn’t receive a code? Resend in {formatCountdown(flow.resendSeconds)}
+                        </span>
+                      ) : (
+                        <>
+                          <span className="muted">Didn’t receive a code?</span>
+                          <button
+                            type="button"
+                            className="text-button"
+                            disabled={busy}
+                            onClick={resend}
+                          >
+                            {flow.resendMutation.pending ? "Sending…" : "Resend code"}
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  ) : null}
                 </>
               )}
               {flow.mutation.error ? (
                 <Notice tone="error">{readableError(flow.mutation.error).message}</Notice>
               ) : null}
-              <Button className="wide" type="submit" disabled={flow.mutation.pending}>
+              {flow.resendMutation.error ? (
+                <Notice tone="error">{readableError(flow.resendMutation.error).message}</Notice>
+              ) : null}
+              <Button className="wide" type="submit" disabled={busy}>
                 {flow.mutation.pending
                   ? "Please wait…"
                   : flow.stage === "identity"
@@ -239,12 +331,8 @@ export function LoginCard({
                     : "Sign in →"}
               </Button>
               {flow.stage === "code" ? (
-                <Button
-                  className="ghost wide"
-                  disabled={flow.mutation.pending}
-                  onClick={flow.restart}
-                >
-                  {mode === "owner" ? "Change number" : "Start again"}
+                <Button className="ghost wide" disabled={busy} onClick={flow.restart}>
+                  {mode === "owner" ? "Change email" : "Start again"}
                 </Button>
               ) : null}
             </>

@@ -1,12 +1,12 @@
-import { normaliseKenyanPhone } from "@rada/contracts";
+import { normaliseEmail } from "@rada/contracts";
 import { useState } from "react";
 
-import { Body, Heading, PhoneField, PrimaryButton, Problem } from "./ui";
+import { Body, EmailField, Heading, PrimaryButton, Problem } from "./ui";
 
-export const PHONE_HINT = "Enter a Kenyan mobile number, such as 0712 345 678.";
+export const EMAIL_HINT = "Enter a valid email address, such as you@example.com.";
 
-/** The number stays exactly as typed; it is turned into +254… only when the owner continues. */
-export function PhoneStep({
+/** The address stays exactly as typed; it is trimmed and lowercased only when the owner continues. */
+export function EmailStep({
   title,
   body,
   initial,
@@ -21,26 +21,26 @@ export function PhoneStep({
   busy: boolean;
   error: unknown;
   submitLabel: string;
-  onSubmit: (phone: string) => void;
+  onSubmit: (email: string) => void;
 }) {
   const [typed, setTyped] = useState(initial);
   const [problem, setProblem] = useState<string | null>(null);
   const submit = () => {
-    const phone = normaliseKenyanPhone(typed);
-    if (!phone) {
-      setProblem(PHONE_HINT);
+    const email = normaliseEmail(typed);
+    if (!email) {
+      setProblem(EMAIL_HINT);
 
       return;
     }
     setProblem(null);
-    onSubmit(phone);
+    onSubmit(email);
   };
 
   return (
     <>
       <Heading>{title}</Heading>
       <Body>{body}</Body>
-      <PhoneField value={typed} onChange={setTyped} onSubmit={submit} />
+      <EmailField value={typed} onChange={setTyped} onSubmit={submit} />
       <Problem error={problem ?? error} />
       <PrimaryButton
         label={busy ? "Please wait…" : submitLabel}

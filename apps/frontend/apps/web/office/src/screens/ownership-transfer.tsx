@@ -9,17 +9,11 @@ import {
   transferStatusWords,
 } from "@rada/tenancy";
 import { Button, DetailList, Notice, Panel, Spinner } from "@rada/ui-web";
-import {
-  DataTable,
-  ErrorNotice,
-  Modal,
-  StepUpForm,
-  useMutation,
-  useResource,
-} from "@rada/ui-web/client";
+import { DataTable, ErrorNotice, Modal, useMutation, useResource } from "@rada/ui-web/client";
 import { useCallback, useState } from "react";
 
 import type { OfficeServices } from "../services";
+import { OfficeStepUp } from "./email-step-up";
 
 const stepUpRequired = (error: unknown) =>
   error instanceof ApiError && error.code === "step_up_required";
@@ -162,16 +156,12 @@ function ConfirmNewOwner({
   return (
     <Modal title="Confirm new owner" onClose={onClose} closeDisabled={mutation.pending}>
       {stepUpRequired(mutation.error) ? (
-        <StepUpForm
-          verify={(code) => services.identity.stepUp("totp", code)}
-          onVerified={() => void confirm()}
-          onCancel={onClose}
-        />
+        <OfficeStepUp services={services} onVerified={() => void confirm()} onCancel={onClose} />
       ) : (
         <>
           <Notice tone="warning">
             Call both numbers. Check the new owner&apos;s ID and the vehicle logbooks before
-            confirming. This needs a fresh authenticator check and is written to the audit log.
+            confirming. This needs a fresh email code check and is written to the audit log.
           </Notice>
           {mutation.error ? (
             <ErrorNotice
@@ -218,11 +208,7 @@ function CancelTransfer({
   return (
     <Modal title="Cancel this transfer?" onClose={onClose} closeDisabled={mutation.pending}>
       {stepUpRequired(mutation.error) ? (
-        <StepUpForm
-          verify={(code) => services.identity.stepUp("totp", code)}
-          onVerified={() => void cancel()}
-          onCancel={onClose}
-        />
+        <OfficeStepUp services={services} onVerified={() => void cancel()} onCancel={onClose} />
       ) : (
         <>
           <Notice tone="warning">

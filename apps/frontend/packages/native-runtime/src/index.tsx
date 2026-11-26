@@ -1,6 +1,7 @@
 import { ApiClient, ApiError, type ApiTransport, AuthApi, SessionManager } from "@rada/api-client";
 import {
   type DeviceCredentials,
+  EmailAddress,
   type Me,
   MeSchema,
   operationPath,
@@ -41,9 +42,9 @@ export interface NativeSession {
   http: ApiTransport;
   reload: () => Promise<void>;
   logout: () => Promise<void>;
-  sendCode: (phone: string) => Promise<void>;
+  sendCode: (email: string) => Promise<void>;
   verifyCode: (
-    phone: string,
+    email: string,
     code: string,
   ) => Promise<{
     enrolled: boolean;
@@ -55,7 +56,7 @@ export interface NativeSession {
   device: () => Promise<DeviceCredentials | null>;
   /** Checks a code and registers this phone. While the enrolment is open, `http` acts for the account; `finish`
    *  ends that bootstrap session and must run once the caller is done with it. */
-  enrolDevice: (phone: string, code: string) => Promise<DeviceEnrolment>;
+  enrolDevice: (email: string, code: string) => Promise<DeviceEnrolment>;
   /** Opens a mobile session from a pair the API gives this phone for its own credentials, such as a PIN check,
    *  and ends the session it replaces. */
   signInWithDevice: (obtain: ObtainMobileSession) => Promise<void>;
@@ -248,10 +249,10 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
     });
 
     return () => listener.remove();
-  }, [reload]);
+  }, [actor, reload]);
   const sendCode = useCallback(
-    async (phone: string) => {
-      await runtime.auth.sendOtp(phone);
+    async (email: string) => {
+      await runtime.auth.sendOtp(EmailAddress.parse(email));
     },
     [runtime],
   );
@@ -296,8 +297,9 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
     [runtime, reload, expectedKind],
   );
   const enrolDevice = useCallback(
-    async (phone: string, code: string): Promise<DeviceEnrolment> => {
-      const bootstrap = await runtime.auth.verifyOtp(phone, code, "web");
+    async (email: string, code: string): Promise<DeviceEnrolment> => {
+      const target = EmailAddress.parse(email);
+      const bootstrap = await runtime.auth.verifyOtp(target, code, "web");
       if (bootstrap.kind !== "web") {
         throw new ApiError(502, "invalid_response");
       }
@@ -335,7 +337,7 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
           },
         );
         await runtime.devices.write({
-          phone,
+          email: target,
           ...registered,
         });
         let finished: Promise<void> | null = null;
@@ -367,11 +369,12 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
     [runtime, expectedKind],
   );
   const verifyCode = useCallback(
-    async (phone: string, code: string) => {
+    async (email: string, code: string) => {
+      const target = EmailAddress.parse(email);
       const existing = await runtime.devices.read();
-      if (existing?.phone === phone) {
+      if (existing?.email === target) {
         await signInWithDevice((device, http) =>
-          new AuthApi(http).verifyOtp(phone, code, "mobile", {
+          new AuthApi(http).verifyOtp(target, code, "mobile", {
             device_id: device.device_id,
             device_secret: device.device_secret,
           }),
@@ -382,7 +385,7 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
           pending: false,
         };
       }
-      const enrolment = await enrolDevice(phone, code);
+      const enrolment = await enrolDevice(target, code);
       await enrolment.finish();
 
       return {

@@ -3,7 +3,8 @@ import { expect, test } from "@playwright/test";
 import fixtures from "../../packages/demo-data/src/fixtures.json";
 import { Workspace } from "./workspace";
 
-const ROUTES = /\/api\/(?:auth\/me|rada\/(?:staff\/engine-thresholds|auth\/step-up))(?:\?.*)?$/;
+const ROUTES =
+  /\/api\/(?:auth\/me|rada\/(?:staff\/engine-thresholds|auth\/step-up(?:\/send)?))(?:\?.*)?$/;
 const PEER = "7d1c5a2e-0000-4000-8000-000000000002";
 
 const SEED = {
@@ -91,7 +92,9 @@ test("office staff change the engine settings over the version read, after a ste
       note?: string | null;
     };
     writes.push({ method: request.method(), path, body });
-    if (path === "/auth/step-up") {
+    if (path === "/auth/step-up/send") {
+      await route.fulfill({ status: 202, json: { status: "sent_if_registered" } });
+    } else if (path === "/auth/step-up") {
       steppedUp = true;
       await route.fulfill({ json: { until: "2026-11-13T09:05:00Z" } });
     } else if (!steppedUp) {
@@ -124,7 +127,7 @@ test("office staff change the engine settings over the version read, after a ste
   await sats.fill("6");
   await page.getByLabel("Why (optional, kept with the version)").fill("night drops");
   await page.getByRole("button", { name: "Save as a new version", exact: true }).click();
-  await page.getByLabel("Authenticator code").fill("123456");
+  await page.getByLabel("Code from your email").fill("123456");
   await page.getByRole("button", { name: "Verify and continue", exact: true }).click();
   await expect(
     page.getByText("Someone saved a newer version while you were editing."),
@@ -156,7 +159,8 @@ test("office staff change the engine settings over the version read, after a ste
       path: "/staff/engine-thresholds",
       body: { expected_version: 2, changes: { min_sats: 6 }, note: "night drops" },
     },
-    { method: "POST", path: "/auth/step-up", body: { method: "totp", code: "123456" } },
+    { method: "POST", path: "/auth/step-up/send", body: {} },
+    { method: "POST", path: "/auth/step-up", body: { method: "email_code", code: "123456" } },
     {
       method: "PATCH",
       path: "/staff/engine-thresholds",

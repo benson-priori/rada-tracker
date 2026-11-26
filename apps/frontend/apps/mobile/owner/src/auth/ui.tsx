@@ -95,7 +95,7 @@ export function LinkButton({
   );
 }
 
-export function PhoneField({
+export function EmailField({
   value,
   onChange,
   onSubmit,
@@ -106,16 +106,18 @@ export function PhoneField({
 }) {
   return (
     <View>
-      <Text style={styles.label}>Phone number</Text>
+      <Text style={styles.label}>Email address</Text>
       <TextInput
-        accessibilityLabel="Phone number"
+        accessibilityLabel="Email address"
         style={styles.input}
-        keyboardType="phone-pad"
-        textContentType="telephoneNumber"
-        autoComplete="tel"
-        placeholder="0712 345 678"
+        keyboardType="email-address"
+        textContentType="emailAddress"
+        autoComplete="email"
+        autoCapitalize="none"
+        autoCorrect={false}
+        placeholder="you@example.com"
         placeholderTextColor={brand.muted}
-        maxLength={20}
+        maxLength={254}
         value={value}
         onChangeText={onChange}
         onSubmitEditing={onSubmit}
@@ -142,7 +144,7 @@ export function CodeField({
         style={[styles.input, styles.code]}
         keyboardType="number-pad"
         textContentType="oneTimeCode"
-        autoComplete="sms-otp"
+        autoComplete="one-time-code"
         maxLength={6}
         value={value}
         onChangeText={(text) => onChange(codeFromInput(text))}

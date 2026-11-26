@@ -5,34 +5,34 @@ import { useRef, useState } from "react";
 import { CodeStep } from "./code-step";
 import { pinGateway } from "./gateway";
 import { NewPin } from "./new-pin";
-import { PhoneStep } from "./phone-step";
+import { EmailStep } from "./phone-step";
 import { registerPhone } from "./registration";
 import { pinUpdatedText } from "./rules";
 import { Body, Heading, LinkButton, Notice, PrimaryButton, Problem } from "./ui";
 
-type Step = "phone" | "code" | "pin" | "pending" | "done";
+type Step = "email" | "code" | "pin" | "pending" | "done";
 
-/** Phone, then the SMS code, then a new PIN twice. The server checks the code and the PIN together and signs out
+/** Email, then the six-digit code, then a new PIN twice. The server checks the code and the PIN together and signs out
  *  every other session. A phone that has never signed in registers with the first code and confirms with a second. */
 export function PinReset({
   session,
-  fixedPhone,
-  initialPhone,
+  fixedEmail,
+  initialEmail,
   onUpdated,
   onFinish,
   onCancel,
   firstPin = false,
 }: {
   session: NativeSession;
-  fixedPhone: string | null;
-  initialPhone: string;
+  fixedEmail: string | null;
+  initialEmail: string;
   onUpdated: (pin: string, notice: string) => void;
   onFinish: () => void;
   onCancel: () => void;
   firstPin?: boolean;
 }) {
-  const [step, setStep] = useState<Step>("phone");
-  const [phone, setPhone] = useState<string | null>(fixedPhone);
+  const [step, setStep] = useState<Step>("email");
+  const [email, setEmail] = useState<string | null>(fixedEmail);
   const [sentAt, setSentAt] = useState<number | null>(null);
   const [round, setRound] = useState(0);
   const [registered, setRegistered] = useState(false);
@@ -56,24 +56,24 @@ export function PinReset({
   };
   const send = async (target: string) => {
     await session.sendCode(target);
-    setPhone(target);
+    setEmail(target);
     setSentAt(performance.now());
     setRound((value) => value + 1);
     setStep("code");
   };
   const acceptCode = (value: string) =>
     run(async () => {
-      if (!phone) {
+      if (!email) {
         return;
       }
       const device = await session.device();
-      if (device?.phone === phone) {
+      if (device?.email === email) {
         code.current = value;
         setStep("pin");
 
         return;
       }
-      const enrolment = await registerPhone(session, phone, value);
+      const enrolment = await registerPhone(session, email, value);
       await enrolment.finish();
       if (enrolment.pending) {
         setStep("pending");
@@ -81,7 +81,7 @@ export function PinReset({
         return;
       }
       setRegistered(true);
-      await send(phone);
+      await send(email);
     });
   const save = (pin: string) =>
     run(async () => {
@@ -107,25 +107,25 @@ export function PinReset({
       onUpdated(pin, text);
     });
 
-  if (step === "phone") {
-    return fixedPhone ? (
+  if (step === "email") {
+    return fixedEmail ? (
       <>
         <Heading>{firstPin ? "Set your PIN" : "Change your PIN"}</Heading>
-        <Body>{`We will send a six digit code by SMS to ${fixedPhone} to confirm it is you.`}</Body>
+        <Body>{`We will send a six digit code by email to ${fixedEmail} to confirm it is you.`}</Body>
         <Problem error={error} />
         <PrimaryButton
           label={busy ? "Please wait…" : "Send code"}
           disabled={busy}
-          onPress={() => void run(() => send(fixedPhone))}
+          onPress={() => void run(() => send(fixedEmail))}
         />
         <LinkButton label="Cancel" disabled={busy} onPress={onCancel} />
       </>
     ) : (
       <>
-        <PhoneStep
+        <EmailStep
           title={firstPin ? "Set your PIN" : "Reset your PIN"}
-          body="Enter the phone number registered to your account. We will send a code by SMS."
-          initial={initialPhone}
+          body="Enter the email address registered to your account. We will send a code by email."
+          initial={initialEmail}
           busy={busy}
           error={error}
           submitLabel="Send code"
@@ -135,22 +135,24 @@ export function PinReset({
       </>
     );
   }
-  if (step === "code" && phone) {
+  if (step === "code" && email) {
     return (
       <>
         {registered ? (
-          <Notice>This phone is now registered. Enter the new code we just sent to finish.</Notice>
+          <Notice>
+            This phone is now registered. Enter the new code we just sent to your email to finish.
+          </Notice>
         ) : null}
         <CodeStep
           key={round}
-          phone={phone}
+          email={email}
           sentAt={sentAt}
           busy={busy}
           error={error}
           submitLabel="Next"
           onSubmit={(value) => void acceptCode(value)}
-          onResend={() => void run(() => send(phone))}
-          onChangeNumber={fixedPhone ? onCancel : () => setStep("phone")}
+          onResend={() => void run(() => send(email))}
+          onChangeEmail={fixedEmail ? onCancel : () => setStep("email")}
         />
       </>
     );

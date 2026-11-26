@@ -6,9 +6,10 @@ from functools import partial
 
 from fastapi import APIRouter, FastAPI
 
-from rada.adapters import breach, objects, payments as payment_sources, sms, totp
+from rada.adapters import breach, email, objects, payments as payment_sources, sms, totp
 from rada.adapters.clock import SystemClock
 from rada.adapters.closing import Closer
+from rada.adapters.email import EmailGateway
 from rada.adapters.objects import ObjectStore
 from rada.adapters.sms import PgCostMeter, SmsGateway
 from rada.adapters.sms.wording import SmsWordings
@@ -50,7 +51,7 @@ from rada.identity.audit import AuditLog
 from rada.identity.invites import Invites
 from rada.identity.pg_store import PgIdentityStore, PgInviteStore
 from rada.identity.phone_approval import PhoneApprovedNotice
-from rada.identity.ports import Clock, SmsSender
+from rada.identity.ports import Clock, EmailSender, SmsSender
 from rada.identity.service import Identity
 from rada.identity.users import IdentityUsers
 from rada.install.field import FieldChecks
@@ -74,29 +75,33 @@ def create_app(
     clock: Clock | None = None,
     otp_sms: SmsSender | None = None,
     notice_sms: SmsSender | None = None,
+    email_sender: EmailSender | None = None,
     object_store: ObjectStore | None = None,
 ) -> FastAPI:
-    """`db` is the `rada_api` pool. Sign-in codes and invites send through separate metered gateways, OTP's and
-    notices', so invites can never spend the reserve that keeps sign-in working. `clock`, `otp_sms`, `notice_sms`
-    and `object_store` replace the configured ones in tests only, and stay their caller's to close. The gateways
-    built here are on `app.state.closers`, which the process closes when it stops, after `app.state.drains` has let
-    the texts still on their way finish."""
+    """`db` is the `rada_api` pool. Auth OTPs send through `email_sender` (AWS SES or fake); invites and notices send
+    through the metered notice SMS gateway. `clock`, `otp_sms`, `notice_sms`, `email_sender` and `object_store`
+    replace the configured ones in tests only, and stay their caller's to close."""
     clock = clock or SystemClock()
     meter = PgCostMeter(db, clock)
     closers: list[Closer] = []
 
-    def closed_at_stop(gateway: SmsGateway) -> SmsGateway:
+    def closed_at_stop(gateway: SmsGateway | EmailGateway) -> SmsGateway | EmailGateway:
         closers.append(gateway.aclose)
         return gateway
 
     otp_sms = otp_sms or closed_at_stop(sms.select(s, meter=meter, purpose="otp", clock=clock))
     notice_sms = notice_sms or closed_at_stop(sms.select(s, meter=meter, purpose="notice", clock=clock))
+    if email_sender is None:
+        email_gw = email.select(s, clock=clock)
+        closers.append(email_gw.aclose)
+        email_sender = email_gw
     store = PgIdentityStore(db)
     wordings = SmsWordings(db)
     identity = Identity(
         store,
         otp_sms,
         s,
+        email=email_sender,
         clock=clock,
         totp_verifier=totp.select(s),
         breach_checker=breach.select(s),

@@ -4,17 +4,11 @@ import { ApiError } from "@rada/api-client";
 import { formatDate, formatTime } from "@rada/format";
 import type { PhoneAutoApprovalItem } from "@rada/identity";
 import { Button, Notice, Panel, Spinner } from "@rada/ui-web";
-import {
-  DataTable,
-  ErrorNotice,
-  Modal,
-  StepUpForm,
-  useMutation,
-  useResource,
-} from "@rada/ui-web/client";
+import { DataTable, ErrorNotice, Modal, useMutation, useResource } from "@rada/ui-web/client";
 import { type ReactNode, useCallback, useState } from "react";
 
 import type { OfficeServices } from "../services";
+import { OfficeStepUp } from "./email-step-up";
 
 const EAT_OFFSET_MS = 3 * 60 * 60 * 1000;
 const todayInEat = () => new Date(Date.now() + EAT_OFFSET_MS).toISOString().slice(0, 10);
@@ -143,8 +137,8 @@ export function PhoneAutoApprovalsPanel({
         >
           <Notice tone="warning">
             A new phone {technicianName(modal.off)} registers will wait for your approval again.
-            Phones already approved keep working. This needs a fresh authenticator check and is
-            written to the audit log.
+            Phones already approved keep working. This needs a fresh email code check and is written
+            to the audit log.
           </Notice>
         </Switch>
       ) : null}
@@ -229,7 +223,7 @@ function TurnOn({
       <Notice tone="warning">
         Until that day ends (East Africa Time), any new phone this technician registers can sign in
         at once without your approval. Use it only for an account you control, such as a store
-        review account. This needs a fresh authenticator check and is written to the audit log.
+        review account. This needs a fresh email code check and is written to the audit log.
       </Notice>
     </Switch>
   );
@@ -268,11 +262,7 @@ function Switch({
   return (
     <Modal title={title} onClose={onClose} closeDisabled={mutation.pending}>
       {stepUpRequired(mutation.error) ? (
-        <StepUpForm
-          verify={(code) => services.identity.stepUp("totp", code)}
-          onVerified={() => void submit()}
-          onCancel={onClose}
-        />
+        <OfficeStepUp services={services} onVerified={() => void submit()} onCancel={onClose} />
       ) : (
         <>
           {children}

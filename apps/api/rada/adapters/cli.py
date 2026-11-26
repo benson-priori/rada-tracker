@@ -3,7 +3,7 @@ import asyncio
 import sys
 from collections.abc import Awaitable, Callable
 
-from rada.adapters import breach, geocoder, objects, payments, push, sms, totp
+from rada.adapters import breach, email, geocoder, objects, payments, push, sms, totp
 from rada.adapters.errors import AdapterConfigError, AdapterError, HealthResult
 from rada.adapters.geocoder.pg_store import PgPlaceStore
 from rada.adapters.payments import daraja
@@ -23,6 +23,7 @@ def selected_adapters(s: Settings, db: Db | None = None) -> list[Checkable]:
     """Every adapter the processes compose; with a database, the durable meter and place store as well."""
     adapters: list[Checkable] = [
         sms.select(s, health_only=True),
+        email.select(s, health_only=True),
         *payments.select(s).values(),
         geocoder.select(s, store=PgPlaceStore(db) if db is not None else None),
         push.select(s),

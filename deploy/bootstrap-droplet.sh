@@ -146,6 +146,8 @@ HC_HOST="${RADA_HEALTHCHECKS_BASE_URL:-https://hc-ping.com}"
 HC_HOST="${HC_HOST#*://}"; HC_HOST="${HC_HOST%%/*}"
 GEOCODER_HOST="geocoder.invalid"
 if [ "${RADA_GEOCODER:-}" = google ]; then GEOCODER_HOST="maps.googleapis.com"; fi
+SES_HOST="ses.invalid"
+if [ "${RADA_EMAIL_GATEWAY:-}" = ses ]; then SES_HOST="email.${RADA_AWS_REGION:-eu-west-1}.amazonaws.com"; fi
 SPACES_HOST=""
 if [ -n "${RADA_BACKUP_REMOTE:-}" ] && [ -f /root/.config/rclone/rclone.conf ]; then
   SPACES_HOST="$(sed -n 's/^endpoint *= *//p' /root/.config/rclone/rclone.conf | head -1 | sed 's#^https\?://##; s#/.*##')"
@@ -200,7 +202,7 @@ printf 'nameserver 127.0.0.1\noptions trust-ad\n' > /etc/resolv.conf
 sed -e "s/__DNS1__/$DNS1/g" -e "s/__DNS2__/$DNS2/g" -e "s/__DB_HOST__/$DB_HOST/g" \
     -e "s/__SENTRY_HOST__/${SENTRY_HOST:-sentry.invalid}/g" -e "s/__GRAFANA_HOST__/${GRAFANA_HOST:-grafana.invalid}/g" \
     -e "s/__HC_HOST__/$HC_HOST/g" -e "s/__SPACES_HOST__/${SPACES_HOST:-spaces.invalid}/g" \
-    -e "s/__GEOCODER_HOST__/$GEOCODER_HOST/g" \
+    -e "s/__GEOCODER_HOST__/$GEOCODER_HOST/g" -e "s/__SES_HOST__/$SES_HOST/g" \
     "$HERE/dnsmasq-rada.conf.tmpl" > /etc/dnsmasq.d/rada.conf
 sed -e "s/__DNS1__/$DNS1/g" -e "s/__DNS2__/$DNS2/g" "$HERE/dnsmasq-rada-deploy.conf" > /etc/rada/dnsmasq-deploy.conf
 rm -f /etc/dnsmasq.d/rada-deploy.conf

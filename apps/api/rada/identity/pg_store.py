@@ -12,6 +12,7 @@ from rada.identity.store import (
     AutoApprovedTechnician,
     BudgetHit,
     Contact,
+    EmailOtpIssued,
     Invite,
     InviteNames,
     MobileDevice,
@@ -30,7 +31,9 @@ from rada.identity.store import (
     SessionInfo,
     SessionKind,
     StaffCredentials,
+    StaffOtpVerified,
     StepUpCodeIssued,
+    StepUpEmailIssued,
     StepUpVerifyOutcome,
     SupportGrant,
     TotpRecord,
@@ -54,8 +57,16 @@ class PgIdentityStore:
         row = await self.db.call_one("identity.otp_issue", phone, ip, code_hash, timedelta(seconds=ttl_seconds))
         return OtpIssued(row["outcome"], row["user_id"])
 
+    async def email_otp_issue(self, email: str, ip: str, code_hash: str, ttl_seconds: int) -> EmailOtpIssued:
+        row = await self.db.call_one("identity.email_otp_issue", email, ip, code_hash, timedelta(seconds=ttl_seconds))
+        return EmailOtpIssued(row["outcome"], row["user_id"])
+
     async def otp_verify(self, phone: str, code_hash: str, ip: str, user_agent: str) -> OtpVerified:
         row = await self.db.call_one("identity.otp_verify", phone, code_hash, ip, user_agent)
+        return OtpVerified(row["outcome"], row["user_id"], row["kind"])
+
+    async def email_otp_verify(self, email: str, code_hash: str, ip: str, user_agent: str) -> OtpVerified:
+        row = await self.db.call_one("identity.email_otp_verify", email, code_hash, ip, user_agent)
         return OtpVerified(row["outcome"], row["user_id"], row["kind"])
 
     async def session_create(
@@ -157,6 +168,12 @@ class PgIdentityStore:
         )
         return StepUpCodeIssued(row["outcome"], row["phone"])
 
+    async def stepup_email_issue(self, session_id: UUID, code_hash: str, ttl_seconds: int) -> StepUpEmailIssued:
+        row = await self.db.call_one(
+            "identity.stepup_email_issue", session_id, code_hash, timedelta(seconds=ttl_seconds)
+        )
+        return StepUpEmailIssued(row["outcome"], row["email"])
+
     async def stepup_code_verify(self, session_id: UUID, code_hash: str) -> StepUpVerifyOutcome:
         return await self.db.call_value("identity.stepup_code_verify", session_id, code_hash)
 
@@ -172,11 +189,22 @@ class PgIdentityStore:
     async def staff_login_pending_create(self, user_id: UUID, token_hash: str, expires_at: datetime) -> None:
         await self.db.call_value("identity.staff_login_pending_create", user_id, token_hash, expires_at)
 
+    async def staff_login_otp_create(
+        self, user_id: UUID, token_hash: str, code_hash: str, expires_at: datetime
+    ) -> None:
+        await self.db.call_value("identity.staff_login_otp_create", user_id, token_hash, code_hash, expires_at)
+
     async def staff_login_pending_get(self, token_hash: str) -> UUID | None:
         return await self.db.call_value("identity.staff_login_pending_get", token_hash)
 
     async def staff_login_pending_consume(self, token_hash: str) -> UUID | None:
         return await self.db.call_value("identity.staff_login_pending_consume", token_hash)
+
+    async def staff_login_otp_verify(
+        self, token_hash: str, code_hash: str, ip: str, user_agent: str
+    ) -> StaffOtpVerified:
+        row = await self.db.call_one("identity.staff_login_otp_verify", token_hash, code_hash, ip, user_agent)
+        return StaffOtpVerified(row["outcome"], row["user_id"])
 
     async def staff_password_only(self, user_id: UUID) -> bool:
         return bool(await self.db.call_value("identity.staff_password_only", user_id))

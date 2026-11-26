@@ -4,9 +4,9 @@ import fixtures from "../../packages/demo-data/src/fixtures.json";
 import { Workspace } from "./workspace";
 
 const ROUTES =
-  /\/api\/(?:auth\/me|rada\/(?:staff\/technician-phones\/(?!auto-approvals)[^?]+|auth\/step-up))(?:\?.*)?$/;
+  /\/api\/(?:auth\/me|rada\/(?:staff\/technician-phones\/(?!auto-approvals)[^?]+|auth\/step-up(?:\/send)?))(?:\?.*)?$/;
 const SWITCH_ROUTES =
-  /\/api\/rada\/(?:staff\/technician-phones\/(?:auto-approvals|[^/?]+\/auto-approve)|auth\/step-up)(?:\?.*)?$/;
+  /\/api\/rada\/(?:staff\/technician-phones\/(?:auto-approvals|[^/?]+\/auto-approve)|auth\/step-up(?:\/send)?)(?:\?.*)?$/;
 const TECH = "7d1c5a2e-0000-4000-8000-000000000101";
 const PHONE = "7d1c5a2e-0000-4000-8000-000000000102";
 const WAITING = {
@@ -42,7 +42,9 @@ test("office staff approve a technician's replacement phone after a step-up, tol
       await route.fulfill({ json: { items: waiting, total: waiting.length } });
     } else {
       writes.push({ path, body: request.postDataJSON() });
-      if (path === "/auth/step-up") {
+      if (path === "/auth/step-up/send") {
+        await route.fulfill({ status: 202, json: { status: "sent_if_registered" } });
+      } else if (path === "/auth/step-up") {
         steppedUp = true;
         await route.fulfill({ json: { until: "2026-11-22T09:05:00Z" } });
       } else if (!steppedUp) {
@@ -81,7 +83,7 @@ test("office staff approve a technician's replacement phone after a step-up, tol
   await expect(dialog).toContainText("Call Otieno Fundi on +254711000222");
   await expect(dialog).toContainText("current phone is signed out and locked for good");
   await dialog.getByRole("button", { name: "Approve phone", exact: true }).click();
-  await page.getByLabel("Authenticator code").fill("123456");
+  await page.getByLabel("Code from your email").fill("123456");
   await page.getByRole("button", { name: "Verify and continue", exact: true }).click();
 
   await expect(panel).toContainText(
@@ -91,7 +93,8 @@ test("office staff approve a technician's replacement phone after a step-up, tol
   await expect(dialog).toHaveCount(0);
   expect(writes).toEqual([
     { path: `/staff/technician-phones/${PHONE}/approve`, body: { user_id: TECH } },
-    { path: "/auth/step-up", body: { method: "totp", code: "123456" } },
+    { path: "/auth/step-up/send", body: {} },
+    { path: "/auth/step-up", body: { method: "email_code", code: "123456" } },
     { path: `/staff/technician-phones/${PHONE}/approve`, body: { user_id: TECH } },
   ]);
   expect(app.errors).toEqual([]);
@@ -136,7 +139,9 @@ test("the office is told a phone is waiting on every page, and declining it clea
       await route.fulfill({ json: { items: waiting, total: waiting.length } });
     } else {
       writes.push({ path, body: request.postDataJSON() });
-      if (path === "/auth/step-up") {
+      if (path === "/auth/step-up/send") {
+        await route.fulfill({ status: 202, json: { status: "sent_if_registered" } });
+      } else if (path === "/auth/step-up") {
         steppedUp = true;
         await route.fulfill({ json: { until: "2026-11-22T09:05:00Z" } });
       } else if (!steppedUp) {
@@ -179,7 +184,7 @@ test("the office is told a phone is waiting on every page, and declining it clea
   await expect(dialog).toContainText("will never be able to sign in to Otieno Fundi's account");
   await expect(dialog).toContainText("Their current phone keeps working and nobody is texted");
   await dialog.getByRole("button", { name: "Decline phone", exact: true }).click();
-  await page.getByLabel("Authenticator code").fill("123456");
+  await page.getByLabel("Code from your email").fill("123456");
   await page.getByRole("button", { name: "Verify and continue", exact: true }).click();
 
   await expect(panel).toContainText(
@@ -189,7 +194,8 @@ test("the office is told a phone is waiting on every page, and declining it clea
   await expect(menu.getByLabel("1 waiting")).toHaveCount(0);
   expect(writes).toEqual([
     { path: `/staff/technician-phones/${PHONE}/decline`, body: { user_id: TECH } },
-    { path: "/auth/step-up", body: { method: "totp", code: "123456" } },
+    { path: "/auth/step-up/send", body: {} },
+    { path: "/auth/step-up", body: { method: "email_code", code: "123456" } },
     { path: `/staff/technician-phones/${PHONE}/decline`, body: { user_id: TECH } },
   ]);
   expect(app.errors).toEqual([]);
@@ -234,7 +240,9 @@ test("office staff approve a technician's new phones automatically until a day e
       return;
     }
     writes.push({ method: request.method(), path, body: request.postDataJSON() });
-    if (path === "/auth/step-up") {
+    if (path === "/auth/step-up/send") {
+      await route.fulfill({ status: 202, json: { status: "sent_if_registered" } });
+    } else if (path === "/auth/step-up") {
       steppedUp = true;
       await route.fulfill({ json: { until: "2026-11-25T09:05:00Z" } });
     } else if (!steppedUp) {
@@ -262,7 +270,7 @@ test("office staff approve a technician's new phones automatically until a day e
   await on.getByRole("combobox", { name: /^Technician/ }).selectOption(tech.id);
   await on.getByLabel("Approve new phones until the end of").fill("2030-06-30");
   await on.getByRole("button", { name: "Turn on", exact: true }).click();
-  await page.getByLabel("Authenticator code").fill("123456");
+  await page.getByLabel("Code from your email").fill("123456");
   await page.getByRole("button", { name: "Verify and continue", exact: true }).click();
 
   await expect(panel).toContainText(`a new phone ${tech.name} registers works at once.`);
@@ -276,7 +284,8 @@ test("office staff approve a technician's new phones automatically until a day e
   await expect(panel).toContainText("No technician's phones are approved automatically.");
   expect(writes).toEqual([
     { method: "PUT", path: switchPath, body: { until } },
-    { method: "POST", path: "/auth/step-up", body: { method: "totp", code: "123456" } },
+    { method: "POST", path: "/auth/step-up/send", body: {} },
+    { method: "POST", path: "/auth/step-up", body: { method: "email_code", code: "123456" } },
     { method: "PUT", path: switchPath, body: { until } },
     { method: "DELETE", path: switchPath, body: null },
   ]);

@@ -18,7 +18,7 @@ from rada.api.security import deps
 from rada.api.security.client_sig import mac, signed_address
 from rada.api.security.deps import client_ip
 from rada.core.settings import client_ip_keys
-from tests.security.conftest import OTHER_OWNER_PHONE, OWNER_PHONE, bearer, make_settings
+from tests.security.conftest import OTHER_OWNER_EMAIL, OWNER_EMAIL, bearer, email_code, make_settings
 
 BROWSER = "Mozilla/5.0 (Linux; Android 14) Rada test"
 NOW = datetime(2026, 10, 30, 21, 0, tzinfo=UTC)
@@ -59,20 +59,20 @@ def refusals(caplog):
 async def test_each_forwarded_address_has_its_own_bucket(client):
     for n in range(20):
         r = await client.post(
-            "/auth/otp/send", json={"phone": f"+2547110000{n:02d}"}, headers={"X-Real-IP": "41.90.1.2"}
+            "/auth/otp/send", json={"email": f"u{n:02d}@rada.example"}, headers={"X-Real-IP": "41.90.1.2"}
         )
         assert r.status_code == 202, (n, r.text)
-    r = await client.post("/auth/otp/send", json={"phone": "+254711000099"}, headers={"X-Real-IP": "41.90.1.2"})
+    r = await client.post("/auth/otp/send", json={"email": "u99@rada.example"}, headers={"X-Real-IP": "41.90.1.2"})
     assert r.status_code == 429
-    r = await client.post("/auth/otp/send", json={"phone": "+254711000099"}, headers={"X-Real-IP": "41.90.7.8"})
+    r = await client.post("/auth/otp/send", json={"email": "u99@rada.example"}, headers={"X-Real-IP": "41.90.7.8"})
     assert r.status_code == 202
 
 
 async def test_sessions_show_the_browsers_agent_not_the_proxys(client, world):
     headers = {"X-Real-IP": "41.90.1.2", "User-Agent": BROWSER}
-    await client.post("/auth/otp/send", json={"phone": OWNER_PHONE}, headers=headers)
-    code = world.sms.sent[-1]["body"].split("Rada code: ")[1][:6]
-    r = await client.post("/auth/otp/verify", json={"phone": OWNER_PHONE, "code": code}, headers=headers)
+    await client.post("/auth/otp/send", json={"email": OWNER_EMAIL}, headers=headers)
+    code = email_code(world)
+    r = await client.post("/auth/otp/verify", json={"email": OWNER_EMAIL, "code": code}, headers=headers)
     items = (await client.get("/sessions", headers=bearer(r.json()))).json()["items"]
     assert [s["user_agent"] for s in items] == [BROWSER]
 
@@ -104,12 +104,12 @@ def test_loopback_lists_are_accepted(entries):
     assert make_settings(api_trusted_proxies=entries).api_trusted_proxies == entries
 
 
-async def test_a_second_phone_behind_the_same_forwarded_address_is_unaffected_by_the_first(client):
+async def test_a_second_email_behind_the_same_forwarded_address_is_unaffected_by_the_first(client):
     for _ in range(3):
-        await client.post("/auth/otp/send", json={"phone": OWNER_PHONE}, headers={"X-Real-IP": "41.90.1.2"})
-    r = await client.post("/auth/otp/send", json={"phone": OWNER_PHONE}, headers={"X-Real-IP": "41.90.1.2"})
+        await client.post("/auth/otp/send", json={"email": OWNER_EMAIL}, headers={"X-Real-IP": "41.90.1.2"})
+    r = await client.post("/auth/otp/send", json={"email": OWNER_EMAIL}, headers={"X-Real-IP": "41.90.1.2"})
     assert r.status_code == 429
-    r = await client.post("/auth/otp/send", json={"phone": OTHER_OWNER_PHONE}, headers={"X-Real-IP": "41.90.1.2"})
+    r = await client.post("/auth/otp/send", json={"email": OTHER_OWNER_EMAIL}, headers={"X-Real-IP": "41.90.1.2"})
     assert r.status_code == 202
 
 
@@ -210,17 +210,17 @@ async def test_each_user_behind_the_shared_host_has_their_own_bucket_and_a_forge
         return {"X-Real-IP": SHARED_HOST, "X-Rada-Client-IP": address, "X-Rada-Client-Sig": sig(address, t=t)}
 
     for n in range(20):
-        r = await client.post("/auth/otp/send", json={"phone": f"+2547110000{n:02d}"}, headers=signed("41.90.1.2"))
+        r = await client.post("/auth/otp/send", json={"email": f"a{n:02d}@rada.example"}, headers=signed("41.90.1.2"))
         assert r.status_code == 202, (n, r.text)
-    r = await client.post("/auth/otp/send", json={"phone": "+254711000099"}, headers=signed("41.90.1.2"))
+    r = await client.post("/auth/otp/send", json={"email": "a99@rada.example"}, headers=signed("41.90.1.2"))
     assert r.status_code == 429
-    r = await client.post("/auth/otp/send", json={"phone": "+254711000099"}, headers=signed("41.90.7.8"))
+    r = await client.post("/auth/otp/send", json={"email": "a99@rada.example"}, headers=signed("41.90.7.8"))
     assert r.status_code == 202
     for n in range(20):
         forged = {"X-Real-IP": SHARED_HOST, "X-Rada-Client-IP": f"41.91.0.{n}"}
-        r = await client.post("/auth/otp/send", json={"phone": f"+2547120000{n:02d}"}, headers=forged)
+        r = await client.post("/auth/otp/send", json={"email": f"b{n:02d}@rada.example"}, headers=forged)
         assert r.status_code == 202, (n, r.text)
-    r = await client.post("/auth/otp/send", json={"phone": "+254712000099"}, headers={"X-Real-IP": SHARED_HOST})
+    r = await client.post("/auth/otp/send", json={"email": "b99@rada.example"}, headers={"X-Real-IP": SHARED_HOST})
     assert r.status_code == 429
 
 

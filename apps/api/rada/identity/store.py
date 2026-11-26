@@ -6,10 +6,12 @@ from uuid import UUID
 from rada.identity.actor import Membership
 
 OtpIssueOutcome = Literal["sent", "unknown_phone", "phone_limited", "ip_limited", "locked"]
+EmailOtpIssueOutcome = Literal["sent", "unknown_email", "email_limited", "ip_limited", "locked"]
 OtpVerifyOutcome = Literal["ok", "wrong", "expired", "locked", "unknown"]
 RefreshOutcome = Literal["rotated", "reused", "invalid", "device_mismatch"]
 StepUpCodeOutcome = Literal["sent", "limited"]
 StepUpVerifyOutcome = Literal["ok", "wrong", "expired", "locked"]
+StaffOtpOutcome = Literal["ok", "wrong", "invalid", "locked"]
 PhoneChangeBeginOutcome = Literal["sent", "limited", "phone_in_use"]
 PhoneChangeOutcome = Literal["ok", "wrong", "expired", "locked", "phone_in_use"]
 SessionKind = Literal["web", "mobile", "staff"]
@@ -19,6 +21,18 @@ PinTryOutcome = Literal["check", "invalid_device", "phone_pending", "phone_locke
 @dataclass(frozen=True, slots=True)
 class OtpIssued:
     outcome: OtpIssueOutcome
+    user_id: UUID | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class EmailOtpIssued:
+    outcome: EmailOtpIssueOutcome
+    user_id: UUID | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class StaffOtpVerified:
+    outcome: StaffOtpOutcome
     user_id: UUID | None = None
 
 
@@ -72,6 +86,12 @@ class SessionInfo:
 class StepUpCodeIssued:
     outcome: StepUpCodeOutcome
     phone: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class StepUpEmailIssued:
+    outcome: StepUpCodeOutcome
+    email: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -205,7 +225,11 @@ class Profile:
 class IdentityStore(Protocol):
     async def otp_issue(self, phone: str, ip: str, code_hash: str, ttl_seconds: int) -> OtpIssued: ...
 
+    async def email_otp_issue(self, email: str, ip: str, code_hash: str, ttl_seconds: int) -> EmailOtpIssued: ...
+
     async def otp_verify(self, phone: str, code_hash: str, ip: str, user_agent: str) -> OtpVerified: ...
+
+    async def email_otp_verify(self, email: str, code_hash: str, ip: str, user_agent: str) -> OtpVerified: ...
 
     async def session_create(
         self,
@@ -245,6 +269,8 @@ class IdentityStore(Protocol):
 
     async def stepup_code_issue(self, session_id: UUID, code_hash: str, ttl_seconds: int) -> StepUpCodeIssued: ...
 
+    async def stepup_email_issue(self, session_id: UUID, code_hash: str, ttl_seconds: int) -> StepUpEmailIssued: ...
+
     async def stepup_code_verify(self, session_id: UUID, code_hash: str) -> StepUpVerifyOutcome: ...
 
     async def staff_password_verify_begin(self, email: str, ip: str) -> StaffCredentials | None: ...
@@ -253,9 +279,17 @@ class IdentityStore(Protocol):
 
     async def staff_login_pending_create(self, user_id: UUID, token_hash: str, expires_at: datetime) -> None: ...
 
+    async def staff_login_otp_create(
+        self, user_id: UUID, token_hash: str, code_hash: str, expires_at: datetime
+    ) -> None: ...
+
     async def staff_login_pending_get(self, token_hash: str) -> UUID | None: ...
 
     async def staff_login_pending_consume(self, token_hash: str) -> UUID | None: ...
+
+    async def staff_login_otp_verify(
+        self, token_hash: str, code_hash: str, ip: str, user_agent: str
+    ) -> StaffOtpVerified: ...
 
     async def staff_password_only(self, user_id: UUID) -> bool: ...
 

@@ -747,7 +747,7 @@ export function validateMutationBody(operation: OperationDefinition, body: unkno
   const bodies: Record<string, z.ZodType> = {
     stepUp: z
       .object({
-        method: z.enum(["sms_code", "totp"]),
+        method: z.enum(["email_code"]),
         code: z.string().regex(/^\d{6}$/),
       })
       .strict(),

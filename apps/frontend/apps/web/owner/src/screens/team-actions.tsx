@@ -65,7 +65,7 @@ function RoleSelect({ value, onChange }: { value: Role; onChange: (role: Role) =
   );
 }
 
-/** Every team change is confirmed, and the API may ask for a texted code first. */
+/** Every team change is confirmed, and the API may ask for an emailed code first. */
 function ActionModal({
   services,
   title,

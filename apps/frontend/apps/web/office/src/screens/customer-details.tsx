@@ -4,10 +4,11 @@ import { ApiError } from "@rada/api-client";
 import type { FleetOut, UserOut } from "@rada/contracts";
 import { formatDate } from "@rada/format";
 import { Button, DetailList, Notice, Panel, Spinner, StatusPill } from "@rada/ui-web";
-import { ErrorNotice, Modal, StepUpForm, useMutation, useResource } from "@rada/ui-web/client";
+import { ErrorNotice, Modal, useMutation, useResource } from "@rada/ui-web/client";
 import { type FormEvent, useCallback, useState } from "react";
 
 import type { OfficeServices } from "../services";
+import { OfficeStepUp } from "./email-step-up";
 import { FleetNoise } from "./noise-visibility";
 import { fleetKindLabel } from "./onboarding";
 import { OwnershipTransferPanel } from "./ownership-transfer";
@@ -60,6 +61,7 @@ export function CustomerDetails({
             value: owner.loading ? <Spinner /> : (owner.data?.name ?? "Not available"),
           },
           { label: "Owner's mobile", value: owner.data?.phone ?? "Not available" },
+          { label: "Owner's email", value: owner.data?.email ?? "Not available" },
           { label: "Account reference", value: shown.id },
           { label: "Joined", value: formatDate(shown.created_at) },
         ]}
@@ -177,11 +179,7 @@ function FleetStatus({
           )}
         </div>
         {!confirming ? null : stepUpRequired ? (
-          <StepUpForm
-            verify={(code) => services.identity.stepUp("totp", code)}
-            onVerified={() => void apply()}
-            onCancel={cancel}
-          />
+          <OfficeStepUp services={services} onVerified={() => void apply()} onCancel={cancel} />
         ) : (
           <>
             <Notice tone="warning">
@@ -190,7 +188,7 @@ function FleetStatus({
                 : target === "suspended"
                   ? `Every member of ${fleet.name} is locked out and the fleet's work stops until it is reactivated. Members and vehicles are kept.`
                   : `Members of ${fleet.name} can sign in again and the fleet's work resumes.`}{" "}
-              This needs a fresh authenticator check and is written to the audit log.
+              This needs a fresh email code check and is written to the audit log.
             </Notice>
             {mutation.error ? (
               <ErrorNotice
@@ -262,8 +260,8 @@ function EditDetails({
   return (
     <Modal title="Edit details" onClose={onClose} closeDisabled={mutation.pending}>
       {stepUpRequired ? (
-        <StepUpForm
-          verify={(code) => services.identity.stepUp("totp", code)}
+        <OfficeStepUp
+          services={services}
           onVerified={() => void save()}
           onCancel={mutation.reset}
         />
@@ -288,7 +286,7 @@ function EditDetails({
             />
           </label>
           <label>
-            Owner&apos;s email (optional)
+            Owner&apos;s email
             <input
               type="email"
               maxLength={254}
@@ -298,7 +296,7 @@ function EditDetails({
           </label>
           <Notice>
             The owner changes their own mobile number in their app, under &quot;Change your phone
-            number&quot;. It is their sign-in, so it can&apos;t be edited here.
+            number&quot;. Sign-in codes go to their email address.
           </Notice>
           {mutation.error ? <ErrorNotice error={mutation.error} /> : null}
           <div className="form-actions">
@@ -364,18 +362,14 @@ function OwnerSignIn({
           )}
         </div>
         {!confirming ? null : stepUpRequired ? (
-          <StepUpForm
-            verify={(code) => services.identity.stepUp("totp", code)}
-            onVerified={() => void apply()}
-            onCancel={cancel}
-          />
+          <OfficeStepUp services={services} onVerified={() => void apply()} onCancel={cancel} />
         ) : (
           <>
             <Notice tone="warning">
               {target === "disabled"
                 ? `${owner.name} is signed out everywhere and can't sign in until this is reversed.`
                 : `${owner.name} can sign in again.`}{" "}
-              This needs a fresh authenticator check and is written to the audit log.
+              This needs a fresh email code check and is written to the audit log.
             </Notice>
             {mutation.error ? <ErrorNotice error={mutation.error} /> : null}
             <div className="form-actions">

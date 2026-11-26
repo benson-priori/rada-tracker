@@ -7,25 +7,21 @@ import { pinGateway } from "./gateway";
 import { PIN_LENGTH, pressPinKey } from "./rules";
 import { Body, Heading, LinkButton, Notice, PinPad, Problem } from "./ui";
 
-function lastDigits(phone: string | null): string {
-  return phone ? phone.slice(-3) : "";
-}
-
 /** The PIN pad: every PIN, typed or read back by a face or fingerprint, is checked by the server. */
 export function PinEntry({
   session,
-  phone,
+  email,
   onSignedIn,
   onForgot,
   onNoPin,
-  onChangeNumber,
+  onChangeEmail,
 }: {
   session: NativeSession;
-  phone: string | null;
+  email: string | null;
   onSignedIn: (pin: string, viaGlance: boolean) => void;
   onForgot: () => void;
   onNoPin: () => void;
-  onChangeNumber: () => void;
+  onChangeEmail: () => void;
 }) {
   const [pin, setPin] = useState("");
   const [error, setError] = useState<unknown>(null);
@@ -105,11 +101,7 @@ export function PinEntry({
   return (
     <>
       <Heading>Welcome back</Heading>
-      <Body>
-        {phone
-          ? `Enter your Rada PIN for the number ending ${lastDigits(phone)}.`
-          : "Enter your Rada PIN."}
-      </Body>
+      <Body>{email ? `Enter your Rada PIN for ${email}.` : "Enter your Rada PIN."}</Body>
       <PinPad value={pin} onKey={onKey} glanceLabel={glanceLabel} disabled={busy} />
       {voided ? (
         <Notice>
@@ -119,7 +111,7 @@ export function PinEntry({
       ) : null}
       <Problem error={error} />
       <LinkButton label="Forgot PIN?" onPress={onForgot} disabled={busy} />
-      <LinkButton label="Change number" onPress={onChangeNumber} disabled={busy} />
+      <LinkButton label="Change email" onPress={onChangeEmail} disabled={busy} />
     </>
   );
 }

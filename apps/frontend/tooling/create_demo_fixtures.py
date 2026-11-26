@@ -79,8 +79,8 @@ cash = model(pay, "CashHandin", id=uid(750), tenant_id=uid(1), vehicle_id=uid(10
 # The served HTTP projections intentionally omit domain-only fields.
 data["customers"] = [{"id": row["id"], "name": row["name"], "kind": "group", "owner_user_id": owner["user_id"], "status": "suspended" if row["status"] == "overdue" else "active", "created_at": NOW} for row in data["customers"]]
 data["members"] = [{"user_id": row["user_id"], "name": row["name"], "phone": "+254712345678", "role": row["role"], "vehicle_scope": row["vehicle_scope"], "since": NOW} for row in data["members"]]
-data["staff"] = [{"id": row["user_id"], "name": row["name"], "phone": None, "email": f"staff{i}@example.invalid", "kind": "staff", "role": row["role"], "status": "active", "has_password": True, "has_totp": True, "cooling_until": None, "created_at": NOW} for i, row in enumerate(data["staff"])]
-data["technicianUsers"] = [{"id": technician["user_id"], "name": "John Otieno", "phone": "+254712345678", "email": None, "kind": "technician", "role": None, "status": "active", "has_password": False, "has_totp": False, "cooling_until": None, "created_at": NOW}]
+data["staff"] = [{"id": row["user_id"], "name": row["name"], "phone": None, "email": f"staff{i}@example.invalid", "kind": "staff", "role": row["role"], "status": "active", "has_password": True, "has_totp": False, "cooling_until": None, "created_at": NOW} for i, row in enumerate(data["staff"])]
+data["technicianUsers"] = [{"id": technician["user_id"], "name": "John Otieno", "phone": "+254712345678", "email": "john.otieno@example.invalid", "kind": "technician", "role": None, "status": "active", "has_password": False, "has_totp": False, "cooling_until": None, "created_at": NOW}]
 for row in data["devices"]:
     row["sim_matches"] = None if row["attested_iccid"] is None else row["sim_iccid"] == row["attested_iccid"]
 data["invites"] = [{"id": uid(950), "phone": "+254700123456", "role": "viewer", "vehicle_scope": [data["vehicles"][0]["plate"]], "invited_by": owner["user_id"], "expires_at": "2026-11-01T09:00:00Z", "created_at": NOW}]

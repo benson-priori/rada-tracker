@@ -4,17 +4,11 @@ import { ApiError } from "@rada/api-client";
 import { formatDate, formatTime } from "@rada/format";
 import type { PendingPhoneOut, PhoneApprovedOut, PhoneDeclinedOut } from "@rada/identity";
 import { Button, Notice, Panel, Spinner, StatusPill } from "@rada/ui-web";
-import {
-  DataTable,
-  ErrorNotice,
-  Modal,
-  StepUpForm,
-  useMutation,
-  useResource,
-} from "@rada/ui-web/client";
+import { DataTable, ErrorNotice, Modal, useMutation, useResource } from "@rada/ui-web/client";
 import { useCallback, useState } from "react";
 
 import type { OfficeServices } from "../services";
+import { OfficeStepUp } from "./email-step-up";
 
 const stepUpRequired = (error: unknown) =>
   error instanceof ApiError && error.code === "step_up_required";
@@ -236,18 +230,14 @@ function DecidePhone({
       closeDisabled={mutation.pending}
     >
       {stepUpRequired(mutation.error) ? (
-        <StepUpForm
-          verify={(code) => services.identity.stepUp("totp", code)}
-          onVerified={() => void decide()}
-          onCancel={onClose}
-        />
+        <OfficeStepUp services={services} onVerified={() => void decide()} onCancel={onClose} />
       ) : (
         <>
           <Notice tone="warning">
             {approving
               ? `Call ${who} on ${phone.technician_phone ?? "their number on file"} and check they changed phone before approving. ${who} will be able to sign in on ${described(phone)}. Their current phone is signed out and locked for good, and any other phone of theirs still waiting is declined.`
               : `${described(phone)} will never be able to sign in to ${who}'s account. Their current phone keeps working and nobody is texted. If it is their phone after all, they must register it again.`}{" "}
-            This needs a fresh authenticator check and is written to the audit log.
+            This needs a fresh email code check and is written to the audit log.
           </Notice>
           {mutation.error ? (
             <ErrorNotice

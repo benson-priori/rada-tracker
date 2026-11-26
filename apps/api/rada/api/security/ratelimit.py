@@ -25,13 +25,13 @@ class Rule:
 
 CLASSES: dict[str, tuple[Rule, ...]] = {
     "otp_send": (
-        Rule("otp_send_gap", 1, 30, "phone"),
-        Rule("otp_send_phone", 3, 3600, "phone"),
+        Rule("otp_send_gap", 1, 30, "email"),
+        Rule("otp_send_email", 3, 3600, "email"),
         Rule("otp_send_ip", 20, 3600, "ip"),
     ),
     "pin_verify": (Rule("pin_verify_device", 10, 600, "device"), Rule("pin_verify_ip", 30, 600, "ip")),
-    "pin_reset": (Rule("pin_reset_phone", 10, 600, "phone"), Rule("pin_reset_ip", 30, 600, "ip")),
-    "otp_verify": (Rule("otp_verify_phone", 10, 600, "phone"), Rule("otp_verify_ip", 30, 600, "ip")),
+    "pin_reset": (Rule("pin_reset_email", 10, 600, "email"), Rule("pin_reset_ip", 30, 600, "ip")),
+    "otp_verify": (Rule("otp_verify_email", 10, 600, "email"), Rule("otp_verify_ip", 30, 600, "ip")),
     "login": (Rule("login_ip", 10, 60, "ip"), Rule("login_email", 5, 900, "email")),
     "totp": (Rule("totp_token", 5, 300, "login_token"), Rule("totp_ip", 30, 300, "ip")),
     "step_up": (Rule("step_up_session", 5, 300, "session"), Rule("step_up_ip", 30, 300, "ip")),

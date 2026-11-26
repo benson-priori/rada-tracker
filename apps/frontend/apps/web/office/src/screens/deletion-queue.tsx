@@ -4,17 +4,11 @@ import { ApiError } from "@rada/api-client";
 import type { DeletionCursor, DeletionQueueItem } from "@rada/contracts";
 import { accountKindLabel, formatDate } from "@rada/format";
 import { Button, Notice, Panel, Spinner } from "@rada/ui-web";
-import {
-  DataTable,
-  ErrorNotice,
-  Modal,
-  StepUpForm,
-  useMutation,
-  useResource,
-} from "@rada/ui-web/client";
+import { DataTable, ErrorNotice, Modal, useMutation, useResource } from "@rada/ui-web/client";
 import { useCallback, useState } from "react";
 
 import type { OfficeServices } from "../services";
+import { OfficeStepUp } from "./email-step-up";
 
 const REASON_MAX = 200;
 const stepUpRequired = (error: unknown) =>
@@ -214,18 +208,14 @@ function DecideDeletion({
       closeDisabled={mutation.pending}
     >
       {stepUpRequired(mutation.error) ? (
-        <StepUpForm
-          verify={(code) => services.identity.stepUp("totp", code)}
-          onVerified={() => void decide()}
-          onCancel={onClose}
-        />
+        <OfficeStepUp services={services} onVerified={() => void decide()} onCancel={onClose} />
       ) : (
         <>
           <Notice tone="warning">
             {completing
               ? `${name}'s name, phone and email are erased, the account is disabled, every session is signed out and their phones are locked. This cannot be undone.`
               : `${name} keeps their account. Tell them why in the reason; it is kept with the request.`}{" "}
-            This needs a fresh authenticator check and is written to the audit log.
+            This needs a fresh email code check and is written to the audit log.
           </Notice>
           {completing ? null : (
             <label>

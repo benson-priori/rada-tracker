@@ -166,7 +166,7 @@ test("one end date drives the chart, the vehicle report and the export, and a fu
 async function signIn(request: APIRequestContext) {
   const response = await request.post("http://127.0.0.1:3000/api/auth/otp/verify", {
     headers: { Origin: "http://127.0.0.1:3000", "X-Rada-Client": "web" },
-    data: { phone: "+254712345678", code: "123456" },
+    data: { email: "james.kamau@example.invalid", code: "123456" },
   });
   expect(response.status()).toBe(200);
 }

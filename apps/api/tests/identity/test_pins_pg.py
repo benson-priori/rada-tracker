@@ -1,12 +1,14 @@
 """The PIN procedures behind the Postgres identity store: the calls match the SQL signatures and grants without a
 database, and the whole sign-in, lock and reset run round trip on the local throwaway database."""
 
+import re
 from dataclasses import fields
 from datetime import timedelta
 from uuid import UUID, uuid4
 
 import pytest
 
+from rada.adapters.email import FakeEmailGateway
 from rada.adapters.sms.wording import SeedWordings
 from rada.core.errors import RadaError
 from rada.identity.errors import TooManyAttempts, Unauthenticated
@@ -52,17 +54,22 @@ async def pg(api_db):
     return PgIdentityStore(api_db)
 
 
-async def _code(identity, sms, phone):
-    sent = await identity.otp_send(phone, IP)
+async def _code(identity, email_gw, email):
+    sent = await identity.otp_send(email, IP)
     await sent.send()
-    return sms.sent[-1]["body"].split("Rada code: ")[1][:6]
+    m = re.search(r"\b(\d{6})\b", email_gw.sent[-1].body_text)
+    assert m is not None
+    return m.group(1)
 
 
 async def test_pin_sign_in_lock_and_reset_round_trip(pg, api_db):
     phone = f"+2547{uuid4().int % 10**8:08d}"
-    user = await api_db.call_value("identity.user_create", BOOTSTRAP, "owner_user", phone, None, "Pin Owner", None)
-    sms = FakeSms()
-    identity = Identity(pg, sms, settings_for_tests(), breach_checker=FakeBreachChecker(), wordings=SeedWordings())
+    email = f"pin-{uuid4().hex[:12]}@rada.example"
+    user = await api_db.call_value("identity.user_create", BOOTSTRAP, "owner_user", phone, email, "Pin Owner", None)
+    sms, email_gw = FakeSms(), FakeEmailGateway()
+    identity = Identity(
+        pg, sms, settings_for_tests(), email=email_gw, breach_checker=FakeBreachChecker(), wordings=SeedWordings()
+    )
     web = await identity.sessions.create(user, "web", device_id=None, trusted=False, ip=IP, user_agent=UA)
     actor = await identity.actor_for(web.access_token, None)
     mine = await identity.register_device(actor, "phone", "android")
@@ -87,8 +94,8 @@ async def test_pin_sign_in_lock_and_reset_round_trip(pg, api_db):
             await identity.pin_verify(theirs.device_id, theirs.device_secret, pin, ip=IP, user_agent=UA)
         assert locked.value.code == "pin_locked" and 1 <= locked.value.retry_after <= 900
 
-    code = await _code(identity, sms, phone)
-    reset = await identity.pin_reset(phone, code, mine.device_id, mine.device_secret, "2468", ip=IP, user_agent=UA)
+    code = await _code(identity, email_gw, email)
+    reset = await identity.pin_reset(email, code, mine.device_id, mine.device_secret, "2468", ip=IP, user_agent=UA)
     assert reset.others_signed_out == 2
     for old in (web, here, there, opened):
         assert await identity.actor_for(old.access_token, None) is None
@@ -96,4 +103,4 @@ async def test_pin_sign_in_lock_and_reset_round_trip(pg, api_db):
     again = await identity.pin_verify(theirs.device_id, theirs.device_secret, "2468", ip=IP, user_agent=UA)
     assert again.kind == "mobile"
     with pytest.raises(RadaError):
-        await identity.pin_reset(phone, code, mine.device_id, mine.device_secret, "1357", ip=IP, user_agent=UA)
+        await identity.pin_reset(email, code, mine.device_id, mine.device_secret, "1357", ip=IP, user_agent=UA)

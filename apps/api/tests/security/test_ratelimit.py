@@ -9,44 +9,44 @@ from rada.adapters.sms.wording import SeedWordings
 from rada.api.security.app import install_security
 from rada.api.security.ratelimit import CLASSES, FAIL_CLOSED, Decision, Escalator, MemoryRateLimitStore, RateLimiter
 from rada.identity.testing import FakeClock
-from tests.security.conftest import OWNER_PHONE, bearer, make_settings, otp_login
+from tests.security.conftest import OTHER_OWNER_EMAIL, OWNER_EMAIL, bearer, make_settings, otp_login
 
 
-async def test_otp_send_limited_per_phone_not_only_per_ip(client, world):
+async def test_otp_send_limited_per_email_not_only_per_ip(client, world):
     for i in range(3):
-        r = await client.post("/auth/otp/send", json={"phone": OWNER_PHONE}, headers={"X-Real-IP": f"10.0.0.{i}"})
+        r = await client.post("/auth/otp/send", json={"email": OWNER_EMAIL}, headers={"X-Real-IP": f"10.0.0.{i}"})
         assert r.status_code == 202
         world.clock.advance(seconds=31)
-    r = await client.post("/auth/otp/send", json={"phone": OWNER_PHONE}, headers={"X-Real-IP": "10.0.0.9"})
+    r = await client.post("/auth/otp/send", json={"email": OWNER_EMAIL}, headers={"X-Real-IP": "10.0.0.9"})
     assert r.status_code == 429 and r.json()["error"]["code"] == "rate_limited"
     assert int(r.headers["retry-after"]) > 0
     assert "x-ratelimit-limit" not in r.headers
-    r = await client.post("/auth/otp/send", json={"phone": "+254722000111"}, headers={"X-Real-IP": "10.0.0.9"})
+    r = await client.post("/auth/otp/send", json={"email": OTHER_OWNER_EMAIL}, headers={"X-Real-IP": "10.0.0.9"})
     assert r.status_code == 202
 
 
-async def test_a_code_is_resent_only_after_30_seconds_for_any_number_and_a_refusal_costs_no_budget(client, world):
-    for phone in (OWNER_PHONE, "+254799999999"):
-        first = await client.post("/auth/otp/send", json={"phone": phone}, headers={"X-Real-IP": "10.0.0.1"})
+async def test_a_code_is_resent_only_after_30_seconds_for_any_email_and_a_refusal_costs_no_budget(client, world):
+    for email in (OWNER_EMAIL, "unknown@rada.example"):
+        first = await client.post("/auth/otp/send", json={"email": email}, headers={"X-Real-IP": "10.0.0.1"})
         assert first.status_code == 202
         world.clock.advance(seconds=20)
-        early = await client.post("/auth/otp/send", json={"phone": phone}, headers={"X-Real-IP": "10.0.0.2"})
+        early = await client.post("/auth/otp/send", json={"email": email}, headers={"X-Real-IP": "10.0.0.2"})
         assert early.status_code == 429 and early.json()["error"]["code"] == "rate_limited"
         assert 1 <= int(early.headers["retry-after"]) <= 11
         world.clock.advance(seconds=11)
-        assert (await client.post("/auth/otp/send", json={"phone": phone})).status_code == 202
+        assert (await client.post("/auth/otp/send", json={"email": email})).status_code == 202
         world.clock.advance(seconds=31)
-        assert (await client.post("/auth/otp/send", json={"phone": phone})).status_code == 202
-    assert [m["to"] for m in world.sms.sent] == [OWNER_PHONE] * 3
+        assert (await client.post("/auth/otp/send", json={"email": email})).status_code == 202
+    assert [m.to for m in world.email.sent] == [OWNER_EMAIL] * 3
 
 
-async def test_otp_send_limited_per_ip_across_phones(client, world):
+async def test_otp_send_limited_per_ip_across_emails(client, world):
     for i in range(20):
         r = await client.post(
-            "/auth/otp/send", json={"phone": f"+2547000000{i:02d}"}, headers={"X-Real-IP": "10.1.1.1"}
+            "/auth/otp/send", json={"email": f"u{i:02d}@rada.example"}, headers={"X-Real-IP": "10.1.1.1"}
         )
         assert r.status_code == 202
-    r = await client.post("/auth/otp/send", json={"phone": "+254700000099"}, headers={"X-Real-IP": "10.1.1.1"})
+    r = await client.post("/auth/otp/send", json={"email": "u99@rada.example"}, headers={"X-Real-IP": "10.1.1.1"})
     assert r.status_code == 429
 
 
@@ -93,17 +93,17 @@ async def test_client_ip_ignores_spoofed_header_from_untrusted_peer():
     from rada.identity.testing import FakeSms
 
     store = MemoryIdentityStore(clock)
-    store.seed_user("owner_user", phone=OWNER_PHONE)
+    store.seed_user("owner_user", email=OWNER_EMAIL)
     app = FastAPI()
     identity = Identity(store, FakeSms(), settings, clock=clock, wordings=SeedWordings())
     install_security(app, settings=settings, identity=identity)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as c:
         for i in range(20):
             r = await c.post(
-                "/auth/otp/send", json={"phone": f"+2547000000{i:02d}"}, headers={"X-Real-IP": f"10.5.5.{i}"}
+                "/auth/otp/send", json={"email": f"u{i:02d}@rada.example"}, headers={"X-Real-IP": f"10.5.5.{i}"}
             )
             assert r.status_code == 202
-        r = await c.post("/auth/otp/send", json={"phone": "+254700000099"}, headers={"X-Real-IP": "10.5.5.250"})
+        r = await c.post("/auth/otp/send", json={"email": "u99@rada.example"}, headers={"X-Real-IP": "10.5.5.250"})
         assert r.status_code == 429
 
 

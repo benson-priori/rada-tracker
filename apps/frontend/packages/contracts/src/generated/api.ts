@@ -682,7 +682,7 @@ export const NoiseRunsOutSchema = z.object({
 export type NoiseRunsOut = z.infer<typeof NoiseRunsOutSchema>;
 
 export const OtpSendInSchema = z.strictObject({
-  phone: z.string().min(9).max(20),
+  email: z.string().max(254),
 });
 export type OtpSendIn = z.infer<typeof OtpSendInSchema>;
 
@@ -697,7 +697,7 @@ export const OtpVerifyInSchema = z.strictObject({
   code: z.string().max(2000).regex(new RegExp("^\\d{6}$")),
   device_id: z.guid().nullable().optional(),
   device_secret: z.string().max(2000).regex(new RegExp("^rada_ds_[A-Za-z0-9_-]{43}$")).nullable().optional(),
-  phone: z.string().min(9).max(20),
+  email: z.string().max(254),
   trusted: z.boolean().optional(),
 });
 export type OtpVerifyIn = z.infer<typeof OtpVerifyInSchema>;
@@ -731,6 +731,7 @@ export const PendingCountOutSchema = z.object({
 export type PendingCountOut = z.infer<typeof PendingCountOutSchema>;
 
 export const PendingLoginOutSchema = z.object({
+  code: z.string().regex(new RegExp("^\\d{6}$")).nullable().optional(),
   expires_in: z.int(),
   login_token: z.string(),
   totp_required: z.literal(true).optional(),
@@ -835,7 +836,7 @@ export const PinResetInSchema = z.strictObject({
   code: z.string().max(2000).regex(new RegExp("^\\d{6}$")),
   device_id: z.guid(),
   device_secret: z.string().max(2000).regex(new RegExp("^rada_ds_[A-Za-z0-9_-]{43}$")),
-  phone: z.string().min(9).max(20),
+  email: z.string().max(254),
   pin: z.string().max(2000).regex(new RegExp("^[0-9]{4}$")),
 });
 export type PinResetIn = z.infer<typeof PinResetInSchema>;
@@ -1037,7 +1038,7 @@ export type StaffTotpIn = z.infer<typeof StaffTotpInSchema>;
 export const StepUpInSchema = z.strictObject({
   code: z.string().max(2000).regex(new RegExp("^\\d{6}$")).nullable().optional(),
   device_secret: z.string().max(2000).regex(new RegExp("^rada_ds_[A-Za-z0-9_-]{43}$")).nullable().optional(),
-  method: z.enum(["sms_code", "device", "totp"]),
+  method: z.enum(["email_code", "device"]),
 });
 export type StepUpIn = z.infer<typeof StepUpInSchema>;
 

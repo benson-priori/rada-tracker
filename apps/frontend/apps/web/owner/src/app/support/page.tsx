@@ -20,8 +20,8 @@ export default function Page() {
       <h2>Common questions</h2>
       <h3>I did not get my sign-in code</h3>
       <p>
-        Check that the phone number is the one your fleet registered, and that the phone has signal.
-        Wait a minute before asking for a new code.
+        Check that the email address is the one your fleet registered, and check your spam or junk
+        folder. Wait a minute before asking for a new code.
       </p>
       <h3>A vehicle shows no position</h3>
       <p>

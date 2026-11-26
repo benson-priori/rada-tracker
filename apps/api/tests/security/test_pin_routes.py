@@ -1,4 +1,4 @@
-"""PIN sign-in on an enrolled phone: first PIN, sign-in, lock after wrong tries, and the SMS-code reset."""
+"""PIN sign-in on an enrolled phone: first PIN, sign-in, lock after wrong tries, and the email-code reset."""
 
 import asyncio
 import json
@@ -14,7 +14,14 @@ from rada.identity.memory_store import MemoryIdentityStore
 from rada.identity.service import Identity
 from rada.identity.testing import FakeClock, FakeSms
 from rada.identity.tokens import new_token
-from tests.security.conftest import OTHER_OWNER_PHONE, OWNER_PHONE, bearer, make_settings, otp_login
+from tests.security.conftest import (
+    OTHER_OWNER_EMAIL,
+    OWNER_EMAIL,
+    bearer,
+    email_code,
+    make_settings,
+    otp_login,
+)
 
 PINS = json.loads(
     (
@@ -22,7 +29,7 @@ PINS = json.loads(
     ).read_text(encoding="utf-8")
 )
 FIRST, SECOND = PINS["fine"][0], PINS["fine"][1]
-UNKNOWN_PHONE = "+254799999999"
+UNKNOWN_EMAIL = "unknown@rada.example"
 
 
 async def _register(client, web):
@@ -31,9 +38,9 @@ async def _register(client, web):
     return r.json()
 
 
-async def _sign_in_on(client, world, phone, number=OWNER_PHONE):
+async def _sign_in_on(client, world, phone, email=OWNER_EMAIL):
     return await otp_login(
-        client, world, phone=number, client="mobile", device_id=phone["device_id"], device_secret=phone["device_secret"]
+        client, world, email=email, client="mobile", device_id=phone["device_id"], device_secret=phone["device_secret"]
     )
 
 
@@ -44,11 +51,11 @@ async def _refreshed(client, session, device_secret=None):
     return r.json()
 
 
-async def _enrolled(client, world, number=OWNER_PHONE):
-    web = await otp_login(client, world, phone=number)
+async def _enrolled(client, world, email=OWNER_EMAIL):
+    web = await otp_login(client, world, email=email)
     phone = await _register(client, web)
     world.clock.advance(hours=1, seconds=1)
-    mobile = await _sign_in_on(client, world, phone, number)
+    mobile = await _sign_in_on(client, world, phone, email)
     return await _refreshed(client, web), phone, mobile
 
 
@@ -68,7 +75,7 @@ def _held(phone):
 
 
 def _code(world):
-    return world.sms.sent[-1]["body"].split("Rada code: ")[1][:6]
+    return email_code(world)
 
 
 def _other_than(code):
@@ -192,9 +199,9 @@ async def test_a_reset_sets_a_new_pin_ends_the_lock_and_signs_out_everything_els
         await _pin(client, theirs, SECOND)
     assert _error(await _pin(client, theirs, FIRST)) == (429, "pin_locked")
 
-    assert (await client.post("/auth/otp/send", json={"phone": OWNER_PHONE})).status_code == 202
+    assert (await client.post("/auth/otp/send", json={"email": OWNER_EMAIL})).status_code == 202
     code = _code(world)
-    body = {"phone": "0712 345 678", "device_id": mine["device_id"], "device_secret": mine["device_secret"]}
+    body = {"email": OWNER_EMAIL.upper(), "device_id": mine["device_id"], "device_secret": mine["device_secret"]}
     r = await client.post("/auth/pin/reset", json={**body, "code": code, "pin": "1984"})
     assert _error(r) == (400, "pin_too_easy")
     r = await client.post("/auth/pin/reset", json={**body, "code": _other_than(code), "pin": SECOND})
@@ -222,12 +229,12 @@ async def test_a_reset_sets_a_new_pin_ends_the_lock_and_signs_out_everything_els
 
 async def test_a_reset_needs_the_users_own_active_phone_and_still_spends_the_code(client, world):
     _, mine, _ = await _with_pin(client, world)
-    _, theirs, _ = await _enrolled(client, world, OTHER_OWNER_PHONE)
+    _, theirs, _ = await _enrolled(client, world, OTHER_OWNER_EMAIL)
     for device in (theirs, {"device_id": mine["device_id"], "device_secret": new_token("ds")}):
         world.clock.advance(seconds=31)
-        await client.post("/auth/otp/send", json={"phone": OWNER_PHONE})
+        await client.post("/auth/otp/send", json={"email": OWNER_EMAIL})
         code = _code(world)
-        body = {"phone": OWNER_PHONE, "code": code, "pin": SECOND, **_held(device)}
+        body = {"email": OWNER_EMAIL, "code": code, "pin": SECOND, **_held(device)}
         assert _error(await client.post("/auth/pin/reset", json=body)) == (401, "invalid_device")
         body = {**body, **_held(mine)}
         assert _error(await client.post("/auth/pin/reset", json=body)) == (401, "invalid_code")
@@ -238,49 +245,49 @@ async def test_a_right_code_on_a_refused_phone_ends_the_resend_gap(client, world
     _, mine, _ = await _with_pin(client, world)
     stranger = {"device_id": mine["device_id"], "device_secret": new_token("ds")}
     world.clock.advance(hours=1, seconds=1)
-    assert (await client.post("/auth/otp/send", json={"phone": OWNER_PHONE})).status_code == 202
+    assert (await client.post("/auth/otp/send", json={"email": OWNER_EMAIL})).status_code == 202
     for route, extra in (("/auth/otp/verify", {"client": "mobile"}), ("/auth/pin/reset", {"pin": SECOND})):
-        body = {"phone": OWNER_PHONE, "code": _code(world), **extra, **stranger}
+        body = {"email": OWNER_EMAIL, "code": _code(world), **extra, **stranger}
         assert _error(await client.post(route, json=body)) == (401, "invalid_device")
-        assert (await client.post("/auth/otp/send", json={"phone": OWNER_PHONE})).status_code == 202
+        assert (await client.post("/auth/otp/send", json={"email": OWNER_EMAIL})).status_code == 202
 
 
 async def test_another_users_active_phone_is_refused_even_with_its_own_secret(client, world):
     _, mine, _ = await _with_pin(client, world)
-    _, theirs, _ = await _enrolled(client, world, OTHER_OWNER_PHONE)
+    _, theirs, _ = await _enrolled(client, world, OTHER_OWNER_EMAIL)
     world.clock.advance(hours=1, seconds=1)
-    assert (await client.post("/auth/otp/send", json={"phone": OWNER_PHONE})).status_code == 202
+    assert (await client.post("/auth/otp/send", json={"email": OWNER_EMAIL})).status_code == 202
     for route, extra in (("/auth/otp/verify", {"client": "mobile"}), ("/auth/pin/reset", {"pin": SECOND})):
-        body = {"phone": OWNER_PHONE, "code": _code(world), **extra}
+        body = {"email": OWNER_EMAIL, "code": _code(world), **extra}
         assert _error(await client.post(route, json={**body, **_held(theirs)})) == (401, "invalid_device")
         assert _error(await client.post(route, json={**body, **_held(mine)})) == (401, "invalid_code")
-        assert (await client.post("/auth/otp/send", json={"phone": OWNER_PHONE})).status_code == 202
+        assert (await client.post("/auth/otp/send", json={"email": OWNER_EMAIL})).status_code == 202
     assert (await _pin(client, mine, FIRST)).status_code == 200
 
 
 async def test_a_wrong_code_or_an_easy_pin_keeps_the_resend_gap_and_the_code(client, world):
     _, mine, _ = await _with_pin(client, world)
     world.clock.advance(seconds=31)
-    assert (await client.post("/auth/otp/send", json={"phone": OWNER_PHONE})).status_code == 202
+    assert (await client.post("/auth/otp/send", json={"email": OWNER_EMAIL})).status_code == 202
     code = _code(world)
     for wrong in ({"code": _other_than(code), "pin": SECOND}, {"code": code, "pin": PINS["easy"][0]}):
-        r = await client.post("/auth/pin/reset", json={"phone": OWNER_PHONE, **wrong, **_held(mine)})
+        r = await client.post("/auth/pin/reset", json={"email": OWNER_EMAIL, **wrong, **_held(mine)})
         assert r.status_code in (400, 401)
-        assert (await client.post("/auth/otp/send", json={"phone": OWNER_PHONE})).status_code == 429
-    body = {"phone": OWNER_PHONE, "code": code, "pin": SECOND, **_held(mine)}
+        assert (await client.post("/auth/otp/send", json={"email": OWNER_EMAIL})).status_code == 429
+    body = {"email": OWNER_EMAIL, "code": code, "pin": SECOND, **_held(mine)}
     assert (await client.post("/auth/pin/reset", json=body)).status_code == 200
 
 
-async def test_a_reset_tells_nothing_about_whether_a_number_is_registered(client, world):
+async def test_a_reset_tells_nothing_about_whether_an_email_is_registered(client, world):
     device = {"device_id": str(uuid4()), "device_secret": new_token("ds")}
     answers = []
-    for number in (OWNER_PHONE, UNKNOWN_PHONE):
-        sent = len(world.sms.sent)
-        r = await client.post("/auth/otp/send", json={"phone": number})
-        wrong = _other_than(_code(world)) if len(world.sms.sent) > sent else "000000"
+    for email in (OWNER_EMAIL, UNKNOWN_EMAIL):
+        sent = len(world.email.sent)
+        r = await client.post("/auth/otp/send", json={"email": email})
+        wrong = _other_than(_code(world)) if len(world.email.sent) > sent else "000000"
         seen = [(r.status_code, r.json())]
         for _ in range(6):
-            r = await client.post("/auth/pin/reset", json={"phone": number, "code": wrong, "pin": FIRST, **device})
+            r = await client.post("/auth/pin/reset", json={"email": email, "code": wrong, "pin": FIRST, **device})
             seen.append((*_error(r), r.headers.get("retry-after")))
         answers.append(seen)
     assert answers[0] == answers[1]

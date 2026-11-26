@@ -4,10 +4,11 @@ import { ApiError } from "@rada/api-client";
 import type { Me, UserOut } from "@rada/contracts";
 import type { StaffRole } from "@rada/identity";
 import { Button, Notice } from "@rada/ui-web";
-import { ErrorNotice, Modal, StepUpForm, useMutation } from "@rada/ui-web/client";
+import { ErrorNotice, Modal, useMutation } from "@rada/ui-web/client";
 import { type FormEvent, useCallback, useState } from "react";
 
 import type { OfficeServices } from "../services";
+import { OfficeStepUp } from "./email-step-up";
 
 const ROLES: readonly StaffRole[] = ["super", "ops", "finance", "support"];
 const uncertain = (error: unknown) => error instanceof ApiError && error.outcome === "unknown";
@@ -57,20 +58,12 @@ function Guarded({
     );
   }
   if (needsStepUp(mutation.error)) {
-    return (
-      <StepUpForm
-        verify={(code) => services.identity.stepUp("totp", code)}
-        onVerified={() => void apply()}
-        onCancel={cancel}
-      />
-    );
+    return <OfficeStepUp services={services} onVerified={() => void apply()} onCancel={cancel} />;
   }
 
   return (
     <>
-      <Notice tone="warning">
-        {warning} This needs a fresh authenticator check and is audited.
-      </Notice>
+      <Notice tone="warning">{warning} This needs a fresh email code check and is audited.</Notice>
       {mutation.error ? (
         <ErrorNotice
           error={mutation.error}
@@ -162,7 +155,7 @@ export function StaffActions({
         danger={!disabled}
         warning={
           disabled
-            ? `${staff.name ?? "This person"} can sign in again once their password and authenticator work.`
+            ? `${staff.name ?? "This person"} can sign in again with their password and an emailed code.`
             : `${staff.name ?? "This person"} is signed out everywhere and cannot sign in until re-enabled.`
         }
         run={() => commands.setStatus(staff.id, disabled ? "active" : "disabled")}
@@ -216,12 +209,11 @@ export function AddStaff({
     return (
       <Modal title="Staff account created" onClose={onClose}>
         <Notice tone="warning">
-          {created.name} cannot sign in yet: they still need a password and an authenticator, which
-          are set on the server. Send this to a server admin:
+          {created.name} cannot sign in yet: they still need a password, which is set on the server.
+          Their sign-in codes are emailed to {created.email ?? "their email address"}. Send this to
+          a server admin:
         </Notice>
-        <pre>
-          {`radactl staff password --actor ${actorId} ${created.id}\nradactl staff totp --actor ${actorId} ${created.id}`}
-        </pre>
+        <pre>{`radactl staff password --actor ${actorId} ${created.id}`}</pre>
         <div className="form-actions">
           <Button onClick={onClose}>Done</Button>
         </div>
@@ -232,8 +224,8 @@ export function AddStaff({
   return (
     <Modal title="Add staff" onClose={onClose} closeDisabled={mutation.pending}>
       {needsStepUp(mutation.error) ? (
-        <StepUpForm
-          verify={(code) => services.identity.stepUp("totp", code)}
+        <OfficeStepUp
+          services={services}
           onVerified={() => void create()}
           onCancel={() => mutation.reset()}
         />

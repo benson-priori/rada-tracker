@@ -20,6 +20,10 @@ nftset=/__DB_HOST__/4#inet#rada#egress_core,6#inet#rada#egress_core6
 server=/api.safaricom.co.ke/sandbox.safaricom.co.ke/api.africastalking.com/api.sandbox.africastalking.com/__DNS1__
 server=/api.safaricom.co.ke/sandbox.safaricom.co.ke/api.africastalking.com/api.sandbox.africastalking.com/__DNS2__
 nftset=/api.safaricom.co.ke/sandbox.safaricom.co.ke/api.africastalking.com/api.sandbox.africastalking.com/4#inet#rada#egress_core,6#inet#rada#egress_core6
+# email (AWS SES v2 HTTPS API, opened when RADA_EMAIL_GATEWAY=ses)
+server=/__SES_HOST__/__DNS1__
+server=/__SES_HOST__/__DNS2__
+nftset=/__SES_HOST__/4#inet#rada#egress_core,6#inet#rada#egress_core6
 # breached-password check (Have I Been Pwned range API, k-anonymity; the staff password path fails closed
 # without it, so it is a core host, not a deploy-time one)
 server=/api.pwnedpasswords.com/__DNS1__

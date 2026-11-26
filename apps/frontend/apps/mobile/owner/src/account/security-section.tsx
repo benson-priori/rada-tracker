@@ -9,7 +9,7 @@ import { PinEntry } from "../auth/pin-entry";
 import { AuthFrame, LinkButton } from "../auth/ui";
 import { useOwnerSession } from "../context";
 
-/** Face or fingerprint on and off, and Change PIN through an SMS code. Turning it on asks for the PIN first, which
+/** Face or fingerprint on and off, and Change PIN through an email code. Turning it on asks for the PIN first, which
  *  the server checks, so only the owner's real PIN is ever stored. */
 export function SecuritySection() {
   const session = useOwnerSession();
@@ -17,7 +17,7 @@ export function SecuritySection() {
   const [support, setSupport] = useState<GlanceSupport | null>(null);
   const [on, setOn] = useState(false);
   const [asking, setAsking] = useState(false);
-  const [phone, setPhone] = useState<string | null>(null);
+  const [email, setEmail] = useState<string | null>(null);
   const refresh = useCallback(async () => {
     const [available, enabled, device] = await Promise.all([
       glance.support(),
@@ -26,7 +26,7 @@ export function SecuritySection() {
     ]);
     setSupport(available);
     setOn(enabled);
-    setPhone(device?.phone ?? null);
+    setEmail(device?.email ?? null);
   }, [session]);
   useEffect(() => {
     void refresh().catch(() => undefined);
@@ -80,7 +80,7 @@ export function SecuritySection() {
       >
         <View style={styles.text}>
           <Text style={styles.title}>Change PIN</Text>
-          <Text style={styles.detail}>Confirmed with an SMS code</Text>
+          <Text style={styles.detail}>Confirmed with an email code</Text>
         </View>
         <Text style={styles.chevron}>›</Text>
       </Pressable>
@@ -88,11 +88,11 @@ export function SecuritySection() {
         <AuthFrame>
           <PinEntry
             session={session}
-            phone={phone}
+            email={email}
             onSignedIn={(pin) => void confirmed(pin)}
             onForgot={toChangePin}
             onNoPin={toChangePin}
-            onChangeNumber={() => setAsking(false)}
+            onChangeEmail={() => setAsking(false)}
           />
           <LinkButton label="Cancel" onPress={() => setAsking(false)} />
         </AuthFrame>

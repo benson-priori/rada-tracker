@@ -566,11 +566,6 @@ function UserDirectory({
             label: "Contact",
             cell: (row) => row.email ?? row.phone ?? "Not available",
           },
-          {
-            key: "totp",
-            label: "Authenticator",
-            cell: (row) => (row.has_totp ? "Configured" : "Not configured"),
-          },
           { key: "status", label: "Status", cell: (row) => <StatusPill status={row.status} /> },
         ]}
       />
@@ -586,10 +581,6 @@ function UserDirectory({
               { label: "Phone", value: selected.phone },
               { label: "Email", value: selected.email },
               { label: "Password", value: selected.has_password ? "Configured" : "Not configured" },
-              {
-                label: "Authenticator",
-                value: selected.has_totp ? "Configured" : "Not configured",
-              },
               { label: "Security cooling ends", value: formatDate(selected.cooling_until) },
               { label: "Created", value: formatDate(selected.created_at) },
             ]}

@@ -273,7 +273,7 @@ export class GoalWorld {
       return { json: { status: "sent_if_registered" } };
     }
     if (call === "POST /auth/otp/verify") {
-      if (!this.owner || body.phone !== this.owner.phone) {
+      if (!this.owner || body.email !== this.owner.email) {
         return refused(401, "code_invalid");
       }
       this.signedIn.owner = true;

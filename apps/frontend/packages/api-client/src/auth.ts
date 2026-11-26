@@ -14,16 +14,16 @@ import {
 
 export class AuthApi {
   constructor(private readonly http: ApiTransport) {}
-  sendOtp(phone: string) {
+  sendOtp(email: string) {
     return this.http.request("/auth/otp/send", OtpSentSchema, {
       method: "POST",
       body: OtpSendInputSchema.parse({
-        phone,
+        email,
       }),
     });
   }
   verifyOtp(
-    phone: string,
+    email: string,
     code: string,
     client: "web" | "mobile",
     device?: {
@@ -34,7 +34,7 @@ export class AuthApi {
     return this.http.request("/auth/otp/verify", TokenPairSchema, {
       method: "POST",
       body: OtpVerifyInputSchema.parse({
-        phone,
+        email,
         code,
         client,
         trusted: false,
