@@ -68,9 +68,7 @@ async function serve(
   return saves;
 }
 
-test("office staff set what every fleet sees, with no authenticator check", async ({
-  page,
-}, info) => {
+test("office staff set what every fleet sees, with no email code check", async ({ page }, info) => {
   const app = new Workspace(page, "office");
   await app.open("/noise-visibility");
   const saves = await serve(page, office(["platform_settings"]));

@@ -1,7 +1,9 @@
+import contextlib
 import json
 import os
 import re
 import subprocess
+import tarfile
 import time
 from pathlib import Path
 
@@ -320,3 +322,128 @@ def test_the_roles_dump_needs_no_superuser_so_a_managed_cluster_admin_can_take_i
     path = drills.dump_roles(tmp_path / "roles.sql", "postgresql://doadmin@db.example:25060/rada")
     assert path == tmp_path / "roles.sql"
     assert seen == [("pg_dumpall", ["--roles-only", "--no-role-passwords", f"--file={path}"])]
+
+
+def photo_store(root: Path) -> dict[str, bytes]:
+    photos = {"installs/j1/before.jpg": b"before-photo", "installs/j1/after.jpg": b"after-photo-bytes"}
+    for key, data in photos.items():
+        (root / key).parent.mkdir(parents=True, exist_ok=True)
+        (root / key).write_bytes(data)
+    (root / ".probe-1a2b3c4d").write_bytes(b"probe")
+    (root / "installs/j1/.after.jpg.0011223344556677.part").write_bytes(b"half")
+    with contextlib.suppress(OSError):
+        os.symlink(root / "installs/j1/before.jpg", root / "installs/link.jpg")
+    return photos
+
+
+def photo_settings(**kw) -> Settings:
+    base = {"db_admin_dsn": LIVE, "backup_remote": None, "backup_age_recipient": None, "healthchecks_ping_key": None}
+    return Settings(**{**base, **kw})
+
+
+def fake_pg(monkeypatch) -> None:
+    def run(tool, args, dsn, s=None, **kw):
+        Path(next(a for a in args if a.startswith("--file=")).removeprefix("--file=")).write_bytes(b"dump")
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    async def counts(dsn):
+        return {"core.events": 1}
+
+    monkeypatch.setattr(drills, "run_pg", run)
+    monkeypatch.setattr(drills, "table_counts", counts)
+
+
+def test_the_photo_archive_packs_regular_files_only(tmp_path):
+    """Health probes, half-written uploads and symlinks are not photos; a symlink is never followed out."""
+    store = tmp_path / "objects"
+    photos = photo_store(store)
+    archive = drills.archive_objects(tmp_path / "rada-x.objects.tar", photo_settings(object_dir=store))
+    assert archive is not None
+    assert (archive.count, archive.bytes) == (2, sum(len(d) for d in photos.values()))
+    assert archive.sha256 == drills.sha256_of(archive.path)
+    with tarfile.open(archive.path) as tar:
+        assert sorted(m.name for m in tar) == sorted(photos)
+        assert all(tar.extractfile(k).read() == d for k, d in photos.items())
+
+
+def test_a_memory_store_has_no_photo_archive(tmp_path):
+    out = tmp_path / "rada-x.objects.tar"
+    assert drills.archive_objects(out, photo_settings(object_store="memory", object_dir=tmp_path)) is None
+    assert not out.exists()
+
+
+async def test_a_missing_photo_store_keeps_the_database_backup(monkeypatch, tmp_path):
+    fake_pg(monkeypatch)
+    s = photo_settings(object_dir=tmp_path / "missing")
+    result = await drills.backup(s, out_dir=tmp_path / "out", label="nophotos", upload=False)
+    assert result.dump_path.exists()
+    assert (result.manifest.objects_file, result.manifest.objects_count) == ("", 0)
+    assert not list((tmp_path / "out").glob("*.objects.tar*"))
+
+
+async def test_the_photo_archive_is_encrypted_and_uploaded_with_the_dump(monkeypatch, tmp_path):
+    fake_pg(monkeypatch)
+    store = tmp_path / "objects"
+    photo_store(store)
+    copied = []
+
+    def encrypt(path, recipient):
+        out = path.with_suffix(path.suffix + ".age")
+        path.rename(out)
+        return out
+
+    def rclone(*args):
+        if args[0] == "copy":
+            copied.append(Path(args[1]).name)
+
+    monkeypatch.setattr(drills, "_age_encrypt", encrypt)
+    monkeypatch.setattr(drills, "_rclone", rclone)
+    s = photo_settings(object_dir=store, backup_remote="spaces:rada-backups", backup_age_recipient="age1test")
+    result = await drills.backup(s, out_dir=tmp_path / "out", label="20261123T003000Z")
+    assert result.uploaded and result.manifest.objects_count == 2
+    assert "rada-20261123T003000Z.objects.tar.age" in copied
+    assert all(name.endswith(".age") for name in copied), "nothing leaves the host unencrypted"
+    assert not list((tmp_path / "out").glob("*.objects.tar")), "no plain photo archive is left behind"
+
+
+def test_a_manifest_from_before_photo_archives_still_loads(tmp_path):
+    old = {
+        "created_at": "t",
+        "database": "rada",
+        "release": "r",
+        "dump_file": "rada-x.dump",
+        "dump_sha256": "00",
+        "dump_bytes": 4,
+        "counts": {},
+        "counts_available": False,
+        "roles_file": "",
+    }
+    (tmp_path / "m.json").write_text(json.dumps(old))
+    assert drills.Manifest.load(tmp_path / "m.json").objects_file == ""
+
+
+async def drill_with_photos(tmp_path: Path, **overrides) -> drills.DrillResult:
+    drill_files(tmp_path)
+    archive = drills.archive_objects(tmp_path / "rada-x.objects.tar", photo_settings(object_dir=tmp_path / "store"))
+    manifest_path = tmp_path / "rada-x.manifest.json"
+    m = drills.Manifest.load(manifest_path)
+    m.objects_file, m.objects_sha256, m.objects_count = archive.path.name, archive.sha256, archive.count
+    for k, v in overrides.items():
+        setattr(m, k, v)
+    m.dump(manifest_path)
+    return await drills.restore_drill(drill_settings(**DRILL_SETTINGS), in_dir=tmp_path)
+
+
+async def test_the_drill_checks_the_photo_archive_against_the_manifest(fake_cluster, monkeypatch, tmp_path):
+    async def faults(dsn):
+        return ()
+
+    monkeypatch.setattr(drills, "restore_faults", faults)
+    photo_store(tmp_path / "store")
+    drill = await drill_with_photos(tmp_path)
+    assert drill.ok and "2 photos match" in drill.summary()
+    with pytest.raises(RuntimeError, match="photo archive: manifest 3 photos, archive 2"):
+        await drill_with_photos(tmp_path, objects_count=3)
+    (tmp_path / "rada-x.objects.tar").unlink()
+    with pytest.raises(RuntimeError, match=re.escape("photo archive rada-x.objects.tar not found")):
+        await drills.restore_drill(drill_settings(**DRILL_SETTINGS), in_dir=tmp_path)

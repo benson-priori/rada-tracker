@@ -29,30 +29,40 @@ export function normaliseKenyanPhone(value: string): string | null {
       ? raw.slice(2)
       : raw.startsWith("0") && raw.length === 10
         ? `254${raw.slice(1)}`
-        : raw;
+        : /^[71]/.test(raw) && raw.length === 9
+          ? `254${raw}`
+          : raw;
   const phone = `+${digits}`;
 
   return KENYAN_MOBILE.test(phone) ? phone : null;
+}
+
+export const EmailAddress = z.string().trim().toLowerCase().email().max(254);
+
+export function normaliseEmail(value: string): string | null {
+  const parsed = EmailAddress.safeParse(value);
+
+  return parsed.success ? parsed.data : null;
 }
 
 export const VerificationCode = z.string().regex(/^\d{6}$/);
 
 export const OtpSendInputSchema = z
   .object({
-    phone: PhoneE164,
+    email: EmailAddress,
   })
   .strict();
 
 export const WebOtpInputSchema = z
   .object({
-    phone: PhoneE164,
+    email: EmailAddress,
     code: VerificationCode,
   })
   .strict();
 
 export const OtpVerifyInputSchema = z
   .object({
-    phone: PhoneE164,
+    email: EmailAddress,
     code: VerificationCode,
     client: z.enum(["web", "mobile"]),
     trusted: z.literal(false),
@@ -69,7 +79,7 @@ export const OtpVerifyInputSchema = z
 
 export const StaffLoginInputSchema = z
   .object({
-    email: z.string().email().max(254),
+    email: EmailAddress,
     password: z.string().min(1).max(128),
   })
   .strict();
@@ -92,7 +102,7 @@ export const AcceptedSchema = z.object({
 });
 
 export const OtpSentSchema = AcceptedSchema.extend({
-  code: VerificationCode.optional(),
+  code: VerificationCode.nullable().optional(),
 });
 
 export const TokenPairSchema = z.object({
@@ -109,9 +119,10 @@ export const PendingStaffLoginSchema = z.object({
   login_token: z.string().regex(/^rada_lt_[A-Za-z0-9_-]{43}$/),
   expires_in: z.number().int().positive().max(600),
   totp_required: z.literal(true),
+  code: VerificationCode.nullable().optional(),
 });
 
-/** A password-only staff user's sign-in: the session itself, with no TOTP step. */
+/** A password-only staff user's sign-in: the session itself, with no email code step. */
 export const StaffSignedInSchema = TokenPairSchema.extend({
   totp_required: z.literal(false),
 });
@@ -139,6 +150,61 @@ export const MeSchema = z.object({
   device_id: Uuid.nullable(),
 });
 
+export const PinCode = z.string().regex(/^[0-9]{4}$/);
+
+// Mirrors the API's `rada/identity/pins.py`; both pass `vectors/pins.json`. Easy: every step +1 or every step -1
+// (wrapping 9 to 0), the first pair repeated (0000, 1212), or a year 1900 to 2099.
+export function isEasyPin(pin: string): boolean {
+  const digits = [...pin].map(Number);
+  const steps = new Set(digits.slice(1).map((digit, i) => (digit - (digits[i] ?? 0) + 10) % 10));
+  const year = Number(pin) >= 1900 && Number(pin) <= 2099;
+
+  return (
+    (steps.size === 1 && (steps.has(1) || steps.has(9))) || pin.slice(0, 2) === pin.slice(2) || year
+  );
+}
+
+const DeviceSecret = z.string().regex(/^rada_ds_[A-Za-z0-9_-]{43}$/);
+
+/** The first PIN of a user, from their own phone's session; a user who has one changes it by email code. */
+export const PinSetInputSchema = z
+  .object({
+    pin: PinCode,
+  })
+  .strict();
+
+export const PinStatusSchema = z.object({
+  set: z.boolean(),
+});
+
+/** A PIN sign-in on an enrolled phone: `401 invalid_pin`, then `429 pin_locked` with Retry-After. */
+export const PinVerifyInputSchema = z
+  .object({
+    device_id: Uuid,
+    device_secret: DeviceSecret,
+    pin: PinCode,
+  })
+  .strict();
+
+/** A new PIN by email code on an enrolled phone; the user's other phones are signed out. */
+export const PinResetInputSchema = z
+  .object({
+    email: EmailAddress,
+    code: VerificationCode,
+    device_id: Uuid,
+    device_secret: DeviceSecret,
+    pin: PinCode,
+  })
+  .strict();
+
+export const PinResetSchema = TokenPairSchema.extend({
+  others_signed_out: z.number().int().min(0),
+});
+
+export type PinStatus = z.infer<typeof PinStatusSchema>;
+
+export type PinReset = z.infer<typeof PinResetSchema>;
+
 export const SessionTokensSchema = z.object({
   version: z.literal(1),
   pair: TokenPairSchema,
@@ -147,7 +213,7 @@ export const SessionTokensSchema = z.object({
 });
 
 export const DeviceCredentialsSchema = z.object({
-  phone: PhoneE164,
+  email: EmailAddress,
   device_id: Uuid,
   device_secret: z.string().regex(/^rada_ds_[A-Za-z0-9_-]{43}$/),
   status: z.enum(["active", "pending"]),

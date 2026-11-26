@@ -15,7 +15,7 @@ from rada.trips.outings import NoiseConfig
 from rada.trips.positions import Position
 from rada.trips.route_learning import Layout, LearnedRoute, fixes, gather, plan, runs
 from rada.trips.routes import Progress, Route
-from tests.trips.tracks import ALPHA, BRAVO, MID, T0, Track, offset, zones
+from tests.trips.tracks import ALPHA, BRAVO, METRES_PER_DEGREE, MID, T0, Track, offset, zones
 
 A, M, B = str(uuid4()), str(uuid4()), str(uuid4())
 V1, V2 = uuid4(), uuid4()
@@ -243,15 +243,17 @@ def test_published_checkpoints_out_of_order_on_a_terminus_now_or_of_other_ends_a
     assert route.checkpoints == anew.checkpoints != fresh.checkpoints
 
 
-@pytest.mark.parametrize(("before", "sent"), [(0.95, 0.95), (0.949, 1.0), (0.429, 1.0)])
-def test_the_published_confidence_is_kept_while_the_new_one_is_within_a_step_of_it(before, sent):
+@pytest.mark.parametrize("before", [0.95, 0.727, 0.429])
+def test_a_kept_route_keeps_its_published_confidence_and_a_relearned_one_sends_the_new(before):
     [fresh] = learned(straight(7)).routes
     assert fresh.confidence == 1.0
 
-    layout = Layout.from_engine(3, ZONES, published(replace(fresh, confidence=before)))
-    [route] = learned(straight(7), layout).routes
+    [kept] = learned(straight(7), Layout.from_engine(3, ZONES, published(replace(fresh, confidence=before)))).routes
+    moved = replace(fresh, confidence=before, checkpoints=north(fresh, 400))
+    [relearned] = learned(straight(7), Layout.from_engine(3, ZONES, published(moved))).routes
 
-    assert (route.confidence, route.checkpoints) == (sent, fresh.checkpoints)
+    assert (kept.confidence, kept.checkpoints) == (before, fresh.checkpoints)
+    assert (relearned.confidence, relearned.checkpoints) == (1.0, fresh.checkpoints)
 
 
 def test_the_payload_is_what_the_database_reads_and_the_engine_judges_a_new_run_by_it():
@@ -460,3 +462,85 @@ def test_a_version_2_tenants_published_routes_still_pass_so_nothing_is_republish
     again = learned(straight(7) + back(7), layout, loop_max_m=V2_LOOPS)
 
     assert [stored(r) for r in again.routes] == [stored(r) for r in before.routes]
+
+
+def split(one_way: int = 3, days: int = 5) -> list[tuple[LearningTrip, list[Position]]]:
+    """Runs on one road for 8 km that part 2 km short of the destination: `one_way` of them by the north, the rest by
+    the south, as an evening run turns off into town."""
+    return [
+        driven(d, [(8000, 0), (0, 600 if d < one_way else -600), (2000, 0), (0, -600 if d < one_way else 600)])
+        for d in range(days)
+    ]
+
+
+def on_the_shared_road(c: tuple[float, float]) -> bool:
+    return abs(c[0] - ALPHA[0]) * METRES_PER_DEGREE <= route_learning.SHARED_M and along(*c) <= 8000 + 100
+
+
+def test_runs_that_part_near_the_destination_get_checkpoints_only_where_nearly_all_of_them_pass(monkeypatch):
+    [route] = learned(split()).routes
+    assert len(route.checkpoints) >= 2
+    assert all(on_the_shared_road(c) for c in route.checkpoints)
+
+    monkeypatch.setattr(route_learning, "SHARED", 0)
+    [anyhow] = learned(split()).routes
+    assert not all(on_the_shared_road(c) for c in anyhow.checkpoints)
+
+
+def test_a_published_checkpoint_on_a_road_only_some_runs_take_is_learned_afresh(monkeypatch):
+    [fresh] = learned(split()).routes
+    with monkeypatch.context() as m:
+        m.setattr(route_learning, "SHARED", 0)
+        [before] = learned(split()).routes
+    assert before.checkpoints != fresh.checkpoints
+
+    [route] = learned(split(), Layout.from_engine(3, ZONES, published(before))).routes
+
+    assert route.checkpoints == fresh.checkpoints
+
+
+@pytest.mark.parametrize(("together", "routes"), [(4, 1), (3, 0)])
+def test_a_route_needs_a_road_four_in_five_runs_share_clear_of_the_termini(together, routes):
+    apart = [driven(d, [(10000, 0)] if d < together else [(0, 1500), (10000, 0), (0, -1500)]) for d in range(5)]
+
+    result = learned(apart)
+
+    assert (len(result.routes), result.skipped) == (routes, 1 - routes)
+
+
+def week(passing: int, around: float, days: int = 10) -> list[tuple[LearningTrip, list[Position]]]:
+    """Runs on the straight road, of which all but `passing` take a parallel street 150 m to the north for the 600 m
+    around `around` metres out, so they miss a checkpoint there."""
+    detour = [(around - 300, 0), (0, 150), (600, 0), (0, -150), (10000 - around - 300, 0)]
+    return [driven(d, [(10000, 0)] if d < passing else detour) for d in range(days)]
+
+
+@pytest.mark.parametrize(("passing", "kept"), [(8, True), (7, True), (6, False)])
+def test_a_published_checkpoint_stays_while_seven_in_ten_runs_pass_it_though_a_new_one_needs_eight(passing, kept):
+    [before] = learned(straight(10)).routes
+    runs = week(passing, along(*before.checkpoints[2]))
+    [afresh] = learned(runs).routes
+
+    [route] = learned(runs, Layout.from_engine(3, ZONES, published(before))).routes
+
+    assert route.checkpoints == (before.checkpoints if kept else afresh.checkpoints)
+    assert (afresh.checkpoints == before.checkpoints) is (passing >= 8)
+
+
+def test_a_route_whose_share_wobbles_around_four_in_five_is_not_republished(monkeypatch):
+    [first] = learned(straight(10)).routes
+    around = along(*first.checkpoints[2])
+    [before] = learned(week(8, around)).routes
+    assert before.checkpoints == first.checkpoints
+
+    def republished() -> int:
+        now, moves = before, 0
+        for passing in (8, 7, 8, 7, 9, 7):
+            [route] = learned(week(passing, around), Layout.from_engine(3, ZONES, published(now))).routes
+            moves += stored(route) != stored(now)
+            now = route
+        return moves
+
+    assert republished() == 0
+    monkeypatch.setattr(route_learning, "KEEP_SHARED", route_learning.SHARED)
+    assert republished() == 1

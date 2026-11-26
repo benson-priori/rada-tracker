@@ -45,12 +45,16 @@ GUARDED = {
     "identity.step_up_code",
     "identity.invite",
     "identity.phone_changed",
+    "identity.phone_approved",
     "billing.invoice_issued",
     "billing.invoice_due_soon",
     "billing.invoice_due",
     "billing.invoice_overdue",
     "billing.features_paused",
     "security.alert",
+    "tenancy.transfer_offer",
+    "tenancy.transfer_started_owner",
+    "tenancy.ownership_transferred",
 }
 
 TYPICAL = {
@@ -77,6 +81,11 @@ TYPICAL = {
         "body": "No position for over 30 minutes.",
         "plate": "KDA 123X",
     },
+    "alert.idle_at_terminus": {
+        "title": "KDA 123X idle at Kencom",
+        "body": "No trip since 11:24.",
+        "plate": "KDA 123X",
+    },
     "install.vehicle_live": {"tenant_id": "6f1c2d3e-0000-4000-8000-000000000002", "plate": "KDA 123X"},
     **{
         f"billing.{name}": {"account": "482918", "amount_cents": 1_250_000, "due_on": "2026-11-08", "paybill": PAYBILL}
@@ -95,7 +104,11 @@ TYPICAL = {
     "identity.step_up_code": {"code": "048213"},
     "identity.invite": {"name": "Wanjiru", "fleet": "Kencom Shuttles", "role": "manager", "link": INVITE_LINK},
     "identity.phone_changed": {"new_last3": "678"},
+    "identity.phone_approved": {},
     "security.alert": {"severity": "critical", "rule": "payment signature mismatch"},
+    "tenancy.transfer_offer": {"name": "Wanjiru", "fleet": "Kencom Shuttles", "link": "https://app.rada.co.ke"},
+    "tenancy.transfer_started_owner": {"fleet": "Kencom Shuttles"},
+    "tenancy.ownership_transferred": {"fleet": "Kencom Shuttles", "new_owner": "Wanjiru"},
 }
 
 CODE = "Rada code: 048213. It expires in 5 minutes. Never share it with anyone."
@@ -107,6 +120,7 @@ EXPECTED = {
     "alert.payment_target_missing": "Rada: KDA 123X: no till or paybill set, so fares cannot be checked. "
     "Trips are recorded, but payments cannot be matched to them until a till or paybill is set.",
     "alert.tracker_silent": "Rada: KDA 123X: tracker silent. No position for over 30 minutes.",
+    "alert.idle_at_terminus": "Rada: KDA 123X idle at Kencom. No trip since 11:24.",
     "install.vehicle_live": "Rada: tracking is live on KDA 123X. Open the Rada app to see it on the map.",
     "billing.invoice_issued": "Rada: your invoice of KSh 12,500 is ready, due on 8 Nov. "
     "Pay by M-Pesa to paybill 4123456, account 482918.",
@@ -117,14 +131,21 @@ EXPECTED = {
     "Pay by M-Pesa to paybill 4123456, account 482918. Features drop to Basic on 22 Nov.",
     "billing.features_paused": "Rada: your account is on Basic features until KSh 12,500.50 is paid. "
     "Pay by M-Pesa to paybill 4123456, account 482918.",
-    "identity.sign_in_code": CODE,
+    "identity.sign_in_code": CODE.replace("5 minutes", "10 minutes"),
     "identity.phone_change_code": CODE,
     "identity.step_up_code": CODE,
     "identity.invite": f"Rada: Wanjiru invited you to Kencom Shuttles as manager. Open {INVITE_LINK} and sign in "
     "with this number. The invite expires in 3 days.",
     "identity.phone_changed": "Rada: the phone number on your Rada account was changed to a number ending 678. "
     "If you did not do this, call Rada support at once.",
+    "identity.phone_approved": "Rada: the office approved your new phone. Open the Rada app on it and request a "
+    "sign-in code. Your old phone is signed out.",
     "security.alert": "Rada security alert (critical): payment signature mismatch. Check the staff panel now.",
+    "tenancy.transfer_offer": "Rada: Wanjiru wants to hand the fleet Kencom Shuttles to you. "
+    "Sign in at https://app.rada.co.ke to accept. The Rada office will call you to confirm.",
+    "tenancy.transfer_started_owner": "Rada: you started handing the fleet Kencom Shuttles to a new owner. "
+    "If this wasn't you, call the Rada office now.",
+    "tenancy.ownership_transferred": "Rada: ownership of the fleet Kencom Shuttles has moved to Wanjiru.",
 }
 
 ZERO_WIDTH, BIDI_OVERRIDE, EN_DASH = chr(0x200B), chr(0x202E), chr(0x2013)
@@ -203,6 +224,7 @@ def test_the_identity_payment_and_security_messages_are_guarded_and_keep_their_w
     for key in ("identity.sign_in_code", "identity.phone_change_code", "identity.step_up_code"):
         assert CATALOGUE[key].keeps == ("Never share it with anyone.",)
     assert CATALOGUE["identity.phone_changed"].keeps == ("If you did not do this, call Rada support at once.",)
+    assert CATALOGUE["identity.phone_approved"].keeps == ("Your old phone is signed out.",)
     assert CATALOGUE["security.alert"].keeps == ("Check the staff panel now.",)
 
 

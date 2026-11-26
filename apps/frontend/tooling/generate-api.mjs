@@ -77,6 +77,13 @@ function zod(node, { strict, coerce = false }) {
 
     return nullable && !coerce ? `${inner}.nullable()` : inner;
   }
+  if (node.oneOf) {
+    const variants = node.oneOf.map((item) => zod(item, { strict, coerce })).join(", ");
+
+    return node.discriminator
+      ? `z.discriminatedUnion(${literal(node.discriminator.propertyName)}, [${variants}])`
+      : `z.union([${variants}])`;
+  }
   if (node.const !== undefined) {
     return `z.literal(${literal(node.const)})`;
   }

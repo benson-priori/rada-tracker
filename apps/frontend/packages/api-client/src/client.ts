@@ -325,6 +325,9 @@ function errorMessage(status: number, code: string, outcome: FailureOutcome): st
   if (code === "invalid_image") {
     return "Use a JPEG or PNG photograph under 5 MB.";
   }
+  if (code === "image_too_detailed") {
+    return "Set the camera to 25 megapixels or less and take the photo again.";
+  }
   if (code === "payment_time_outside_trip") {
     return "The vehicle was not on that trip when this payment was made. Choose another trip.";
   }
@@ -346,11 +349,29 @@ function errorMessage(status: number, code: string, outcome: FailureOutcome): st
   if (code === "email_in_use") {
     return "That email address is already registered to a Rada account.";
   }
+  if (code === "email_invalid") {
+    return "Enter a valid email address.";
+  }
+  if (code === "email_missing") {
+    return "This account has no email address on file. Ask Rada support to add one.";
+  }
+  if (code === "email_undeliverable") {
+    return "We could not deliver the verification email to that address. Check it or ask Rada support.";
+  }
+  if (code === "email_unavailable") {
+    return "Email delivery is temporarily unavailable. Try again shortly.";
+  }
+  if (code === "too_many_attempts") {
+    return "Too many wrong codes. Wait a moment, then request a new code.";
+  }
   if (code === "user_unknown") {
     return "That account could not be found, or it is no longer active.";
   }
   if (code === "last_super") {
     return "This is the last active super admin, and without one nobody can manage staff. Make another staff member a super admin first.";
+  }
+  if (code === "self_disable") {
+    return "You can't disable your own account. Ask another super admin to do it.";
   }
   if (code === "super_admin_cap") {
     return "Rada already has two active super admins. Disable or demote one of them first.";
@@ -387,6 +408,21 @@ function errorMessage(status: number, code: string, outcome: FailureOutcome): st
   }
   if (code === "device_unknown") {
     return "That tracker is not in the inventory. Reload the list.";
+  }
+  if (code === "phone_unknown") {
+    return "That phone is not one of this technician's. Reload the list.";
+  }
+  if (code === "phone_not_pending") {
+    return "That phone is locked, so it can't be approved. Ask the technician to register it again.";
+  }
+  if (code === "phone_pending") {
+    return "This phone is still waiting for approval from the Rada office. Once they approve it, request a new code and sign in.";
+  }
+  if (code === "phone_locked") {
+    return "This phone can no longer sign in: the Rada office declined it, another phone was approved for your account, or it was locked. Request a new code to register this phone again. The office may need to approve it.";
+  }
+  if (code === "invalid_device") {
+    return "Rada did not recognise this phone. Request a new code to register it again.";
   }
   if (code === "plate_in_use") {
     return "That plate is already registered in Rada. Check it, or ask Rada support.";

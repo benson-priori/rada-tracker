@@ -136,7 +136,7 @@ def add_ops_commands(sub: argparse._SubParsersAction) -> dict[tuple[str, str], H
     ops = sub.add_parser("ops", help="operations: readiness, backups, restore drill, env file check, lockfile")
     opss = ops.add_subparsers(dest="action", required=True)
     opss.add_parser("readyz", help="readiness of the database with each process role, as JSON")
-    bk = opss.add_parser("backup", help="pg_dump with manifest; encrypt and upload when configured")
+    bk = opss.add_parser("backup", help="pg_dump and photo archive with manifest; encrypt and upload when configured")
     bk.add_argument("--dir", type=Path, default=None, help="output directory (default RADA_BACKUP_DIR)")
     bk.add_argument("--label", default=None, help="file label instead of the UTC timestamp")
     bk.add_argument("--no-upload", action="store_true", help="skip rclone even when RADA_BACKUP_REMOTE is set")

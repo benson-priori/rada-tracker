@@ -65,10 +65,22 @@ class Settings(BaseSettings):
     payments_max_amount_cents: int = 50_000_000
 
     push_gateway: str = "none"
+    expo_access_token: SecretStr | None = None
+    email_gateway: str = "fake"
+    aws_region: str = "eu-west-1"
+    aws_access_key_id: str | None = None
+    aws_secret_access_key: SecretStr | None = None
+    ses_sender_email: str | None = None
+    ses_sender_name: str = "Rada"
+    ses_max_retries: int = Field(default=3, ge=1, le=5)
     totp_verifier: str = "rfc6238"
     breached_password_checker: str = "fake"
+    object_store: str = "disk"
+    object_dir: Path = Path("/var/lib/rada/objects")
+    """Installation photos; the API unit's `StateDirectory`, so only `rada` can read or write it."""
+    object_timeout_seconds: float = 10.0
 
-    @field_validator("payment_sources", "otp_on_screen_phones", mode="before")
+    @field_validator("payment_sources", "otp_on_screen_phones", "otp_on_screen_emails", mode="before")
     @classmethod
     def _split_csv(cls, value: object) -> object:
         if isinstance(value, str):
@@ -108,9 +120,17 @@ class Settings(BaseSettings):
 
     otp_pepper: SecretStr | None = None
     otp_on_screen_phones: Annotated[tuple[str, ...], NoDecode] = ()
-    """Owner phones whose sign-in code also comes back in the send reply, for numbers the SMS gateway refuses.
-    Anyone who types one of these numbers gets that owner's code, so list only the numbers that need it and
-    empty it once they have signed in."""
+    """Legacy stopgap list of phones; kept for backward compatibility."""
+    otp_on_screen_emails: Annotated[tuple[str, ...], NoDecode] = ()
+    """Emails whose sign-in or step-up code also comes back in the send reply, for dev/testing without SES."""
+    otp_on_screen_all: bool = False
+    """STOPGAP for when email delivery is off: true makes every sign-in and step-up code come back in the reply,
+    so the app shows it on screen. Keep false in production once AWS SES delivery is live.
+    `RADA_OTP_ON_SCREEN_ALL`."""
+    pin_max_wrong: int = Field(default=3, ge=1, le=10)
+    """Wrong PINs in a row that lock PIN sign-in for the user (the user's notes of 2026-11-24 say 3)."""
+    pin_lock_seconds: int = Field(default=900, ge=60, le=86400)
+    """How long that lock lasts; an SMS code reset ends it early."""
     totp_key: SecretStr | None = None
     sms_webhook_secret: SecretStr | None = None
     daraja_webhook_key: SecretStr | None = None
@@ -216,15 +236,19 @@ class Settings(BaseSettings):
     worker_payment_alert_lookback_seconds: int = Field(default=43200, ge=3600, le=172800)
     worker_payment_alert_low_ratio: float = Field(default=0.5, ge=0.1, le=0.9)
     worker_tracker_silent_interval_seconds: float = Field(default=300.0, gt=0, le=3600, allow_inf_nan=False)
-    worker_tracker_silent_minutes: int = Field(default=30, ge=10, le=1440)
-    """How long a linked tracker whose last fix had the ignition on may send nothing before `tracker_silent`."""
-    worker_tracker_parked_minutes: int = Field(default=180, ge=10, le=1440)
-    """The same for a parked tracker (ignition off or unknown), which reports less often; never under the above."""
+    """How often `tracker_silent` runs. Its windows are staff data (`/staff/alert-rules`), read on every run."""
+    worker_idle_at_terminus_interval_seconds: float = Field(default=300.0, gt=0, le=3600, allow_inf_nan=False)
+    """How often `idle_at_terminus` runs. Its thresholds are staff data (`/staff/alert-rules`), read by the job."""
     worker_notifications_sweep_interval_seconds: float = Field(default=60.0, gt=0, le=3600, allow_inf_nan=False)
     worker_sms_reservations_interval_seconds: float = Field(default=300.0, gt=0, le=3600, allow_inf_nan=False)
+    worker_push_receipts_interval_seconds: float = Field(default=300.0, gt=0, le=3600, allow_inf_nan=False)
+    worker_push_receipts_batch: int = Field(default=300, ge=1, le=1000)
     worker_sms_reservation_stale_seconds: int = Field(default=900, ge=60, le=86400)
     worker_stale_trips_interval_seconds: float = Field(default=3600.0, gt=0, le=86400, allow_inf_nan=False)
     worker_stale_trip_hours: int = Field(default=6, ge=1, le=720)
+    worker_engine_behind_interval_seconds: float = Field(default=300.0, gt=0, le=3600, allow_inf_nan=False)
+    worker_engine_behind_minutes: int = Field(default=30, ge=10, le=1440)
+    """How long a vehicle's first position the trip engine has still to consume may wait before staff are texted."""
     worker_backlog_interval_seconds: float = Field(default=30.0, gt=0, le=3600, allow_inf_nan=False)
     worker_alerts_keep_days: int = Field(default=90, ge=7, le=730)
     worker_events_keep_days: int = Field(default=7, ge=1, le=365)

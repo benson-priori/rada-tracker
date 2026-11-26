@@ -12,10 +12,11 @@ import {
   thresholdValue,
 } from "@rada/trips";
 import { Button, DetailList, Notice, PageTitle, Panel, Spinner } from "@rada/ui-web";
-import { ErrorNotice, StepUpForm, useMutation, useResource } from "@rada/ui-web/client";
+import { ErrorNotice, useMutation, useResource } from "@rada/ui-web/client";
 import { useCallback, useState } from "react";
 
 import type { OfficeServices } from "../services";
+import { OfficeStepUp } from "./email-step-up";
 
 const codeOf = (error: unknown) => (error instanceof ApiError ? error.code : null);
 
@@ -114,8 +115,8 @@ function ChangeForm({
 
   if (code === "step_up_required" && pending) {
     return (
-      <StepUpForm
-        verify={(stepCode) => services.identity.stepUp("totp", stepCode)}
+      <OfficeStepUp
+        services={services}
         onVerified={() => void submit(pending)}
         onCancel={() => {
           write.reset();
@@ -219,7 +220,7 @@ export default function EngineSettingsScreen({ services }: { services: OfficeSer
       <PageTitle
         eyebrow="TRIP ENGINE"
         title="Trip engine settings"
-        description="These settings decide how the trip engine reads GPS into trips. A change is saved as a new version and applies to trips built after it; trips already built keep the version they were built with. Every change needs a fresh authenticator check."
+        description="These settings decide how the trip engine reads GPS into trips. A change is saved as a new version and applies to trips built after it; trips already built keep the version they were built with. Every change needs a fresh email code check."
       />
       {outcome === "saved" ? <Notice>Saved as a new version.</Notice> : null}
       {outcome === "unchanged" ? (

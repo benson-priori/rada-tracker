@@ -15,6 +15,7 @@ opposite policies. The four families come from the `SmsGateway` port's error tax
 import logging
 from typing import Literal, Protocol
 
+from rada.adapters.email import EmailIndeterminate, EmailPermanent, EmailTemporary
 from rada.adapters.sms import BudgetExceeded, SmsIndeterminate, SmsPermanent, SmsTemporary
 
 log = logging.getLogger("rada.identity.delivery")
@@ -55,5 +56,34 @@ async def deliver(
         return "failed"
     if not getattr(result, "accepted", True):
         log.warning("sms_not_accepted purpose=%s subject=%s", purpose, subject)
+        return "undeliverable"
+    return "sent"
+
+
+async def deliver_email(
+    store: AlertStore,
+    send,
+    *,
+    purpose: str,
+    subject: str,
+) -> Outcome:
+    """Run one email send and classify the result. Never logs raw addresses or codes."""
+    _ = store
+    try:
+        result = await send()
+    except EmailPermanent as e:
+        log.warning("email_undeliverable purpose=%s subject=%s code=%s", purpose, subject, e.code)
+        return "undeliverable"
+    except EmailTemporary as e:
+        log.warning("email_provider_unavailable purpose=%s subject=%s code=%s", purpose, subject, e.code)
+        return "provider_unavailable"
+    except EmailIndeterminate as e:
+        log.warning("email_outcome_unknown purpose=%s subject=%s code=%s", purpose, subject, e.code)
+        return "unknown"
+    except Exception:
+        log.exception("email_send_failed purpose=%s subject=%s", purpose, subject)
+        return "failed"
+    if not getattr(result, "accepted", True):
+        log.warning("email_not_accepted purpose=%s subject=%s", purpose, subject)
         return "undeliverable"
     return "sent"

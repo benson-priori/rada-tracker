@@ -3,19 +3,28 @@ import asyncio
 import re
 import sys
 import time
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from rada.core.db import Db
 from rada.core.errors import Forbidden
 from rada.core.settings import settings
-from rada.devices.admin import ICCID_PATTERN, DeviceAdmin
+from rada.devices.admin import ICCID_PATTERN, Change, Correction, DeviceAdmin, swap
 
 
 def _iccid(value: str) -> str:
     if not re.fullmatch(ICCID_PATTERN, value):
         raise argparse.ArgumentTypeError("an ICCID is 18 to 22 digits")
     return value
+
+
+def _iccid_or_none(value: str) -> str | None:
+    return None if value.lower() == "none" else _iccid(value)
+
+
+def _plate_or_none(value: str) -> str | None:
+    return None if value.lower() == "none" else value
 
 
 def _fmt(t: datetime | None) -> str:
@@ -98,6 +107,50 @@ async def _clear_quarantine(args, adm: DeviceAdmin):
     sim = "; the SIM it reports is now the inventory SIM" if args.accept_iccid else ""
     print(f"{args.imei} out of quarantine{sim}")
     return 0
+
+
+async def _apply(adm: DeviceAdmin, corrections: Sequence[Correction], reason: str) -> int:
+    before = {c.imei: await adm.device(c.imei) for c in corrections}
+    rows = await adm.correct_records(corrections, reason)
+    reports = {None: "no SIM reported yet", True: "the SIM it reports"}
+    unchanged = 0
+    for d in rows:
+        was = before.get(d.imei)
+        same = was is not None and (was.sim_iccid, was.plate) == (d.sim_iccid, d.plate)
+        unchanged += same
+        reported = reports.get(d.sim_matches, f"it reports {d.attested_iccid}")
+        print(f"{d.imei}: {'unchanged, ' if same else ''}SIM {d.sim_iccid or '-'} ({reported}), plate {d.plate or '-'}")
+        if d.quarantined:
+            print(f"  still quarantined: run `devices clear-quarantine {d.imei}` once it is trusted")
+    if unchanged == len(rows):
+        print(
+            "nothing changed: every tracker already held what was asked (check the order of the values)",
+            file=sys.stderr,
+        )
+    return 0
+
+
+async def _correct(args, adm: DeviceAdmin):
+    given = vars(args)
+    changes = {}
+    for field in ("sim", "plate"):
+        if (field in given) != (f"expected_{field}" in given):
+            print(f"error: --{field} needs --expected-{field}, the value `show` gave you", file=sys.stderr)
+            return 2
+        if field in given:
+            changes[field] = Change(given[f"expected_{field}"], given[field])
+    if not changes:
+        print("error: give --sim or --plate, each with its --expected- value", file=sys.stderr)
+        return 2
+    return await _apply(adm, [Correction(args.imei, changes.get("sim"), changes.get("plate"))], args.reason)
+
+
+async def _swap(args, adm: DeviceAdmin):
+    if args.expected_sims is None and args.expected_plates is None:
+        print("error: give --expected-sims, --expected-plates or both: what each tracker holds now", file=sys.stderr)
+        return 2
+    pair = swap(args.first, args.second, sims=args.expected_sims, plates=args.expected_plates)
+    return await _apply(adm, pair, args.reason)
 
 
 async def _send(args, adm: DeviceAdmin):
@@ -200,6 +253,68 @@ def add_device_commands(sub, handlers: dict) -> None:
         help="required with --accept-iccid: the reported SIM `show` gave you; refused if the tracker has reported "
         "another since",
     )
+    reason = argparse.ArgumentParser(add_help=False)
+    reason.add_argument("--reason", required=True, help="why, 1 to 200 characters; kept in the audit trail")
+    guarded = (
+        "Every value you change is checked against the one you read with `devices show` (give none for no value). If\n"
+        "a tracker changed since, nothing is written and you read it again. A value already at its target is left\n"
+        "alone, so repeating a call is safe. One audit row per tracker that changed. Quarantine is not touched: clear\n"
+        "it with `devices clear-quarantine` once the tracker reports the SIM on record.\n\n"
+    )
+    cr = s.add_parser(
+        "correct",
+        parents=[actor, reason],
+        help="correct one tracker's inventory SIM, plate or both, checked against what you read",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        description="Correct one tracker's inventory SIM, plate or both.\n\n" + guarded,
+        epilog="example:\n  radactl devices correct 354002395012527 --expected-plate 'KDM 295M' --plate 'KDM 259M' \\\n"
+        "      --reason 'plate misread at fitting' --actor <your staff id>",
+    )
+    cr.add_argument("imei")
+    cr.add_argument(
+        "--sim", type=_iccid_or_none, default=argparse.SUPPRESS, help="the inventory SIM to set: an ICCID, or none"
+    )
+    cr.add_argument(
+        "--expected-sim",
+        type=_iccid_or_none,
+        default=argparse.SUPPRESS,
+        help="required with --sim: the inventory SIM `show` gave you, or none",
+    )
+    cr.add_argument("--plate", type=_plate_or_none, default=argparse.SUPPRESS, help="the plate to set, or none")
+    cr.add_argument(
+        "--expected-plate",
+        type=_plate_or_none,
+        default=argparse.SUPPRESS,
+        help="required with --plate: the plate `show` gave you, or none",
+    )
+    sw = s.add_parser(
+        "swap",
+        parents=[actor, reason],
+        help="give two trackers each other's inventory SIM, plate or both, in one step",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        description="Give each of two trackers the other's inventory SIM, plate or both, in one transaction. This\n"
+        "fixes SIMs crossed at fitting, which two one-tracker corrections cannot: a SIM is on one tracker only.\n\n"
+        + guarded,
+        epilog="example:\n  radactl devices swap 354002395012527 354002395012717 \\\n"
+        "      --expected-sims <SIM of the first> <SIM of the second> \\\n"
+        "      --reason 'SIMs crossed at fitting' --actor <your staff id>",
+    )
+    sw.add_argument("first", metavar="first", help="IMEI of one tracker")
+    sw.add_argument("second", metavar="second", help="IMEI of the other tracker")
+    sw.add_argument(
+        "--expected-sims",
+        nargs=2,
+        type=_iccid_or_none,
+        metavar=("FIRST", "SECOND"),
+        help="swap SIMs: the inventory SIM each tracker holds now, in order, as `show` gave it (none if it has none)",
+    )
+    sw.add_argument(
+        "--expected-plates",
+        nargs=2,
+        type=_plate_or_none,
+        metavar=("FIRST", "SECOND"),
+        help="swap plates: the plate each tracker holds now, in order, as `show` gave it (none if it has none)",
+    )
     snd = s.add_parser("send", parents=[actor], help="queue a command (getinfo, getgps, getver, getparam 2004, ...)")
     snd.add_argument("imei")
     snd.add_argument("command")
@@ -220,6 +335,8 @@ def add_device_commands(sub, handlers: dict) -> None:
         ("rejected", _rejected),
         ("commissioned", _commissioned),
         ("clear-quarantine", _clear_quarantine),
+        ("correct", _correct),
+        ("swap", _swap),
         ("send", _send),
         ("commands", _commands),
         ("cancel", _cancel),

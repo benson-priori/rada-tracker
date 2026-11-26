@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 import httpx
 from fastapi import FastAPI
 
+from rada.adapters.email import FakeEmailGateway
 from rada.api.security.deps import current_actor
 from rada.identity.actor import Actor, Membership
 from rada.identity.testing import FakeSms
@@ -33,6 +34,7 @@ class World:
     client: httpx.AsyncClient
     otp: FakeSms
     notice: FakeSms
+    email: FakeEmailGateway
     users: IdentityUsers
     tenancy: TenancyStore
 
@@ -70,7 +72,7 @@ async def staff_user(world: World, role: str) -> UUID:
 
 
 async def fleet(world: World) -> tuple[UUID, UUID]:
-    owner = await world.users.user_create(BOOTSTRAP, "owner_user", new_phone(), None, "Fleet Owner", None)
+    owner = await world.users.user_create(BOOTSTRAP, "owner_user", new_phone(), new_email(), "Fleet Owner", None)
     return owner, (await world.tenancy.tenant_create(BOOTSTRAP, "owner", "Fleet One", owner)).id
 
 
@@ -78,15 +80,19 @@ def code_in(sms: FakeSms) -> str:
     return re.search(r"\b(\d{6})\b", sms.sent[-1]["body"]).group(1)
 
 
+def email_code_in(email: FakeEmailGateway) -> str:
+    return re.search(r"\b(\d{6})\b", email.sent[-1].body_text).group(1)
+
+
 def refused(r: httpx.Response, status: int, code: str) -> None:
     assert r.status_code == status, r.text
     assert r.json()["error"]["code"] == code, r.text
 
 
-async def sign_in(world: World, phone: str) -> dict[str, str]:
-    r = await world.client.post("/auth/otp/send", json={"phone": phone})
+async def sign_in(world: World, email: str, **body) -> dict[str, str]:
+    r = await world.client.post("/auth/otp/send", json={"email": email})
     assert r.status_code == 202, r.text
-    r = await world.client.post("/auth/otp/verify", json={"phone": phone, "code": code_in(world.otp)})
+    r = await world.client.post("/auth/otp/verify", json={"email": email, "code": email_code_in(world.email), **body})
     assert r.status_code == 200, r.text
     return {"Authorization": f"Bearer {r.json()['access_token']}"}
 

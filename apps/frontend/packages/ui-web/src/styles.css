@@ -442,6 +442,18 @@ legend {
 .portal-sidebar nav a[aria-current="page"] .nav-symbol {
   color: var(--rada-accent);
 }
+.nav-count {
+  margin-left: auto;
+  min-width: 20px;
+  padding: 0 7px;
+  border-radius: 10px;
+  color: #1c1300;
+  background: var(--rada-accent);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
 .sidebar-bottom {
   margin-top: auto;
   padding: 24px 7px 4px;
@@ -480,36 +492,22 @@ legend {
 .portal-topbar {
   background: white;
   border-bottom: 1px solid var(--rada-line);
-  min-height: 68px;
-  padding: 14px 34px;
+  padding: 22px 34px;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 15px;
   color: var(--rada-muted);
   font-size: 11px;
 }
-.portal-topbar > div {
-  display: flex;
-  gap: 9px;
-  align-items: center;
-}
-.status-dot {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--rada-green);
-  box-shadow: 0 0 0 3px #e2f4ea;
-  margin-right: 4px;
-}
-.topbar-divider {
-  margin: 0 7px;
-  width: 1px;
-  height: 13px;
-  background: var(--rada-line);
+.portal-header-title {
+  flex: 1;
+  min-width: 0;
 }
 .topbar-actions {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
   gap: 14px;
 }
 .demo-banner {
@@ -527,6 +525,22 @@ legend {
   text-transform: uppercase;
   font-size: 9px;
   letter-spacing: 0.8px;
+}
+.portal-alert {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+  align-items: center;
+  padding: 9px 18px;
+  color: #77570b;
+  background: #fff7df;
+  border-bottom: 1px solid #ebdca9;
+  font-size: 12px;
+}
+.portal-alert a {
+  color: inherit;
+  font-weight: 700;
 }
 .portal-content {
   padding: 34px;
@@ -1166,6 +1180,20 @@ legend {
   padding-top: 12px;
   border-top: 1px solid var(--rada-line);
 }
+.otp-code-input {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.35em;
+  font-size: 18px;
+  font-weight: 600;
+  text-align: center;
+}
+.otp-resend-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
 .mobile-nav-select {
   display: none;
 }
@@ -1224,13 +1252,13 @@ legend {
     padding: 12px 16px;
     gap: 10px;
     flex-wrap: wrap;
+    align-items: flex-start;
   }
-  .topbar-divider,
-  .portal-topbar > div:first-child {
-    display: none;
+  .portal-header-title {
+    flex-basis: 100%;
   }
   .topbar-actions {
-    flex: 1;
+    flex: 0 0 100%;
     justify-content: space-between;
   }
   .mobile-nav-select {

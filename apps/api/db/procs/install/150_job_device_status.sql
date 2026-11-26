@@ -14,13 +14,15 @@
 -- times still show a tracker clock that is behind. "at" is the database's now(), the
 -- clock the windows were started
 -- on, so the caller measures each window against the same clock. Ignition is IO 239 and voltage_mv is IO 66
--- (external supply, millivolts), null when absent. One row, with null position columns before the first report.
+-- (external supply, millivolts), null when absent; speed is the report's GPS speed in km/h, held back with the
+-- position. One row, with null position columns before the first report.
+drop function if exists install.job_device_status(uuid, uuid);
 create or replace function install.job_device_status(p_actor uuid, p_job uuid)
 returns table(imei text, online boolean, last_seen timestamptz, sim_iccid text, attested_iccid text,
               attested_at timestamptz, quarantined boolean, "time" timestamptz, received_at timestamptz,
               lat double precision, lon double precision, sats integer, ignition integer, voltage_mv integer,
-              power_started_at timestamptz, ignition_started_at timestamptz, gps_started_at timestamptz,
-              sim_started_at timestamptz, at timestamptz)
+              speed integer, power_started_at timestamptz, ignition_started_at timestamptz,
+              gps_started_at timestamptz, sim_started_at timestamptz, at timestamptz)
 language plpgsql volatile
 security definer set search_path = pg_catalog, install
 as $$
@@ -37,6 +39,7 @@ begin
                case when l.near then l.lat end, case when l.near then l.lon end,
                case when l.near then l.sats end, case when l.near then l.ignition end,
                case when l.near and l.io->>'66' ~ '^[0-9]{1,9}$' then (l.io->>'66')::integer end,
+               case when l.near then l.speed end,
                (select c.started_at from install.job_check_starts c
                 where c.job_id = p_job and c.kind = 'power' and c.imei = d.imei),
                (select c.started_at from install.job_check_starts c
@@ -48,7 +51,7 @@ begin
                now()
         from devices.devices d
         left join lateral (
-            select x.time, x.received_at, x.lat, x.lon, x.sats, x.ignition, x.io,
+            select x.time, x.received_at, x.lat, x.lon, x.sats, x.ignition, x.speed, x.io,
                    x.time > v_reach as near
             from telemetry.latest x
             where x.imei = d.imei and not x.quarantined and x.received_at > v_reach

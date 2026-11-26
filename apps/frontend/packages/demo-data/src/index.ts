@@ -1,21 +1,31 @@
 import { ApiError, type ApiRequest, type ApiTransport, type Decoder } from "@rada/api-client";
 import { matchOperation, type Me, MeSchema, validateMutationBody } from "@rada/contracts";
 
+import { createDemoAlertRules } from "./alert-rules";
 import fixtures from "./fixtures.json";
+import { createDemoInstall, sampleJobToday, scheduledWithin } from "./install";
 import { createDemoNoise } from "./noise";
 import { createDemoThresholds } from "./thresholds";
 import { createDemoZones } from "./zones";
 
 export type DemoRole = "owner" | "office" | "technician";
 
-const NUMBERED = new Set(["customers", "devices", "officeJobs", "staff", "unmatched", "vehicles"]);
+const NUMBERED = new Set([
+  "customers",
+  "devices",
+  "officeJobs",
+  "pendingPhones",
+  "staff",
+  "unmatched",
+  "vehicles",
+]);
 
 export function demoActor(role: DemoRole): Me {
   return MeSchema.parse(fixtures.actors[role]);
 }
 
 /** Development fixture adapter. App hosts prevent this mode in production. */
-export function createDemoTransport(role: DemoRole): ApiTransport {
+export function createDemoTransport(role: DemoRole, now: () => number = Date.now): ApiTransport {
   const data = JSON.parse(JSON.stringify(fixtures.data)) as Record<
     string,
     Record<string, unknown>[]
@@ -25,6 +35,11 @@ export function createDemoTransport(role: DemoRole): ApiTransport {
   const zones = createDemoZones(data.zones ?? []);
   const noise = createDemoNoise();
   const thresholds = createDemoThresholds();
+  const alertRules = createDemoAlertRules();
+  if (role === "technician" && data.jobs?.[0]) {
+    data.jobs = [...data.jobs, sampleJobToday(data.jobs[0], now())];
+  }
+  const install = createDemoInstall(() => data.jobs ?? [], data.jobStatus?.[0], now);
 
   return {
     async request<T>(path: string, decoder: Decoder<T>, request: ApiRequest = {}): Promise<T> {
@@ -50,8 +65,8 @@ export function createDemoTransport(role: DemoRole): ApiTransport {
           kind: demoActor(role).kind,
           name: "James Kamau",
           phone: "+254712345678",
-          email: null,
-          has_password: false,
+          email: role === "office" ? "office@example.invalid" : "james.kamau@example.invalid",
+          has_password: role === "office",
           has_totp: false,
           cooling_until: null,
           created_at: "2026-10-01T08:00:00Z",
@@ -118,6 +133,8 @@ export function createDemoTransport(role: DemoRole): ApiTransport {
         value = {
           items: data.sessions ?? [],
         };
+      } else if (operation.key === "pendingPhoneCount") {
+        value = { total: (data.pendingPhones ?? []).length };
       } else if (operation.key === "liveMap") {
         value = fixtures.liveMap;
       } else if (zones.handles(operation.key)) {
@@ -126,6 +143,11 @@ export function createDemoTransport(role: DemoRole): ApiTransport {
         value = noise.respond(operation.key, path, mutationBody(), request.query ?? {});
       } else if (thresholds.handles(operation.key)) {
         value = thresholds.respond(operation.key, mutationBody(), request.query ?? {});
+      } else if (alertRules.handles(operation.key)) {
+        value = alertRules.respond(operation.key, mutationBody());
+      } else if (install.handles(operation.key)) {
+        mutationBody();
+        value = install.respond(operation.key, path, request.query ?? {});
       } else if ((request.method ?? "GET") === "GET") {
         let records = data[operation.key] ?? [];
         if (operation.key === "staff" && request.query?.kind === "technician") {
@@ -142,6 +164,14 @@ export function createDemoTransport(role: DemoRole): ApiTransport {
         }
         if (operation.key === "officeJobs") {
           records = data.jobs ?? [];
+        }
+        if (operation.key === "jobs" || operation.key === "officeJobs") {
+          records = scheduledWithin(records, request.query ?? {});
+        }
+        if (operation.key === "jobs") {
+          records = [...records].sort(
+            (a, b) => Date.parse(String(a.scheduled_for)) - Date.parse(String(b.scheduled_for)),
+          );
         }
         if (operation.key === "reports" && request.query?.to) {
           records = records.filter((row) => String(row.day) <= String(request.query?.to));
@@ -223,9 +253,6 @@ export function createDemoTransport(role: DemoRole): ApiTransport {
             before: matching.length > limit ? Number(page.at(-1)?.id) : null,
           };
         }
-        if (operation.key === "jobStatus") {
-          value = data.jobStatus?.[0];
-        }
         if (operation.key === "jobGet") {
           value = data.jobs?.find((job) => job.id === path.split("/")[2]);
         }
@@ -300,6 +327,20 @@ export function createDemoTransport(role: DemoRole): ApiTransport {
               throw new ApiError(409, "photos_missing");
             }
             job.status = "live";
+          }
+          value = job;
+        } else if (operation.key === "jobReturn") {
+          const job = data.jobs?.find((item) => item.id === id);
+          if (!job) {
+            throw new ApiError(404, "not_found");
+          }
+          if (job.status !== "returned") {
+            if (job.status !== "scheduled" && job.status !== "checks_running") {
+              throw new ApiError(409, "job_state");
+            }
+            job.status = "returned";
+            job.return_reason = body.reason;
+            job.returned_at = "2026-10-27T08:05:00Z";
           }
           value = job;
         } else if (operation.key === "jobCheckBegin") {
@@ -457,6 +498,59 @@ export function createDemoTransport(role: DemoRole): ApiTransport {
             }
             vehicle.current_imei = body.imei;
             vehicle.device_since = new Date().toISOString();
+            value = vehicle;
+          }
+        } else if (operation.key === "memberSet" || operation.key === "memberRemove") {
+          const member = data.members?.find((item) => item.user_id === id);
+          if (!member) {
+            throw new ApiError(404, "not_found");
+          }
+          if (member.role === "owner") {
+            throw new ApiError(409, "owner_immutable");
+          }
+          if (operation.key === "memberRemove") {
+            data.members = data.members?.filter((item) => item !== member) ?? [];
+          } else {
+            member.role = body.role;
+            member.vehicle_scope = body.vehicle_scope ?? null;
+          }
+          value = undefined;
+        } else if (operation.key === "inviteCreate") {
+          const invite = {
+            id: crypto.randomUUID(),
+            phone: body.phone,
+            role: body.role,
+            vehicle_scope: body.vehicle_scope ?? null,
+            invited_by: demoActor(role).user_id,
+            expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+            created_at: new Date().toISOString(),
+          };
+          data.invites = [
+            invite,
+            ...(data.invites ?? []).filter((item) => item.phone !== body.phone),
+          ];
+          value = { invite, sms: "sent" };
+        } else if (operation.key === "inviteRevoke") {
+          if (!data.invites?.some((item) => item.id === id)) {
+            throw new ApiError(404, "not_found");
+          }
+          data.invites = data.invites.filter((item) => item.id !== id);
+          value = undefined;
+        } else if (operation.key === "vehicleUpdate" || operation.key === "vehicleStatus") {
+          const vehicle = data.vehicles?.find((item) => item.id === id);
+          if (!vehicle) {
+            throw new ApiError(404, "vehicle_not_found");
+          }
+          if (operation.key === "vehicleStatus") {
+            vehicle.status = body.status;
+            if (body.status !== "active") {
+              vehicle.current_imei = null;
+              vehicle.device_since = null;
+              vehicle.payment_target_ref = null;
+            }
+            value = undefined;
+          } else {
+            Object.assign(vehicle, body);
             value = vehicle;
           }
         } else if (operation.key === "revokeSession") {

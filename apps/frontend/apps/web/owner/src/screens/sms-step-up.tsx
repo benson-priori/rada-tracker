@@ -8,15 +8,21 @@ import type { OwnerServices } from "../services";
 export const stepUpRequired = (error: unknown) =>
   error instanceof ApiError && error.code === "step_up_required";
 
-/** Runs `perform`; when the API asks for a fresh check, texts the owner a code before passing the refusal on, so
- * the screen can show `SmsStepUp` and then retry. */
+const shownCodes = new WeakMap<OwnerServices, string>();
+
+/** Runs `perform`; when the API asks for a fresh check, emails the owner a code before passing the refusal on, so
+ * the screen can show `SmsStepUp` and then retry. An account the API shows codes to gets the code on screen too. */
 export function textingCode<I, R>(services: OwnerServices, perform: (input: I) => Promise<R>) {
   return async (input: I): Promise<R> => {
     try {
       return await perform(input);
     } catch (error) {
       if (stepUpRequired(error)) {
-        await services.identity.stepUpSend();
+        shownCodes.delete(services);
+        const sent = await services.identity.stepUpSend();
+        if (sent.code) {
+          shownCodes.set(services, sent.code);
+        }
       }
       throw error;
     }
@@ -32,11 +38,24 @@ export function SmsStepUp({
   onVerified: () => void;
   onCancel: () => void;
 }) {
+  const shownCode = shownCodes.get(services) ?? null;
+
   return (
     <StepUpForm
-      channel="sms"
-      verify={(code) => services.identity.stepUp("sms_code", code)}
-      onVerified={onVerified}
+      verify={(code) => services.identity.stepUp("email_code", code)}
+      shownCode={shownCode}
+      onResend={async () => {
+        const sent = await services.identity.stepUpSend();
+        if (sent.code) {
+          shownCodes.set(services, sent.code);
+        }
+
+        return { code: sent.code ?? null };
+      }}
+      onVerified={() => {
+        shownCodes.delete(services);
+        onVerified();
+      }}
       onCancel={onCancel}
     />
   );

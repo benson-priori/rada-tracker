@@ -8,15 +8,21 @@ from uuid import UUID, uuid4
 
 from rada.devices.pg_store import PgDeviceStore
 from rada.identity.actor import Actor
-from tests.api.world import BOOTSTRAP, World, invalid, member, refused, staff
+from tests.api.world import BOOTSTRAP, World, invalid, member, refused, staff, stepped
 from tests.fleet.test_fleet_pg import ALPHA, digits
 from tests.install.test_install_pg import assigned_job, report
 
 WINDOWS = ("power", "ignition", "gps", "sim")
 
 
-def technician(user: UUID) -> Actor:
-    return Actor(user_id=user, kind="technician", session_id=uuid4(), role="contractor")
+def technician(user: UUID, *, step_up: bool = False) -> Actor:
+    return Actor(
+        user_id=user,
+        kind="technician",
+        session_id=uuid4(),
+        role="contractor",
+        stepped_up_until=stepped() if step_up else None,
+    )
 
 
 async def test_a_technician_runs_a_visit_through_the_job_routes(world: World, api_db, listener_db, admin):

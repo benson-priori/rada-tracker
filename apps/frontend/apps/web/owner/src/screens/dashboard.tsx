@@ -2,10 +2,13 @@
 
 import { isOperationAvailable, type LiveTripOut, type Me, type PositionOut } from "@rada/contracts";
 import { formatDistance, formatMoney, formatTime } from "@rada/format";
+import { transferIsOpen } from "@rada/tenancy";
+import { journeyLine } from "@rada/trips";
 import {
   Button,
   EmptyState,
   Metric,
+  Notice,
   PageTitle,
   Panel,
   PositionMap,
@@ -19,8 +22,7 @@ import type { OwnerServices } from "../services";
 
 const LIVE_POLL_MS = 15_000;
 
-const tripRoute = (trip: LiveTripOut) =>
-  [trip.start_zone ?? "Unknown start", ...trip.via].join(" → ");
+const tripRoute = (trip: LiveTripOut) => journeyLine(trip.start_zone, trip.via);
 
 export default function Dashboard({
   services,
@@ -95,6 +97,14 @@ export default function Dashboard({
       [services, alertsAvailable],
     ),
   );
+  const incoming = useResource(
+    useCallback(
+      (signal: AbortSignal) =>
+        demo ? Promise.resolve({ items: [] }) : services.transfers.myList(signal),
+      [services, demo],
+    ),
+  );
+  const handedToYou = (incoming.data?.items ?? []).some(transferIsOpen);
   const day = days.data?.items.at(-1);
   const refresh = () => {
     days.reload();
@@ -106,6 +116,11 @@ export default function Dashboard({
 
   return (
     <>
+      {handedToYou ? (
+        <Notice>
+          A fleet is being handed to you. <a href="/ownership-transfers">Review it</a>
+        </Notice>
+      ) : null}
       <PageTitle
         eyebrow="YOUR FLEET, AT A GLANCE"
         title="Every journey in view."

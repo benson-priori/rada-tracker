@@ -1,13 +1,19 @@
 import type { TokenVault } from "@rada/api-client";
 import { type DeviceCredentials, DeviceCredentialsSchema } from "@rada/contracts";
 import * as SecureStore from "expo-secure-store";
+
+import { forgetOnReinstall, settleInstall } from "./install";
+
 const storageOptions = {
   keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
 };
 
 export function nativeVault(name: string): TokenVault {
+  forgetOnReinstall(`${name}.session`);
+
   return {
     async read() {
+      await settleInstall();
       const raw = await SecureStore.getItemAsync(`${name}.session`, storageOptions);
       if (raw === null) {
         return null;
@@ -30,8 +36,11 @@ export function nativeVault(name: string): TokenVault {
 }
 
 export function deviceVault(name: string) {
+  forgetOnReinstall(`${name}.device`);
+
   return {
     async read(): Promise<DeviceCredentials | null> {
+      await settleInstall();
       const raw = await SecureStore.getItemAsync(`${name}.device`, storageOptions);
       if (!raw) {
         return null;
@@ -50,6 +59,9 @@ export function deviceVault(name: string) {
         JSON.stringify(DeviceCredentialsSchema.parse(device)),
         storageOptions,
       );
+    },
+    async clear() {
+      await SecureStore.deleteItemAsync(`${name}.device`);
     },
   };
 }

@@ -5,7 +5,7 @@ from uuid import uuid4
 
 import pytest
 
-from tests.security.conftest import MEMBER_PHONE, OTHER_OWNER_PHONE, bearer, otp_login
+from tests.security.conftest import MEMBER_EMAIL, OTHER_OWNER_EMAIL, bearer, email_code, otp_login
 
 
 async def test_own_vehicle_is_visible(client, world):
@@ -25,8 +25,8 @@ async def test_cross_tenant_id_is_404_like_a_missing_one(client, world, method, 
     tokens = await otp_login(client, world)
     if method == "POST":
         await client.post("/auth/step-up/send", headers=bearer(tokens))
-        code = world.sms.sent[-1]["body"].split("Rada code: ")[1][:6]
-        await client.post("/auth/step-up", json={"method": "sms_code", "code": code}, headers=bearer(tokens))
+        code = email_code(world)
+        await client.post("/auth/step-up", json={"method": "email_code", "code": code}, headers=bearer(tokens))
     cross = await client.request(method, f"/vehicles/{world.v2}{path_suffix}", json=body, headers=bearer(tokens))
     missing = await client.request(method, f"/vehicles/{uuid4()}{path_suffix}", json=body, headers=bearer(tokens))
     assert cross.status_code == missing.status_code == 404
@@ -38,7 +38,7 @@ async def test_tenant_header_must_match_membership(client, world):
     tokens = await otp_login(client, world)
     r = await client.get(f"/vehicles/{world.v2}", headers=bearer(tokens, world.t2))
     assert r.status_code == 403 and r.json()["error"]["code"] == "tenant_forbidden"
-    other = await otp_login(client, world, phone=OTHER_OWNER_PHONE)
+    other = await otp_login(client, world, email=OTHER_OWNER_EMAIL)
     r = await client.get(f"/vehicles/{world.v1}", headers=bearer(other, world.t1))
     assert r.status_code == 403
     r = await client.get(f"/vehicles/{world.v1}", headers=bearer(other))
@@ -48,7 +48,7 @@ async def test_tenant_header_must_match_membership(client, world):
 
 
 async def test_member_scope_hides_other_plates_as_404(client, world):
-    tokens = await otp_login(client, world, phone=MEMBER_PHONE)
+    tokens = await otp_login(client, world, email=MEMBER_EMAIL)
     r = await client.get(f"/vehicles/{world.v1}", headers=bearer(tokens))
     assert r.status_code == 404
 

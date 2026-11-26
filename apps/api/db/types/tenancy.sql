@@ -63,3 +63,18 @@ do $$ begin
         expires_at timestamptz
     );
 exception when duplicate_object then null; end $$;
+-- Display fields for the transfer list, added append-only (guarded so a re-run is a no-op): whether an open
+-- transfer has passed its expiry, the tenant's name, and the two parties' names and phones. transfer_row fills
+-- them in full; masking the phones by audience is the API's job, so the backend always sees both.
+do $$ begin alter type tenancy.transfer_t add attribute expired boolean;
+exception when duplicate_column then null; end $$;
+do $$ begin alter type tenancy.transfer_t add attribute fleet_name text;
+exception when duplicate_column then null; end $$;
+do $$ begin alter type tenancy.transfer_t add attribute from_name text;
+exception when duplicate_column then null; end $$;
+do $$ begin alter type tenancy.transfer_t add attribute from_phone text;
+exception when duplicate_column then null; end $$;
+do $$ begin alter type tenancy.transfer_t add attribute to_name text;
+exception when duplicate_column then null; end $$;
+do $$ begin alter type tenancy.transfer_t add attribute to_phone text;
+exception when duplicate_column then null; end $$;

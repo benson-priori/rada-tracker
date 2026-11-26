@@ -3,13 +3,13 @@
 from datetime import UTC, datetime
 
 from rada.api.security.budgets import next_operating_day_start, operating_day
-from tests.security.conftest import TECH_PHONE, bearer, make_settings, otp_login
+from tests.security.conftest import TECH_EMAIL, bearer, make_settings, otp_login
 
 
 async def test_budget_blocks_at_limit_and_warns_once_at_80_percent(world, client, monkeypatch):
     world.settings.api_daily_budget_technician = 10
     world.app.state.security.budgets.limits["technician"] = 10
-    tokens = await otp_login(client, world, phone=TECH_PHONE)
+    tokens = await otp_login(client, world, email=TECH_EMAIL)
     codes = []
     for _ in range(11):
         codes.append((await client.get("/jobs", headers=bearer(tokens))).status_code)
@@ -23,7 +23,7 @@ async def test_budget_blocks_at_limit_and_warns_once_at_80_percent(world, client
 
 async def test_budget_resets_at_the_next_operating_day(world, client):
     world.app.state.security.budgets.limits["technician"] = 2
-    tokens = await otp_login(client, world, phone=TECH_PHONE, trusted=True)
+    tokens = await otp_login(client, world, email=TECH_EMAIL, trusted=True)
     assert (await client.get("/jobs", headers=bearer(tokens))).status_code == 200
     assert (await client.get("/jobs", headers=bearer(tokens))).status_code == 200
     assert (await client.get("/jobs", headers=bearer(tokens))).status_code == 429

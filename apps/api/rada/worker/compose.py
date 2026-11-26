@@ -11,7 +11,7 @@ from datetime import timedelta
 from typing import get_args
 from uuid import UUID
 
-from rada.adapters import geocoder as geocoders, payments, sms
+from rada.adapters import geocoder as geocoders, payments, push as pushes, sms
 from rada.adapters.clock import SystemClock
 from rada.adapters.clock.port import Clock
 from rada.adapters.geocoder.pg_store import PgPlaceStore
@@ -37,7 +37,7 @@ from rada.payments.inbox import PaymentsInbox
 from rada.payments.intake import InboxSweeper, PaymentIntake
 from rada.payments.jobs import PaymentsJobs
 from rada.trips.engine_store import EngineStore
-from rada.trips.engines import per_tenant, tuned
+from rada.trips.engines import per_tenant
 from rada.trips.runner import (
     CALLS_OUTSIDE_BUDGET,
     OUTCOMES as ENGINE_OUTCOMES,
@@ -102,6 +102,9 @@ def compose(
     if security_gateway is None:
         security_gateway = sms.select(s, meter=meter, purpose="security", clock=clock)
         closers.append(security_gateway.aclose)
+    push = None if s.push_gateway == "none" else pushes.select(s)
+    if (close_push := getattr(push, "aclose", None)) is not None:
+        closers.append(close_push)
     sources = payments.select(s, clock=clock) if sources is None else sources
     statements = statements or payments.select_statement_source(s, clock=clock, retry=NO_RETRY)
 
@@ -119,7 +122,7 @@ def compose(
         statements=statements,
         identity=IdentityJobs(db),
         engines=per_tenant(engine_store.engine_version, engine_store.thresholds),
-        rerun_engine=tuned(engine_store.thresholds),
+        push=push,
     )
     geocoder = geocoder or geocoders.select(s, clock=clock, store=svc.places)
     jobs = scheduled(s, svc, db, wm, clock)
@@ -137,6 +140,7 @@ def compose(
         wordings=wordings,
         concurrency=s.worker_sender_concurrency,
         send_deadline=s.worker_sender_deadline_seconds,
+        push=push,
     )
     name = s.worker_name or default_name()
 
@@ -253,8 +257,6 @@ def check(s: Settings) -> None:
         raise ValueError("sender_pass_exceeds_step_timeout")
     if s.worker_sms_reservation_stale_seconds < 2 * deadline:
         raise ValueError("sms_reservation_window_shorter_than_send")
-    if s.worker_tracker_parked_minutes < s.worker_tracker_silent_minutes:
-        raise ValueError("tracker_parked_shorter_than_silent")
     outside = CALLS_OUTSIDE_BUDGET * command_timeout_s(s.db_worker_statement_timeout_ms)
     if s.worker_engine_vehicle_budget_seconds + outside >= s.worker_step_timeout_seconds:
         raise ValueError("engine_vehicle_budget_exceeds_step_timeout")

@@ -4,7 +4,7 @@ import fixtures from "../../packages/demo-data/src/fixtures.json";
 import { Workspace } from "./workspace";
 
 const ACTIONS =
-  /\/api\/rada\/(?:staff\/devices(?:\/\d{15}(?:\/commissioned|\/quarantine\/clear)?)?|auth\/step-up)$/;
+  /\/api\/rada\/(?:staff\/devices(?:\/\d{15}(?:\/commissioned|\/quarantine\/clear)?)?|auth\/step-up(?:\/send)?)$/;
 
 function first<T>(items: readonly T[]): T {
   const item = items[0];
@@ -72,6 +72,8 @@ test("office staff stock a tracker, mark it commissioned and clear quarantine af
     } else if (path.endsWith("/quarantine/clear")) {
       current = { ...current, quarantined: false, sim_iccid: current.attested_iccid };
       await route.fulfill({ status: 204 });
+    } else if (path === "/auth/step-up/send") {
+      await route.fulfill({ status: 202, json: { status: "sent_if_registered" } });
     } else {
       steppedUp = true;
       await route.fulfill({ json: { until: "2026-10-30T09:05:00Z" } });
@@ -100,7 +102,7 @@ test("office staff stock a tracker, mark it commissioned and clear quarantine af
     details.getByText(`The inventory SIM becomes ${added.attested_iccid}.`, { exact: false }),
   ).toBeVisible();
   await details.getByRole("button", { name: "Confirm clear quarantine", exact: true }).click();
-  await details.getByLabel("Authenticator code").fill("123456");
+  await details.getByLabel("Code from your email").fill("123456");
   await details.getByRole("button", { name: "Verify and continue", exact: true }).click();
   await expect(details.getByText(/reported another SIM while you were deciding/)).toBeVisible();
   const newSim = details.getByLabel(`Use the SIM the tracker reported (${reported})`);
@@ -121,7 +123,8 @@ test("office staff stock a tracker, mark it commissioned and clear quarantine af
     },
     { path: `/staff/devices/${added.imei}/commissioned`, body: {} },
     { path: clear, body: { accept_iccid: true, expected_iccid: added.attested_iccid } },
-    { path: "/auth/step-up", body: { method: "totp", code: "123456" } },
+    { path: "/auth/step-up/send", body: {} },
+    { path: "/auth/step-up", body: { method: "email_code", code: "123456" } },
     { path: clear, body: { accept_iccid: true, expected_iccid: added.attested_iccid } },
     { path: clear, body: { accept_iccid: true, expected_iccid: reported } },
   ]);

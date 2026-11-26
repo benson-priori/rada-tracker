@@ -5,7 +5,7 @@ import logging
 import pytest
 
 from rada.core.errors import Forbidden
-from tests.security.conftest import MANAGER_PHONE, OWNER_PHONE, bearer, otp_login, staff_login
+from tests.security.conftest import MANAGER_PHONE, OWNER_EMAIL, OWNER_PHONE, bearer, email_code, otp_login, staff_login
 
 NEW_PHONE = "+254711222333"
 
@@ -14,11 +14,11 @@ def last_code(world) -> str:
     return world.sms.sent[-1]["body"].split("Rada code: ")[1][:6]
 
 
-async def stepped_up(client, world, phone=OWNER_PHONE) -> dict:
-    tokens = await otp_login(client, world, phone=phone)
+async def stepped_up(client, world, email=OWNER_EMAIL) -> dict:
+    tokens = await otp_login(client, world, email=email)
     assert (await client.post("/auth/step-up/send", headers=bearer(tokens))).status_code == 202
     r = await client.post(
-        "/auth/step-up", json={"method": "sms_code", "code": last_code(world)}, headers=bearer(tokens)
+        "/auth/step-up", json={"method": "email_code", "code": email_code(world)}, headers=bearer(tokens)
     )
     assert r.status_code == 200, r.text
     return tokens
@@ -54,10 +54,9 @@ async def test_phone_change_end_to_end_moves_sign_in_to_the_new_number(client, w
     assert r.status_code == 200, r.text
     assert r.json()["phone"] == NEW_PHONE and r.json()["cooling_until"] is not None
     assert code not in caplog.text
-    sent = len(world.sms.sent)
-    await client.post("/auth/otp/send", json={"phone": OWNER_PHONE})
-    assert len(world.sms.sent) == sent
-    assert (await otp_login(client, world, phone=NEW_PHONE))["kind"] == "web"
+    prof = await client.get("/me/profile", headers=bearer(tokens))
+    assert prof.status_code == 200 and prof.json()["phone"] == NEW_PHONE
+    assert (await otp_login(client, world, email=OWNER_EMAIL))["kind"] == "web"
 
 
 async def test_a_taken_number_answers_like_a_free_one_and_sends_nothing(client, world):
@@ -83,7 +82,7 @@ async def test_cooling_after_a_change_blocks_the_next_one(client, world):
     await client.post("/me/phone/verify", json={"code": last_code(world)}, headers=bearer(tokens))
     world.clock.advance(minutes=6)
     await client.post("/auth/step-up/send", headers=bearer(tokens))
-    await client.post("/auth/step-up", json={"method": "sms_code", "code": last_code(world)}, headers=bearer(tokens))
+    await client.post("/auth/step-up", json={"method": "email_code", "code": email_code(world)}, headers=bearer(tokens))
     r = await client.post("/me/phone", json={"phone": "+254711999888"}, headers=bearer(tokens))
     assert r.status_code == 403 and r.json()["error"]["code"] == "cooling_period"
 

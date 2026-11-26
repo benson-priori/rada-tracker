@@ -1,4 +1,4 @@
-import type { InstallJobPhoto } from "@rada/contracts";
+import type { JobPhotoOut } from "@rada/contracts";
 
 import type { InstallJobCheck } from "./models";
 
@@ -10,7 +10,7 @@ export type InstallCheckKind = (typeof INSTALL_CHECK_KINDS)[number];
 export function installationReadiness(
   jobId: string,
   checks: readonly InstallJobCheck[],
-  photos: readonly InstallJobPhoto[],
+  photos: readonly JobPhotoOut[],
 ) {
   const latest = new Map<string, InstallJobCheck>();
   for (const check of checks) {

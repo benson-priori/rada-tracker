@@ -21,11 +21,11 @@ async def test_404_401_403_bodies_share_one_shape(client, world):
 
 
 async def test_validation_error_does_not_echo_input(client, world):
-    r = await client.post("/auth/otp/send", json={"phone": "+1-555-XSS-0100", "x": "SECRET-VALUE"})
+    r = await client.post("/auth/otp/send", json={"email": "not-an-XSS-email", "x": "SECRET-VALUE"})
     assert r.status_code == 400
     assert "XSS" not in r.text and "SECRET-VALUE" not in r.text and "input" not in r.json()["error"]
     assert sorted(r.json()["error"]["fields"], key=lambda f: f["path"]) == [
-        {"path": "body.phone", "type": "value_error"},
+        {"path": "body.email", "type": "value_error"},
         {"path": "body.x", "type": "extra_forbidden"},
     ]
 
@@ -85,8 +85,8 @@ async def test_method_not_allowed_is_enveloped(client, world):
 
 async def test_rate_limited_has_retry_after_and_nothing_else(client, world):
     for _ in range(3):
-        await client.post("/auth/otp/send", json={"phone": "+254712345678"})
-    r = await client.post("/auth/otp/send", json={"phone": "+254712345678"})
+        await client.post("/auth/otp/send", json={"email": "owner@rada.example"})
+    r = await client.post("/auth/otp/send", json={"email": "owner@rada.example"})
     assert r.status_code == 429
     assert set(r.json()["error"]) == {"code", "status", "request_id"}
     assert r.headers["retry-after"].isdigit()

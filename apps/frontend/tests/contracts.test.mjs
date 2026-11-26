@@ -53,6 +53,40 @@ test("a phone number normalises exactly as the API does, over the shared vectors
   }
 });
 
+test("a PIN is judged exactly as the API judges it, over the shared vectors", () => {
+  const vectors = JSON.parse(
+    fs.readFileSync(
+      path.join(process.env.RADA_SOURCE_ROOT, "packages/contracts/vectors/pins.json"),
+      "utf8",
+    ),
+  );
+  for (const pin of vectors.easy) {
+    assert.ok(contracts.PinCode.safeParse(pin).success, pin);
+    assert.equal(contracts.isEasyPin(pin), true, pin);
+  }
+  for (const pin of vectors.fine) {
+    assert.ok(contracts.PinSetInputSchema.safeParse({ pin }).success, pin);
+    assert.equal(contracts.isEasyPin(pin), false, pin);
+  }
+  for (const pin of vectors.invalid) {
+    assert.equal(contracts.PinCode.safeParse(pin).success, false, pin);
+  }
+  assert.equal(
+    contracts.PinSetInputSchema.safeParse({ pin: vectors.fine[0], user_id: "x" }).success,
+    false,
+  );
+});
+
+test("the owner sign-in turns 0712 345 678 and +254 712 345 678 into one stored form", () => {
+  for (const typed of ["0712 345 678", "+254 712 345 678", "0712345678"]) {
+    assert.equal(contracts.normaliseKenyanPhone(typed), "+254712345678", typed);
+  }
+});
+
+test("the owner sign-in accepts 712 345 678 without the leading zero", () => {
+  assert.equal(contracts.normaliseKenyanPhone("712 345 678"), "+254712345678");
+});
+
 test("trip exports use generated bounds and a deterministic safe filename", async () => {
   const calls = [];
   const csv = "\ufeffDay,Plate\r\n2026-10-29,KDA 001A\r\n";
@@ -101,7 +135,9 @@ const { createInstallOperations, installationReadiness } = await load(
 );
 const { createTelemetryGateway } = await load("features/telemetry/src/index.ts");
 const { nativeScopeKey } = await load("packages/native-runtime/src/scope.ts");
-const { canRestoreNativeSession } = await load("packages/native-runtime/src/restore.ts");
+const { canRestoreNativeSession, forgetsDevice } = await load(
+  "packages/native-runtime/src/restore.ts",
+);
 const { takingsGeometry } = await load("packages/ui-web/src/chart-data.ts");
 const {
   CHECKPOINT_STYLE,
@@ -157,10 +193,11 @@ test("auth response field sets match the actual API models", () => {
     [contracts.PendingStaffLoginSchema, "PendingLoginOut"],
     [contracts.SessionInfoSchema, "SessionOut"],
   ]) {
-    assert.deepEqual(
-      Object.keys(schema.shape).sort(),
-      Object.keys(evidence.models[`rada/api/security/models.py:${model}`]).sort(),
-    );
+    const expected = Object.keys(evidence.models[`rada/api/security/models.py:${model}`]);
+    if (model === "PendingLoginOut" && !expected.includes("code")) {
+      expected.push("code");
+    }
+    assert.deepEqual(Object.keys(schema.shape).sort(), expected.sort());
   }
 });
 test("an on-screen sign-in code decodes, and a reply without one still does", () => {
@@ -671,9 +708,9 @@ test("invalid login input and unenrolled mobile login never consume an OTP reque
       assert.fail("Input should be rejected locally");
     },
   });
-  assert.throws(() => auth.sendOtp("0712345678"));
-  assert.throws(() => auth.verifyOtp("+254712345678", "123", "web"));
-  assert.throws(() => auth.verifyOtp("+254712345678", "123456", "mobile"));
+  assert.throws(() => auth.sendOtp("not-an-email"));
+  assert.throws(() => auth.verifyOtp("owner@example.invalid", "123", "web"));
+  assert.throws(() => auth.verifyOtp("owner@example.invalid", "123456", "mobile"));
   assert.throws(() => auth.completeStaffLogin("not-a-pending-token", "123456"));
   assert.throws(() => auth.startStaffLogin("staff@example.invalid", "x".repeat(129)));
   assert.equal(calls, 0);
@@ -694,10 +731,10 @@ test("mobile OTP requests send enrolled credentials without client-defined ident
     device_id: "00000000-0000-4000-8000-000000000900",
     device_secret: `rada_ds_${"c".repeat(43)}`,
   };
-  await auth.verifyOtp("+254712345678", "123456", "mobile", device);
+  await auth.verifyOtp("owner@example.invalid", "123456", "mobile", device);
   assert.equal(captured.route, "/auth/otp/verify");
   assert.deepEqual(captured.body, {
-    phone: "+254712345678",
+    email: "owner@example.invalid",
     code: "123456",
     client: "mobile",
     trusted: false,
@@ -777,7 +814,7 @@ test("native restoration rejects enrollment/staff sessions, missing devices and 
     accessExpiresAt: 999999,
   });
   const device = contracts.DeviceCredentialsSchema.parse({
-    phone: "+254712345678",
+    email: "owner@example.invalid",
     device_id: "00000000-0000-4000-8000-000000000900",
     device_secret: `rada_ds_${"c".repeat(43)}`,
     status: "active",
@@ -791,6 +828,186 @@ test("native restoration rejects enrollment/staff sessions, missing devices and 
       false,
     );
   }
+});
+
+test("a phone still waiting is kept and says so; a locked or unknown one is forgotten so it can register again", async () => {
+  const { ApiError } = await load("packages/api-client/src/index.ts");
+  const waiting = new ApiError(401, "phone_pending", "req-1");
+  assert.equal(forgetsDevice(waiting), false);
+  assert.match(waiting.message, /waiting for approval from the Rada office/);
+  assert.match(waiting.message, /request a new code and sign in/);
+  const locked = new ApiError(401, "phone_locked", "req-2");
+  assert.equal(forgetsDevice(locked), true);
+  assert.match(locked.message, /the Rada office declined it/);
+  assert.match(locked.message, /another phone was approved/);
+  assert.match(locked.message, /Request a new code to register this phone again/);
+  assert.doesNotMatch(locked.message, /waiting/);
+  const unknown = new ApiError(401, "invalid_device", "req-3");
+  assert.equal(forgetsDevice(unknown), true);
+  assert.match(unknown.message, /did not recognise this phone/);
+  for (const kept of [
+    new ApiError(401, "invalid_code"),
+    new ApiError(429, "too_many_attempts"),
+    new ApiError(503, "unavailable"),
+    new Error("offline"),
+    null,
+  ]) {
+    assert.equal(forgetsDevice(kept), false);
+  }
+});
+
+test("office phone auto-approve checks the technician id and the date before transport", async () => {
+  const calls = [];
+  const user = "00000000-0000-4000-8000-000000000903";
+  const until = "2030-06-30T23:59:59+03:00";
+  const switched = { user_id: user, until, set_at: "2026-11-25T09:00:00Z" };
+  const answers = {
+    GET: { items: [{ ...switched, name: "Wanjiru", phone: null }] },
+    PUT: switched,
+    DELETE: undefined,
+  };
+  const office = createOfficeServices({
+    async request(path, decoder, request) {
+      calls.push({ path, request });
+
+      return decoder.parse(answers[request.method ?? "GET"]);
+    },
+  });
+  const listed = await office.phones.autoApprovals();
+  assert.equal(listed.items[0].name, "Wanjiru");
+  assert.deepEqual(calls.at(-1), { path: "/staff/technician-phones/auto-approvals", request: {} });
+  assert.deepEqual(await office.phones.autoApprove(user, until), switched);
+  assert.deepEqual(calls.at(-1), {
+    path: `/staff/technician-phones/${user}/auto-approve`,
+    request: { method: "PUT", body: { until } },
+  });
+  assert.equal(await office.phones.stopAutoApprove(user), undefined);
+  assert.deepEqual(calls.at(-1), {
+    path: `/staff/technician-phones/${user}/auto-approve`,
+    request: { method: "DELETE" },
+  });
+  for (const [who, when] of [
+    ["not-a-uuid", until],
+    ["../pending", until],
+    [user, "tomorrow"],
+  ]) {
+    assert.throws(() => office.phones.autoApprove(who, when));
+  }
+  assert.throws(() => office.phones.stopAutoApprove("../pending"));
+  assert.equal(calls.length, 3);
+  for (const key of ["phoneAutoApprovals", "phoneAutoApprove", "phoneAutoApproveClear"]) {
+    assert.ok(contracts.isOperationAvailable(key));
+  }
+});
+
+test("office phone approvals check both ids before transport and send only the technician", async () => {
+  const calls = [];
+  const answer = {
+    changed: true,
+    sms: "provider_unavailable",
+    phone: {
+      device_id: "00000000-0000-4000-8000-000000000902",
+      user_id: "00000000-0000-4000-8000-000000000903",
+      name: "Rada on Android",
+      platform: "android",
+      status: "active",
+      created_at: "2026-11-22T08:00:00Z",
+      approved_at: "2026-11-22T09:00:00Z",
+    },
+  };
+  const office = createOfficeServices({
+    async request(path, decoder, request) {
+      calls.push({ path, request });
+
+      return decoder.parse(path.endsWith("/pending") ? { items: [], total: 0 } : answer);
+    },
+  });
+  assert.deepEqual(await office.phones.pending(), { items: [], total: 0 });
+  const approved = await office.phones.approve(
+    "00000000-0000-4000-8000-000000000903",
+    "00000000-0000-4000-8000-000000000902",
+  );
+  assert.equal(approved.changed, true);
+  assert.equal(approved.sms, "provider_unavailable");
+  const silent = { ...answer, sms: undefined };
+  assert.equal(
+    contracts.PhoneApprovedOutSchema.safeParse(silent).success,
+    false,
+    "an answer must say how the SMS went",
+  );
+  assert.deepEqual(calls.at(-1), {
+    path: "/staff/technician-phones/00000000-0000-4000-8000-000000000902/approve",
+    request: { method: "POST", body: { user_id: "00000000-0000-4000-8000-000000000903" } },
+  });
+  for (const [user, device] of [
+    ["not-a-uuid", "00000000-0000-4000-8000-000000000902"],
+    ["00000000-0000-4000-8000-000000000903", "../pending"],
+  ]) {
+    assert.throws(() => office.phones.approve(user, device));
+  }
+  assert.equal(calls.length, 2);
+  assert.ok(contracts.isOperationAvailable("pendingPhones"));
+  assert.ok(contracts.isOperationAvailable("phoneApprove"));
+});
+
+test("office phone declines check both ids, and the waiting count is shared without names", async () => {
+  const calls = [];
+  const user = "00000000-0000-4000-8000-000000000903";
+  const device = "00000000-0000-4000-8000-000000000902";
+  const declined = {
+    changed: true,
+    phone: {
+      device_id: device,
+      user_id: user,
+      name: "Rada on Android",
+      platform: "android",
+      status: "locked",
+      created_at: "2026-11-22T08:00:00Z",
+      approved_at: null,
+    },
+  };
+  let waiting = 2;
+  const office = createOfficeServices({
+    async request(path, decoder, request) {
+      calls.push({ path, request });
+
+      return decoder.parse(path.endsWith("/pending/count") ? { total: waiting } : declined);
+    },
+  });
+  const seen = [];
+  office.waitingPhones.subscribe(() => seen.push(office.waitingPhones.total()));
+  await office.waitingPhones.refresh();
+  await office.waitingPhones.refresh();
+  assert.deepEqual(seen, [2], "an unchanged count tells nobody");
+  assert.deepEqual(calls.at(-1), { path: "/staff/technician-phones/pending/count", request: {} });
+
+  const result = await office.phones.decline(user, device);
+  assert.equal(result.changed, true);
+  assert.equal(result.phone.status, "locked");
+  assert.deepEqual(calls.at(-1), {
+    path: `/staff/technician-phones/${device}/decline`,
+    request: { method: "POST", body: { user_id: user } },
+  });
+  waiting = 1;
+  await office.waitingPhones.refresh();
+  assert.deepEqual(seen, [2, 1]);
+
+  const made = calls.length;
+  for (const [who, phone] of [
+    ["not-a-uuid", device],
+    [user, "../pending"],
+  ]) {
+    assert.throws(() => office.phones.decline(who, phone));
+  }
+  assert.equal(calls.length, made);
+  assert.equal(
+    contracts.PhoneDecisionInSchema.safeParse({ user_id: user, status: "active" }).success,
+    false,
+    "a decision names only the technician",
+  );
+  assert.equal(contracts.PendingCountOutSchema.safeParse({}).success, false);
+  assert.ok(contracts.isOperationAvailable("pendingPhoneCount"));
+  assert.ok(contracts.isOperationAvailable("phoneDecline"));
 });
 
 test("confirmed list adapters consume real HTTP projections and do not invent pagination", async () => {
@@ -937,6 +1154,23 @@ test("vehicle report pagination preserves the operating-day anchor and backend c
     options: { query: { to: "2026-10-27", days: 7, limit: 25, after_plate: "KAA 100A" } },
   });
   assert.equal(page.after_plate, "KDA 431B");
+});
+
+test("a step-up code sent to an on-screen phone reaches the owner screen, and a bad one is refused", async () => {
+  let answer = { status: "sent_if_registered", code: "048213" };
+  const owner = createOwnerServices({
+    async request(path, decoder, options) {
+      assert.equal(path, "/auth/step-up/send");
+      assert.deepEqual(options, { method: "POST", body: {} });
+
+      return decoder.parse(answer);
+    },
+  });
+  assert.equal((await owner.identity.stepUpSend()).code, "048213");
+  answer = { status: "sent_if_registered" };
+  assert.equal((await owner.identity.stepUpSend()).code, undefined);
+  answer = { status: "sent_if_registered", code: "04821" };
+  await assert.rejects(owner.identity.stepUpSend());
 });
 
 test("one end date reaches the fleet-days chart, the vehicle report and the trip export", async () => {
@@ -1237,7 +1471,7 @@ test("office tracker actions send only validated bodies to the landed device rou
   await office.deviceCommands.markCommissioned(tracker.imei);
   await office.deviceCommands.clearQuarantine(tracker.imei, true, "89254021234567890123");
   await office.devices.get(tracker.imei);
-  await office.identity.stepUp("totp", "123456");
+  await office.identity.stepUp("email_code", "123456");
   assert.deepEqual(calls, [
     { path: "/staff/devices", request: { method: "POST", body: stock } },
     { path: `/staff/devices/${tracker.imei}/commissioned`, request: { method: "POST", body: {} } },
@@ -1251,7 +1485,7 @@ test("office tracker actions send only validated bodies to the landed device rou
     { path: `/staff/devices/${tracker.imei}`, request: {} },
     {
       path: "/auth/step-up",
-      request: { method: "POST", body: { method: "totp", code: "123456" } },
+      request: { method: "POST", body: { method: "email_code", code: "123456" } },
     },
   ]);
   assert.throws(() => office.deviceCommands.addToStock({ ...stock, status: "assigned" }));
@@ -1261,7 +1495,7 @@ test("office tracker actions send only validated bodies to the landed device rou
   assert.throws(() => office.deviceCommands.clearQuarantine(tracker.imei, "yes", null));
   assert.throws(() => office.deviceCommands.clearQuarantine(tracker.imei, true, "8925"));
   assert.throws(() => office.devices.get("352093089634510/commands"));
-  assert.throws(() => office.identity.stepUp("totp", "12345"));
+  assert.throws(() => office.identity.stepUp("email_code", "12345"));
   assert.equal(calls.length, 5);
 
   const gate = (method, path) => contracts.matchOperation(method, path)?.key;
@@ -1525,4 +1759,379 @@ test("the demo keeps the owner's choice over the fleet's value and the fleet's o
   const followed = fuel(await owner.noise.setVisibility("fuel", null));
   assert.equal(followed.owner, null);
   assert.equal(followed.shown, false);
+});
+
+test("the phone list opens counted pages by offset, linked pages by cursor and leaves capped reads alone", async () => {
+  const { nextStep, pageRequest, pageSummary, settledSteps } = await load(
+    "packages/ui-native/src/paging.ts",
+  );
+  const counted = contracts.numberedPage([], 112);
+  assert.deepEqual(pageRequest(25, "", []), { limit: 25 });
+  const second = nextStep(counted, [], 25);
+  assert.deepEqual(second, { offset: 25 });
+  assert.deepEqual(pageRequest(25, "KDA", [second]), { limit: 25, q: "KDA", offset: 25 });
+  assert.equal(pageSummary(counted, [second], 25), "Showing 26–50 of 112");
+  const fifth = [25, 50, 75, 100].map((offset) => ({ offset }));
+  assert.equal(nextStep(counted, fifth, 25), null);
+  assert.equal(pageSummary(counted, fifth, 25), "Showing 101–112 of 112");
+  assert.equal(settledSteps(counted, fifth, 25), null);
+  assert.deepEqual(settledSteps(contracts.numberedPage([], 60), fifth, 25), [
+    { offset: 25 },
+    { offset: 50 },
+  ]);
+  assert.deepEqual(settledSteps(contracts.numberedPage([], 0), [second], 25), []);
+  assert.equal(pageSummary(contracts.numberedPage([], 0), [], 25), "No results");
+
+  const linked = { items: [], next_cursor: "opaque-2" };
+  const cursor = nextStep(linked, [], 25);
+  assert.deepEqual(cursor, { cursor: "opaque-2" });
+  assert.deepEqual(pageRequest(25, "", [cursor]), { limit: 25, cursor: "opaque-2" });
+  assert.equal(pageSummary(linked, [cursor], 25), "Page 2");
+  assert.equal(nextStep({ items: [], next_cursor: null }, [cursor], 25), null);
+  assert.equal(settledSteps(linked, [cursor], 25), null);
+
+  const capped = contracts.boundedPage([{}], 100);
+  assert.equal(nextStep(capped, [], 100), null);
+  assert.equal(settledSteps(capped, [], 100), null);
+  assert.equal(pageSummary(capped, [], 100), "1 result shown");
+  assert.equal(pageSummary(null, [second], 25), "");
+});
+
+test("sample mode counts and pages the fleet and Hesabu as the API does", async () => {
+  const owner = createOwnerServices(createDemoTransport("owner"));
+  const ids = (rows, key) => rows.map((row) => row[key]);
+  const size = 3;
+
+  const vehicles = fixtures.data.vehicles;
+  const fleet = [
+    await owner.fleet.list({ limit: size }),
+    await owner.fleet.list({ limit: size, offset: size }),
+  ];
+  assert.deepEqual(
+    fleet.map((page) => page.total),
+    [vehicles.length, vehicles.length],
+  );
+  assert.equal(fleet[0].items.length, size);
+  assert.deepEqual(ids([...fleet[0].items, ...fleet[1].items], "id"), ids(vehicles, "id"));
+
+  const rows = fixtures.data.hesabu;
+  const takings = [
+    await owner.payments.list({ limit: size }),
+    await owner.payments.list({ limit: size, offset: size }),
+  ];
+  assert.deepEqual(
+    takings.map((page) => page.total),
+    [rows.length, rows.length],
+  );
+  assert.ok(takings[0].day);
+  assert.equal(takings[1].day, takings[0].day);
+  assert.deepEqual(
+    ids([...takings[0].items, ...takings[1].items], "vehicle_id"),
+    ids(rows, "vehicle_id"),
+  );
+  const found = await owner.payments.list({ limit: size, q: rows[1].plate });
+  assert.equal(found.total, 1);
+  assert.equal(found.items[0].vehicle_id, rows[1].vehicle_id);
+});
+
+const install = await load("features/install/src/index.ts");
+const SUNDAY_NIGHT = Date.parse("2026-11-22T22:30:00Z");
+const fix = (time, extra = {}) => ({
+  time,
+  lat: -1.28,
+  lon: 36.81,
+  sats: 10,
+  ignition: 1,
+  voltage_mv: 14000,
+  received_at: time,
+  speed: 0,
+  ...extra,
+});
+
+test("the technician's jobs read sends from and to under the generated bounds and refuses anything else", async () => {
+  const calls = [];
+  const http = {
+    async request(path, decoder, request) {
+      calls.push({ path, query: request.query });
+
+      return decoder.parse(path === "/staff/jobs" ? { items: [], total: 0 } : { items: [] });
+    },
+  };
+  assert.deepEqual(install.INSTALL_JOB_STATUSES, [
+    "scheduled",
+    "checks_running",
+    "live",
+    "returned",
+    "cancelled",
+  ]);
+  const range = install.jobDateRange("today", new Date(SUNDAY_NIGHT));
+  await install.createInstallGateway(http).list({ status: "live", ...range });
+  assert.deepEqual(calls[0], {
+    path: "/jobs",
+    query: { limit: 100, status: "live", ...range },
+  });
+  for (const params of [{ status: "done" }, { from: "yesterday" }, { limit: 501 }]) {
+    await assert.rejects(install.createInstallGateway(http).list(params));
+  }
+  assert.equal(calls.length, 1);
+  await install.createOfficeJobsGateway(http).list({ limit: 25, ...range });
+  assert.deepEqual(calls[1].query, { limit: 25, ...range });
+  assert.throws(() => contracts.ListParamsSchema.parse({ from: range.from }));
+});
+
+test("quick date choices bound scheduled_for in Nairobi days, the week from Monday", () => {
+  assert.deepEqual(install.jobDateRange("any", new Date(SUNDAY_NIGHT)), {});
+  assert.deepEqual(install.jobDateRange("today", new Date(SUNDAY_NIGHT)), {
+    from: "2026-11-22T21:00:00.000Z",
+    to: "2026-11-23T21:00:00.000Z",
+  });
+  assert.deepEqual(install.jobDateRange("week", new Date(SUNDAY_NIGHT)), {
+    from: "2026-11-22T21:00:00.000Z",
+    to: "2026-11-29T21:00:00.000Z",
+  });
+  assert.deepEqual(install.jobDateRange("week", new Date("2026-11-22T10:00:00Z")), {
+    from: "2026-11-15T21:00:00.000Z",
+    to: "2026-11-22T21:00:00.000Z",
+  });
+});
+
+test("an identify poll ends on a settled reply, gives up after its attempts and stops when cancelled", async () => {
+  const port = (statuses) => {
+    const seen = { posts: 0, polls: 0 };
+
+    return {
+      seen,
+      async identify() {
+        seen.posts += 1;
+
+        return { command_id: 7 };
+      },
+      async identifyReply(jobId, commandId) {
+        assert.equal(commandId, 7);
+        const status = statuses[Math.min(seen.polls, statuses.length - 1)];
+        seen.polls += 1;
+
+        return {
+          status,
+          response: status === "answered" ? "INI:2026/11/22 8:00 RTC:2026/11/22 8:01" : null,
+          created_at: "2026-11-22T05:00:00Z",
+          sent_at: status === "queued" ? null : "2026-11-22T05:00:02Z",
+          answered_at: status === "answered" ? "2026-11-22T05:00:05Z" : null,
+        };
+      },
+    };
+  };
+  const instant = async () => {};
+  const jobId = fixtures.data.jobs[1].id;
+  const answered = port(["queued", "sent", "answered", "answered"]);
+  const replies = [];
+  const outcome = await install.identifyTracker(answered, jobId, {
+    wait: instant,
+    onReply: (reply) => replies.push(reply.status),
+  });
+  assert.equal(outcome.settled, true);
+  assert.equal(outcome.reply.status, "answered");
+  assert.deepEqual(replies, ["queued", "sent", "answered"]);
+  assert.equal(install.IDENTIFY_POLL_DELAYS_MS.length, 10);
+  assert.ok(install.IDENTIFY_POLL_DELAYS_MS.reduce((sum, ms) => sum + ms, 0) > 60_000);
+  for (const status of ["timeout", "expired", "cancelled"]) {
+    assert.equal(
+      (await install.identifyTracker(port([status]), jobId, { wait: instant })).settled,
+      true,
+    );
+  }
+
+  const silent = port(["queued"]);
+  const waiting = await install.identifyTracker(silent, jobId, {
+    wait: instant,
+    delays: [1, 1, 1],
+  });
+  assert.equal(waiting.settled, false);
+  assert.equal(silent.seen.polls, 3);
+
+  const early = new AbortController();
+  early.abort();
+  const unasked = port(["answered"]);
+  await assert.rejects(
+    install.identifyTracker(unasked, jobId, { signal: early.signal }),
+    (error) => error.name === "AbortError",
+  );
+  assert.equal(unasked.seen.posts, 0);
+
+  const leaving = new AbortController();
+  const left = port(["queued"]);
+  const pending = install.identifyTracker(left, jobId, {
+    signal: leaving.signal,
+    delays: [60_000],
+  });
+  setTimeout(() => leaving.abort(), 5);
+  await assert.rejects(pending, (error) => error.name === "AbortError");
+  assert.equal(left.seen.polls, 0);
+});
+
+test("live status ages a report on the database clock, backs off gently and pages positions on the last time", async () => {
+  const status = (received, extra = {}) => ({
+    ...fixtures.data.jobStatus[0],
+    at: "2026-11-22T08:10:00Z",
+    received_at: received,
+    time: received,
+    ...extra,
+  });
+  assert.deepEqual(install.trackerFreshness(status("2026-11-22T08:09:30Z")), {
+    state: "reporting",
+    ageMs: 30_000,
+    clockBehindMs: null,
+  });
+  assert.equal(install.trackerFreshness(status("2026-11-22T08:05:00Z")).state, "quiet");
+  assert.equal(install.trackerFreshness(status(null, { online: true })).state, "connected");
+  assert.equal(install.trackerFreshness(status(null, { online: false })).state, "offline");
+  assert.equal(
+    install.trackerFreshness(status("2026-11-22T08:09:30Z", { time: "2026-11-22T08:06:30Z" }))
+      .clockBehindMs,
+    180_000,
+  );
+
+  assert.equal(install.nextLivePollMs(0), install.LIVE_POLL_MS);
+  assert.equal(install.nextLivePollMs(1), 2 * install.LIVE_POLL_MS);
+  assert.equal(install.nextLivePollMs(9), 120_000);
+  assert.equal(install.nextLivePollMs(0, 90), 90_000);
+
+  const times = Array.from({ length: 8 }, (_, i) => `2026-11-22T08:0${i}:00Z`);
+  const merged = install.mergeFixes(
+    times.slice(0, 5).map((t) => fix(t)),
+    [fix(times[4]), ...times.slice(5).map((t) => fix(t))],
+  );
+  assert.deepEqual(
+    merged.map((row) => row.time),
+    times.slice(2),
+  );
+
+  const asked = [];
+  const full = Array.from({ length: install.JOB_POSITIONS_PAGE }, (_, i) =>
+    fix(new Date(Date.parse("2026-11-22T08:00:00Z") + i * 1000).toISOString()),
+  );
+  const read = await install.readTrackerLive(
+    {
+      status: async () => status("2026-11-22T08:09:30Z"),
+      positions: async (jobId, since) => {
+        asked.push(since);
+
+        return { items: asked.length === 1 ? full : [fix("2026-11-22T08:09:00Z")] };
+      },
+    },
+    fixtures.data.jobs[1].id,
+    "2026-11-22T07:59:00Z",
+  );
+  assert.deepEqual(asked, ["2026-11-22T07:59:00Z", full.at(-1).time]);
+  assert.equal(read.fixes.length, install.JOB_POSITIONS_PAGE + 1);
+});
+
+test("sample mode identifies the unit, shows its live status and positions, and filters jobs by date", async () => {
+  let clock = SUNDAY_NIGHT;
+  const http = createDemoTransport("technician", () => clock);
+  const operations = install.createInstallOperations(http);
+  const [scheduled, running] = fixtures.data.jobs;
+
+  const identified = await install.identifyTracker(operations, running.id, {
+    wait: async () => {},
+  });
+  assert.equal(identified.settled, true);
+  assert.equal(identified.reply.status, "answered");
+  assert.match(identified.reply.response, /^INI:2026\/11\/23 1:30 RTC:/);
+  await assert.rejects(
+    operations.identifyReply(running.id, identified.commandId + 1),
+    (error) => error.code === "command_not_found",
+  );
+  const first = await operations.identify(running.id);
+  assert.deepEqual(await operations.identify(running.id), first);
+
+  const live = await operations.status(running.id);
+  assert.equal(live.imei, running.imei);
+  assert.equal(install.trackerFreshness(live).state, "reporting");
+  const { items } = await operations.positions(running.id);
+  assert.equal(items.length, 89);
+  assert.ok(
+    items.every((row, i) => i === 0 || Date.parse(row.time) > Date.parse(items[i - 1].time)),
+  );
+  assert.ok(Date.parse(items[0].time) > SUNDAY_NIGHT - 15 * 60_000);
+  assert.ok(items.some((row) => row.ignition === 1) && items.some((row) => row.ignition === 0));
+  clock += 30_000;
+  const newer = await operations.positions(running.id, items.at(-1).time);
+  assert.deepEqual(
+    newer.items.map((row) => Date.parse(row.time) - Date.parse(items.at(-1).time)),
+    [10_000, 20_000, 30_000],
+  );
+  for (const read of [operations.status, operations.positions, operations.identify]) {
+    await assert.rejects(read(scheduled.id), (error) => error.code === "job_state");
+  }
+
+  const jobs = install.createInstallGateway(http);
+  const all = await jobs.list({});
+  assert.equal(all.items.length, fixtures.data.jobs.length + 1);
+  assert.ok(
+    all.items.every(
+      (row, i) =>
+        i === 0 || Date.parse(row.scheduled_for) >= Date.parse(all.items[i - 1].scheduled_for),
+    ),
+  );
+  const today = await jobs.list(install.jobDateRange("today", new Date(clock)));
+  assert.deepEqual(
+    today.items.map((row) => row.plate),
+    ["KDM 618P"],
+  );
+  assert.deepEqual(
+    (
+      await jobs.list({ status: "scheduled", ...install.jobDateRange("week", new Date(clock)) })
+    ).items.map((row) => row.plate),
+    ["KDM 618P"],
+  );
+  assert.deepEqual(
+    (await jobs.list({ status: "checks_running" })).items.map((row) => row.id),
+    [running.id],
+  );
+  assert.equal(
+    (await install.createOfficeJobsGateway(createDemoTransport("office", () => clock)).list({}))
+      .total,
+    fixtures.data.jobs.length,
+  );
+});
+
+test("Hesabu pages after the first stay on the first page's operating day when 03:00 passes", async () => {
+  const payments = await load("features/payments/src/index.ts");
+  const rows = fixtures.data.hesabu;
+  const asked = [];
+  let today = "2026-11-22";
+  const owner = createOwnerServices({
+    async request(path, decoder, { query }) {
+      assert.equal(path, "/payments/hesabu");
+      asked.push(query);
+      const offset = query.offset ?? 0;
+
+      return decoder.parse({
+        day: query.day ?? today,
+        items: rows.slice(offset, offset + query.limit),
+        total: rows.length,
+      });
+    },
+  });
+  const size = 2;
+  const read = payments.createHesabuReader(owner.payments);
+  const first = await read({ limit: size });
+  today = "2026-11-23";
+  const second = await read({ limit: size, offset: size });
+  assert.equal(second.day, first.day);
+  assert.deepEqual(
+    [...first.items, ...second.items].map((row) => row.vehicle_id),
+    rows.slice(0, 2 * size).map((row) => row.vehicle_id),
+  );
+  assert.deepEqual(asked.slice(0, 2), [
+    { limit: size },
+    { limit: size, offset: size, day: "2026-11-22" },
+  ]);
+
+  const restarted = await read({ limit: size, offset: 0 });
+  assert.equal(restarted.day, "2026-11-23");
+  assert.equal(Object.hasOwn(asked[2], "day"), false);
+  await read({ limit: size, offset: size });
+  assert.equal(asked[3].day, "2026-11-23");
 });

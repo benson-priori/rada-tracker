@@ -5,6 +5,10 @@ import {
   type VehicleCreateIn,
   VehicleCreateInSchema,
   VehicleOutSchema,
+  type VehicleStatusIn,
+  VehicleStatusInSchema,
+  type VehicleUpdateIn,
+  VehicleUpdateInSchema,
 } from "@rada/contracts";
 import { z } from "zod";
 
@@ -21,6 +25,19 @@ export function createVehicleEditor(http: ApiTransport) {
         method: "POST",
         body: VehicleCreateInSchema.parse(input),
       }),
+    update: (vehicleId: string, changes: VehicleUpdateIn) =>
+      http.request(operationPath("vehicleUpdate", { vehicleId }), VehicleOutSchema, {
+        method: "PATCH",
+        body: VehicleUpdateInSchema.parse(changes),
+      }),
+    setStatus: async (vehicleId: string, status: VehicleStatusIn["status"]) => {
+      await http.request(operationPath("vehicleStatus", { vehicleId }), z.undefined(), {
+        method: "POST",
+        body: VehicleStatusInSchema.parse({ status }),
+      });
+
+      return get(vehicleId);
+    },
     linkTracker: (vehicleId: string, imei: string) =>
       http.request(operationPath("vehicleTrackerLink", { vehicleId }), VehicleOutSchema, {
         method: "PUT",

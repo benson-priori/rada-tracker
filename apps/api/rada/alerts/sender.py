@@ -15,8 +15,9 @@ from typing import Literal, NamedTuple
 
 from rada.adapters.clock.port import Clock
 from rada.adapters.errors import AdapterError, Permanent, Temporary
+from rada.adapters.push.port import PushGateway, PushResult
 from rada.adapters.sms.meter import BudgetExceeded, MeterUnavailable
-from rada.adapters.sms.port import PROVIDER_NAME_RULE, SmsGateway, provider_id_ok, provider_name_ok
+from rada.adapters.sms.port import PROVIDER_NAME_RULE, SmsGateway, SmsResult, provider_id_ok, provider_name_ok
 from rada.adapters.sms.wording import RenderRefused, Wordings
 from rada.alerts.models import Claimed, Outcome
 from rada.alerts.notices import LOST_CLAIM, Notices
@@ -26,8 +27,13 @@ log = logging.getLogger("rada.alerts.sender")
 
 FaultStep = Literal["begin_send", "mark", "mark_lost", "release"]
 
-PARKED_CODES = frozenset({"insufficient_balance"})
+PARKED_CODES = frozenset({"insufficient_balance", "invalid_credentials", "mismatch_sender_id"})
 """Provider conditions that are the platform's, not the message's: wait without spending an attempt."""
+
+PUSH = "push"
+PUSH_TITLE = "Rada"
+PUSH_DISABLED = "push_disabled"
+UNREGISTERED = "device_not_registered"
 
 Decision = tuple[Outcome, str | None, int | None]
 
@@ -81,13 +87,15 @@ class NoticeSender:
         send_deadline: float = 70.0,
         mark_attempts: int = 3,
         mark_backoff: float = 0.5,
+        push: PushGateway | None = None,
     ):
         if concurrency < 1 or send_deadline <= 0 or mark_attempts < 1 or mark_backoff < 0:
             raise ValueError("concurrency and mark_attempts are at least 1, send_deadline above 0")
-        if not provider_name_ok(gateway.name):
+        if not all(provider_name_ok(g.name) for g in (gateway, push) if g is not None):
             raise ValueError(PROVIDER_NAME_RULE)
         self.notices = notices
         self.gateway = gateway
+        self.push = push
         self.clock = clock
         self.wordings = wordings
         self.concurrency = concurrency
@@ -149,18 +157,39 @@ class NoticeSender:
             body = template.render(row.params)
         except RenderRefused as e:
             return Attempt("failed", e.code)
+        push = self.push if row.channel == PUSH else None
+        if row.channel == PUSH and push is None:
+            return Attempt("failed", PUSH_DISABLED)
         try:
             async with asyncio.timeout(self.send_deadline):
-                result = await self.gateway.send(row.destination, body, row.idempotency_key)
+                result: PushResult | SmsResult
+                if push is not None:
+                    data = {"alert_id": str(row.alert_id)} if row.alert_id else {}
+                    result = await push.send(row.destination, PUSH_TITLE, body, data, row.idempotency_key)
+                else:
+                    result = await self.gateway.send(row.destination, body, row.idempotency_key)
         except TimeoutError:
             return Attempt("unknown", "send_timeout")
         except AdapterError as e:
+            if row.channel == PUSH and e.code == UNREGISTERED:
+                await self._forget_device(row)
             return Attempt(*classify(e))
         except Exception as e:
             return Attempt("unknown", error_code(e))
         if not result.accepted:
             return Attempt("failed", "provider_rejected")
         return Attempt("sent", provider_ref=result.provider_id if provider_id_ok(result.provider_id) else None)
+
+    def _provider(self, row: Claimed) -> str:
+        return self.push.name if row.channel == PUSH and self.push is not None else self.gateway.name
+
+    async def _forget_device(self, row: Claimed) -> None:
+        """Expo said at send time the device is gone; a failure here is logged and left to the receipts job."""
+        try:
+            await self.notices.push_token_disable(row.destination, UNREGISTERED)
+        except Exception as e:
+            fields = _fields("alerts.push_token_disable_failed", row, error=error_code(e))
+            log.warning("push token not disabled", extra=fields)
 
     async def _release(self, row: Claimed, tally: "_Tally") -> None:
         """Queued again in its own place, with no attempt counted and no error recorded. A row the claim no longer
@@ -185,7 +214,7 @@ class NoticeSender:
                     outcome,
                     error,
                     attempt.retry_after,
-                    provider=self.gateway.name,
+                    provider=self._provider(row),
                     provider_ref=attempt.provider_ref,
                 )
             )

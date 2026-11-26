@@ -16,7 +16,7 @@ regex = '''(?i)(africastalking|africas_talking|at_api)[a-z0-9_]*key['"]?\s*[=:]\
 [[rules]]
 id = "rada-env-secret"
 description = "RADA_* secret setting with a literal value"
-regex = '''RADA_[A-Z0-9_]*(SECRET|TOKEN|PASSWORD|PASSKEY|APIKEY|API_KEY|CREDENTIAL|PEPPER|_KEY)\s*=\s*['"]?[^\s'"]{8,}'''
+regex = '''RADA_[A-Z0-9_]*(SECRET|TOKEN|PASSWORD|PASSKEY|APIKEY|API_KEY|CREDENTIAL|PEPPER|_KEY)[ \t]*=[ \t]*['"]?[^\s'"]{8,}'''
 
 [[rules]]
 id = "rada-postgres-dsn-with-password"

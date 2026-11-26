@@ -4,12 +4,19 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.tsx"
+    ".": "./src/index.tsx",
+    "./map": "./src/map.tsx"
   },
   "peerDependencies": {
     "react": "^19.0.0",
     "react-native": ">=0.80.0",
+    "react-native-maps": "1.29.11",
     "react-native-safe-area-context": "5.10.1"
+  },
+  "peerDependenciesMeta": {
+    "react-native-maps": {
+      "optional": true
+    }
   },
   "dependencies": {
     "@rada/design-tokens": "*",

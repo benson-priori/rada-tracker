@@ -7,11 +7,11 @@ from rada.core.db import Db
 from rada.core.records import from_row, from_row_or_none, from_rows
 from rada.trips.engine import Batch
 from rada.trips.machine import MachineConfig
-from rada.trips.models import Applied, EngineState, EngineWork, LearningTrip, Refreshed
+from rada.trips.models import Applied, EngineBehind, EngineState, EngineWork, LearningTrip, Refreshed
 
 
 class EngineStore:
-    """The `rada_worker` side of trips: the engine's durable state, the batch it writes, and the two trip jobs."""
+    """The `rada_worker` side of trips: the engine's durable state, the batch it writes, and the trip jobs."""
 
     def __init__(self, db: Db):
         self.db = db
@@ -57,6 +57,11 @@ class EngineStore:
 
     async def close_stale_trips(self, older_than: timedelta = timedelta(hours=6)) -> int:
         return await self.db.call_value("trips.job_close_stale_trips", older_than)
+
+    async def engine_behind(self, behind_for: timedelta = timedelta(minutes=30), limit: int = 100) -> EngineBehind:
+        """Alerts staff once per stall for each vehicle whose first unconsumed position came in over `behind_for` ago,
+        at most `limit` alerts a call, so call it again while `raised` equals `limit`."""
+        return from_row(EngineBehind, await self.db.call_one("trips.job_engine_behind", behind_for, limit))
 
     async def route_learning_trips(
         self,

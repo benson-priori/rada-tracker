@@ -15,8 +15,10 @@ from typing import Protocol
 from rada.adapters.clock.port import Clock
 from rada.adapters.geocoder.pg_store import PgPlaceStore
 from rada.adapters.payments import StatementSource
+from rada.adapters.push import PushGateway
 from rada.alerts.jobs import AlertsJobs
-from rada.alerts.models import Pruned, Sweep, TrackerSilentRun
+from rada.alerts.models import IdleRun, Pruned, Sweep, TrackerSilentRun
+from rada.alerts.receipts import PushReceiptsJob
 from rada.billing.jobs import BillingJobs
 from rada.billing.models import IssueRun, ReceiptsRun, RemindersRun
 from rada.core.db import Db
@@ -30,9 +32,9 @@ from rada.identity.jobs import CountersPruned, IdentityJobs
 from rada.payments.intake import InboxSweeper
 from rada.payments.jobs import PaymentsJobs
 from rada.trips.engine_store import EngineStore
-from rada.trips.engines import EngineChoice, OneEngine
+from rada.trips.engines import EngineChoice
 from rada.trips.learning_job import OUTCOMES as LEARNING_OUTCOMES, LearningRun, RouteLearningJob
-from rada.trips.models import Refreshed
+from rada.trips.models import EngineBehind, Refreshed
 from rada.trips.rerun import OUTCOMES as RERUN_OUTCOMES, PgRerun, RerunJob
 from rada.worker.learning import LearningSources
 from rada.worker.metrics import WorkerMetrics, replace
@@ -48,6 +50,11 @@ SWEEP_PAGE = 5000
 SILENT_PAGE = 500
 """The `tracker_silent` alerts `alerts.job_tracker_silent` raises at most per call. Each fans out to the tenant's alert
 managers in the same transaction, so the page stays under the database's cap of 1000."""
+IDLE_PAGE = 200
+"""The `idle_at_terminus` alerts `alerts.job_idle_at_terminus` raises at most per call, under the same cap."""
+ENGINE_BEHIND_PAGE = 100
+"""The `trip_engine_behind` alerts `trips.job_engine_behind` raises at most per call; a full page runs it again, and
+vehicles already alerted are skipped, so the repeats reach the whole fleet."""
 PRUNE_PAGE = 10_000
 """The rows a daily batch job writes at most per call: the deletes of `core.job_prune_events`,
 `alerts.job_prune` and `identity.job_prune_rate_limits` (of each kind), `telemetry.job_prune_device_events`,
@@ -135,7 +142,7 @@ class Services:
     statements: StatementSource
     identity: IdentityJobs
     engines: EngineChoice | None = None
-    rerun_engine: OneEngine | None = None
+    push: PushGateway | None = None
 
 
 def every(seconds: float) -> dict[str, object]:
@@ -152,7 +159,7 @@ def scheduled(s: Settings, svc: Services, db: Db, metrics: WorkerMetrics, clock:
     pull = StatementPull(svc.billing, svc.statements, clock, BILLING_PAGE)
     settle = timedelta(seconds=s.worker_rerun_settle_seconds)
     budget = timedelta(seconds=s.worker_rerun_day_budget_seconds)
-    rerun = RerunJob(PgRerun(db), limit=s.worker_rerun_batch, settle=settle, budget=budget, engines=svc.rerun_engine)
+    rerun = RerunJob(PgRerun(db), limit=s.worker_rerun_batch, settle=settle, budget=budget, engines=svc.engines)
     learning_budget = timedelta(seconds=s.worker_route_learning_budget_seconds)
     learning = RouteLearningJob(
         LearningSources(svc.fleet, FleetLookups(db), svc.engine, PgRerun(db)),
@@ -160,6 +167,7 @@ def scheduled(s: Settings, svc: Services, db: Db, metrics: WorkerMetrics, clock:
         limit=LEARNING_PAGE,
         budget=learning_budget,
     )
+    receipts = PushReceiptsJob(svc.alerts, svc.push, limit=s.worker_push_receipts_batch)
 
     async def process_inbox(stop: asyncio.Event) -> object:
         return await svc.payments.process_inbox(limit=s.worker_inbox_batch)
@@ -176,11 +184,10 @@ def scheduled(s: Settings, svc: Services, db: Db, metrics: WorkerMetrics, clock:
         )
 
     async def tracker_silent(stop: asyncio.Event) -> object:
-        return await svc.alerts.tracker_silent(
-            silent_for=timedelta(minutes=s.worker_tracker_silent_minutes),
-            parked_for=timedelta(minutes=s.worker_tracker_parked_minutes),
-            limit=SILENT_PAGE,
-        )
+        return await svc.alerts.tracker_silent_by_rules(limit=SILENT_PAGE)
+
+    async def idle_at_terminus(stop: asyncio.Event) -> object:
+        return await svc.alerts.idle_at_terminus(limit=IDLE_PAGE)
 
     async def notifications_sweep(stop: asyncio.Event) -> object:
         return await svc.alerts.notifications_sweep()
@@ -192,6 +199,11 @@ def scheduled(s: Settings, svc: Services, db: Db, metrics: WorkerMetrics, clock:
 
     async def close_stale_trips(stop: asyncio.Event) -> object:
         return await svc.engine.close_stale_trips(older_than=timedelta(hours=s.worker_stale_trip_hours))
+
+    async def engine_behind(stop: asyncio.Event) -> object:
+        return await svc.engine.engine_behind(
+            behind_for=timedelta(minutes=s.worker_engine_behind_minutes), limit=ENGINE_BEHIND_PAGE
+        )
 
     async def outbox_backlog(stop: asyncio.Event) -> object:
         return await export_backlog(db, metrics, clock)
@@ -266,6 +278,12 @@ def scheduled(s: Settings, svc: Services, db: Db, metrics: WorkerMetrics, clock:
             **every(s.worker_tracker_silent_interval_seconds),
         ),
         Job(
+            "alerts.job_idle_at_terminus",
+            idle_at_terminus,
+            repeat_while=idle_full,
+            **every(s.worker_idle_at_terminus_interval_seconds),
+        ),
+        Job(
             "alerts.job_notifications_sweep",
             notifications_sweep,
             repeat_while=sweep_full,
@@ -276,7 +294,19 @@ def scheduled(s: Settings, svc: Services, db: Db, metrics: WorkerMetrics, clock:
             release_reservations,
             **every(s.worker_sms_reservations_interval_seconds),
         ),
+        Job(
+            "alerts.push_receipts",
+            receipts.run_once,
+            repeat_while=lambda run: run.more,
+            **every(s.worker_push_receipts_interval_seconds),
+        ),
         Job("trips.job_close_stale_trips", close_stale_trips, **every(s.worker_stale_trips_interval_seconds)),
+        Job(
+            "trips.job_engine_behind",
+            engine_behind,
+            repeat_while=behind_full,
+            **every(s.worker_engine_behind_interval_seconds),
+        ),
         Job(
             "trips.rerun_late_records",
             counting(rerun.run_once, metrics, RERUN_LOOP, RERUN_OUTCOMES),
@@ -362,6 +392,14 @@ def sweep_full(run: Sweep) -> bool:
 def silent_full(run: TrackerSilentRun) -> bool:
     """A full page means more silences may be waiting, even when an overlapping run raised some of them first."""
     return run.considered >= SILENT_PAGE
+
+
+def idle_full(run: IdleRun) -> bool:
+    return run.considered >= IDLE_PAGE
+
+
+def behind_full(run: EngineBehind) -> bool:
+    return run.raised >= ENGINE_BEHIND_PAGE
 
 
 def pruned_full(run: Pruned) -> bool:

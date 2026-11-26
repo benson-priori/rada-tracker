@@ -14,6 +14,7 @@ from rada.trips.history import PgHistory
 from rada.trips.machine import MachineConfig, run as run_v2
 from rada.trips.models import (
     Applied,
+    EngineBehind,
     EngineState,
     EngineWork,
     Expected,
@@ -48,6 +49,7 @@ async def test_every_api_call_is_on_the_contract_and_every_api_procedure_is_wrap
     assert db.args_of("trips.list_for_day") == (ACTOR, TENANT, AT.date(), VEHICLE, TRIP, 51)
     await s.trip_get(ACTOR, TENANT, TRIP)
     await s.checkpoints(ACTOR, TENANT, TRIP)
+    await s.track(ACTOR, TENANT, TRIP)
     await s.live_for_tenant(ACTOR, TENANT)
     await s.expected_for_route(ACTOR, TENANT, "githurai-kencom")
     await s.expected_for_route(ACTOR, TENANT, "githurai-kencom", AT)
@@ -85,6 +87,7 @@ async def test_every_worker_call_is_on_the_contract_and_every_worker_procedure_i
     await s.apply(VEHICLE, run(None, [], zones()))
     await s.refresh_expected_takings()
     await s.close_stale_trips(timedelta(hours=2))
+    await s.engine_behind(timedelta(minutes=30), 100)
     await s.thresholds()
     await s.engine_version(TENANT)
     await s.route_learning_trips(TENANT, AT - timedelta(days=28), AT)
@@ -114,6 +117,7 @@ def test_models_match_the_composite_types():
     assert_matches_returns(Applied, "trips.engine_apply")
     assert_matches_returns(RerunApplied, "trips.rerun_apply")
     assert_matches_returns(Refreshed, "trips.job_refresh_expected_takings")
+    assert_matches_returns(EngineBehind, "trips.job_engine_behind")
     assert_matches_returns(Expected, "trips.expected_for_route")
     assert_matches_returns(Thresholds, "trips.thresholds_list")
     assert_matches_returns(ThresholdsSet, "trips.thresholds_set")

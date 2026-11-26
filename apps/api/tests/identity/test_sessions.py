@@ -8,7 +8,7 @@ import pytest
 from rada.core.errors import Forbidden, Invalid
 from rada.identity.errors import Unauthenticated
 from rada.identity.sessions import ACCESS_SECONDS, LIFETIMES
-from tests.identity.conftest import IP, UA, sign_in
+from tests.identity.conftest import IP, UA, otp_code, sign_in
 
 
 async def test_access_token_expires_after_15_minutes(identity, sms, clock, owner):
@@ -83,13 +83,13 @@ async def test_mobile_refresh_requires_device_secret(identity, sms, owner):
     assert rotated.kind == "mobile"
 
 
-async def test_revoke_one_and_revoke_all_clear_grants_and_pending(identity, sms, store, clock, owner):
-    a = await sign_in(identity, sms)
-    b = await sign_in(identity, sms)
+async def test_revoke_one_and_revoke_all_clear_grants_and_pending(identity, email, store, clock, owner):
+    a = await sign_in(identity, email)
+    b = await sign_in(identity, email)
     actor_a = await identity.actor_for(a.access_token, None)
     await identity.step_up_send(actor_a)
-    code = sms.sent[-1]["body"].split("Rada code: ")[1][:6]
-    await identity.step_up(actor_a, "sms_code", code=code)
+    code = otp_code(email)
+    await identity.step_up(actor_a, "email_code", code=code)
     assert (await identity.actor_for(a.access_token, None)).is_stepped_up(clock.now())
     assert await identity.revoke(actor_a, b.session_id)
     assert await identity.actor_for(b.access_token, None) is None
@@ -101,10 +101,10 @@ async def test_revoke_one_and_revoke_all_clear_grants_and_pending(identity, sms,
     assert a.session_id not in store.grants
 
 
-async def test_cannot_revoke_someone_elses_session(identity, sms, store, owner):
-    mine = await sign_in(identity, sms)
-    store.seed_user("owner_user", phone="+254733000999")
-    theirs = await sign_in(identity, sms, phone="+254733000999")
+async def test_cannot_revoke_someone_elses_session(identity, email, store, owner):
+    mine = await sign_in(identity, email)
+    store.seed_user("owner_user", phone="+254733000999", email="theirs@rada.example")
+    theirs = await sign_in(identity, email, email="theirs@rada.example")
     me = await identity.actor_for(mine.access_token, None)
     assert not await identity.revoke(me, theirs.session_id)
     assert await identity.actor_for(theirs.access_token, None) is not None

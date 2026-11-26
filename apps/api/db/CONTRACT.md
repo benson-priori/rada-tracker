@@ -36,7 +36,7 @@ changelog at the end.
 | `tenancy.tenant_t` | `id uuid, kind text, name text, status text, owner_user_id uuid, created_at timestamptz` |
 | `tenancy.member_t` | `tenant_id uuid, user_id uuid, role text, vehicle_scope text[], name text, phone text, since timestamptz` |
 | `tenancy.invite_t` | `id uuid, tenant_id uuid, phone text, role text, vehicle_scope text[], invited_by uuid, expires_at timestamptz, created_at timestamptz` |
-| `tenancy.transfer_t` | `id uuid, tenant_id uuid, from_user uuid, to_user uuid, status text, started_at timestamptz, accepted_at timestamptz, confirmed_by uuid, confirmed_at timestamptz, completed_at timestamptz, expires_at timestamptz` |
+| `tenancy.transfer_t` | `id uuid, tenant_id uuid, from_user uuid, to_user uuid, status text, started_at timestamptz, accepted_at timestamptz, confirmed_by uuid, confirmed_at timestamptz, completed_at timestamptz, expires_at timestamptz, expired boolean, fleet_name text, from_name text, from_phone text, to_name text, to_phone text` (the phones are returned in full; the API shows a phone only to the audience allowed to see it) |
 | `tenancy.membership_t` | `tenant_id uuid, role text, vehicle_scope text[]` (`vehicle_scope null` = all vehicles) |
 | `devices.device_t` | `imei text, model text, sim_iccid text, firmware text, profile text, status text, tenant_id uuid, plate text, first_seen timestamptz, last_seen timestamptz, peer text, online boolean, quarantined boolean, attested_iccid text, attested_at timestamptz, commissioned_at timestamptz, created_at timestamptz` |
 | `devices.command_t` | `id bigint, imei text, tenant_id uuid, command text, status text, source text, actor uuid, created_at timestamptz, sent_at timestamptz, answered_at timestamptz, response text` |
@@ -287,6 +287,31 @@ row joins the fleet when it had none. A unit already in a fleet is never moved. 
 (tenant the fleet, meta `{imei, from: "stock", by: "staff"}`). Returns the updated row.
 Errors in order: `actor_unknown`, `actor_disabled`, `not_staff`, `permission_denied`, `tenant_not_found` (RD404),
 `tenant_inactive` (RD403), `device_unknown` (RD404), `device_not_in_stock` (RD409: not `stock`, or in a fleet).
+
+### `devices.correct_records(p_actor uuid, p_corrections jsonb, p_reason text) returns setof devices.device_t`
+Staff `inventory_edit`, behind `radactl devices correct` and `radactl devices swap`; since 2026-11-22. Corrects the
+inventory SIM and plate of 1 to 10 trackers in one transaction, so SIMs crossed at fitting can be swapped under the
+unique ICCID. `p_corrections` is an array of objects, one per tracker: `imei` and at least one of `sim_iccid` and
+`plate` (the value to set), each beside `expected_sim_iccid` or `expected_plate` (the value the clerk read; JSON null
+means none). Only the fields given change. ICCIDs are null or 18 to 22 digits; plates are null or pass
+`fleet.plate_ok` and are compared and stored as `fleet.plate_norm` spells them. `p_reason` is 1 to 200 characters
+after trimming. Every row is locked in IMEI order first. A field that is neither its expected value nor already its
+target refuses `records_changed` and nothing is written; a field already at its target is left alone, so a repeated
+call writes and audits nothing more. Quarantine and the attested ICCID are not touched. Audit
+`devices.records_corrected` per tracker that changed, tenant its fleet, meta `{imei, attested_iccid, reason, batch}`
+(`batch` the IMEIs of the call, in order) plus `sim_iccid: {from, to}` and `plate: {from, to}` for the fields that
+changed. Returns every tracker of the call as it now is, in call order.
+Errors in order: `actor_unknown`, `actor_disabled`, `not_staff`, `permission_denied`, `reason_invalid` (RD400),
+`corrections_invalid` (RD400: not 1 to 10 objects, an entry without a string `imei` or without a field, a value
+without its `expected_` key or the reverse, an unknown key, a value that is not a string or null, an IMEI twice),
+`iccid_invalid` (RD400), `plate_invalid` (RD400), `device_unknown` (RD404), `records_changed` (RD409),
+`iccid_in_use` (RD409: a tracker outside the call holds a target SIM, or one SIM is given to two trackers).
+```sql
+select imei, sim_iccid from devices.correct_records('<staff id>', '[
+  {"imei": "354002395012527", "expected_sim_iccid": "<its SIM now>", "sim_iccid": "<the other one>"},
+  {"imei": "354002395012717", "expected_sim_iccid": "<the other one>", "sim_iccid": "<its SIM now>"}
+]', 'SIMs crossed at fitting');
+```
 
 ### `telemetry.latest_for_tenant(p_actor uuid, p_tenant uuid) returns setof telemetry.latest_t`
 Member with `devices_view`. One row per device assigned to the tenant, with its latest position if
@@ -541,28 +566,123 @@ Owner users and technicians (`RD403 not_mobile_user` for staff). Returns `active
 technician who already holds an active device: the row is stored as `pending` so staff can approve it
 (the app answers `device_approval_required`; a raise here could not persist the pending row). Sets
 `users.cooling_until = now() + 24 h` on `active`. `p_platform` is `android` or `ios`; `p_name` 1..60
-chars. Audit `identity.device_registered`.
+chars. Audit `identity.device_registered`. A technician whose phone auto-approval
+(`identity.phone_auto_approvals`, migration 0073) is still in date gets `active` instead of `pending`, as if staff
+approved it: their other active or pending devices are locked, those devices' sessions are revoked and their step-up
+grants dropped. Also audited `identity.device_auto_approved` with `{device_id, until, locked}`.
 Errors in order: `actor_unknown`, `actor_disabled`, `not_mobile_user`, `hash_invalid`, `platform_invalid`,
 `name_invalid`, `device_exists`.
 
-#### `identity.pin_device_verify(p_device_id uuid, p_secret_hash text) returns boolean`
-True when the device exists, is `active` and the secret hash matches.
+#### `identity.pin_device_verify(p_user uuid, p_device_id uuid, p_secret_hash text) returns boolean`
+True when the device exists, belongs to `p_user`, is `active` and the secret hash matches, so another user
+holding a phone and its secret cannot sign in on it. `p_user` is the user who proved their phone number
+(OTP sign-in, PIN reset) or holds the session (step-up). Raises nothing.
+
+#### `identity.pin_device_refusal(p_user uuid, p_device_id uuid, p_secret_hash text) returns text`
+Why a device of `p_user` that holds this secret hash may not sign in: `pending` (waiting for staff
+approval) or `locked` (declined, retired by approving another phone, or a PIN lockout). Null for an
+unknown device, another user's device, a wrong hash or an `active` device, so only the device's own
+user holding its own secret learns its state. `p_user` is the user who proved their phone number
+(OTP sign-in) or holds the session (step-up). The app calls it only after `pin_device_verify`
+returned false, to choose the refusal; it never lets a device in. Raises nothing.
 
 #### `identity.pin_device_lockout(p_device_id uuid, p_secret_hash text) returns integer`
 No actor: the device proves itself with its secret hash (0 when it does not). Marks the device
 `locked`, revokes every session bound to it, returns the count. Audit actor null,
 `identity.device_lockout`; event `security.alert` rule `pin_lockout`.
 
-#### `identity.pin_device_approve(p_actor uuid, p_user uuid, p_device_id uuid) returns void`
-Staff `technicians_edit`. The device becomes the single `active` one of the user; every other active
-device of the user is `locked` and its sessions revoked. `RD404 device_unknown` when the device does
-not belong to the user. Audit `identity.device_approved`.
+#### `identity.pin_device_approve(p_actor uuid, p_user uuid, p_device_id uuid) returns boolean`
+Staff `technicians_edit`. A `pending` device becomes the single `active` one of the user; every other
+`active` or `pending` device of the user is `locked` (the active ones lose their sessions), so a stale
+registration can never later retire the approved phone; returns true. A device that is already
+`active` returns false and writes nothing (no second audit row, `approved_at` kept). `RD404
+device_unknown` when the device does not belong to the user; `RD409 user_disabled` when the user is
+disabled; `RD409 device_not_pending` when it is `locked`, which only a fresh registration undoes.
+Decided under the user's device lock. Audit `identity.device_approved` once per approval, with
+`meta.locked` listing the devices it locked.
+
+#### `identity.pin_device_decline(p_actor uuid, p_user uuid, p_device_id uuid) returns boolean`
+Staff `technicians_edit`. A `pending` device becomes `locked`, so it can never sign in; the user's
+active device and sessions are untouched; returns true. A device that is already `locked` returns
+false and writes nothing. `RD404 device_unknown` when the device does not belong to the user; `RD409
+device_not_pending` when it is `active`. A disabled user's device can be declined. Decided under the
+user's device lock. Audit `identity.device_declined`, once per decline.
 
 #### `identity.pin_devices_list(p_actor uuid, p_user uuid default null) returns setof identity.device_t`
 Own devices, or any user's devices for staff `technicians_view`. Never the secret hash.
 
-#### `identity.pin_devices_pending(p_actor uuid) returns setof identity.device_t`
-Staff `technicians_view`: every `pending` device, oldest first.
+#### `identity.pin_devices_pending(p_actor uuid, p_user uuid default null, p_limit integer default 100) returns table(device_id uuid, user_id uuid, name text, platform text, created_at timestamptz, technician_name text, technician_phone text, technician_status text, total bigint)`
+Staff `technicians_view`: technicians' `pending` devices, oldest first, at most `p_limit` (1..100,
+else `RD400 limit_invalid`), optionally one technician's. Each row carries the technician's name,
+phone and status, and `total` counts every match beyond the page. Never the secret hash; no audit
+row (the same fields `install.technicians_list` shows).
+
+#### `identity.push_token_set(p_actor uuid, p_session uuid, p_token text) returns void`
+Stores the Expo push token (`^Expo(nent)?PushToken\[[A-Za-z0-9_-]{1,64}\]$`, `RD400 token_invalid`) of the device
+`p_session` is bound to: a live mobile session of the actor on an active device it owns, else `RD403
+not_mobile_session`. One token per device; a token another device holds moves to this one, so a handed-on phone
+never gets the old user's alerts; a disabled token set again is live again. Audited `identity.push_token_set` only
+when something changed, so the app may send it on every start.
+
+#### `identity.push_token_clear(p_actor uuid, p_session uuid) returns boolean`
+Forgets the token of the session's device before sign-out; works on a locked device too. `RD403
+not_mobile_session` unless an unrevoked mobile session of the actor. Returns whether a token was removed; audited
+`identity.push_token_cleared` when it was.
+
+#### `identity.push_token_disable(p_token text, p_reason text) returns boolean`
+`rada_worker`, no audit row: stops using a token Expo reported unregistered. `p_reason` is a code
+`^[a-z][a-z0-9_]{0,63}$` (`RD400 reason_invalid`). Returns whether a live token was disabled.
+
+### Account deletion (migration 0071)
+
+#### `identity.deletion_request_open(p_actor uuid, p_reason text) returns table(id uuid, status text, reason text, requested_at timestamptz, due_by timestamptz, created boolean)`
+An owner app or Fundi user asks for their account to be deleted (`POST /me/deletion-request`, behind a current
+step-up). `p_reason` is trimmed, blank is none, at most 200 characters (`RD400 reason_invalid`); a staff account is
+`RD403 not_mobile_user`. One open request per person: a repeat returns the open one with `created = false`.
+`due_by` is `requested_at` plus 30 days. Every call revokes all the caller's live sessions (the calling one too)
+with their step-up grants and deletes the push tokens of all their phones, so the app signs out after it. Audited
+`identity.deletion_requested` only when created.
+
+#### `identity.deletion_request_get(p_actor uuid) returns table(id uuid, status text, reason text, requested_at timestamptz, due_by timestamptz)`
+The caller's open request, or no row (`GET /me/deletion-request`).
+
+#### `identity.deletion_requests_list(p_actor uuid, p_after_requested_at timestamptz default null, p_after_id uuid default null, p_limit integer default 50) returns table(id uuid, user_id uuid, kind text, name text, phone text, email text, reason text, requested_at timestamptz, due_by timestamptz)`
+Staff with `customers_view` read the open requests, oldest first (`RD403` from `assert_staff`). Keyset paged on
+`(requested_at, id)`: pass the last row's pair for the next page, nulls for the first. `p_limit` 1..100
+(`RD400 limit_invalid`).
+
+#### `identity.deletion_request_complete(p_actor uuid, p_request uuid) returns table(id uuid, status text, decided_at timestamptz)`
+Staff with `customers_edit` carry out an open request. The person's name, phone and email become null, the account
+is disabled, their active memberships are removed, every session is revoked, their phones are locked and their push
+tokens deleted. Trips, payments and billing stay with the tenant; the request row stays as the record with
+`decided_by`. `RD404 deletion_request_not_found`; `RD409 deletion_request_state` when it is not open; `RD409
+sole_owner` when the person is the active owner of a tenant that still has other active members (a lone owner is
+erased and the tenant keeps its records). Audited `identity.deletion_completed` with the request and user ids and
+the counts, never the erased details.
+
+#### `identity.deletion_request_decline(p_actor uuid, p_request uuid, p_reason text) returns table(id uuid, status text, decided_at timestamptz)`
+Staff with `customers_edit` decline an open request. `p_reason` is trimmed and required, 1..200 characters
+(`RD400 reason_invalid`), stored as `decline_reason`. Same `RD404`/`RD409 deletion_request_state` as complete; the
+account is untouched. Audited `identity.deletion_declined`.
+
+### Phone auto-approval for store review accounts (migration 0073)
+
+`identity.phone_auto_approvals` holds at most one switch per technician (`user_id`, `until`, `set_by`, `set_at`,
+`until > set_at`). Off unless a row exists; a row past `until` has no effect and is left out of the list.
+`identity.pin_device_register` reads it.
+
+#### `identity.phone_auto_approve_set(p_actor uuid, p_user uuid, p_until timestamptz) returns table(user_id uuid, until timestamptz, set_at timestamptz)`
+Staff with `technicians_edit` let one technician's new phones become active on registration until `p_until`.
+`p_until` is required and in the future (`RD400 until_invalid`); `p_user` must be a technician (`RD404
+technician_unknown`) who is active (`RD409 user_disabled`). A repeat replaces the date. Audited
+`identity.phone_auto_approve_set` with `{user_id, until}`. No upper limit on the date: staff choose it.
+
+#### `identity.phone_auto_approve_clear(p_actor uuid, p_user uuid) returns boolean`
+Staff with `technicians_edit` switch it off. `true` when a switch was removed (audited
+`identity.phone_auto_approve_cleared`), `false` when there was none (nothing written).
+
+#### `identity.phone_auto_approvals_list(p_actor uuid) returns table(user_id uuid, name text, phone text, until timestamptz, set_at timestamptz)`
+Staff with `technicians_view` read the switches still in date, soonest end first (`until`, `user_id`), at most 100.
 
 ### Abuse controls and alerts
 
@@ -604,6 +724,11 @@ page. `limit` and `offset` are checked and then ignored. Same errors as the list
 
 #### `tenancy.tenant_set_status(p_actor uuid, p_tenant uuid, p_status text) returns void`
 Staff `customers_edit`. `active suspended closed`. Audit and event `tenancy.tenant_status_set`.
+
+#### `tenancy.customer_update(p_actor uuid, p_tenant uuid, p_name text, p_owner_name text, p_owner_email text) returns tenancy.tenant_t`
+Staff `customers_edit`. Sets the tenant name and the owner's name and email in one transaction (names 1..120,
+`RD400 name_invalid`; email lower-cased and trimmed, null or blank clears it, `RD400 email_invalid`, `RD409 email_in_use`).
+The owner's phone is never changed here. `RD404 tenant_not_found`. Audit `tenancy.customer_updated` with before and after.
 
 #### `tenancy.members_list(p_actor uuid, p_tenant uuid) returns setof tenancy.member_t`
 Member with `fleet_view`. Active members with name and phone, owner first.
@@ -661,7 +786,17 @@ Staff `fleet_view_granted`; the grant must be active (`RD404 grant_not_found`). 
 #### `tenancy.ownership_transfer_start(p_actor uuid, p_tenant uuid, p_to_user uuid) returns tenancy.transfer_t`
 The owner, with `ownership_transfer` (the app asserts step-up and no cooling). `p_to_user` an active
 `owner_user` other than the actor (`RD404 user_unknown`, `RD400 self_transfer`); one open transfer per
-tenant (`RD409 transfer_open`). Expires after 7 days. Audit and event `tenancy.transfer_started`.
+tenant (`RD409 transfer_open`). Before the open check, an open transfer of this tenant that has passed its
+expiry is cancelled and audited `tenancy.transfer_expired`, so a stale one never blocks a new start. Expires
+after 7 days. Audit and event `tenancy.transfer_started`.
+
+#### `tenancy.ownership_transfer_start_by_phone(p_actor uuid, p_tenant uuid, p_phone text) returns tenancy.transfer_t`
+The owner, with `ownership_transfer` (the app asserts step-up and no cooling). The actor is checked as the owner
+before the phone is resolved, so a non-owner never creates a user row. `p_phone` is `+254` and 9 digits
+(`RD400 phone_invalid`); a number held by a staff or technician user is `RD409 phone_in_use`; a new number
+creates the `owner_user` so the OTP path can reach it. Then performs the start, raising everything
+`ownership_transfer_start` raises (including `RD400 self_transfer` for the owner's own number and
+`RD404 user_unknown` for a disabled owner user).
 
 #### `tenancy.ownership_transfer_accept(p_actor uuid, p_transfer uuid) returns tenancy.transfer_t`
 By the target user (`RD404 transfer_not_found` otherwise). `RD409 transfer_state` unless `started`
@@ -679,6 +814,14 @@ does not exist, so a transfer id cannot be probed.
 
 #### `tenancy.ownership_transfers_list(p_actor uuid, p_tenant uuid) returns setof tenancy.transfer_t`
 Member with `ownership_transfer` or staff `customers_view`. Newest first.
+
+#### `tenancy.ownership_transfers_for_me(p_actor uuid) returns setof tenancy.transfer_t`
+The open, unexpired transfers addressed to the actor (the incoming owner), newest first. Works before the actor
+is a member of the tenant. `RD403 actor_unknown`, `actor_disabled`.
+
+The `transfer_t` display fields (`expired`, `fleet_name`, the parties' names and phones) are filled by
+`transfer_row` in full; the API shows a party's phone only to the audience allowed to see it (staff see both,
+the owner sees the target's number, the target sees neither).
 
 ## Role `rada_worker`
 
@@ -949,6 +1092,12 @@ Member with `fleet_view`. The published set with the highest version, or the dra
 ### `fleet.zones_list(p_actor uuid, p_tenant uuid, p_zone_set uuid default null) returns setof fleet.zone_t`
 Member with `fleet_view`. `p_zone_set` null means the current published set. Main zone first, then name.
 
+### `fleet.zone_routes_list(p_actor uuid, p_tenant uuid, p_zone_set uuid default null) returns table(id uuid, origin_zone uuid, destination_zone uuid, checkpoints jsonb)`
+Member with `fleet_view`. The learned routes of a set for a map layer, `p_zone_set` null meaning the current published
+set: `zone_routes_json`'s rows, the engine's own view, in its order, with `checkpoints` `[{"lat","lon"}]` in driving
+order (`[]` when none). Both ends are main zones of the same set, so read the set once (`zone_set_current`) and pass
+its id here and to `zones_list` to draw zones and routes from one version. A set of another tenant lists nothing.
+
 ### `fleet.latest_positions(p_actor uuid, p_tenant uuid) returns setof fleet.vehicle_position_t`
 Member with `fleet_view`. One row per `active` vehicle of the tenant, with the latest position of the device
 currently linked to it, or null position columns when the vehicle has no device or the device has never
@@ -963,6 +1112,16 @@ and is never true for a stale position, so parked GPS jitter of 1 to 3 km/h cann
 `quarantined` marks a device that failed SIM attestation, so a client never draws its position as truth.
 `zone_name` is the published zone the vehicle sits in, or null, so a list can say "at Kencom" without a call per
 vehicle.
+
+### `fleet.vehicle_statuses(p_actor uuid, p_tenant uuid) returns table(...latest_positions' columns..., since timestamptz, place_name text)`
+Member with `fleet_view`. The owner app's fleet list: `latest_positions`' rows, columns, order and scope, so the list
+and the map never disagree, plus two columns. `since` is when the vehicle entered its current state: for a stale fix
+the time of that fix (offline since); otherwise the first fix after the newest fix in the opposite moving state,
+looking back at most 24 hours and never before the device was linked to the vehicle, or the oldest fix of that
+window when every fix shares the state. The per-fix moving rule is `latest_positions`' own. `place_name` is
+`zone_name`, else the name of a learned place that is not dismissed and whose grid cell holds the point (most visited
+first), else null. Both are null when the vehicle never reported, and both are null for a quarantined fix, so a client
+neither dates nor names a position it may not draw. Raises what `latest_positions` raises (RD403).
 
 ## Role `rada_worker`: fleet
 
@@ -1295,22 +1454,22 @@ scheduled again. This is the honest end of a visit where the install could not b
 ### `install.job_photos_list(p_actor uuid, p_job uuid) returns setof install.job_photo_t`
 The job's technician, or staff with `technicians_view`. Newest first.
 
-### `install.job_device_status(p_actor uuid, p_job uuid) returns table(imei text, online boolean, last_seen timestamptz, sim_iccid text, attested_iccid text, attested_at timestamptz, quarantined boolean, "time" timestamptz, received_at timestamptz, lat double precision, lon double precision, sats integer, ignition integer, voltage_mv integer, power_started_at timestamptz, ignition_started_at timestamptz, gps_started_at timestamptz, sim_started_at timestamptz, at timestamptz)`
+### `install.job_device_status(p_actor uuid, p_job uuid) returns table(imei text, online boolean, last_seen timestamptz, sim_iccid text, attested_iccid text, attested_at timestamptz, quarantined boolean, "time" timestamptz, received_at timestamptz, lat double precision, lon double precision, sats integer, ignition integer, voltage_mv integer, speed integer, power_started_at timestamptz, ignition_started_at timestamptz, gps_started_at timestamptz, sim_started_at timestamptz, at timestamptz)`
 The job's technician, or staff with `technicians_view`, only while `checks_running` (`RD409 job_state`), with a
 scanned unit (`RD409 job_no_device`) not yet fitted to a vehicle (`RD409 device_installed`). Telemetry's own
 reads refuse a technician, who is never a tenant member; this one reads only the job's unit, and nothing once the
 visit is over. One row: the device, its latest report, each window's start (null when not begun), and `at`, the
 database's `now()`, the clock the windows run on. The latest report is null before the first one, while it is
-quarantined, and when it arrived before the reach; its position, `ignition` and `voltage_mv` are null too when
+quarantined, and when it arrived before the reach; its position, `ignition`, `voltage_mv` and `speed` are null too when
 it was recorded before the reach. The reach (that of `job_positions`) is the later of 15 minutes ago and the end
 of the unit's last vehicle link, so a unit moved from another vehicle never shows where that vehicle was, while
-`time` and `received_at` still show a tracker clock that is behind. `ignition` is IO 239, `voltage_mv` IO 66 (external supply), null when absent.
+`time` and `received_at` still show a tracker clock that is behind. `ignition` is IO 239, `voltage_mv` IO 66 (external supply), null when absent; `speed` is the GPS speed in km/h.
 
-### `install.job_positions(p_actor uuid, p_job uuid, p_since timestamptz) returns table("time" timestamptz, lat double precision, lon double precision, sats integer, ignition integer, voltage_mv integer, received_at timestamptz)`
+### `install.job_positions(p_actor uuid, p_job uuid, p_since timestamptz) returns table("time" timestamptz, lat double precision, lon double precision, sats integer, ignition integer, voltage_mv integer, received_at timestamptz, speed integer)`
 Same gate as `job_device_status`. Positions of the job's unit after `p_since` (null for the whole reach), at most
 15 minutes back in device time and none recorded before the end of the unit's last vehicle link, oldest first by `(time, seq)`, 500 rows a page plus any rows sharing the last
 time, so paging on the last `time` never skips a row. Quarantined rows are left out. `received_at` is returned
-because a check counts a report from when the server received it.
+because a check counts a report from when the server received it. `speed` is the GPS speed in km/h.
 
 ## Role `rada_worker`: trips
 
@@ -1411,14 +1570,15 @@ clears `stale_close`, because the records are measurements and the stale close w
 A closed trip (`done` or `short`) carries `reason`, stored as `close_reason`; a live trip carries none. The reasons
 depend on `p_engine_version`: version 1 (visit/confirm) closes with `arrived`, `short_turn`, `turned_back`,
 `long_stop` or `gap`; version 2 (the state machine) with `arrived`, `returned_to_origin`, `off_route_end`, `timeout`
-or `gap`. Any other version is refused. `stale` is reserved for `job_close_stale_trips`. A version 2 `short`
+or `gap`; version 3 (the state machine with noise runs) closes for version 2's reasons and takes every version 2
+rule below. Any other version is refused. `stale` is reserved for `job_close_stale_trips`. A version 2 `short`
 (Partial) trip also carries `reasons`, an array of distinct lowercase strings stored as `trips.reasons`: every check
 it failed, from `low_checkpoints`, `missing_last_checkpoint`, `too_short`, `too_long`, `km_out_of_range`,
 `returned_to_origin`, `off_route_end`, `timeout` and `gap`. A version 2 `done` (Completed) trip arrived and has no
 reasons; a `short` one that arrived names at least one failed check, and one that did not arrive names its close
 among its reasons. Version 1 trips, `done` trips and live trips have none (`reasons` absent or `[]`). Anything else
 is `RD400 trips_invalid`, raised by the internal `trips.trip_reasons`, which `history_apply` and `rerun_apply` call
-too, so the three writers accept the same closes; migration 0053 holds the same rules as table checks.
+too, so the three writers accept the same closes; migrations 0053 and 0064 hold the same rules as table checks.
 `route_key` is the worker's own name for the pair of ends, up to 60 characters of `[a-z0-9-]` with `--` between
 the ends (`githurai--kencom`, `githurai--live`), and is what expected takings are keyed by. `zone_set_version` is the published geometry the trip was computed under
 (`fleet.zone_set_for_engine`), so a trip stays explainable after the stage moves.
@@ -1475,6 +1635,27 @@ writing at that moment is skipped, not waited for. The engine may later resume a
 (see `engine_apply`); consumers key on `trip_id`. It waits for the placing lock and holds it to commit, as the
 stamp does.
 
+### `trips.job_engine_behind(p_behind_for interval default '30 minutes', p_limit integer default 100) returns table(raised integer, behind integer, cleared integer)`
+Tells staff when a vehicle's trip engine has fallen behind its positions, so a stall (a batch the database keeps
+refusing, a worker loop that skips a vehicle) is seen within the hour instead of days later. `rada_worker`, every
+few minutes; lifts RLS like the other jobs. A vehicle is behind when it is `active`, its tenant is `active`, it has
+a `trips.engine_states` row, and the first unquarantined position the engine has still to consume was **received**
+(`received_at`) more than `p_behind_for` ago. Those are the positions `engine_work_list` hands the engine: on the
+earliest device link holding one after the cursor (or the link's start), never on the current link of a device whose
+latest report is quarantined, which the engine waits on by design. Received time, not fix time, so a tracker's old
+buffer uploaded now is fresh work, not an alarm. A vehicle the engine has never served has no row and is left out.
+
+One alert per stall: `behind_alerted_at` is set only where it was null, in the statement that decides to raise, so
+two runs cannot both raise for one stall; a vehicle no longer behind has it cleared, so its next stall raises again.
+`updated_at` is never touched, so the work list's order stays the engine's. Each alert is
+`core.security_alert('trip_engine_behind', 'high', 'Trip engine behind on <plate>', payload)`, so the worker texts
+the active supers and the audit holds `security.alert`; the payload is `{vehicle_id, tenant_id, plate, cursor_at,
+waiting_since, engine_version}` and never a position. Oldest wait first, at most `p_limit` alerts per call, so repeat
+while `raised` equals the limit. Returns `raised` (new alerts), `behind` (vehicles behind now, alerted before or
+not) and `cleared` (vehicles whose engine caught up since their alert). `p_behind_for` 10 minutes..24 hours, else
+`RD400 window_invalid`; `p_limit` 1..1000, else `RD400 limit_invalid`. One probe per link on the `(imei, time)`
+prefix of `positions_dedupe`, so the cost follows the fleet.
+
 ### Late records: the re-run (0051)
 The live engine reads only after its cursor, so a position stored at or before it (a tracker flushing its buffer
 after a dead spell) is never read. `telemetry.ingest_batch` queues that vehicle's operating day on
@@ -1486,13 +1667,14 @@ has passed, so the replay never touches the live engine's trip, state, cursor, e
 the queue row is still there unless another apply took it. On any other failure of the row's own (never an outage),
 call `rerun_attempt_failed`, so it goes to the back of the list.
 
-#### `trips.rerun_work_list(p_limit integer default 100, p_settle interval default '2 minutes') returns table(vehicle_id uuid, day date, late_from timestamptz)`
+#### `trips.rerun_work_list(p_limit integer default 100, p_settle interval default '2 minutes') returns table(vehicle_id uuid, day date, late_from timestamptz, tenant_id uuid)`
 Queued vehicle-days whose last late batch is at least `p_settle` old (a flush finishes before the rebuild) and
 whose late record the live engine has passed at a quiet point: its open trip started after `late_from`, or it has
 no open trip and its cursor is at or past `late_from`. A late record inside the open trip waits for that trip to
 close. Active vehicles of active tenants, oldest queued first. Read only, no lock; `rerun_apply`'s revision check
 keeps two workers on one row correct. `p_limit` 1..1000 (`RD400 limit_invalid`), `p_settle` 0 to 1 hour
-(`RD400 settle_invalid`).
+(`RD400 settle_invalid`). `tenant_id` is the vehicle's tenant, so the worker re-runs each day under that tenant's
+engine (`engine_version_for`).
 
 #### `trips.rerun_attempt_failed(p_vehicle uuid, p_day date) returns void`
 Sends a queued vehicle-day whose re-run failed for a reason of its own to the back of `rerun_work_list`: only the
@@ -1603,6 +1785,16 @@ in-order run that `checkpoints_passed` counts, so a passage out of order has `pa
 for a trip that was not judged against a learned route (a live trip, a close other than a judged arrival, or a
 version 1 trip); that is not an error. Kept off `trip_t`, so the day list stays light. Granted to rada_api in step
 with app's service call.
+
+### `trips.trip_track(p_actor uuid, p_tenant uuid, p_trip uuid, p_limit integer default 5000) returns setof telemetry.position_t`
+Member with `fleet_view`, with the access and answers of `trips.trip_get` (one check, `trips.visible_trip`): `RD404
+trip_not_found` for an unknown trip, one of another tenant, or one on a vehicle outside the actor's scope, same
+message and hint for all three. The raw fixes the owner app draws a trip's track from, oldest first by
+`(time, seq)`: those of every device linked to the trip's vehicle while it was linked (`fleet.vehicle_devices`), so
+a device swap mid-trip draws as one line, from `started_at` to `ended_at` (to now for a live trip), never a
+quarantined one. `p_limit` is clamped to 2..5000; past it the fixes are thinned evenly, keeping the first and the
+last, so a long trip still draws end to end. No rows for a trip with no fixes; that is not an error. The app drops
+bad fixes and simplifies the line for display. Granted to rada_api for `GET /trips/{trip_id}/track`.
 
 ### `trips.live_for_tenant(p_actor uuid, p_tenant uuid) returns setof trips.trip_t`
 Member with `fleet_view`. The open trips of the tenant, one per vehicle at most, for the "on a trip now" tile.
@@ -2084,7 +2276,7 @@ report arrives.
 
 Vocabularies: `template` is `[a-z_.]` up to 40 characters and `kind` up to 34, so `alert.<kind>` is a template
 (the worker owns the list, so a new kind needs no migration); `severity` is `info`, `warning`, `critical`; alert `status` is `open`, `acknowledged`,
-`resolved`; `channel` is `sms` (`push` joins when the push adapter has destinations to send to). Notification
+`resolved`; `channel` is `sms` or `push` (beside the SMS row, never instead of it). Notification
 `status`:
 
 | Status | Meaning | Leaves by |
@@ -2099,8 +2291,8 @@ Vocabularies: `template` is `[a-z_.]` up to 40 characters and `kind` up to 34, s
 
 `last_error` is a stable snake_case code (`^[a-z][a-z0-9_]{0,63}$`), never provider prose; the codes the database
 itself writes are `tenant_cap`, `no_contact`, `alert_resolved`, `alert_acknowledged`, `recipient_inactive`,
-`recipient_out_of_scope`, `claim_expired`,
-`expired` and `provider_ref_taken` (on a `sent` row, see `notification_mark`).
+`recipient_out_of_scope`, `recipient_muted`, `claim_expired`,
+`no_push_token`, `expired` and `provider_ref_taken` (on a `sent` row, see `notification_mark`).
 
 **A notification's life.** `notification_claim_batch` takes `queued` rows, and `parked` rows whose `not_before` has
 passed, that have not expired. Under the claim it does what the worker would otherwise have to ask about:
@@ -2108,12 +2300,17 @@ passed, that have not expired. Under the claim it does what the worker would oth
   `failed` `alert_resolved`, and acknowledged gives `failed` `alert_acknowledged` unless the row is `critical`,
   which still goes out. Neither takes a slot of the daily cap;
 - it resolves the destination (the recipient's current phone; none: the row is `parked` `no_contact` and retried
-  hourly, so adding a phone releases it);
+  hourly, so adding a phone releases it). A `push` row's destination is the newest live push token of the
+  recipient's active devices that still hold a live mobile session (`identity.push_destination`, the rule
+  `notify_members` queued it by), and the row keeps that device in `push_device_id`; none, because the phone's
+  session ended while the row waited: `failed` `no_push_token`. A push row never takes a slot of the SMS cap;
 - it drops a row whose recipient is no longer an active member of the tenant (`failed` `recipient_inactive`);
 - it drops a row queued by `notify_members` whose recipient has since lost the permission it was sent for, or the
   vehicle from their scope, or `payments_view` for a money alert's row (`failed` `recipient_out_of_scope`, never
   returned): the row keeps the permission, the vehicle and the alert, and the claim applies the same rule
   `notify_members` chose the recipient by (`alerts.recipient_entitled`, money from the alert's kind);
+- it drops a row about an alert whose kind its recipient turned off after it was queued (`failed` `recipient_muted`,
+  never returned), by the rule `notify_members` chose by (`alerts.member_muted`);
 - it takes a slot of the tenant's daily SMS cap the first time an `sms` row is claimed. Over the cap the row is
   `parked` `tenant_cap` until the next operating day; a retried row never takes a second slot.
 
@@ -2162,12 +2359,18 @@ for that (security, 0037 review). Validation:
 
 #### `alerts.notify_members(p_tenant uuid, p_vehicle uuid, p_permission text, p_template text, p_params jsonb, p_dedupe_key text, p_severity text default 'info', p_expires_in interval default '72 hours', p_alert uuid default null) returns integer`
 The one fan-out, for alerts and for notices that are not alerts. Use `vehicles_edit` for install notices,
-`payments_view` for reversals and `billing_manage` for billing. One `sms` notification per recipient, where a
+`payments_view` for reversals and `billing_manage` for billing. One `sms` notification per recipient, and a `push`
+one beside it for a recipient `identity.push_destination` finds now (a live push token on an active device that
+still holds a live mobile session, the rule the claim sends by), so a member whose phone was signed out, locked or
+expired, by whatever path, gets the SMS alone, where a
 recipient is an active member of the tenant, whose user is active, whose role holds `p_permission`, and whose
 vehicle scope covers `p_vehicle` (a null scope covers everything; a null `p_vehicle` reaches unscoped members
 only). When `p_alert` is a money kind (`alerts.is_money_kind`: `no_payment`, `low_payment`) the role must also hold
-`payments_view`, so a money alert's SMS reaches only those the app shows it to. Each row keeps `p_permission`,
-`p_vehicle` and `p_alert`, and the claim applies the same rule again. Idempotent per recipient on `(tenant, user, channel, dedupe_key)`. Returns how many notifications were
+`payments_view`, so a money alert's SMS reaches only those the app shows it to. No phone number or push token is
+read or stored here; the claim resolves it at send time. Each row keeps `p_permission`,
+`p_vehicle` and `p_alert`, and the claim applies the same rule again. A member who turned the alert's kind off
+(`alerts.preferences_set`) is left out; a notice with no alert, or about a kind not in `alerts.switchable_kinds`
+(money, security, install, billing), reaches them whatever they set. Idempotent per recipient on `(tenant, user, channel, dedupe_key)`. Returns how many notifications were
 new. `p_permission` must be a tenant permission (`RD400 permission_invalid`). `p_params` is an object under 4 KiB
 that must not carry anything shaped like a phone number (`RD400 params_invalid`). Template, severity, dedupe key and
 expiry are validated as in `raise_alert` (`RD400 template_invalid`, `severity_invalid`, `dedupe_key_invalid`,
@@ -2188,7 +2391,8 @@ locked`, so two workers never claim one row; parks, fails or claims each as desc
 claimed ones, so a batch can return fewer than `p_limit` while more wait. Each is
 `claimed` by `p_worker` (1..64 characters of `[A-Za-z0-9:_.-]`, `RD400 worker_invalid`) with a lease of 30..900
 seconds (`RD400 lease_invalid`). `idempotency_key` is `ntf:<id>`, stable across attempts, for the gateway and
-the SMS meter. `destination` is the recipient's phone in E.164, never null on a returned row and never stored.
+the SMS meter. `destination` is the recipient's phone in E.164 for an `sms` row and the Expo push token for a
+`push` row, never null on a returned row and never stored.
 `claim_token` names this claim; pass it to `begin_send` and `mark`, and keep it out of logs as you would the
 destination. The day counters of every tenant in the batch are locked in tenant order before any row is judged,
 so concurrent claims never deadlock.
@@ -2305,12 +2509,50 @@ considered when:
 One alert per silence: the dedupe key is `tracker_silent:<vehicle>:<last_seen in microseconds since the epoch>`, so
 a re-run or an overlapping run adds nothing, and a tracker that reports and goes quiet again raises a new alert.
 The title is `<plate>: tracker silent` and the body `No position for over <N> minutes.`, where N is the window that
-applied; the payload is `{last_seen_at, last_fix_at, ignition}`, with `ignition` the latest fix's (0, 1 or null).
+applied; the payload is `{last_seen_at, last_fix_at, ignition, since}`, with `ignition` the latest fix's (0, 1 or null) and
+`since` equal to `last_seen_at`, the key the API reads (migration 0069 copied it into the alerts raised before). The
+worker passes the two windows from `alerts.rules_current` on every run, so staff change them at
+`alerts.rules_set`, not in the worker's environment.
 Silences that already raised are left out before the page is cut, oldest silence first, so repeat while
 `considered` equals `p_limit`. `raised` counts new alerts. Ranges: `p_silent_for` 10 minutes..24 hours
 (`RD400 window_invalid`), `p_limit` 1..1000 (`RD400 limit_invalid`), `p_parked_for` from `p_silent_for` to 24
 hours (`RD400 parked_invalid`). `p_parked_for` is last with a default, so a call naming only the first two keeps
 working.
+
+#### `alerts.job_idle_at_terminus(p_limit integer default 200) returns table(raised integer, considered integer, resolved integer)`
+Raises `idle_at_terminus` (warning) for a vehicle standing at a terminus longer than the usual wait there, and
+resolves those whose vehicle has moved on. Every threshold is read from `alerts.settings` (`alerts.rules_set`) on
+each call, never passed. A wait is a vehicle that:
+- is `active`, with a device linked now that is the tenant's, neither quarantined nor `retired`, and heard within
+  `tracker_silent_minutes` (a silent tracker is `tracker_silent`'s alert);
+- has as its newest trip a closed one (`done` or `short`) that ended in a zone of kind `terminus` (the zone of that
+  name in the published set the trip was built with, else the newest published set), at least `idle_min_minutes`
+  ago and after today's `idle_day_start` (Nairobi), so a vehicle parked overnight raises nothing in the morning;
+- has reported since the trip ended, from inside that zone;
+- belongs to an `active` tenant with the `alerts` feature (a null answer counts as off).
+
+The usual wait at a terminus is learned from the fleet's own trips: for each closed trip that ended there over the
+last `idle_lookback_days` operating days, the time until the same vehicle's next trip, when that trip left from the
+same zone on the same operating day. Their median is the usual wait; with fewer than `idle_min_samples` the terminus
+has none and nothing is raised there. A wait is raised once it exceeds `idle_factor_pct` percent of the usual wait
+and `idle_min_minutes`, and only while Nairobi time is between `idle_day_start` and `idle_day_end`.
+
+One alert per wait: the key is `idle_at_terminus:<trip id>`; waits already raised are left out before the page is
+cut, longest first, so repeat while `considered` equals `p_limit` (1..1000, `RD400 limit_invalid`). The alert
+carries the vehicle and the trip; the title is `<plate> idle at <zone>` and the body `No trip since HH:MM.`
+(Nairobi); a zone name that would put a phone number in the title is skipped. The payload is `{place, since, lat,
+lon, radius_m, usual_minutes, idle_minutes, samples}`: `since` is the trip's end, and the zone's centre and radius
+are what the resolve step reads.
+
+Each call first resolves, with no actor, up to 1000 `open` or `acknowledged` `idle_at_terminus` alerts whose vehicle
+has started a trip after `since` (`resolution_note` `trip_started`) or reported from outside the zone since the alert
+was raised (`left_terminus`); their queued notices then fail `alert_resolved` at the claim, so an open
+`idle_at_terminus` alert means the vehicle is still standing. `resolved` counts them. A machine path: no audit
+record.
+
+#### `alerts.rules_current() returns table(version integer, tracker_silent_minutes integer, tracker_parked_minutes integer, idle_factor_pct integer, idle_min_minutes integer, idle_min_samples integer, idle_lookback_days integer, idle_day_start time, idle_day_end time, updated_at timestamptz, updated_by uuid)`
+The alert rules' thresholds in force, the one row of `alerts.settings`, for the worker on each run of a rule job,
+so a staff change applies without a restart. Read-only, no actor. Columns as `alerts.rules_get`.
 
 #### `alerts.job_prune(p_keep interval default '90 days', p_limit integer default 10000) returns table(notifications bigint, reservations bigint, reports bigint)`
 Deletes terminal notifications (`sent`, `failed`, `unknown`, `expired`) and settled SMS reservations older than
@@ -2406,6 +2648,9 @@ The money kinds (`no_payment`, `low_payment`, `alerts.is_money_kind`) are listed
 it they are left out, so a `kind` filter on one gives an empty page, not a refusal; `alert_get`, `acknowledge` and
 `resolve` answer `RD404 alert_not_found` for them, through `alerts.visible_alert`.
 
+The kinds the actor turned off for themselves (`alerts.preferences_set`) are left out of their list, whatever the
+filter; `alert_get` still opens such an alert by its id, so a link already sent keeps working.
+
 #### `alerts.alert_get(p_actor uuid, p_tenant uuid, p_alert uuid) returns alerts.alert_t`
 Member with `fleet_view`. `RD404 alert_not_found` for an unknown alert, one of another tenant, one outside the
 actor's scope, or a money kind the actor may not see.
@@ -2450,6 +2695,19 @@ Every call counts the report and stamps its last time. `notification_id` is the 
 null: an OTP's report, or one that arrived before its mark. Log it, never return it to the provider. A report never
 changes a notification's status, so a forged one can at most set a delivery state.
 
+#### `alerts.push_receipts_due(p_limit integer default 300) returns table(notification_id bigint, ticket text)`
+For the worker's push-receipts job (`rada_worker`). The Expo tickets to ask receipts for, oldest send first: sent
+`push` rows of provider `expo`, sent between 15 minutes and 24 hours ago (Expo keeps a receipt about a day), whose
+ticket has no delivery report yet. A receipt Expo has not made yet is asked for again on the next run. `p_limit` is
+1..1000 (`RD400 limit_invalid`).
+
+#### `alerts.push_receipt_record(p_ticket text, p_state text, p_failure_reason text default null) returns table(result text, notification_id bigint, token_disabled boolean)`
+For the same job, one call per receipt. Keeps the receipt exactly as `delivery_report_record` does for provider
+`expo`, with the same grammar, `RD400 report_invalid` and state rules, and returns its `result` and
+`notification_id`. With `device_not_registered`, it also disables the live push token of the device the row went
+to, unless that token was set after the message was sent (the app registered again since); `token_disabled` says
+whether it did. Machine path, no audit row; repeating a receipt changes nothing.
+
 #### `alerts.sms_budget_set_v2(p_actor uuid, p_budget_cents bigint, p_message_cap integer, p_tenant_daily_cap integer, p_notice_share_pct integer, p_otp_share_pct integer, p_security_reserve_pct integer) returns void`
 As `sms_budget_set` below, the same permission, refusals, wake-up and audit, plus `p_security_reserve_pct` 1..20
 and below `p_notice_share_pct` (`RD400 budget_invalid`; the tables hold the same check). The audit's old and new
@@ -2475,6 +2733,36 @@ Staff with `platform_settings`. Nairobi local times. Equal times switch quiet ho
 Staff with `customers_edit`. Overrides the default daily SMS cap for one tenant, 0..100000 (`RD400 cap_invalid`).
 Zero silences SMS for that tenant; null removes the override. When the effective cap rises, that tenant's rows
 parked `tenant_cap` wake. `RD404 tenant_not_found`. Audited with the old and new effective caps.
+
+#### `alerts.preferences_get(p_actor uuid, p_tenant uuid) returns table(kind text, enabled boolean)`
+Member with `fleet_view` (`tenancy.assert_member`, `RD403`). The actor's own switches in that fleet: one row per
+kind in `alerts.switchable_kinds` (today `idle_at_terminus`, `tracker_silent`), in its order. Every kind is on until
+the member turns it off. No parameter names another member, so no one reads another's switches.
+
+#### `alerts.preferences_set(p_actor uuid, p_tenant uuid, p_switches jsonb) returns table(kind text, enabled boolean)`
+Member with `fleet_view`. `p_switches` is a non-empty object of switchable kinds, each `true` (on) or `false` (off);
+anything else is `RD400 preferences_invalid`, so a money, security, install or billing kind can never be turned off.
+Changes only the actor's own membership and returns every switch after the change, as `preferences_get`. A kind
+turned off is not queued for the member by `notify_members`, a row already queued fails `recipient_muted` at the
+claim, and `list_for_tenant` leaves it out of their list; the alert is still raised for everyone else. Setting a
+switch to what it is changes nothing and writes no audit row; a change is audited with the switches sent. The
+switches go with the membership.
+
+#### `alerts.rules_get(p_actor uuid) returns table(version integer, tracker_silent_minutes integer, tracker_parked_minutes integer, idle_factor_pct integer, idle_min_minutes integer, idle_min_samples integer, idle_lookback_days integer, idle_day_start time, idle_day_end time, updated_at timestamptz, updated_by uuid)`
+Staff with `platform_settings` (`identity.assert_staff`, `RD403`). The thresholds of the alert rules: the
+`tracker_silent` windows (ignition on, and off or unknown) and the `idle_at_terminus` factor, floor, minimum sample
+count, look-back and Nairobi day window, with the version a change is made over and who changed them last. Seeded by
+migration 0069 at 30 and 180 minutes, 200 %, 30 minutes, 10 waits, 28 days and 05:00 to 20:00.
+
+#### `alerts.rules_set(p_actor uuid, p_expected_version integer, p_rules jsonb)` (returns as `rules_get`)
+Staff with `platform_settings`; the API asks for a step-up first. `p_rules` names exactly the eight thresholds:
+whole numbers for the six counts and times of day for `idle_day_start` and `idle_day_end`. A missing, unknown or
+mistyped key, or a value outside its range (silent 10..1440 minutes, parked from silent to 1440, factor 100..1000
+percent, floor 5..600 minutes, samples 3..1000, look-back 7..90 days, day start before day end) is
+`RD400 rules_invalid`; the ranges are the table's checks, one source. Values equal to those in force return the row
+whatever `p_expected_version` says, so a retry after a lost connection is not a conflict; otherwise a version other
+than the one in force is `RD409 rules_stale`. A change bumps the version, records the actor and is audited with the
+old and new values. The worker reads it on its next run (`alerts.rules_current`).
 
 ## Billing (migration 0034, 2026-10-27)
 
@@ -2752,6 +3040,15 @@ takings are `payments.vehicle_day_takings`, the one money rule `hesabu` also rea
 `trips.vehicle_days`, a per vehicle-day rollup a trigger on `trips.trips` keeps exact (checked by
 `payments.job_invariants` as `vehicle_day_totals`), and a vehicle's live trip from `trips.trips`.
 
+### `reports.day_summary(p_actor uuid, p_tenant uuid, p_day date default null) returns table(vehicle_id uuid, plate text, trips_done integer, trip_distance_m bigint, trip_duration_s bigint, mpesa_linked boolean, mpesa_cents bigint)`
+Member with `fleet_view` and the `reports` feature. The owner app's home screen: one operating day (null is today)
+for each vehicle of `scope_vehicles`, by plate. `trips_done` counts the day's closed paid runs (`trips.is_paid_run`),
+the count `vehicle_days.trips` gives, whether or not their money has arrived yet; `trip_distance_m` and `trip_duration_s` are those runs' own distance and
+`ended_at - started_at`, so an average or per-trip figure divides like by like. `mpesa_cents` is `vehicle_days`'
+M-Pesa; `mpesa_linked` is true when a till or paybill was in force at any time in the day. Both are null unless
+`payments.sees_money`. The fleet figure is the sum of the rows. `RD403 feature_off`, `RD400 range_invalid` and
+`RD403` membership errors as `fleet_days`.
+
 ### `reports.fleet_days(p_actor uuid, p_tenant uuid, p_to date default null, p_days integer default 1) returns setof reports.fleet_day_t`
 Member with `fleet_view`; package `reports`. One row per day of the range, zeros on a day with nothing. A day is
 the sum of `reports.vehicle_days` over the same vehicles: the tenant's active vehicles plus any sold or retired
@@ -2908,7 +3205,9 @@ For reviewers: `audit.record`, `core.events_append`, `identity.permission_matrix
 `tenancy.assert_member(p_actor, p_tenant, p_perm) returns tenancy.membership_t`,
 `tenancy.transfer_complete(p_actor, p_transfer)` (no permission check of its own: both callers assert and hold
 the transfer row first), `tenancy.tenant_row`, `tenancy.transfer_row`, `identity.staff_has`, `identity.actor_kind`,
-`identity.revoke_sessions_of`, `identity.login_event`, `devices.luhn_ok(p_imei) returns boolean`,
+`identity.revoke_sessions_of`, `identity.login_event`, `identity.push_destination(p_user) returns table(token,
+device_id)` (the one rule for where a push goes, at queue and at claim: the newest live token of an active device
+that still holds an unrevoked, unexpired mobile session), `devices.luhn_ok(p_imei) returns boolean`,
 `devices.enqueue_identify(p_imei, p_by) returns bigint` (the fixed `getinfo` the installer needs),
 `fleet.plate_norm`, `fleet.plate_ok`, `fleet.vehicle_row`, `fleet.zone_set_row`, `fleet.stale_after`,
 `fleet.learned_place_row`, `fleet.learned_place_name(p_name) returns text` (the one name rule),
@@ -3466,3 +3765,63 @@ transaction left behind (`db/REVIEW.md`, enforced by `db/tests/core/conventions.
   route key and band start hour, under RLS like every tenant table). New procs in `procs/trips/095_route_norms.sql`:
   for rada_worker `trips.route_norm_trips` and `trips.route_norms_apply`; for rada_api `trips.route_norms_for`. New
   hints `norms_invalid` and `route_key_invalid`.
+- 2026-11-14 (engine 3 trips were refused, migration 0064): `trips.trip_reasons`, and so `engine_apply`,
+  `history_apply` and `rerun_apply`, accept `p_engine_version` 3 under version 2's rules; any version other than 1, 2
+  or 3 is refused as before. The trips table's checks take version 3 the same way, and `trips_v2_status_says_why` is
+  renamed `trips_status_says_why`. Their signatures and grants are unchanged. `trips.engine_states` gains
+  `behind_alerted_at timestamptz`, written only by the new `trips.job_engine_behind(interval, integer)` for
+  rada_worker (`procs/trips/097_job_engine_behind.sql`), which raises the `trip_engine_behind` high security alert
+  once per stall when a vehicle's first unconsumed position was received more than 30 minutes ago.
+- 2026-11-14 (late records re-run under engine 2 for every tenant): `trips.rerun_work_list` also returns
+  `tenant_id`, the vehicle's tenant, so the worker re-runs a day under that tenant's engine. Its arguments and grant
+  are unchanged; `procs/trips/070_rerun.sql` drops the old function first when its result lacks `tenant_id`.
+- 2026-11-22 (records correction, after the SIMs of 354002395012527 and 354002395012717 were found crossed at
+  fitting and fixed by hand on prod): new for rada_api `devices.correct_records(uuid, jsonb, text)` in
+  `procs/devices/270_correct_records.sql`, staff `inventory_edit`, guarded by the values the clerk read and audited
+  `devices.records_corrected` per tracker. No migration and no other signature, grant or return change. New hints
+  `corrections_invalid` (RD400) and `records_changed` (RD409); it also raises `reason_invalid`, `iccid_invalid`,
+  `plate_invalid`, `device_unknown` and `iccid_in_use`.
+- 2026-11-23 (push notifications beside SMS): migration `0067_push_tokens.sql` adds `identity.push_tokens` (one Expo
+  token per mobile device), allows `push` in `alerts.notifications.channel` and adds `push_device_id`. New for
+  rada_api `identity.push_token_set(uuid, uuid, text)` and `identity.push_token_clear(uuid, uuid)`; new for
+  rada_worker `identity.push_token_disable(text, text)`, `alerts.push_receipts_due(integer)` and
+  `alerts.push_receipt_record(text, text, text)`. `alerts.notify_members` also queues a `push` row for a recipient
+  who holds a live token, so its count can include push rows; `alerts.notification_claim_batch` returns the token
+  as a push row's `destination`, or fails the row `no_push_token`. No other signature, grant or return change. New
+  hints `token_invalid` (RD400) and `not_mobile_session` (RD403); new error code `no_push_token`.
+- 2026-11-23 (push follows the phone's session): `alerts.notify_members` queued a `push` row for a member whose only
+  phone held a live token but no live mobile session (signed out, signed out everywhere, a reused refresh token, a
+  disabled user enabled again, the last membership removed, expiry), and the claim then failed it `no_push_token`.
+  It now queues push only where the claim would send it: both read the new internal
+  `identity.push_destination(uuid)` in `procs/identity/296_push_destination.sql`, so such a member gets the SMS
+  alone. Tokens are kept, so signing in on that phone again brings push back. No migration and no signature, grant,
+  return or hint change; `notify_members` counts one row fewer for such a member.
+- 2026-11-24 (owner app alerts, migration 0069): the alert rules' thresholds are staff data on `alerts.settings`
+  with their own version (seeded with the worker's former 30 and 180 minutes), read by the worker through the new
+  rada_worker `alerts.rules_current()` and set through the new rada_api `alerts.rules_get(uuid)` and
+  `alerts.rules_set(uuid, integer, jsonb)`; the worker's `RADA_WORKER_TRACKER_SILENT_MINUTES` and
+  `RADA_WORKER_TRACKER_PARKED_MINUTES` are gone. New rada_worker `alerts.job_idle_at_terminus(integer)`, raising and
+  resolving `idle_at_terminus`, with the SMS wording `alert.idle_at_terminus`. New tables `alerts.switchable_kinds`
+  and `alerts.member_muted` (tenant RLS) behind the new rada_api `alerts.preferences_get(uuid, uuid)` and
+  `alerts.preferences_set(uuid, uuid, jsonb)`; `alerts.notify_members` leaves out a member who turned the alert's
+  kind off, the claim fails such a queued row `recipient_muted`, and `alerts.list_for_tenant` leaves those kinds out
+  of the member's list. `alerts.job_tracker_silent` adds `since` to its payload. No change to an existing
+  signature, grant or return. New hints `rules_invalid`, `preferences_invalid` (RD400) and `rules_stale` (RD409);
+  new error code `recipient_muted`.
+- 2026-11-25 (account deletion from the apps): migration `0071_deletion_requests.sql` adds
+  `identity.deletion_requests` (one open request per person, kept after the erasure). New for rada_api
+  `identity.deletion_request_open(uuid, text)` and `identity.deletion_request_get(uuid)`. No other signature, grant
+  or return change. New hint `reason_invalid` (RD400) on this path; `not_mobile_user` (RD403) reused.
+- 2026-11-25 (staff deletion queue): migration `0072_deletion_erasure.sql` replaces the users check that a person
+  has a phone or an email with `users_reachable`, which also allows neither on a disabled account. New for rada_api
+  `identity.deletion_requests_list(uuid, timestamptz, uuid, integer)`, `identity.deletion_request_complete(uuid,
+  uuid)` and `identity.deletion_request_decline(uuid, uuid, text)`. No other signature, grant or return change. New
+  hints `deletion_request_not_found` (RD404), `deletion_request_state` and `sole_owner` (RD409); `limit_invalid` and
+  `reason_invalid` (RD400) reused.
+- 2026-11-25 (review account phone auto-approve): migration `0073_phone_auto_approvals.sql` adds
+  `identity.phone_auto_approvals`. New for rada_api `identity.phone_auto_approve_set(uuid, uuid, timestamptz)`,
+  `identity.phone_auto_approve_clear(uuid, uuid)` and `identity.phone_auto_approvals_list(uuid)`.
+  `identity.pin_device_register` keeps its signature and return values: with an in-date switch a technician's second
+  phone is `active` instead of `pending` and their other phones are locked and signed out. New audits
+  `identity.phone_auto_approve_set`, `identity.phone_auto_approve_cleared` and `identity.device_auto_approved`. Hints
+  `until_invalid` (RD400), `technician_unknown` (RD404) and `user_disabled` (RD409) reused.

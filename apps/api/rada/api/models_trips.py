@@ -5,11 +5,15 @@ not see it."""
 
 from collections.abc import Sequence
 from datetime import datetime
-from typing import Literal
+from typing import Literal, cast
 from uuid import UUID
+
+from pydantic import Field
 
 from rada.api.security.models import ResponseModel
 from rada.trips.models import Trip, TripCheckpoint, TripsPage
+from rada.trips.positions import Position
+from rada.trips.track import TrackLine
 
 TripStatus = Literal["live", "done", "short"]
 CloseReason = Literal[
@@ -128,3 +132,48 @@ class TripsOut(ResponseModel):
     @classmethod
     def of(cls, page: TripsPage) -> "TripsOut":
         return cls(items=[TripOut.of(t) for t in page.trips], before=page.before)
+
+
+class TrackPointOut(ResponseModel):
+    lat: float
+    lon: float
+    time: datetime
+
+    @classmethod
+    def of(cls, p: Position | None) -> "TrackPointOut | None":
+        return None if p is None else cls(lat=p.lat, lon=p.lon, time=p.time)
+
+
+COMPLETENESS: dict[TripStatus, Literal["live", "completed", "partial"]] = {
+    "live": "live",
+    "done": "completed",
+    "short": "partial",
+}
+
+
+class TripTrackOut(ResponseModel):
+    """The trip's own cleaned GPS track, oldest first, never a routed line. No points means no trip data yet."""
+
+    trip_id: UUID
+    completeness: Literal["live", "completed", "partial"]
+    started_at: datetime
+    ended_at: datetime | None
+    points: list[TrackPointOut] = Field(max_length=500)
+    start: TrackPointOut | None
+    end: TrackPointOut | None
+    fixes_read: int = Field(ge=0)
+    fixes_dropped: int = Field(ge=0, description="Fixes left out as invalid, duplicate or an impossible jump.")
+
+    @classmethod
+    def of(cls, t: Trip, line: TrackLine) -> "TripTrackOut":
+        return cls(
+            trip_id=t.id,
+            completeness=COMPLETENESS[cast(TripStatus, t.status)],
+            started_at=t.started_at,
+            ended_at=t.ended_at,
+            points=[TrackPointOut(lat=p.lat, lon=p.lon, time=p.time) for p in line.points],
+            start=TrackPointOut.of(line.start),
+            end=TrackPointOut.of(line.end),
+            fixes_read=line.fixes_read,
+            fixes_dropped=line.fixes_dropped,
+        )

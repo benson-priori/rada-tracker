@@ -1,10 +1,11 @@
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Literal, Protocol
 
 from rada.adapters.errors import AdapterError, HealthResult, Indeterminate, Permanent, Temporary
 from rada.adapters.http import ErrorFamily
+from rada.adapters.sms.port import PROVIDER_ID_RULE, provider_id_ok
 from rada.adapters.validation import IDEMPOTENCY_KEY_RULE, idempotency_key_ok
 
 MAX_TOKEN = 4096
@@ -12,6 +13,21 @@ MAX_TITLE = 100
 MAX_BODY = 1000
 MAX_DATA_KEYS = 20
 MAX_DATA_VALUE = 1000
+MAX_RECEIPTS = 1000
+
+ReceiptState = Literal["delivered", "failed", "unknown"]
+UNKNOWN_REASON = "unknown_reason"
+FAILURE_REASONS: frozenset[str] = frozenset(
+    {
+        "device_not_registered",
+        "message_too_big",
+        "rate_limited",
+        "mismatch_sender_id",
+        "invalid_credentials",
+        UNKNOWN_REASON,
+    }
+)
+"""The closed vocabulary a push failure is told in; `alerts.push_receipt_record` disables a token on the first."""
 
 
 class PushError(AdapterError):
@@ -47,6 +63,31 @@ class PushGateway(Protocol):
     ) -> PushResult: ...
 
     async def healthcheck(self) -> HealthResult: ...
+
+
+@dataclass(frozen=True)
+class PushReceipt:
+    ticket: str
+    state: ReceiptState
+    failure_reason: str | None = None
+
+
+class PushReceipts(Protocol):
+    """A gateway whose send answers with a ticket and whose delivery is learned later by asking for receipts."""
+
+    async def receipts(self, tickets: Sequence[str]) -> list[PushReceipt]: ...
+
+
+def failure_reason(code: object) -> str:
+    return code if isinstance(code, str) and code in FAILURE_REASONS else UNKNOWN_REASON
+
+
+def validate_tickets(tickets: Sequence[str]) -> list[str]:
+    if isinstance(tickets, str) or not 1 <= len(tickets) <= MAX_RECEIPTS:
+        raise PushPermanent("invalid_tickets", f"ask for 1 to {MAX_RECEIPTS} receipts at a time")
+    if not all(provider_id_ok(t) for t in tickets):
+        raise PushPermanent("invalid_tickets", f"each ticket: {PROVIDER_ID_RULE}")
+    return list(dict.fromkeys(tickets))
 
 
 def _clean_text(value: object, limit: int, what: str) -> str:

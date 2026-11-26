@@ -1,14 +1,33 @@
 import { ApiClient, ApiError, type ApiTransport, AuthApi, SessionManager } from "@rada/api-client";
-import { type Me, MeSchema, SessionTokensSchema, TokenPairSchema } from "@rada/contracts";
+import {
+  type DeviceCredentials,
+  EmailAddress,
+  type Me,
+  MeSchema,
+  operationPath,
+  SessionTokensSchema,
+  StepUpInSchema,
+  StepUpOutSchema,
+  type TokenPair,
+  TokenPairSchema,
+} from "@rada/contracts";
 import { createDemoTransport, demoActor } from "@rada/demo-data";
-import { fetch as expoFetch } from "expo/fetch";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, Platform } from "react-native";
 import { z } from "zod";
 
-import { canRestoreNativeSession } from "./restore";
+import { type NetworkTrust, pinnedFetch, readPinPolicy, useNetworkTrust } from "./pinning";
+import { type NativePush, pushRegistration, useNativePush } from "./push";
+import { canRestoreNativeSession, forgetsDevice } from "./restore";
 import { deviceVault, nativeVault } from "./vault";
 
+export * from "./app-lock";
+export * from "./deletion";
+export { forgetOnReinstall } from "./install";
+export { googleMapsKeyed } from "./maps";
+export type { NetworkTrust } from "./pinning";
+export type { NativePush, PushStatus, PushTap } from "./push";
+export { usePushTap } from "./push";
 export * from "./query";
 export * from "./scope";
 
@@ -18,19 +37,41 @@ export interface NativeSession {
   error: unknown;
   locked: boolean;
   demo: boolean;
+  trust: NetworkTrust;
+  push: NativePush;
   http: ApiTransport;
   reload: () => Promise<void>;
   logout: () => Promise<void>;
-  sendCode: (phone: string) => Promise<void>;
+  sendCode: (email: string) => Promise<void>;
   verifyCode: (
-    phone: string,
+    email: string,
     code: string,
   ) => Promise<{
     enrolled: boolean;
     pending: boolean;
   }>;
   selectTenant: (tenantId: string) => Promise<void>;
+  stepUp: () => Promise<void>;
+  /** The phone's stored registration, or null before the first sign-in on it. */
+  device: () => Promise<DeviceCredentials | null>;
+  /** Checks a code and registers this phone. While the enrolment is open, `http` acts for the account; `finish`
+   *  ends that bootstrap session and must run once the caller is done with it. */
+  enrolDevice: (email: string, code: string) => Promise<DeviceEnrolment>;
+  /** Opens a mobile session from a pair the API gives this phone for its own credentials, such as a PIN check,
+   *  and ends the session it replaces. */
+  signInWithDevice: (obtain: ObtainMobileSession) => Promise<void>;
 }
+
+export interface DeviceEnrolment {
+  pending: boolean;
+  http: ApiTransport;
+  finish: () => Promise<void>;
+}
+
+export type ObtainMobileSession = (
+  device: DeviceCredentials,
+  http: ApiTransport,
+) => Promise<TokenPair>;
 
 export function useNativeSession(kind: "owner" | "technician"): NativeSession {
   const apiUrl = z.string().optional().parse(process.env.EXPO_PUBLIC_API_BASE_URL);
@@ -45,10 +86,21 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
     if (apiUrl && !/^https?:\/\//i.test(apiUrl)) {
       throw new Error("EXPO_PUBLIC_API_BASE_URL must be absolute");
     }
+    const pins = apiUrl
+      ? readPinPolicy(
+          apiUrl,
+          {
+            pins: z.string().optional().parse(process.env.EXPO_PUBLIC_API_PINS),
+            expiry: z.string().optional().parse(process.env.EXPO_PUBLIC_API_PIN_EXPIRY),
+          },
+          __DEV__,
+        )
+      : null;
+    const fetchImpl = pinnedFetch(pins);
     const authHttp = new ApiClient({
       baseUrl: apiUrl ?? "https://example.invalid",
       allowInsecureLocalhost: __DEV__,
-      fetchImpl: expoFetch,
+      fetchImpl,
     });
     const manager = new SessionManager(
       vault,
@@ -73,7 +125,7 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
       : new ApiClient({
           baseUrl: apiUrl ?? "https://example.invalid",
           allowInsecureLocalhost: __DEV__,
-          fetchImpl: expoFetch,
+          fetchImpl,
           getHeaders: async () => ({
             ...(await manager.headers()),
             ...(kind === "owner" && selectedTenant.current
@@ -91,8 +143,11 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
       auth: new AuthApi(authHttp),
       manager,
       http,
+      pins,
+      push: pushRegistration(`rada.${kind}`, http, demo),
     };
   }, [apiUrl, demo, kind]);
+  const trust = useNetworkTrust(runtime.pins);
   const [actor, setActor] = useState<Me | null>(
     demo ? demoActor(kind === "owner" ? "owner" : "technician") : null,
   );
@@ -100,6 +155,7 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
   const [error, setError] = useState<unknown>(null);
   const [locked, setLocked] = useState(false);
   const actorRevision = useRef(0);
+  const push = useNativePush(runtime.push, actor?.user_id ?? null);
   const reload = useCallback(async () => {
     const revision = ++actorRevision.current;
     setLoading(true);
@@ -181,6 +237,9 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
     void reload();
   }, [reload]);
   useEffect(() => {
+    if (!actor) {
+      return;
+    }
     const listener = AppState.addEventListener("change", (state) => {
       if (state !== "active") {
         setLoading(true);
@@ -190,65 +249,79 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
     });
 
     return () => listener.remove();
-  }, [reload]);
+  }, [actor, reload]);
   const sendCode = useCallback(
-    async (phone: string) => {
-      await runtime.auth.sendOtp(phone);
+    async (email: string) => {
+      await runtime.auth.sendOtp(EmailAddress.parse(email));
     },
     [runtime],
   );
-  const verifyCode = useCallback(
-    async (phone: string, code: string) => {
+  const expectedKind = kind === "owner" ? "owner_user" : "technician";
+  const signInWithDevice = useCallback(
+    async (obtain: ObtainMobileSession) => {
       const existing = await runtime.devices.read();
-      if (existing?.phone === phone) {
-        const pair = await runtime.auth.verifyOtp(phone, code, "mobile", {
-          device_id: existing.device_id,
-          device_secret: existing.device_secret,
-        });
-        if (pair.kind !== "mobile") {
-          throw new ApiError(502, "invalid_response");
-        }
-        await runtime.manager.accept(pair);
-        const me = await runtime.http.request("/me", MeSchema);
-        if (
-          me.kind !== (kind === "owner" ? "owner_user" : "technician") ||
-          me.device_id !== existing.device_id
-        ) {
-          setLocked(true);
-          await runtime.manager.revokeCurrent();
-          setLocked(false);
-          throw new ApiError(403, "wrong_app");
-        }
-        await runtime.devices.write({
-          ...existing,
-          status: "active",
-        });
-        setError(null);
-        setLocked(false);
-        await reload();
-
-        return {
-          enrolled: false,
-          pending: false,
-        };
+      if (!existing) {
+        throw new ApiError(403, "device_mismatch");
       }
-      const bootstrap = await runtime.auth.verifyOtp(phone, code, "web");
+      const previous = await runtime.manager.read();
+      const pair = await obtain(existing, runtime.authHttp).catch(async (caught: unknown) => {
+        if (forgetsDevice(caught)) {
+          await runtime.devices.clear();
+        }
+        throw caught;
+      });
+      if (pair.kind !== "mobile") {
+        throw new ApiError(502, "invalid_response");
+      }
+      await runtime.manager.accept(pair);
+      const me = await runtime.http.request("/me", MeSchema);
+      if (me.kind !== expectedKind || me.device_id !== existing.device_id) {
+        setLocked(true);
+        await runtime.manager.revokeCurrent();
+        setLocked(false);
+        throw new ApiError(403, "wrong_app");
+      }
+      await runtime.devices.write({
+        ...existing,
+        status: "active",
+      });
+      if (previous && previous.pair.session_id !== pair.session_id) {
+        await runtime.http
+          .request(`/sessions/${previous.pair.session_id}`, z.undefined(), { method: "DELETE" })
+          .catch(() => undefined);
+      }
+      setError(null);
+      setLocked(false);
+      await reload();
+    },
+    [runtime, reload, expectedKind],
+  );
+  const enrolDevice = useCallback(
+    async (email: string, code: string): Promise<DeviceEnrolment> => {
+      const target = EmailAddress.parse(email);
+      const bootstrap = await runtime.auth.verifyOtp(target, code, "web");
       if (bootstrap.kind !== "web") {
         throw new ApiError(502, "invalid_response");
       }
       await runtime.manager.accept(bootstrap);
+      const authorization = {
+        Authorization: `Bearer ${bootstrap.access_token}`,
+      };
+      const bootstrapHttp: ApiTransport = {
+        request: (path, decoder, request = {}) =>
+          runtime.authHttp.request(path, decoder, {
+            ...request,
+            headers: { ...request.headers, ...authorization },
+          }),
+      };
       try {
         await runtime.manager.lock();
-        const bootstrapActor = await runtime.authHttp.request("/me", MeSchema, {
-          headers: {
-            Authorization: `Bearer ${bootstrap.access_token}`,
-          },
-        });
-        if (bootstrapActor.kind !== (kind === "owner" ? "owner_user" : "technician")) {
+        const bootstrapActor = await bootstrapHttp.request("/me", MeSchema);
+        if (bootstrapActor.kind !== expectedKind) {
           await runtime.manager.revokeCurrent();
           throw new ApiError(403, "wrong_app");
         }
-        const registered = await runtime.authHttp.request(
+        const registered = await bootstrapHttp.request(
           "/devices/register",
           z.object({
             device_id: z.string().uuid(),
@@ -257,9 +330,6 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
           }),
           {
             method: "POST",
-            headers: {
-              Authorization: `Bearer ${bootstrap.access_token}`,
-            },
             body: {
               name: Platform.OS === "ios" ? "Rada on iPhone" : "Rada on Android",
               platform: Platform.OS === "ios" ? "ios" : "android",
@@ -267,21 +337,28 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
           },
         );
         await runtime.devices.write({
-          phone,
+          email: target,
           ...registered,
         });
-        await runtime.authHttp.request(`/sessions/${bootstrap.session_id}`, z.undefined(), {
-          method: "DELETE",
-          headers: {
-            Authorization: `Bearer ${bootstrap.access_token}`,
-          },
-        });
-        await runtime.manager.clear();
-        setLocked(false);
+        let finished: Promise<void> | null = null;
 
         return {
-          enrolled: true,
           pending: registered.status === "pending",
+          http: bootstrapHttp,
+          finish: () =>
+            (finished ??= (async () => {
+              try {
+                await bootstrapHttp.request(`/sessions/${bootstrap.session_id}`, z.undefined(), {
+                  method: "DELETE",
+                });
+                await runtime.manager.clear();
+                setLocked(false);
+              } catch (caught) {
+                setLocked(true);
+                setError(caught);
+                throw caught;
+              }
+            })()),
         };
       } catch (caught) {
         setLocked(true);
@@ -289,8 +366,36 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
         throw caught;
       }
     },
-    [runtime, reload, kind],
+    [runtime, expectedKind],
   );
+  const verifyCode = useCallback(
+    async (email: string, code: string) => {
+      const target = EmailAddress.parse(email);
+      const existing = await runtime.devices.read();
+      if (existing?.email === target) {
+        await signInWithDevice((device, http) =>
+          new AuthApi(http).verifyOtp(target, code, "mobile", {
+            device_id: device.device_id,
+            device_secret: device.device_secret,
+          }),
+        );
+
+        return {
+          enrolled: false,
+          pending: false,
+        };
+      }
+      const enrolment = await enrolDevice(target, code);
+      await enrolment.finish();
+
+      return {
+        enrolled: true,
+        pending: enrolment.pending,
+      };
+    },
+    [runtime, signInWithDevice, enrolDevice],
+  );
+  const device = useCallback(() => runtime.devices.read(), [runtime]);
   const logout = useCallback(async () => {
     actorRevision.current += 1;
     setActor(null);
@@ -301,6 +406,7 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
 
       return;
     }
+    await runtime.push.release().catch(() => undefined);
     setLocked(true);
     try {
       await runtime.manager.lock();
@@ -312,6 +418,19 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
       setLoading(false);
     }
   }, [runtime, demo, reload]);
+  const stepUp = useCallback(async () => {
+    if (demo) {
+      return;
+    }
+    const device = await runtime.devices.read();
+    if (!device) {
+      throw new ApiError(403, "device_mismatch");
+    }
+    await runtime.http.request(operationPath("stepUp"), StepUpOutSchema, {
+      method: "POST",
+      body: StepUpInSchema.parse({ method: "device", device_secret: device.device_secret }),
+    });
+  }, [runtime, demo]);
 
   return {
     actor,
@@ -319,11 +438,17 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
     error,
     locked,
     demo,
+    trust,
+    push,
     http: runtime.http,
     reload,
     logout,
     sendCode,
     verifyCode,
     selectTenant,
+    stepUp,
+    device,
+    enrolDevice,
+    signInWithDevice,
   };
 }

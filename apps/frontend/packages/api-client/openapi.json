@@ -1,19 +1,6 @@
 {
   "components": {
     "schemas": {
-      "AcceptedOut": {
-        "additionalProperties": false,
-        "properties": {
-          "status": {
-            "const": "sent_if_registered",
-            "default": "sent_if_registered",
-            "title": "Status",
-            "type": "string"
-          }
-        },
-        "title": "AcceptedOut",
-        "type": "object"
-      },
       "AcknowledgeIn": {
         "additionalProperties": false,
         "description": "No client-defined actor, tenant, status or acknowledgement timestamp.",
@@ -23,6 +10,7 @@
       },
       "AlertOut": {
         "additionalProperties": false,
+        "description": "`vehicle_id` opens the vehicle the alert is about (null for a fleet-wide one). `place` names where it happened\nfor kinds that keep one: the terminus of an `idle_at_terminus`. `since` is when the condition began: the end of\nthe last trip for `idle_at_terminus` (\"no trip since\"), the tracker's last report for `tracker_silent`; null for\nother kinds.",
         "properties": {
           "acknowledged_at": {
             "anyOf": [
@@ -57,6 +45,17 @@
           "occurrences": {
             "title": "Occurrences",
             "type": "integer"
+          },
+          "place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Place"
           },
           "plate": {
             "anyOf": [
@@ -95,6 +94,18 @@
             "title": "Severity",
             "type": "string"
           },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
           "status": {
             "enum": [
               "open",
@@ -129,6 +140,8 @@
           "severity",
           "title",
           "body",
+          "place",
+          "since",
           "status",
           "occurrences",
           "raised_at",
@@ -137,6 +150,195 @@
           "resolved_at"
         ],
         "title": "AlertOut",
+        "type": "object"
+      },
+      "AlertPreferencesIn": {
+        "additionalProperties": false,
+        "description": "Every switch is named: a missing one is a 400 `invalid`, never a reset to on.",
+        "properties": {
+          "idle_at_terminus": {
+            "title": "Idle At Terminus",
+            "type": "boolean"
+          },
+          "tracker_silent": {
+            "title": "Tracker Silent",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "idle_at_terminus",
+          "tracker_silent"
+        ],
+        "title": "AlertPreferencesIn",
+        "type": "object"
+      },
+      "AlertPreferencesOut": {
+        "additionalProperties": false,
+        "description": "The signed-in member's own alert switches in the fleet of the session. A kind turned off is neither sent to\nthem (SMS or push) nor listed for them; the alert itself is still raised and opens by its id.",
+        "properties": {
+          "idle_at_terminus": {
+            "title": "Idle At Terminus",
+            "type": "boolean"
+          },
+          "tracker_silent": {
+            "title": "Tracker Silent",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "idle_at_terminus",
+          "tracker_silent"
+        ],
+        "title": "AlertPreferencesOut",
+        "type": "object"
+      },
+      "AlertRulesIn": {
+        "additionalProperties": false,
+        "description": "Every threshold, over the version read. The database checks each range and answers 400 `rules_invalid`:\nsilent 10..1440 minutes, parked from silent to 1440, factor 100..1000 percent, floor 5..600 minutes, samples\n3..1000, look-back 7..90 days, and a day start before its end (Nairobi wall-clock). A newer version answers 409\n`rules_stale`.",
+        "properties": {
+          "expected_version": {
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Expected Version",
+            "type": "integer"
+          },
+          "idle_day_end": {
+            "examples": [
+              "05:00"
+            ],
+            "maxLength": 2000,
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "title": "Idle Day End",
+            "type": "string"
+          },
+          "idle_day_start": {
+            "examples": [
+              "05:00"
+            ],
+            "maxLength": 2000,
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "title": "Idle Day Start",
+            "type": "string"
+          },
+          "idle_factor_pct": {
+            "title": "Idle Factor Pct",
+            "type": "integer"
+          },
+          "idle_lookback_days": {
+            "title": "Idle Lookback Days",
+            "type": "integer"
+          },
+          "idle_min_minutes": {
+            "title": "Idle Min Minutes",
+            "type": "integer"
+          },
+          "idle_min_samples": {
+            "title": "Idle Min Samples",
+            "type": "integer"
+          },
+          "tracker_parked_minutes": {
+            "title": "Tracker Parked Minutes",
+            "type": "integer"
+          },
+          "tracker_silent_minutes": {
+            "title": "Tracker Silent Minutes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "expected_version",
+          "tracker_silent_minutes",
+          "tracker_parked_minutes",
+          "idle_factor_pct",
+          "idle_min_minutes",
+          "idle_min_samples",
+          "idle_lookback_days",
+          "idle_day_start",
+          "idle_day_end"
+        ],
+        "title": "AlertRulesIn",
+        "type": "object"
+      },
+      "AlertRulesOut": {
+        "additionalProperties": false,
+        "description": "The thresholds of the alert rules, read by the worker on every run. `version` is what a change is made over.",
+        "properties": {
+          "idle_day_end": {
+            "examples": [
+              "05:00"
+            ],
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "title": "Idle Day End",
+            "type": "string"
+          },
+          "idle_day_start": {
+            "examples": [
+              "05:00"
+            ],
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$",
+            "title": "Idle Day Start",
+            "type": "string"
+          },
+          "idle_factor_pct": {
+            "title": "Idle Factor Pct",
+            "type": "integer"
+          },
+          "idle_lookback_days": {
+            "title": "Idle Lookback Days",
+            "type": "integer"
+          },
+          "idle_min_minutes": {
+            "title": "Idle Min Minutes",
+            "type": "integer"
+          },
+          "idle_min_samples": {
+            "title": "Idle Min Samples",
+            "type": "integer"
+          },
+          "tracker_parked_minutes": {
+            "title": "Tracker Parked Minutes",
+            "type": "integer"
+          },
+          "tracker_silent_minutes": {
+            "title": "Tracker Silent Minutes",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "tracker_silent_minutes",
+          "tracker_parked_minutes",
+          "idle_factor_pct",
+          "idle_min_minutes",
+          "idle_min_samples",
+          "idle_lookback_days",
+          "idle_day_start",
+          "idle_day_end",
+          "updated_at",
+          "updated_by"
+        ],
+        "title": "AlertRulesOut",
         "type": "object"
       },
       "AlertsOut": {
@@ -653,6 +855,356 @@
         "title": "CommandsOut",
         "type": "object"
       },
+      "DayFiguresOut": {
+        "additionalProperties": false,
+        "properties": {
+          "average_trip_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Trip S"
+          },
+          "mpesa": {
+            "discriminator": {
+              "mapping": {
+                "hidden": "#/components/schemas/MpesaHiddenOut",
+                "not_linked": "#/components/schemas/MpesaNotLinkedOut",
+                "received": "#/components/schemas/MpesaReceivedOut"
+              },
+              "propertyName": "state"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MpesaReceivedOut"
+              },
+              {
+                "$ref": "#/components/schemas/MpesaNotLinkedOut"
+              },
+              {
+                "$ref": "#/components/schemas/MpesaHiddenOut"
+              }
+            ],
+            "title": "Mpesa"
+          },
+          "trip_distance_m": {
+            "title": "Trip Distance M",
+            "type": "integer"
+          },
+          "trips_done": {
+            "title": "Trips Done",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "trips_done",
+          "trip_distance_m",
+          "average_trip_s",
+          "mpesa"
+        ],
+        "title": "DayFiguresOut",
+        "type": "object"
+      },
+      "DaySummaryOut": {
+        "additionalProperties": false,
+        "properties": {
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "fleet": {
+            "$ref": "#/components/schemas/DayFiguresOut"
+          },
+          "vehicles": {
+            "items": {
+              "$ref": "#/components/schemas/VehicleDayFiguresOut"
+            },
+            "title": "Vehicles",
+            "type": "array"
+          }
+        },
+        "required": [
+          "day",
+          "fleet",
+          "vehicles"
+        ],
+        "title": "DaySummaryOut",
+        "type": "object"
+      },
+      "DeletionCursor": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "requested_at",
+          "id"
+        ],
+        "title": "DeletionCursor",
+        "type": "object"
+      },
+      "DeletionDecisionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "DeletionDecisionIn",
+        "type": "object"
+      },
+      "DeletionDecisionOut": {
+        "additionalProperties": false,
+        "properties": {
+          "decided_at": {
+            "format": "date-time",
+            "title": "Decided At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "completed",
+              "declined"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "decided_at"
+        ],
+        "title": "DeletionDecisionOut",
+        "type": "object"
+      },
+      "DeletionQueue": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/DeletionQueueItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeletionCursor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "next"
+        ],
+        "title": "DeletionQueue",
+        "type": "object"
+      },
+      "DeletionQueueItem": {
+        "additionalProperties": false,
+        "properties": {
+          "due_by": {
+            "format": "date-time",
+            "title": "Due By",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "user_id",
+          "kind",
+          "name",
+          "phone",
+          "email",
+          "reason",
+          "requested_at",
+          "due_by"
+        ],
+        "title": "DeletionQueueItem",
+        "type": "object"
+      },
+      "DeletionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "due_by": {
+            "format": "date-time",
+            "title": "Due By",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "requested_at": {
+            "format": "date-time",
+            "title": "Requested At",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "open",
+              "completed",
+              "declined"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "reason",
+          "requested_at",
+          "due_by"
+        ],
+        "title": "DeletionRequest",
+        "type": "object"
+      },
+      "DeletionRequestIn": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "title": "DeletionRequestIn",
+        "type": "object"
+      },
+      "DeletionRequestOpened": {
+        "additionalProperties": false,
+        "properties": {
+          "created": {
+            "title": "Created",
+            "type": "boolean"
+          },
+          "request": {
+            "$ref": "#/components/schemas/DeletionRequest"
+          }
+        },
+        "required": [
+          "request",
+          "created"
+        ],
+        "title": "DeletionRequestOpened",
+        "type": "object"
+      },
       "DeviceOut": {
         "additionalProperties": false,
         "properties": {
@@ -877,6 +1429,18 @@
             ],
             "title": "Sim Started At"
           },
+          "speed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "km/h.",
+            "title": "Speed"
+          },
           "time": {
             "anyOf": [
               {
@@ -916,6 +1480,7 @@
           "sats",
           "ignition",
           "voltage_mv",
+          "speed",
           "power_started_at",
           "ignition_started_at",
           "gps_started_at",
@@ -1028,6 +1593,18 @@
             "title": "Sats",
             "type": "integer"
           },
+          "speed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "km/h.",
+            "title": "Speed"
+          },
           "time": {
             "format": "date-time",
             "title": "Time",
@@ -1052,7 +1629,8 @@
           "sats",
           "ignition",
           "voltage_mv",
-          "received_at"
+          "received_at",
+          "speed"
         ],
         "title": "FixOut",
         "type": "object"
@@ -1271,6 +1849,151 @@
           "status"
         ],
         "title": "FleetStatusIn",
+        "type": "object"
+      },
+      "FleetStatusOut": {
+        "additionalProperties": false,
+        "description": "Every vehicle the member may see, with how many are in each status; every status is counted, even at 0.",
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/StatusCountsOut"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/FleetVehicleStatusOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "counts"
+        ],
+        "title": "FleetStatusOut",
+        "type": "object"
+      },
+      "FleetUpdateIn": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "owner_email": {
+            "anyOf": [
+              {
+                "maxLength": 254,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Email"
+          },
+          "owner_name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Owner Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "owner_name",
+          "owner_email"
+        ],
+        "title": "FleetUpdateIn",
+        "type": "object"
+      },
+      "FleetVehicleStatusOut": {
+        "additionalProperties": false,
+        "description": "One vehicle as the owner reads it. An unknown vehicle says why and has no position, time or place, so it is\nnever drawn on the map.",
+        "properties": {
+          "place_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The published zone or learned place it is at.",
+            "title": "Place Name"
+          },
+          "plate": {
+            "title": "Plate",
+            "type": "string"
+          },
+          "position": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SpotOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "When the vehicle entered its current status, where known.",
+            "title": "Since"
+          },
+          "status": {
+            "enum": [
+              "live",
+              "stopped",
+              "offline",
+              "unknown"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "unknown_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "no_tracker",
+                  "never_reported",
+                  "unverified"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unknown Reason"
+          },
+          "vehicle_id": {
+            "format": "uuid",
+            "title": "Vehicle Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vehicle_id",
+          "plate",
+          "status",
+          "unknown_reason",
+          "position",
+          "since",
+          "place_name"
+        ],
+        "title": "FleetVehicleStatusOut",
         "type": "object"
       },
       "FleetsOut": {
@@ -1774,6 +2497,71 @@
         "title": "JobOut",
         "type": "object"
       },
+      "JobPhotoOut": {
+        "additionalProperties": false,
+        "description": "A photo's record; where it is stored stays on the server.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "content_type": {
+            "title": "Content Type",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "job_id": {
+            "format": "uuid",
+            "title": "Job Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "job_id",
+          "kind",
+          "sha256",
+          "bytes",
+          "content_type",
+          "at"
+        ],
+        "title": "JobPhotoOut",
+        "type": "object"
+      },
+      "JobPhotosOut": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/JobPhotoOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "JobPhotosOut",
+        "type": "object"
+      },
       "JobPositionsOut": {
         "additionalProperties": false,
         "properties": {
@@ -2048,6 +2836,45 @@
         "title": "LiveTripsOut",
         "type": "object"
       },
+      "MapLayersOut": {
+        "additionalProperties": false,
+        "description": "Null version, with empty lists, until the fleet first publishes zones.",
+        "properties": {
+          "routes": {
+            "items": {
+              "$ref": "#/components/schemas/MapRouteOut"
+            },
+            "title": "Routes",
+            "type": "array"
+          },
+          "zone_set_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zone Set Version"
+          },
+          "zones": {
+            "items": {
+              "$ref": "#/components/schemas/ZoneOut"
+            },
+            "maxItems": 200,
+            "title": "Zones",
+            "type": "array"
+          }
+        },
+        "required": [
+          "zone_set_version",
+          "zones",
+          "routes"
+        ],
+        "title": "MapLayersOut",
+        "type": "object"
+      },
       "MapOut": {
         "additionalProperties": false,
         "properties": {
@@ -2061,6 +2888,41 @@
           "style_url"
         ],
         "title": "MapOut",
+        "type": "object"
+      },
+      "MapRouteOut": {
+        "additionalProperties": false,
+        "properties": {
+          "checkpoints": {
+            "items": {
+              "$ref": "#/components/schemas/RouteCheckpointOut"
+            },
+            "title": "Checkpoints",
+            "type": "array"
+          },
+          "destination_zone_id": {
+            "format": "uuid",
+            "title": "Destination Zone Id",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "origin_zone_id": {
+            "format": "uuid",
+            "title": "Origin Zone Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "origin_zone_id",
+          "destination_zone_id",
+          "checkpoints"
+        ],
+        "title": "MapRouteOut",
         "type": "object"
       },
       "MeOut": {
@@ -2319,6 +3181,89 @@
         "title": "MembershipOut",
         "type": "object"
       },
+      "MpesaHiddenOut": {
+        "additionalProperties": false,
+        "description": "The caller may not see money, so the figure is withheld rather than shown as nothing.",
+        "properties": {
+          "state": {
+            "const": "hidden",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "MpesaHiddenOut",
+        "type": "object"
+      },
+      "MpesaNotLinkedOut": {
+        "additionalProperties": false,
+        "properties": {
+          "state": {
+            "const": "not_linked",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "title": "MpesaNotLinkedOut",
+        "type": "object"
+      },
+      "MpesaReceivedOut": {
+        "additionalProperties": false,
+        "properties": {
+          "per_trip_cents": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Per Trip Cents"
+          },
+          "received_cents": {
+            "title": "Received Cents",
+            "type": "integer"
+          },
+          "state": {
+            "const": "received",
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "received_cents",
+          "per_trip_cents"
+        ],
+        "title": "MpesaReceivedOut",
+        "type": "object"
+      },
+      "MyDeletionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "request": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DeletionRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "request"
+        ],
+        "title": "MyDeletionRequest",
+        "type": "object"
+      },
       "NoiseRunOut": {
         "additionalProperties": false,
         "description": "One run shown on a vehicle's day beside its trips, never among them. `loops` is 1 for anything but a stage\nloop, and the count of turns for one. `distance_m` is null where neither the odometer nor the track could say.",
@@ -2409,15 +3354,14 @@
       "OtpSendIn": {
         "additionalProperties": false,
         "properties": {
-          "phone": {
-            "maxLength": 20,
-            "minLength": 9,
-            "title": "Phone",
+          "email": {
+            "maxLength": 254,
+            "title": "Email",
             "type": "string"
           }
         },
         "required": [
-          "phone"
+          "email"
         ],
         "title": "OtpSendIn",
         "type": "object"
@@ -2490,10 +3434,9 @@
             ],
             "title": "Device Secret"
           },
-          "phone": {
-            "maxLength": 20,
-            "minLength": 9,
-            "title": "Phone",
+          "email": {
+            "maxLength": 254,
+            "title": "Email",
             "type": "string"
           },
           "trusted": {
@@ -2503,7 +3446,7 @@
           }
         },
         "required": [
-          "phone",
+          "email",
           "code"
         ],
         "title": "OtpVerifyIn",
@@ -2669,9 +3612,35 @@
         "title": "PaymentsOut",
         "type": "object"
       },
+      "PendingCountOut": {
+        "additionalProperties": false,
+        "properties": {
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total"
+        ],
+        "title": "PendingCountOut",
+        "type": "object"
+      },
       "PendingLoginOut": {
         "additionalProperties": false,
         "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "pattern": "^\\d{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
           "expires_in": {
             "title": "Expires In",
             "type": "integer"
@@ -2692,6 +3661,252 @@
           "expires_in"
         ],
         "title": "PendingLoginOut",
+        "type": "object"
+      },
+      "PendingPhoneOut": {
+        "additionalProperties": false,
+        "description": "A phone waiting for approval, with who registered it so the office can call them before approving.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "device_id": {
+            "format": "uuid",
+            "title": "Device Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "platform": {
+            "enum": [
+              "android",
+              "ios"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "technician_name": {
+            "title": "Technician Name",
+            "type": "string"
+          },
+          "technician_phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Technician Phone"
+          },
+          "technician_status": {
+            "enum": [
+              "active",
+              "disabled"
+            ],
+            "title": "Technician Status",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_id",
+          "user_id",
+          "name",
+          "platform",
+          "created_at",
+          "technician_name",
+          "technician_phone",
+          "technician_status"
+        ],
+        "title": "PendingPhoneOut",
+        "type": "object"
+      },
+      "PendingPhonesOut": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PendingPhoneOut"
+            },
+            "maxItems": 100,
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "PendingPhonesOut",
+        "type": "object"
+      },
+      "PhoneApprovedOut": {
+        "additionalProperties": false,
+        "properties": {
+          "changed": {
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "phone": {
+            "$ref": "#/components/schemas/PhoneOut"
+          },
+          "sms": {
+            "anyOf": [
+              {
+                "enum": [
+                  "sent",
+                  "budget_exhausted",
+                  "undeliverable",
+                  "provider_unavailable",
+                  "unknown",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "pending",
+                "type": "string"
+              },
+              {
+                "const": "not_sent",
+                "type": "string"
+              }
+            ],
+            "title": "Sms"
+          }
+        },
+        "required": [
+          "phone",
+          "changed",
+          "sms"
+        ],
+        "title": "PhoneApprovedOut",
+        "type": "object"
+      },
+      "PhoneAutoApproval": {
+        "additionalProperties": false,
+        "properties": {
+          "set_at": {
+            "format": "date-time",
+            "title": "Set At",
+            "type": "string"
+          },
+          "until": {
+            "format": "date-time",
+            "title": "Until",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "until",
+          "set_at"
+        ],
+        "title": "PhoneAutoApproval",
+        "type": "object"
+      },
+      "PhoneAutoApprovalItem": {
+        "additionalProperties": false,
+        "description": "A technician whose new phones are approved automatically now.",
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "set_at": {
+            "format": "date-time",
+            "title": "Set At",
+            "type": "string"
+          },
+          "until": {
+            "format": "date-time",
+            "title": "Until",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "name",
+          "phone",
+          "until",
+          "set_at"
+        ],
+        "title": "PhoneAutoApprovalItem",
+        "type": "object"
+      },
+      "PhoneAutoApprovals": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/PhoneAutoApprovalItem"
+            },
+            "maxItems": 100,
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "PhoneAutoApprovals",
+        "type": "object"
+      },
+      "PhoneAutoApproveIn": {
+        "additionalProperties": false,
+        "properties": {
+          "until": {
+            "format": "date-time",
+            "title": "Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "until"
+        ],
+        "title": "PhoneAutoApproveIn",
         "type": "object"
       },
       "PhoneChangeIn": {
@@ -2723,6 +3938,39 @@
         "title": "PhoneChangeOut",
         "type": "object"
       },
+      "PhoneDecisionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id"
+        ],
+        "title": "PhoneDecisionIn",
+        "type": "object"
+      },
+      "PhoneDeclinedOut": {
+        "additionalProperties": false,
+        "properties": {
+          "changed": {
+            "title": "Changed",
+            "type": "boolean"
+          },
+          "phone": {
+            "$ref": "#/components/schemas/PhoneOut"
+          }
+        },
+        "required": [
+          "phone",
+          "changed"
+        ],
+        "title": "PhoneDeclinedOut",
+        "type": "object"
+      },
       "PhoneFixIn": {
         "additionalProperties": false,
         "description": "Where the phone says it is. The server stamps when it arrived, so the phone sends no time.",
@@ -2752,6 +4000,70 @@
           "accuracy_m"
         ],
         "title": "PhoneFixIn",
+        "type": "object"
+      },
+      "PhoneOut": {
+        "additionalProperties": false,
+        "properties": {
+          "approved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "device_id": {
+            "format": "uuid",
+            "title": "Device Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "platform": {
+            "enum": [
+              "android",
+              "ios"
+            ],
+            "title": "Platform",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "pending",
+              "locked"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_id",
+          "user_id",
+          "name",
+          "platform",
+          "status",
+          "created_at",
+          "approved_at"
+        ],
+        "title": "PhoneOut",
         "type": "object"
       },
       "PhoneVerifyIn": {
@@ -2790,6 +4102,163 @@
           "device_secret"
         ],
         "title": "PinLockoutIn",
+        "type": "object"
+      },
+      "PinResetIn": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "maxLength": 2000,
+            "pattern": "^\\d{6}$",
+            "title": "Code",
+            "type": "string"
+          },
+          "device_id": {
+            "format": "uuid",
+            "title": "Device Id",
+            "type": "string"
+          },
+          "device_secret": {
+            "maxLength": 2000,
+            "pattern": "^rada_ds_[A-Za-z0-9_-]{43}$",
+            "title": "Device Secret",
+            "type": "string"
+          },
+          "email": {
+            "maxLength": 254,
+            "title": "Email",
+            "type": "string"
+          },
+          "pin": {
+            "maxLength": 2000,
+            "pattern": "^[0-9]{4}$",
+            "title": "Pin",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "code",
+          "device_id",
+          "device_secret",
+          "pin"
+        ],
+        "title": "PinResetIn",
+        "type": "object"
+      },
+      "PinResetOut": {
+        "additionalProperties": false,
+        "properties": {
+          "access_token": {
+            "title": "Access Token",
+            "type": "string"
+          },
+          "expires_in": {
+            "title": "Expires In",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "web",
+              "mobile",
+              "staff"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "new_device": {
+            "title": "New Device",
+            "type": "boolean"
+          },
+          "others_signed_out": {
+            "title": "Others Signed Out",
+            "type": "integer"
+          },
+          "refresh_token": {
+            "title": "Refresh Token",
+            "type": "string"
+          },
+          "session_id": {
+            "format": "uuid",
+            "title": "Session Id",
+            "type": "string"
+          },
+          "token_type": {
+            "const": "Bearer",
+            "default": "Bearer",
+            "title": "Token Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "access_token",
+          "refresh_token",
+          "expires_in",
+          "session_id",
+          "kind",
+          "new_device",
+          "others_signed_out"
+        ],
+        "title": "PinResetOut",
+        "type": "object"
+      },
+      "PinSetIn": {
+        "additionalProperties": false,
+        "properties": {
+          "pin": {
+            "maxLength": 2000,
+            "pattern": "^[0-9]{4}$",
+            "title": "Pin",
+            "type": "string"
+          }
+        },
+        "required": [
+          "pin"
+        ],
+        "title": "PinSetIn",
+        "type": "object"
+      },
+      "PinStatusOut": {
+        "additionalProperties": false,
+        "properties": {
+          "set": {
+            "title": "Set",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "set"
+        ],
+        "title": "PinStatusOut",
+        "type": "object"
+      },
+      "PinVerifyIn": {
+        "additionalProperties": false,
+        "properties": {
+          "device_id": {
+            "format": "uuid",
+            "title": "Device Id",
+            "type": "string"
+          },
+          "device_secret": {
+            "maxLength": 2000,
+            "pattern": "^rada_ds_[A-Za-z0-9_-]{43}$",
+            "title": "Device Secret",
+            "type": "string"
+          },
+          "pin": {
+            "maxLength": 2000,
+            "pattern": "^[0-9]{4}$",
+            "title": "Pin",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_id",
+          "device_secret",
+          "pin"
+        ],
+        "title": "PinVerifyIn",
         "type": "object"
       },
       "PlatformVisibilityIn": {
@@ -3068,6 +4537,22 @@
         "title": "ProfileOut",
         "type": "object"
       },
+      "PushTokenIn": {
+        "additionalProperties": false,
+        "properties": {
+          "token": {
+            "maxLength": 2000,
+            "pattern": "^Expo(nent)?PushToken\\[[A-Za-z0-9_-]{1,64}\\]$",
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "PushTokenIn",
+        "type": "object"
+      },
       "QuarantineClearIn": {
         "additionalProperties": false,
         "properties": {
@@ -3173,6 +4658,22 @@
         "title": "RejectedOut",
         "type": "object"
       },
+      "ReturnIn": {
+        "additionalProperties": false,
+        "properties": {
+          "reason": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "ReturnIn",
+        "type": "object"
+      },
       "RevertIn": {
         "additionalProperties": false,
         "description": "Writes the approved seed as a new version over `version`.",
@@ -3188,6 +4689,25 @@
           "version"
         ],
         "title": "RevertIn",
+        "type": "object"
+      },
+      "RouteCheckpointOut": {
+        "additionalProperties": false,
+        "properties": {
+          "lat": {
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "title": "Lon",
+            "type": "number"
+          }
+        },
+        "required": [
+          "lat",
+          "lon"
+        ],
+        "title": "RouteCheckpointOut",
         "type": "object"
       },
       "RouteNormOut": {
@@ -3398,6 +4918,76 @@
         "title": "SessionsOut",
         "type": "object"
       },
+      "SpotOut": {
+        "additionalProperties": false,
+        "properties": {
+          "heading": {
+            "anyOf": [
+              {
+                "maximum": 360.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Degrees, 0 is north; null when the tracker sent none.",
+            "title": "Heading"
+          },
+          "lat": {
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "title": "Lon",
+            "type": "number"
+          },
+          "speed_kmh": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speed Kmh"
+          },
+          "time": {
+            "description": "When the tracker took the fix.",
+            "format": "date-time",
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lat",
+          "lon",
+          "heading",
+          "speed_kmh",
+          "time"
+        ],
+        "title": "SpotOut",
+        "type": "object"
+      },
+      "StaffAlertPhoneIn": {
+        "additionalProperties": false,
+        "properties": {
+          "phone": {
+            "maxLength": 20,
+            "minLength": 9,
+            "title": "Phone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "phone"
+        ],
+        "title": "StaffAlertPhoneIn",
+        "type": "object"
+      },
       "StaffJobsOut": {
         "additionalProperties": false,
         "description": "`total` counts every job the filter reaches, not just this page.",
@@ -3444,9 +5034,29 @@
         "title": "StaffLoginIn",
         "type": "object"
       },
+      "StaffRoleIn": {
+        "additionalProperties": false,
+        "properties": {
+          "role": {
+            "enum": [
+              "super",
+              "ops",
+              "finance",
+              "support"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role"
+        ],
+        "title": "StaffRoleIn",
+        "type": "object"
+      },
       "StaffSignedInOut": {
         "additionalProperties": false,
-        "description": "A password-only staff user's sign-in: the session itself, with no TOTP step.",
+        "description": "A password-only staff user's sign-in: the session itself, with no OTP step.",
         "properties": {
           "access_token": {
             "title": "Access Token",
@@ -3525,6 +5135,39 @@
         "title": "StaffTotpIn",
         "type": "object"
       },
+      "StatusCountsOut": {
+        "additionalProperties": false,
+        "properties": {
+          "live": {
+            "minimum": 0.0,
+            "title": "Live",
+            "type": "integer"
+          },
+          "offline": {
+            "minimum": 0.0,
+            "title": "Offline",
+            "type": "integer"
+          },
+          "stopped": {
+            "minimum": 0.0,
+            "title": "Stopped",
+            "type": "integer"
+          },
+          "unknown": {
+            "minimum": 0.0,
+            "title": "Unknown",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "live",
+          "stopped",
+          "offline",
+          "unknown"
+        ],
+        "title": "StatusCountsOut",
+        "type": "object"
+      },
       "StepUpIn": {
         "additionalProperties": false,
         "properties": {
@@ -3556,9 +5199,8 @@
           },
           "method": {
             "enum": [
-              "sms_code",
-              "device",
-              "totp"
+              "email_code",
+              "device"
             ],
             "title": "Method",
             "type": "string"
@@ -4023,6 +5665,31 @@
         "title": "TokenPairOut",
         "type": "object"
       },
+      "TrackPointOut": {
+        "additionalProperties": false,
+        "properties": {
+          "lat": {
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "title": "Lon",
+            "type": "number"
+          },
+          "time": {
+            "format": "date-time",
+            "title": "Time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "lat",
+          "lon",
+          "time"
+        ],
+        "title": "TrackPointOut",
+        "type": "object"
+      },
       "TrackerAssignIn": {
         "additionalProperties": false,
         "properties": {
@@ -4274,6 +5941,229 @@
           "total"
         ],
         "title": "TrackersOut",
+        "type": "object"
+      },
+      "TransferOut": {
+        "additionalProperties": false,
+        "description": "A phone is null unless the audience may see it: staff see both, the owner sees the target's number (which\nthey typed), the target sees neither.",
+        "properties": {
+          "accepted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accepted At"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "confirmed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed At"
+          },
+          "expired": {
+            "title": "Expired",
+            "type": "boolean"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "fleet_name": {
+            "title": "Fleet Name",
+            "type": "string"
+          },
+          "from_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Name"
+          },
+          "from_phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "From Phone"
+          },
+          "from_user": {
+            "format": "uuid",
+            "title": "From User",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "started",
+              "accepted",
+              "confirmed",
+              "completed",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "tenant_id": {
+            "format": "uuid",
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "to_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Name"
+          },
+          "to_phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Phone"
+          },
+          "to_user": {
+            "format": "uuid",
+            "title": "To User",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "tenant_id",
+          "fleet_name",
+          "status",
+          "expired",
+          "from_user",
+          "from_name",
+          "from_phone",
+          "to_user",
+          "to_name",
+          "to_phone",
+          "started_at",
+          "accepted_at",
+          "confirmed_at",
+          "completed_at",
+          "expires_at"
+        ],
+        "title": "TransferOut",
+        "type": "object"
+      },
+      "TransferStartIn": {
+        "additionalProperties": false,
+        "properties": {
+          "phone": {
+            "maxLength": 20,
+            "minLength": 9,
+            "title": "Phone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "phone"
+        ],
+        "title": "TransferStartIn",
+        "type": "object"
+      },
+      "TransferStartedOut": {
+        "additionalProperties": false,
+        "description": "`sms` is how the target's SMS went; the owner's own notice is not reported here. `pending` means the\ntarget's SMS is still on its way: look again before starting another transfer to the number.",
+        "properties": {
+          "sms": {
+            "anyOf": [
+              {
+                "enum": [
+                  "sent",
+                  "budget_exhausted",
+                  "undeliverable",
+                  "provider_unavailable",
+                  "unknown",
+                  "failed"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "pending",
+                "type": "string"
+              }
+            ],
+            "title": "Sms"
+          },
+          "transfer": {
+            "$ref": "#/components/schemas/TransferOut"
+          }
+        },
+        "required": [
+          "transfer",
+          "sms"
+        ],
+        "title": "TransferStartedOut",
+        "type": "object"
+      },
+      "TransfersOut": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/TransferOut"
+            },
+            "title": "Items",
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "TransfersOut",
         "type": "object"
       },
       "TripDetailOut": {
@@ -4714,6 +6604,95 @@
         "title": "TripOut",
         "type": "object"
       },
+      "TripTrackOut": {
+        "additionalProperties": false,
+        "description": "The trip's own cleaned GPS track, oldest first, never a routed line. No points means no trip data yet.",
+        "properties": {
+          "completeness": {
+            "enum": [
+              "live",
+              "completed",
+              "partial"
+            ],
+            "title": "Completeness",
+            "type": "string"
+          },
+          "end": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrackPointOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "fixes_dropped": {
+            "description": "Fixes left out as invalid, duplicate or an impossible jump.",
+            "minimum": 0.0,
+            "title": "Fixes Dropped",
+            "type": "integer"
+          },
+          "fixes_read": {
+            "minimum": 0.0,
+            "title": "Fixes Read",
+            "type": "integer"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/TrackPointOut"
+            },
+            "maxItems": 500,
+            "title": "Points",
+            "type": "array"
+          },
+          "start": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrackPointOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "trip_id": {
+            "format": "uuid",
+            "title": "Trip Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trip_id",
+          "completeness",
+          "started_at",
+          "ended_at",
+          "points",
+          "start",
+          "end",
+          "fixes_read",
+          "fixes_dropped"
+        ],
+        "title": "TripTrackOut",
+        "type": "object"
+      },
       "TripsOut": {
         "additionalProperties": false,
         "description": "Newest first. `before` is the next page's cursor, null on the last page.",
@@ -4988,6 +6967,71 @@
           "plate"
         ],
         "title": "VehicleCreateIn",
+        "type": "object"
+      },
+      "VehicleDayFiguresOut": {
+        "additionalProperties": false,
+        "properties": {
+          "average_trip_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Average Trip S"
+          },
+          "mpesa": {
+            "discriminator": {
+              "mapping": {
+                "hidden": "#/components/schemas/MpesaHiddenOut",
+                "not_linked": "#/components/schemas/MpesaNotLinkedOut",
+                "received": "#/components/schemas/MpesaReceivedOut"
+              },
+              "propertyName": "state"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MpesaReceivedOut"
+              },
+              {
+                "$ref": "#/components/schemas/MpesaNotLinkedOut"
+              },
+              {
+                "$ref": "#/components/schemas/MpesaHiddenOut"
+              }
+            ],
+            "title": "Mpesa"
+          },
+          "plate": {
+            "title": "Plate",
+            "type": "string"
+          },
+          "trip_distance_m": {
+            "title": "Trip Distance M",
+            "type": "integer"
+          },
+          "trips_done": {
+            "title": "Trips Done",
+            "type": "integer"
+          },
+          "vehicle_id": {
+            "format": "uuid",
+            "title": "Vehicle Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "trips_done",
+          "trip_distance_m",
+          "average_trip_s",
+          "mpesa",
+          "vehicle_id",
+          "plate"
+        ],
+        "title": "VehicleDayFiguresOut",
         "type": "object"
       },
       "VehicleDayOut": {
@@ -5799,6 +7843,7 @@
   "paths": {
     "/alerts": {
       "get": {
+        "description": "Newest first. Kinds the caller turned off for themselves are left out.",
         "operationId": "alerts_list_alerts_get",
         "parameters": [
           {
@@ -5944,6 +7989,60 @@
         ]
       }
     },
+    "/alerts/{alert_id}": {
+      "get": {
+        "description": "One alert, as a push tap opens it (the push carries only `alert_id`). Another fleet's alert, or one outside\nthe caller's vehicle scope, answers 404 `alert_not_found`, the same as an unknown id.",
+        "operationId": "alert_get_alerts__alert_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "alert_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Alert Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Alert Get",
+        "tags": [
+          "alerts"
+        ]
+      }
+    },
     "/alerts/{alert_id}/acknowledge": {
       "post": {
         "operationId": "acknowledge_alerts__alert_id__acknowledge_post",
@@ -6059,6 +8158,7 @@
     },
     "/auth/otp/verify": {
       "post": {
+        "description": "Checks the email code and opens a session; a wrong or expired code answers `401 invalid_code`. A mobile sign-in\nalso proves the phone with its device id and secret. An unknown phone, another person's phone or a wrong secret\nanswers `401 invalid_device`. To the phone's own user holding its own secret, a phone still waiting for the\noffice answers `401 phone_pending`, and a locked one (declined by the office, retired when another phone was\napproved, or a PIN lockout) `401 phone_locked`, so the app can keep the first and forget the second. A correct\ncode is spent even when the phone is refused.",
         "operationId": "otp_verify_auth_otp_verify_post",
         "requestBody": {
           "content": {
@@ -6147,6 +8247,110 @@
           }
         },
         "summary": "Pin Lockout",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/pin/reset": {
+      "post": {
+        "description": "Sets a new PIN with the email code from `/auth/otp/send` on the user's own enrolled phone, ends the PIN lock\nand signs out everything else: every other session of the user and the push tokens of their other phones. An easy\nPIN answers `400 pin_too_easy` before the code is spent; a wrong or expired code `401 invalid_code`; phone\nrefusals as at sign-in. `others_signed_out` counts the sessions ended that were not on this phone.",
+        "operationId": "pin_reset_auth_pin_reset_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PinResetIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PinResetOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Pin Reset",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/pin/verify": {
+      "post": {
+        "description": "Signs in on an enrolled phone with its secret and the user's PIN, opening a mobile session. A wrong PIN answers\n`401 invalid_pin`; the try that reaches the configured limit (3) and every try while the lock lasts answer\n`429 pin_locked` with Retry-After. A user with no PIN yet `409 pin_not_set`. An unknown phone or a wrong secret\n`401 invalid_device`; to the phone's own holder a waiting or locked phone `401 phone_pending` or `phone_locked`.",
+        "operationId": "pin_verify_auth_pin_verify_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PinVerifyIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenPairOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Pin Verify",
         "tags": [
           "auth"
         ]
@@ -6315,6 +8519,7 @@
     },
     "/auth/step-up": {
       "post": {
+        "description": "Opens a short step-up window for the session. With `method: device` the phone proves itself with its secret:\na session not on a phone or a wrong secret answers `401 invalid_device`, and a phone locked since the session\nbegan `401 phone_locked`.",
         "operationId": "step_up_auth_step_up_post",
         "requestBody": {
           "content": {
@@ -6366,13 +8571,14 @@
     },
     "/auth/step-up/send": {
       "post": {
+        "description": "Texts the session's phone a step-up code. `code` comes back only for a phone in `RADA_OTP_ON_SCREEN_PHONES`,\nso the app can show it.",
         "operationId": "step_up_send_auth_step_up_send_post",
         "responses": {
           "202": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AcceptedOut"
+                  "$ref": "#/components/schemas/OtpSentOut"
                 }
               }
             },
@@ -6591,6 +8797,135 @@
         "summary": "Visibility Set",
         "tags": [
           "fleet"
+        ]
+      }
+    },
+    "/fleet/ownership-transfers": {
+      "get": {
+        "description": "Newest first. The owner sees the new owner's number, never any other.",
+        "operationId": "transfers_list_fleet_ownership_transfers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransfersOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Transfers List",
+        "tags": [
+          "ownership"
+        ]
+      },
+      "post": {
+        "description": "The transfer commits before its SMS goes; the answer says how the target's SMS went. The incoming owner is\ninvited to sign in and the owner's own phone gets a notice.",
+        "operationId": "transfer_start_fleet_ownership_transfers_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferStartIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferStartedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Transfer Start",
+        "tags": [
+          "ownership"
+        ]
+      }
+    },
+    "/fleet/ownership-transfers/{transfer_id}": {
+      "delete": {
+        "description": "A transfer the owner is not party to answers 404 `transfer_not_found`; cancelling a closed one is a no-op.",
+        "operationId": "transfer_cancel_fleet_ownership_transfers__transfer_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "transfer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Transfer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Transfer Cancel",
+        "tags": [
+          "ownership"
         ]
       }
     },
@@ -7588,6 +9923,60 @@
         ]
       }
     },
+    "/jobs/{job_id}/activate": {
+      "post": {
+        "description": "Makes the installation live in one transaction: the database checks the scanned unit, every required check's\npass and the telemetry behind it, and the before and after photos, then links the unit to the vehicle and starts\nbilling. Because it starts billing it is behind a step-up: without a current one it is 403 `step_up_required`.\nA refusal is 409 naming what is missing (`checks_incomplete`, `checks_unproven`, `photos_missing`, `job_state`,\n`job_no_device`, `device_in_use`); a live job comes back unchanged, so a retry is safe. Photo files no record\nnames are removed once the job is live.",
+        "operationId": "job_activate_jobs__job_id__activate_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Job Activate",
+        "tags": [
+          "install"
+        ]
+      }
+    },
     "/jobs/{job_id}/checks": {
       "get": {
         "description": "Every recorded check, newest first.",
@@ -7972,6 +10361,148 @@
         ]
       }
     },
+    "/jobs/{job_id}/photos": {
+      "get": {
+        "description": "The job's photos, newest first: one per kind, the latest upload of each.",
+        "operationId": "photos_list_jobs__job_id__photos_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobPhotosOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Photos List",
+        "tags": [
+          "install"
+        ]
+      },
+      "post": {
+        "description": "One JPEG or PNG of at most 5 MiB as the multipart part `file` and nothing else, while the job's checks run.\nThe type is read from the image itself. The same image again for its kind is a no-op, a new one replaces it,\nand the same image under another kind is 409 `photo_reused`. A body over the cap is 413 `invalid_image`.",
+        "operationId": "photo_upload_jobs__job_id__photos_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "before",
+                "after",
+                "plate",
+                "mounting"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "file": {
+                    "format": "binary",
+                    "maxLength": 5242880,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobPhotoOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Photo Upload",
+        "tags": [
+          "install"
+        ]
+      }
+    },
     "/jobs/{job_id}/positions": {
       "get": {
         "description": "The unit's reports after `since`, oldest first, at most 500.",
@@ -8043,6 +10574,70 @@
         ]
       }
     },
+    "/jobs/{job_id}/return": {
+      "post": {
+        "description": "Ends a scheduled or running visit whose install cannot be completed, with the reason the office reads: the job\nlets go of its scanned unit and the request reopens to be scheduled again. A live or cancelled job is 409\n`job_state`; a returned job comes back unchanged, so a retry is safe. Its recorded photos stay for the office;\nfiles no record names are removed.",
+        "operationId": "job_return_jobs__job_id__return_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReturnIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Job Return",
+        "tags": [
+          "install"
+        ]
+      }
+    },
     "/jobs/{job_id}/scan": {
       "post": {
         "description": "Binds the scanned unit to the job and starts its checks. A unit that cannot be fitted is refused with why:\n`device_unknown` (also a unit another fleet holds), `device_retired`, `device_faulty`, `device_installed` or\n`device_on_other_job` (409).",
@@ -8104,6 +10699,38 @@
         "summary": "Job Scan",
         "tags": [
           "install"
+        ]
+      }
+    },
+    "/live/layers": {
+      "get": {
+        "description": "The published zones and their learned routes, both read from the set returned first, so a publish between the\nreads cannot mix versions. Null version and empty lists until the fleet first publishes.",
+        "operationId": "layers_live_layers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MapLayersOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Layers",
+        "tags": [
+          "live"
         ]
       }
     },
@@ -8171,6 +10798,38 @@
         ]
       }
     },
+    "/live/status": {
+      "get": {
+        "description": "Each vehicle the member may see as live, stopped, offline or unknown, with the counts. Not paged: the fleet's\nsize bounds it, like `/live/positions`.",
+        "operationId": "status_live_status_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Status",
+        "tags": [
+          "live"
+        ]
+      }
+    },
     "/live/trips": {
       "get": {
         "operationId": "trips_live_trips_get",
@@ -8230,6 +10889,303 @@
         "summary": "Me",
         "tags": [
           "sessions"
+        ]
+      }
+    },
+    "/me/alert-preferences": {
+      "get": {
+        "description": "Every switch is on until the member turns it off.",
+        "operationId": "preferences_get_me_alert_preferences_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertPreferencesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Preferences Get",
+        "tags": [
+          "alerts"
+        ]
+      },
+      "put": {
+        "description": "Sets every switch; repeating the same body changes nothing. A notice already queued for a kind turned off\nis dropped when the worker claims it.",
+        "operationId": "preferences_put_me_alert_preferences_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlertPreferencesIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertPreferencesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Preferences Put",
+        "tags": [
+          "alerts"
+        ]
+      }
+    },
+    "/me/deletion-request": {
+      "get": {
+        "description": "The caller's open request, or null.",
+        "operationId": "my_deletion_request_me_deletion_request_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyDeletionRequest"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "My Deletion Request",
+        "tags": [
+          "account"
+        ]
+      },
+      "post": {
+        "description": "Needs a fresh step-up. A repeat while a request is open answers the same request with `created: false`.",
+        "operationId": "request_deletion_me_deletion_request_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeletionRequestIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionRequestOpened"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Request Deletion",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/me/ownership-transfers": {
+      "get": {
+        "description": "The open transfers addressed to the signed-in user, newest first; works with no fleet of their own yet.",
+        "operationId": "my_transfers_me_ownership_transfers_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransfersOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "My Transfers",
+        "tags": [
+          "ownership"
+        ]
+      }
+    },
+    "/me/ownership-transfers/{transfer_id}": {
+      "delete": {
+        "description": "The incoming owner declines (cancels). 404 unless addressed to them; declining a closed one is a no-op.",
+        "operationId": "my_transfer_decline_me_ownership_transfers__transfer_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "transfer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Transfer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "My Transfer Decline",
+        "tags": [
+          "ownership"
+        ]
+      }
+    },
+    "/me/ownership-transfers/{transfer_id}/accept": {
+      "post": {
+        "description": "The incoming owner accepts; it completes if staff already confirmed. 404 unless addressed to them.",
+        "operationId": "my_transfer_accept_me_ownership_transfers__transfer_id__accept_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "transfer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Transfer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "My Transfer Accept",
+        "tags": [
+          "ownership"
         ]
       }
     },
@@ -8335,6 +11291,81 @@
         ]
       }
     },
+    "/me/pin": {
+      "get": {
+        "description": "Whether the caller has a PIN, so the app knows to ask for one after the first SMS sign-in on a phone.",
+        "operationId": "pin_status_me_pin_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PinStatusOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Pin Status",
+        "tags": [
+          "auth"
+        ]
+      },
+      "put": {
+        "description": "The caller's first PIN, from their own mobile session (`403 not_mobile_session` otherwise). An easy PIN\nanswers `400 pin_too_easy`; a user who has one `409 pin_already_set` and changes it through `/auth/pin/reset`.",
+        "operationId": "pin_set_first_me_pin_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PinSetIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Pin Set First",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/me/profile": {
       "get": {
         "operationId": "profile_me_profile_get",
@@ -8363,6 +11394,74 @@
         "summary": "Profile",
         "tags": [
           "account"
+        ]
+      }
+    },
+    "/me/push-token": {
+      "delete": {
+        "description": "Sign-out stops this phone's pushes, even on a locked device; clearing twice is a no-op.",
+        "operationId": "push_token_clear_me_push_token_delete",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Push Token Clear",
+        "tags": [
+          "auth"
+        ]
+      },
+      "put": {
+        "description": "The app sends its Expo token on every start; only from the caller's own mobile session on an active device,\nwhich the session names, so no device id is taken from the body. 403 `not_mobile_session` otherwise.",
+        "operationId": "push_token_set_me_push_token_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PushTokenIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Push Token Set",
+        "tags": [
+          "auth"
         ]
       }
     },
@@ -8775,6 +11874,86 @@
         ]
       }
     },
+    "/reports/day-summary": {
+      "get": {
+        "description": "The home screen's day: trips done (paid runs, counted before their money arrives), trip distance, average trip\nand M-Pesa, for the fleet and per vehicle. With `vehicle_id`, that vehicle alone; one outside the caller's scope\nis 404, like one that does not exist.",
+        "operationId": "day_summary_reports_day_summary_get",
+        "parameters": [
+          {
+            "description": "An operating day; today when left out.",
+            "in": "query",
+            "name": "day",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "An operating day; today when left out.",
+              "title": "Day"
+            }
+          },
+          {
+            "in": "query",
+            "name": "vehicle_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vehicle Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DaySummaryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Day Summary",
+        "tags": [
+          "reports"
+        ]
+      }
+    },
     "/reports/fleet-days": {
       "get": {
         "description": "One row per operating day of the range ending on `to`, zeros on a day with nothing.",
@@ -9172,6 +12351,87 @@
         ]
       }
     },
+    "/staff/alert-rules": {
+      "get": {
+        "operationId": "rules_get_staff_alert_rules_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertRulesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Rules Get",
+        "tags": [
+          "staff"
+        ]
+      },
+      "put": {
+        "description": "Every threshold over `expected_version`. On 409 `rules_stale`, reload, show the newer values and set again.\nThe worker reads them on its next run.",
+        "operationId": "rules_put_staff_alert_rules_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlertRulesIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlertRulesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Rules Put",
+        "tags": [
+          "staff"
+        ]
+      }
+    },
     "/staff/audit": {
       "get": {
         "description": "Newest first. `what` is an action or a prefix ending in a dot. `before` in the answer is the id to pass for\nthe next page, null when this page is not full.",
@@ -9293,6 +12553,202 @@
         "summary": "Audit List",
         "tags": [
           "audit"
+        ]
+      }
+    },
+    "/staff/deletion-requests": {
+      "get": {
+        "description": "At most `QUEUE_PAGE` open requests per page, keyset paged on `(requested_at, id)`: pass `next` back for the\nfollowing page.",
+        "operationId": "deletion_queue_staff_deletion_requests_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "after_requested_at",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After Requested At"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "After Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionQueue"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Deletion Queue",
+        "tags": [
+          "staff"
+        ]
+      }
+    },
+    "/staff/deletion-requests/{request_id}/complete": {
+      "post": {
+        "description": "`404 deletion_request_not_found`; `409 deletion_request_state` once it is no longer open.",
+        "operationId": "complete_deletion_staff_deletion_requests__request_id__complete_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionDecisionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Complete Deletion",
+        "tags": [
+          "staff"
+        ]
+      }
+    },
+    "/staff/deletion-requests/{request_id}/decline": {
+      "post": {
+        "description": "Same answers as complete; the reason is kept with the request.",
+        "operationId": "decline_deletion_staff_deletion_requests__request_id__decline_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "request_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeletionDecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletionDecisionOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Decline Deletion",
+        "tags": [
+          "staff"
         ]
       }
     },
@@ -10220,6 +13676,122 @@
         "tags": [
           "staff"
         ]
+      },
+      "patch": {
+        "description": "Behind a step-up: the fleet name and the owner's name and email. The owner's phone is theirs to change.",
+        "operationId": "fleet_update_staff_fleets__tenant_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FleetUpdateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Fleet Update",
+        "tags": [
+          "staff"
+        ]
+      }
+    },
+    "/staff/fleets/{tenant_id}/ownership-transfers": {
+      "get": {
+        "description": "Newest first. Staff see both parties' numbers for the identity check.",
+        "operationId": "fleet_transfers_list_staff_fleets__tenant_id__ownership_transfers_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "tenant_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Tenant Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransfersOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Fleet Transfers List",
+        "tags": [
+          "staff"
+        ]
       }
     },
     "/staff/fleets/{tenant_id}/status": {
@@ -10448,6 +14020,200 @@
         ]
       }
     },
+    "/staff/jobs/{job_id}/photos": {
+      "get": {
+        "description": "Any technician's job's photos, newest first: one per kind, the latest upload of each.",
+        "operationId": "staff_photos_list_staff_jobs__job_id__photos_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobPhotosOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Staff Photos List",
+        "tags": [
+          "install"
+        ]
+      }
+    },
+    "/staff/jobs/{job_id}/photos/{kind}": {
+      "get": {
+        "description": "The job's photo of `kind` as an attachment of its stored type, served only while it still matches its\nrecorded `sha256`. A kind the job has no photo of is 404 `photo_not_found`; a file gone from the store is 404\n`photo_file_missing`.",
+        "operationId": "staff_photo_file_staff_jobs__job_id__photos__kind__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "kind",
+            "required": true,
+            "schema": {
+              "enum": [
+                "before",
+                "after",
+                "plate",
+                "mounting"
+              ],
+              "title": "Kind",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/jpeg": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The image, as an attachment."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Staff Photo File",
+        "tags": [
+          "install"
+        ]
+      }
+    },
+    "/staff/jobs/{job_id}/return": {
+      "post": {
+        "description": "Ends any technician's scheduled or running visit with a reason, as `/jobs/{job_id}/return` does for the\ntechnician: for a visit the technician cannot end from the phone.",
+        "operationId": "staff_job_return_staff_jobs__job_id__return_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "job_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Job Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReturnIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Staff Job Return",
+        "tags": [
+          "install"
+        ]
+      }
+    },
     "/staff/noise-visibility": {
       "get": {
         "description": "The platform default per kind. `fleet` and `owner` are null here: no fleet is named.",
@@ -10641,6 +14407,107 @@
           }
         },
         "summary": "Fleet Set",
+        "tags": [
+          "staff"
+        ]
+      }
+    },
+    "/staff/ownership-transfers/{transfer_id}": {
+      "delete": {
+        "description": "Staff stop a transfer; cancelling a closed one is a no-op.",
+        "operationId": "transfer_cancel_staff_ownership_transfers__transfer_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "transfer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Transfer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Transfer Cancel",
+        "tags": [
+          "staff"
+        ]
+      }
+    },
+    "/staff/ownership-transfers/{transfer_id}/confirm": {
+      "post": {
+        "description": "Behind a step-up, after the office has verified both owners. It completes if the target already accepted,\nand then both parties are told ownership has moved.",
+        "operationId": "transfer_confirm_staff_ownership_transfers__transfer_id__confirm_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "transfer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Transfer Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Transfer Confirm",
         "tags": [
           "staff"
         ]
@@ -10897,6 +14764,368 @@
         ]
       }
     },
+    "/staff/technician-phones/auto-approvals": {
+      "get": {
+        "description": "The technicians whose new phones are approved automatically now, soonest to end first, at most\n`AUTO_APPROVALS_SHOWN`. A switch past its date is left out; it no longer has any effect.",
+        "operationId": "auto_approvals_staff_technician_phones_auto_approvals_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneAutoApprovals"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Auto Approvals",
+        "tags": [
+          "staff"
+        ]
+      }
+    },
+    "/staff/technician-phones/pending": {
+      "get": {
+        "description": "Oldest first, at most `PENDING_SHOWN`, with each technician's name, number and status (one read, no\nper-person lookups); `user_id` narrows to one technician. `total` counts every waiting phone, shown or not. A\ndisabled technician's phone is listed so it can be declined; approving it answers `409 technician_disabled`.",
+        "operationId": "pending_phones_staff_technician_phones_pending_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "user_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "User Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PendingPhonesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Pending Phones",
+        "tags": [
+          "staff"
+        ]
+      }
+    },
+    "/staff/technician-phones/pending/count": {
+      "get": {
+        "description": "How many phones are waiting, for the office's menu count and alert. It names no technician and no number, so\nthe office can ask for it on every page.",
+        "operationId": "pending_count_staff_technician_phones_pending_count_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PendingCountOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Pending Count",
+        "tags": [
+          "staff"
+        ]
+      }
+    },
+    "/staff/technician-phones/{device_id}/approve": {
+      "post": {
+        "description": "The phone becomes the technician's only active one; every other active phone of theirs is locked and signed\nout, any other phone of theirs still waiting is locked too, and the database writes `identity.device_approved`.\nThe approval commits before the technician is texted to request a sign-in code on it, so the SMS never undoes\nit, and `sms` says how the SMS went. Approving the active phone again answers `changed: false` and\n`sms: not_sent`. A locked phone answers `409 phone_not_pending`, and a disabled technician's phone\n`409 technician_disabled`.",
+        "operationId": "approve_phone_staff_technician_phones__device_id__approve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Device Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhoneDecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneApprovedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Approve Phone",
+        "tags": [
+          "staff"
+        ]
+      }
+    },
+    "/staff/technician-phones/{device_id}/decline": {
+      "post": {
+        "description": "The waiting phone is locked, so it can never sign in; the technician's active phone and sessions are kept, and\nthe database writes `identity.device_declined`. Nobody is texted. Declining it again answers `changed: false`.\nThe active phone answers `409 phone_not_pending`: approving another phone is what retires it. Only a fresh\nregistration brings a declined phone back.",
+        "operationId": "decline_phone_staff_technician_phones__device_id__decline_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "device_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Device Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhoneDecisionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneDeclinedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Decline Phone",
+        "tags": [
+          "staff"
+        ]
+      }
+    },
+    "/staff/technician-phones/{user_id}/auto-approve": {
+      "delete": {
+        "description": "New phones wait for the office again. Safe to repeat: with no switch on, nothing is written.",
+        "operationId": "stop_auto_approve_staff_technician_phones__user_id__auto_approve_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Stop Auto Approve",
+        "tags": [
+          "staff"
+        ]
+      },
+      "put": {
+        "description": "Until `until`, a phone the technician registers becomes active at once and their other phones are locked, as\nif the office approved it; the database writes `identity.device_auto_approved` each time. A repeat replaces the\ndate. `400 until_invalid` for a date not in the future, `404 technician_unknown` for anyone but a technician,\n`409 user_disabled` for a disabled one.",
+        "operationId": "auto_approve_staff_technician_phones__user_id__auto_approve_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PhoneAutoApproveIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhoneAutoApproval"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Auto Approve",
+        "tags": [
+          "staff"
+        ]
+      }
+    },
     "/staff/users": {
       "get": {
         "description": "One page, newest first, with how many there are in all. Both reads leave an audit row.",
@@ -11130,6 +15359,118 @@
           }
         },
         "summary": "User Get",
+        "tags": [
+          "staff"
+        ]
+      }
+    },
+    "/staff/users/{user_id}/alert-phone": {
+      "put": {
+        "operationId": "staff_alert_phone_set_staff_users__user_id__alert_phone_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StaffAlertPhoneIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Staff Alert Phone Set",
+        "tags": [
+          "staff"
+        ]
+      }
+    },
+    "/staff/users/{user_id}/role": {
+      "put": {
+        "operationId": "staff_role_set_staff_users__user_id__role_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StaffRoleIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Staff Role Set",
         "tags": [
           "staff"
         ]
@@ -11662,6 +16003,60 @@
           }
         },
         "summary": "Trip Get",
+        "tags": [
+          "trips"
+        ]
+      }
+    },
+    "/trips/{trip_id}/track": {
+      "get": {
+        "description": "The trip's own GPS line with invalid fixes, duplicates and impossible jumps left out, simplified to about 10 m\nand at most 500 points. A trip still under way returns what it has so far. The fixes are read only once the trip\nis, so a trip the member may not see is `trip_not_found`.",
+        "operationId": "trip_track_trips__trip_id__track_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "trip_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Trip Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripTrackOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Trip Track",
         "tags": [
           "trips"
         ]

@@ -6,7 +6,7 @@ import pytest
 from rada.trips import history, rerun
 from rada.trips.engine import EngineConfig
 from rada.trips.engine_store import EngineStore
-from rada.trips.engines import V1, V2, fixed, per_tenant, tuned
+from rada.trips.engines import V1, V2, V3, fixed, per_tenant
 from rada.trips.machine import MachineConfig
 from rada.trips.runner import TripRunner
 from rada.trips.telemetry import PositionReader
@@ -137,16 +137,6 @@ async def test_a_switched_tenant_is_on_version_3_with_version_2s_thresholds_and_
     assert chosen.version == 3 and chosen.config.min_sats == 7 and chosen.config.loop_max_m == 1500
 
 
-async def test_tuned_runs_version_2_on_the_thresholds_read_for_each_pass():
-    configs = iter([MachineConfig(min_sats=4), MachineConfig(min_sats=6)])
-
-    async def thresholds():
-        return next(configs)
-
-    choose = tuned(thresholds)
-    assert [await choose(), await choose()] == [V2(MachineConfig(min_sats=4)), V2(MachineConfig(min_sats=6))]
-
-
 @pytest.mark.parametrize(("engine", "version"), ENGINES)
 async def test_a_replayed_history_is_written_under_its_engines_version(engine, version):
     side = FakeHistory(a_run())
@@ -174,19 +164,40 @@ async def test_a_rerun_is_written_under_its_engines_version(engine, version):
 
 
 class VersionedStore(FakeStore):
-    def __init__(self, listed):
-        super().__init__(listed)
+    def __init__(self, listed, tenants=None):
+        super().__init__(listed, tenants=tenants)
         self.versions: list[int] = []
+        self.written: dict = {}
 
     async def apply(self, vehicle, window, plan, engine_version):
         self.versions.append(engine_version)
+        self.written[vehicle] = engine_version
         return await super().apply(vehicle, window, plan, engine_version)
 
 
-async def test_the_rerun_job_chooses_its_engine_once_per_pass_and_not_at_all_for_an_empty_one():
+async def test_the_rerun_job_chooses_its_engine_once_per_tenant_per_page_and_not_at_all_for_an_empty_one():
     store = VersionedStore([(uuid4(), T0.date()), (uuid4(), T0.date())])
     choice = Counted(V2())
     ran = await job(store, 10, engines=choice).run_once(asyncio.Event())
     assert choice.asked == 1 and ran.rebuilt == 2 and store.versions == [2, 2]
     await job(VersionedStore([]), 10, engines=choice).run_once(asyncio.Event())
     assert choice.asked == 1
+
+
+async def test_the_rerun_job_rebuilds_each_tenants_days_under_the_engine_that_tenant_is_switched_to():
+    on_3, on_2, also_on_3 = uuid4(), uuid4(), uuid4()
+    tenants = {on_3: TENANT_A, on_2: TENANT_B, also_on_3: TENANT_A}
+    store = VersionedStore([(v, T0.date()) for v in tenants], tenants)
+    switched = {TENANT_A: 3, TENANT_B: 2}
+    asked = []
+
+    async def version(tenant):
+        asked.append(tenant)
+        return switched[tenant]
+
+    async def thresholds():
+        return MachineConfig()
+
+    ran = await job(store, 10, engines=per_tenant(version, thresholds)).run_once(asyncio.Event())
+    assert ran.rebuilt == 3 and store.written == {on_3: V3().version, on_2: V2().version, also_on_3: V3().version}
+    assert sorted(asked) == sorted([TENANT_A, TENANT_B])

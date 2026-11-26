@@ -17,6 +17,7 @@ from rada.trips.trip import iso, parse_time
 from tests.trips.tracks import ALPHA, T0, Track, zones
 
 VEHICLE = uuid4()
+TENANT = uuid4()
 IMEI = "354002395635202"
 
 
@@ -221,16 +222,18 @@ async def test_trips_outside_the_window_are_left_alone():
 
 
 class FakeStore(FakeSide):
-    """The re-run procedures over one track: every listed day replays it, and a vehicle in `fail` raises instead."""
+    """The re-run procedures over one track: every listed day replays it, and a vehicle in `fail` raises instead. A
+    vehicle's tenant is `tenants[vehicle]`, else `TENANT`."""
 
-    def __init__(self, listed, fail=None):
+    def __init__(self, listed, fail=None, tenants=None):
         super().__init__(slow_run().positions)
         self.listed = listed
         self.fail = fail or {}
+        self.tenants = tenants or {}
         self.set_aside = []
 
     async def work(self, limit, settle):
-        return self.listed[:limit]
+        return [(v, day, self.tenants.get(v, TENANT)) for v, day in self.listed[:limit]]
 
     async def attempt_failed(self, vehicle, day):
         self.set_aside.append(vehicle)

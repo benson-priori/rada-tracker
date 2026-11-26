@@ -1,4 +1,5 @@
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
@@ -73,6 +74,48 @@ class Position:
         return "-" if value is None else str(value)
 
 
+@dataclass(frozen=True)
+class Change:
+    """A field set to `to` only while it still holds `expected`, the value the clerk read; None means no value."""
+
+    expected: str | None
+    to: str | None
+
+
+@dataclass(frozen=True)
+class Correction:
+    """One tracker's records as `devices.correct_records` takes them: only the fields given change."""
+
+    imei: str
+    sim_iccid: Change | None = None
+    plate: Change | None = None
+
+    def payload(self) -> dict[str, str | None]:
+        out: dict[str, str | None] = {"imei": self.imei}
+        for field, change in (("sim_iccid", self.sim_iccid), ("plate", self.plate)):
+            if change is not None:
+                out[f"expected_{field}"] = change.expected
+                out[field] = change.to
+        return out
+
+
+def swap(
+    first: str,
+    second: str,
+    sims: Sequence[str | None] | None = None,
+    plates: Sequence[str | None] | None = None,
+) -> tuple[Correction, Correction]:
+    """Each tracker takes the other's SIM, plate or both; `sims` and `plates` are what each holds now, in order."""
+
+    def crossed(held: Sequence[str | None] | None, i: int) -> Change | None:
+        return None if held is None else Change(held[i], held[1 - i])
+
+    return (
+        Correction(first, crossed(sims, 0), crossed(plates, 0)),
+        Correction(second, crossed(sims, 1), crossed(plates, 1)),
+    )
+
+
 def _io(value) -> dict:
     if isinstance(value, str):
         value = json.loads(value)
@@ -109,6 +152,10 @@ class DeviceAdmin:
 
     async def clear_quarantine(self, imei: str, accept_iccid: bool = False, expected_iccid: str | None = None) -> None:
         await self.db.call_value("devices.clear_quarantine", self.actor, imei, accept_iccid, expected_iccid)
+
+    async def correct_records(self, corrections: Sequence[Correction], reason: str) -> list[Device]:
+        payload = json.dumps([c.payload() for c in corrections], separators=(",", ":"))
+        return from_rows(Device, await self.db.call("devices.correct_records", self.actor, payload, reason))
 
     async def list_devices(self, **filters) -> list[Device]:
         rows = await self.db.call("devices.list_devices", self.actor, jsonb(**filters))

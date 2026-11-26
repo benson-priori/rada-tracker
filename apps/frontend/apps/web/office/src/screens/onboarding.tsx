@@ -1,7 +1,7 @@
 "use client";
 
 import { ApiError } from "@rada/api-client";
-import type { FleetOut, ListParams, UserOut } from "@rada/contracts";
+import { type FleetOut, type ListParams, normaliseEmail, type UserOut } from "@rada/contracts";
 import { formatDate } from "@rada/format";
 import type { OnboardOwner } from "@rada/identity";
 import type { CreateFleet } from "@rada/tenancy";
@@ -150,7 +150,8 @@ function NewOwner({
   };
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!name.trim() || !phone.trim()) {
+    const normalisedEmail = normaliseEmail(email);
+    if (!name.trim() || !phone.trim() || !normalisedEmail) {
       setInvalid(true);
 
       return;
@@ -158,7 +159,7 @@ function NewOwner({
     const result = await mutation.run({
       name: name.trim(),
       phone: phone.trim(),
-      email: email.trim() || null,
+      email: normalisedEmail,
     });
     if (result.ok) {
       onOwner(result.value);
@@ -192,22 +193,26 @@ function NewOwner({
           />
         </label>
         <label>
-          Email (optional)
+          Email
           <input
+            required
             type="email"
             autoComplete="off"
             maxLength={254}
+            placeholder="owner@example.com"
             value={email}
             onChange={(event) => edit(setEmail)(event.target.value)}
           />
         </label>
       </fieldset>
       <Notice>
-        The owner signs in with a one-time code sent to this number, so check it with them before
-        saving.
+        The owner signs in with a one-time code sent to this email address, so check it with them
+        before saving.
       </Notice>
       {invalid ? (
-        <Notice tone="error">Enter the owner&apos;s name and mobile number.</Notice>
+        <Notice tone="error">
+          Enter the owner&apos;s name, mobile number and a valid email address.
+        </Notice>
       ) : null}
       {mutation.error ? <ErrorNotice error={mutation.error} /> : null}
       {lost ? (
@@ -319,6 +324,7 @@ function FleetStep({
         items={[
           { label: "Owner", value: owner.name ?? "Unnamed owner" },
           { label: "Mobile", value: owner.phone },
+          { label: "Email", value: owner.email },
         ]}
       />
       <fieldset disabled={mutation.pending || lost}>
@@ -401,12 +407,14 @@ function Onboarded({
           { label: "Business type", value: fleetKindLabel(fleet.kind) },
           { label: "Owner", value: owner.name ?? "Unnamed owner" },
           { label: "Owner's mobile", value: owner.phone },
+          { label: "Owner's email", value: owner.email },
           { label: "Account reference", value: fleet.id },
         ]}
       />
       <p className="muted">
-        The owner signs in to Rada with a one-time code sent to {owner.phone ?? "their number"}.
-        Next, stock and commission their tracker under Trackers.
+        The owner signs in to Rada with a one-time code sent to{" "}
+        {owner.email ?? "their email address"}. Next, stock and commission their tracker under
+        Trackers.
       </p>
       <div className="form-actions">
         <Button onClick={onDone}>Done</Button>

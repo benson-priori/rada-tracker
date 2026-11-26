@@ -10,7 +10,6 @@ import base64
 import io
 import logging
 import secrets
-from datetime import UTC, datetime
 from urllib.parse import parse_qs, urlparse
 from uuid import UUID, uuid4
 
@@ -19,7 +18,7 @@ import pytest
 from pydantic import SecretStr
 
 from rada.adapters.breach import FakeBreachedPasswordChecker
-from rada.adapters.totp.port import secret_from_base32, totp_code
+from rada.adapters.totp.port import secret_from_base32
 from rada.core.db import Db
 from rada.core.errors import Invalid
 from rada.identity.errors import Unavailable
@@ -173,13 +172,20 @@ def created(radactl, role: str = "ops", actor: str = "bootstrap") -> tuple[UUID,
     return UUID(out.split()[3]), email
 
 
-async def _signed_in(api, email: str, secret: bytes):
+async def _signed_in(api, email: str, _secret: bytes = b""):
+    import re
+
+    from rada.adapters.email import FakeEmailGateway
+
     db = await Db.connect(api.db_api_dsn, min_size=1, max_size=1)
     try:
         staff = staff_cli.staff_domain(api, db)
+        fake_email = FakeEmailGateway()
+        staff.email = fake_email
         pending = await staff.login(email, PASSWORD, ip="127.0.0.1", user_agent="pytest")
-        code = totp_code(secret, datetime.now(UTC))
-        return await staff.totp_login(pending.login_token, code, ip="127.0.0.1", user_agent="pytest")
+        m = re.search(r"\b(\d{6})\b", fake_email.sent[-1].body_text)
+        assert m is not None
+        return await staff.totp_login(pending.login_token, m.group(1), ip="127.0.0.1", user_agent="pytest")
     finally:
         await db.close()
 

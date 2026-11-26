@@ -4,7 +4,7 @@ import fixtures from "../../packages/demo-data/src/fixtures.json";
 import { Workspace } from "./workspace";
 
 const ROUTES =
-  /\/api\/(?:auth\/me|rada\/(?:staff\/sms-wordings(?:\/[a-z0-9_.]+(?:\/history|\/revert)?)?|auth\/step-up))(?:\?.*)?$/;
+  /\/api\/(?:auth\/me|rada\/(?:staff\/sms-wordings(?:\/[a-z0-9_.]+(?:\/history|\/revert)?)?|auth\/step-up(?:\/send)?))(?:\?.*)?$/;
 const PEER = "00000000-0000-4000-8000-000000000601";
 const SEED = "Rada: tracking is live on {plate}. Open the Rada app to see it on the map.";
 const MARKUP =
@@ -92,7 +92,9 @@ test("office staff change an SMS wording over its version and return it to the s
     }
     const body = request.postDataJSON() as { text?: string; version: number };
     writes.push({ method: request.method(), path, body });
-    if (path === "/auth/step-up") {
+    if (path === "/auth/step-up/send") {
+      await route.fulfill({ status: 202, json: { status: "sent_if_registered" } });
+    } else if (path === "/auth/step-up") {
       steppedUp = true;
       await route.fulfill({ json: { until: "2026-11-02T09:05:00Z" } });
     } else if (path === "/staff/sms-wordings/identity.sign_in_code") {
@@ -133,7 +135,7 @@ test("office staff change an SMS wording over its version and return it to the s
   await box.fill(FIXED);
   await expect(box).toHaveAttribute("aria-invalid", "false");
   await dialog.getByRole("button", { name: "Save wording", exact: true }).click();
-  await dialog.getByLabel("Authenticator code").fill("123456");
+  await dialog.getByLabel("Code from your email").fill("123456");
   await dialog.getByRole("button", { name: "Verify and continue", exact: true }).click();
   await expect(
     dialog.getByText("Someone changed this wording since you opened it.", { exact: false }),
@@ -168,7 +170,8 @@ test("office staff change an SMS wording over its version and return it to the s
   expect(writes).toEqual([
     { method: "PUT", path: key, body: { text: `${SEED} Call 0712345678.`, version: 2 } },
     { method: "PUT", path: key, body: { text: FIXED, version: 2 } },
-    { method: "POST", path: "/auth/step-up", body: { method: "totp", code: "123456" } },
+    { method: "POST", path: "/auth/step-up/send", body: {} },
+    { method: "POST", path: "/auth/step-up", body: { method: "email_code", code: "123456" } },
     { method: "PUT", path: key, body: { text: FIXED, version: 2 } },
     { method: "PUT", path: key, body: { text: FIXED, version: 3 } },
     { method: "POST", path: `${key}/revert`, body: { version: 4 } },

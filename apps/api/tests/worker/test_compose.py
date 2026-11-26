@@ -1,4 +1,5 @@
 import asyncio
+import inspect
 import json
 import os
 import re
@@ -12,6 +13,7 @@ from rada.adapters.clock import FakeClock
 from rada.adapters.errors import AdapterConfigError
 from rada.adapters.geocoder import cell_for
 from rada.adapters.payments import select_one
+from rada.adapters.push import ExpoPush, FakePushGateway
 from rada.adapters.retry import NO_RETRY
 from rada.adapters.sms.fake import FakeSmsGateway
 from rada.alerts.models import Claimed
@@ -133,9 +135,12 @@ def test_the_defaults_compose_a_sender_loop_an_engine_loop_the_three_consumers_a
         "payments.job_invariants",
         "alerts.job_trip_payment_alerts",
         "alerts.job_tracker_silent",
+        "alerts.job_idle_at_terminus",
         "alerts.job_notifications_sweep",
         "alerts.job_release_stale_sms_reservations",
+        "alerts.push_receipts",
         "trips.job_close_stale_trips",
+        "trips.job_engine_behind",
         "trips.rerun_late_records",
         "core.outbox_backlog",
         "billing.job_issue_invoices",
@@ -526,11 +531,6 @@ def test_a_worker_name_outside_the_claim_grammar_is_refused_at_start_up():
         ({"worker_step_timeout_seconds": 70}, "sender_pass_exceeds_step_timeout"),
         ({"worker_sms_reservation_stale_seconds": 120}, "sms_reservation_window_shorter_than_send"),
         ({"worker_step_timeout_seconds": 19}, "places_lookup_exceeds_step_timeout"),
-        (
-            {"worker_tracker_silent_minutes": 60, "worker_tracker_parked_minutes": 59},
-            "tracker_parked_shorter_than_silent",
-        ),
-        ({"worker_tracker_silent_minutes": 60, "worker_tracker_parked_minutes": 60}, None),
         ({"worker_engine_vehicle_budget_seconds": 55}, None),
         ({"worker_engine_vehicle_budget_seconds": 56}, "engine_vehicle_budget_exceeds_step_timeout"),
         ({"db_worker_statement_timeout_ms": 62_000}, "engine_vehicle_budget_exceeds_step_timeout"),
@@ -561,6 +561,29 @@ def test_jobs_can_be_switched_off_by_name_and_an_unknown_name_stops_start_up(cap
     assert line.jobs == ["alerts.job_prune", "telemetry.job_apply_retention"]
     with pytest.raises(ValueError, match=re.escape("worker_jobs_off_unknown: alerts.job_purne")):
         built(Settings(worker_jobs_off="alerts.job_purne"))
+
+
+def test_the_sender_and_the_receipts_job_share_one_push_gateway():
+    sup = built(Settings(push_gateway="fake", _env_file=None))
+    sender = inspect.getclosurevars(sender_loop(sup).step).nonlocals["sender"]
+    (runner,) = [p for p in sup.parts if p.name == "alerts.push_receipts"]
+    assert isinstance(sender.push, FakePushGateway)
+    assert runner.job.run.__self__._ask.__self__ is sender.push
+
+
+async def test_the_expo_client_is_closed_with_the_worker():
+    sup = built(Settings(push_gateway="expo", _env_file=None))
+    (close,) = [c for c in sup.closers if isinstance(getattr(c, "__self__", None), ExpoPush)]
+    await close()
+
+
+def test_without_a_push_gateway_the_receipts_job_is_still_scheduled_and_can_be_switched_off():
+    sup = built(Settings(push_gateway="none", _env_file=None))
+    sender = inspect.getclosurevars(sender_loop(sup).step).nonlocals["sender"]
+    assert sender.push is None
+    assert "alerts.push_receipts" in sup.names
+    off = built(Settings(push_gateway="none", worker_jobs_off="alerts.push_receipts", _env_file=None))
+    assert "alerts.push_receipts" not in off.names
 
 
 def test_the_sweeper_judges_only_the_inbox_sources_it_has_an_adapter_for():

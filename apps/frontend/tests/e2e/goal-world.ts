@@ -273,7 +273,7 @@ export class GoalWorld {
       return { json: { status: "sent_if_registered" } };
     }
     if (call === "POST /auth/otp/verify") {
-      if (!this.owner || body.phone !== this.owner.phone) {
+      if (!this.owner || body.email !== this.owner.email) {
         return refused(401, "code_invalid");
       }
       this.signedIn.owner = true;
@@ -356,6 +356,14 @@ export class GoalWorld {
         ),
       };
     }
+    if (resource === "technician-phones") {
+      return method === "GET" && id === "pending" && action === "count"
+        ? { json: { total: 0 } }
+        : null;
+    }
+    if (resource === "deletion-requests") {
+      return method === "GET" && !id ? { json: { items: [], next: null } } : null;
+    }
     if (resource !== "devices") {
       return null;
     }
@@ -427,6 +435,9 @@ export class GoalWorld {
     query: URLSearchParams,
   ): Reply | null {
     const [, root, resource, id, action] = part;
+    if (path === "/me/ownership-transfers" && method === "GET") {
+      return { json: { items: [] } };
+    }
     if (path === "/fleet/vehicles" && method === "POST") {
       const vehicle: Vehicle = {
         id: this.next(),

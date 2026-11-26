@@ -12,6 +12,7 @@ from pydantic import ValidationError
 
 from rada.adapters import closing
 from rada.adapters.sms.fake import FakeSmsGateway
+from rada.api import sms_wait
 from rada.api.app import create_app
 from rada.core.settings import Settings
 from rada.ops import processes
@@ -144,11 +145,67 @@ async def test_the_api_closes_the_gateways_its_app_built_beside_the_pool_and_one
 
 
 def test_the_app_lists_only_the_gateways_it_built_so_a_callers_stays_the_callers():
+    from rada.adapters.email import FakeEmailGateway
+
     passed = FakeSmsGateway()
+    email = FakeEmailGateway()
     app = create_app(settings_for_tests(), SimpleNamespace(), otp_sms=passed)
-    assert len(app.state.closers) == 1
-    assert create_app(settings_for_tests(), SimpleNamespace(), otp_sms=passed, notice_sms=passed).state.closers == []
-    assert not passed.closed
+    assert len(app.state.closers) == 2
+    assert (
+        create_app(
+            settings_for_tests(), SimpleNamespace(), otp_sms=passed, notice_sms=passed, email_sender=email
+        ).state.closers
+        == []
+    )
+    assert not passed.closed and not email.closed
+
+
+def test_the_app_drains_its_texts_still_on_their_way_before_its_gateways_close():
+    assert create_app(settings_for_tests(), SimpleNamespace()).state.drains == [sms_wait.drain]
+
+
+async def test_unfinished_work_gets_what_is_left_of_the_grace_before_the_gateways_close(wired):
+    order = []
+
+    async def drain(within: float) -> None:
+        order.append(within)
+        await asyncio.sleep(0.1)
+        order.append("drained")
+
+    async def close() -> None:
+        order.append("closed")
+
+    def with_work(s, db) -> FastAPI:
+        app = make_app(s, db)
+        app.state.drains, app.state.closers = [drain], [close]
+        return app
+
+    s = Settings(api_port=free_port(), api_shutdown_seconds=2)
+    task = await started(s, wired, with_work)
+    wired.stop.set()
+    await asyncio.wait_for(task, 5)
+    within, *rest = order
+    assert 0 < within <= 2 and rest == ["drained", "closed"] and wired.db.closed
+
+
+async def test_a_drain_that_overruns_is_cut_at_the_grace_and_the_gateways_still_close(wired, caplog):
+    caplog.set_level(logging.WARNING, logger="rada.adapters")
+    gateway = FakeSmsGateway()
+
+    async def hangs(within: float) -> None:
+        await asyncio.Event().wait()
+
+    def with_work(s, db) -> FastAPI:
+        app = make_app(s, db)
+        app.state.drains, app.state.closers = [hangs], [gateway.aclose]
+        return app
+
+    s = Settings(api_port=free_port(), api_shutdown_seconds=1)
+    task = await started(s, wired, with_work)
+    wired.stop.set()
+    await asyncio.wait_for(task, 4)
+    assert gateway.closed and wired.db.closed
+    assert [r.error for r in caplog.records if getattr(r, "event", None) == "api.drain_failed"] == ["TimeoutError"]
 
 
 async def test_a_request_still_running_at_the_stop_is_cut_at_the_grace(wired):
@@ -191,7 +248,8 @@ def test_the_api_binds_to_loopback_only():
 def test_the_unit_waits_for_the_grace_and_every_close_before_it_kills():
     stop = int(re.search(r"^TimeoutStopSec=(\d+)$", UNIT.read_text(encoding="utf-8"), re.M).group(1))
     grace = Settings.model_fields["api_shutdown_seconds"].default
-    assert grace + max(processes.OPS_CLOSE_SECONDS + processes.DB_CLOSE_SECONDS, closing.CLOSE_SECONDS) < stop
+    tail = max(processes.OPS_CLOSE_SECONDS + processes.DB_CLOSE_SECONDS, closing.CLOSE_SECONDS)
+    assert grace + closing.DRAIN_SLACK + tail < stop, "the drains share the grace, so only their slack adds"
 
 
 def test_the_unit_caddy_and_deploy_name_the_port_the_api_listens_on():

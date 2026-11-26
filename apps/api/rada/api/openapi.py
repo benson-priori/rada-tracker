@@ -49,6 +49,13 @@ class Unsent:
         raise RuntimeError("the OpenAPI build sends no SMS")
 
 
+class UnsentEmail:
+    """The email port of an app that is only read for its document, never served."""
+
+    async def send(self, to_email: str, subject: str, body_text: str, body_html: str, idempotency_key: str) -> Any:
+        raise RuntimeError("the OpenAPI build sends no email")
+
+
 def offline_app() -> FastAPI:
     """The production app over an unopened pool, with keys made for this build only: the document does not depend
     on them and they are never stored."""
@@ -57,7 +64,7 @@ def offline_app() -> FastAPI:
         otp_pepper=SecretStr(secrets.token_urlsafe(24)),
         totp_key=SecretStr(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()),
     )
-    return create_app(s, Db(None), otp_sms=Unsent(), notice_sms=Unsent())
+    return create_app(s, Db(None), otp_sms=Unsent(), notice_sms=Unsent(), email_sender=UnsentEmail())
 
 
 def document(app: FastAPI) -> dict[str, Any]:

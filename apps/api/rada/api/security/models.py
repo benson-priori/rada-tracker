@@ -7,6 +7,7 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from rada.identity.actor import normalise_plate
 from rada.identity.phones import normalise_phone
+from rada.identity.pins import PIN_PATTERN
 
 _PLATE = re.compile(r"(K[A-Z]{2}) ?(\d{3}[A-Z])")
 _EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,189}\.[^@\s]{2,24}$")
@@ -54,14 +55,15 @@ Name = Annotated[str, Field(min_length=1, max_length=80)]
 RefreshToken = Annotated[str, Field(pattern=r"^rada_rt_[A-Za-z0-9_-]{43}$")]
 LoginToken = Annotated[str, Field(pattern=r"^rada_lt_[A-Za-z0-9_-]{43}$")]
 DeviceSecret = Annotated[str, Field(pattern=r"^rada_ds_[A-Za-z0-9_-]{43}$")]
+Pin = Annotated[str, Field(pattern=PIN_PATTERN)]
 
 
 class OtpSendIn(StrictModel):
-    phone: PhoneE164
+    email: Email
 
 
 class OtpVerifyIn(StrictModel):
-    phone: PhoneE164
+    email: Email
     code: OtpCode
     client: Literal["web", "mobile"] = "web"
     trusted: bool = False
@@ -80,7 +82,7 @@ class StaffTotpIn(StrictModel):
 
 
 class StepUpIn(StrictModel):
-    method: Literal["sms_code", "device", "totp"]
+    method: Literal["email_code", "device"]
     code: Annotated[str, Field(pattern=r"^\d{6}$")] | None = None
     device_secret: DeviceSecret | None = None
 
@@ -94,9 +96,31 @@ class PinLockoutIn(StrictModel):
     device_secret: DeviceSecret
 
 
+class PinSetIn(StrictModel):
+    pin: Pin
+
+
+class PinVerifyIn(StrictModel):
+    device_id: UUID
+    device_secret: DeviceSecret
+    pin: Pin
+
+
+class PinResetIn(StrictModel):
+    email: Email
+    code: OtpCode
+    device_id: UUID
+    device_secret: DeviceSecret
+    pin: Pin
+
+
 class DeviceRegisterIn(StrictModel):
     name: Name
     platform: Literal["android", "ios"]
+
+
+class PushTokenIn(StrictModel):
+    token: Annotated[str, Field(pattern=r"^Expo(nent)?PushToken\[[A-Za-z0-9_-]{1,64}\]$")]
 
 
 class PhoneChangeIn(StrictModel):
@@ -141,14 +165,24 @@ class TokenPairOut(ResponseModel):
     new_device: bool
 
 
+class PinResetOut(TokenPairOut):
+    others_signed_out: int
+    """Sessions ended that were not on this phone: the user's other phones and the web."""
+
+
+class PinStatusOut(ResponseModel):
+    set: bool
+
+
 class PendingLoginOut(ResponseModel):
     login_token: str
     expires_in: int
     totp_required: Literal[True] = True
+    code: OtpCode | None = None
 
 
 class StaffSignedInOut(TokenPairOut):
-    """A password-only staff user's sign-in: the session itself, with no TOTP step."""
+    """A password-only staff user's sign-in: the session itself, with no OTP step."""
 
     totp_required: Literal[False] = False
 

@@ -3,11 +3,11 @@
 import { ApiError } from "@rada/api-client";
 import type { HesabuRowOut, ListParams, Me, PaymentOut } from "@rada/contracts";
 import { formatMoney, formatTime, parseMoney } from "@rada/format";
-import type { AssignPayment, RecordCash } from "@rada/payments";
+import { type AssignPayment, createHesabuReader, type RecordCash } from "@rada/payments";
 import { tripCovering, tripEnd } from "@rada/trips";
 import { Button, Notice, PageTitle, Spinner } from "@rada/ui-web";
 import { ErrorNotice, Modal, Records, useMutation, useResource } from "@rada/ui-web/client";
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 
 import type { OwnerServices } from "../services";
 
@@ -314,15 +314,16 @@ export default function Money({ services, actor }: { services: OwnerServices; ac
   const [assigning, setAssigning] = useState<PaymentOut | null>(null);
   const [revision, setRevision] = useState(0);
   const [operatingDay, setOperatingDay] = useState<string | null>(null);
+  const read = useMemo(() => createHesabuReader(services.payments), [services]);
   const load = useCallback(
     async (params: ListParams, signal: AbortSignal) => {
       void revision;
-      const page = await services.payments.list(params, signal);
+      const page = await read(params, signal);
       setOperatingDay(page.day);
 
       return page;
     },
-    [services, revision],
+    [read, revision],
   );
   const unmatched = useCallback(
     (params: ListParams, signal: AbortSignal) => services.unmatched.list(params, signal),

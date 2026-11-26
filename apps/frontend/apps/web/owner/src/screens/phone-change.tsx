@@ -8,7 +8,7 @@ import { type FormEvent, useMemo, useState } from "react";
 import type { OwnerServices } from "../services";
 import { SmsStepUp, stepUpRequired, textingCode } from "./sms-step-up";
 
-/** Starting needs a texted code to the current phone; the API answers alike whether or not the new number can take
+/** Starting needs an emailed verification code; the API answers alike whether or not the new number can take
  * a code, so the code box always follows. */
 export function PhoneChange({
   services,
@@ -73,7 +73,7 @@ export function PhoneChange({
       <div className="panel-heading">
         <div>
           <h2>Change your phone number</h2>
-          <span>Sign-in codes and alerts go to this number</span>
+          <span>Alerts and phone verification go to this number</span>
         </div>
       </div>
       <div className="panel-body">
@@ -131,7 +131,7 @@ export function PhoneChange({
               <Notice tone="error">Enter a Kenyan mobile number, like 0712 345 678.</Notice>
             ) : null}
             {begin.error ? <ErrorNotice error={begin.error} /> : null}
-            <Notice>You may first be asked for a code we text to your current number.</Notice>
+            <Notice>You may first be asked for a code we email to you.</Notice>
             <div className="form-actions">
               <Button type="submit" disabled={begin.pending}>
                 {begin.pending ? "Sending…" : "Text a code to the new number"}

@@ -11,10 +11,12 @@
 -- seq); when the limit falls inside a group of rows sharing one time the whole group is returned, so a cursor on
 -- the last time never skips a row. Quarantined rows are left out: they prove nothing. received_at is returned
 -- because a check counts a report from when the server received it (install.check_evidence). Ignition is IO 239
--- and voltage_mv IO 66, null when absent. Uses the leading columns of positions_dedupe (imei, time, ...).
+-- and voltage_mv IO 66, null when absent; speed is the GPS speed in km/h. Uses the leading columns of
+-- positions_dedupe (imei, time, ...).
+drop function if exists install.job_positions(uuid, uuid, timestamptz);
 create or replace function install.job_positions(p_actor uuid, p_job uuid, p_since timestamptz)
 returns table("time" timestamptz, lat double precision, lon double precision, sats integer, ignition integer,
-              voltage_mv integer, received_at timestamptz)
+              voltage_mv integer, received_at timestamptz, speed integer)
 language plpgsql volatile
 security definer set search_path = pg_catalog, install
 as $$
@@ -38,7 +40,7 @@ begin
         select p.time, p.lat, p.lon, p.sats,
                case when p.io->>'239' ~ '^[0-9]{1,9}$' then (p.io->>'239')::integer end,
                case when p.io->>'66' ~ '^[0-9]{1,9}$' then (p.io->>'66')::integer end,
-               p.received_at
+               p.received_at, p.speed
         from telemetry.positions p
         where p.imei = v_j.imei and p.time > v_after and p.time <= v_cut and not p.quarantined
         order by p.time, p.seq;

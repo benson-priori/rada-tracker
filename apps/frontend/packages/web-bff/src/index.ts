@@ -251,13 +251,13 @@ export function handleAuth(request: Request, kind: PortalKind): Promise<Response
     if (path === "otp/send" && kind === "owner") {
       const input = OtpSendInputSchema.parse(body);
 
-      return Response.json(await auth.sendOtp(input.phone), {
+      return Response.json(await auth.sendOtp(input.email), {
         status: 202,
       });
     }
     if (path === "otp/verify" && kind === "owner") {
       const input = WebOtpInputSchema.parse(body);
-      await signIn(session, await auth.verifyOtp(input.phone, input.code, "web"), "web");
+      await signIn(session, await auth.verifyOtp(input.email, input.code, "web"), "web");
 
       return Response.json({
         authenticated: true,
@@ -282,6 +282,7 @@ export function handleAuth(request: Request, kind: PortalKind): Promise<Response
 
       return Response.json({
         totp_required: true,
+        ...(pending.code ? { code: pending.code } : {}),
       });
     }
     if (path === "staff/totp" && kind === "office") {

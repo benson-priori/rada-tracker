@@ -331,6 +331,7 @@ class Wording:
 _BILL = {"account": Digits(6, 6), "amount_cents": Money(), "due_on": Day(), "paybill": Digits(5, 7)}
 _PAY = " Pay by M-Pesa to paybill {paybill}, account {account}."
 _CODE = "Rada code: {code}. It expires in 5 minutes. Never share it with anyone."
+_SIGN_IN_CODE = "Rada code: {code}. It expires in 10 minutes. Never share it with anyone."
 _NEVER_SHARE = ("Never share it with anyone.",)
 
 CATALOGUE: Mapping[str, Wording] = {
@@ -338,6 +339,7 @@ CATALOGUE: Mapping[str, Wording] = {
     "alert.low_payment": Wording("Rada: {title}. {body}", {"title": 120, "body": 160}),
     "alert.payment_target_missing": Wording("Rada: {title}. {body}", {"title": 120, "body": 160}),
     "alert.tracker_silent": Wording("Rada: {title}. {body}", {"title": 120, "body": 160}),
+    "alert.idle_at_terminus": Wording("Rada: {title}. {body}", {"title": 120, "body": 160}),
     "install.vehicle_live": Wording(
         "Rada: tracking is live on {plate}. Open the Rada app to see it on the map.", {"plate": 16}
     ),
@@ -358,13 +360,38 @@ CATALOGUE: Mapping[str, Wording] = {
         {name: kind for name, kind in _BILL.items() if name != "due_on"},
         guarded=True,
     ),
-    "identity.sign_in_code": Wording(_CODE, {"code": Digits(6, 6)}, _NEVER_SHARE, guarded=True),
+    "identity.sign_in_code": Wording(_SIGN_IN_CODE, {"code": Digits(6, 6)}, _NEVER_SHARE, guarded=True),
     "identity.phone_change_code": Wording(_CODE, {"code": Digits(6, 6)}, _NEVER_SHARE, guarded=True),
     "identity.step_up_code": Wording(_CODE, {"code": Digits(6, 6)}, _NEVER_SHARE, guarded=True),
     "identity.invite": Wording(
         "Rada: {name} invited you to {fleet} as {role}. Open {link} and sign in with this number. "
         "The invite expires in 3 days.",
         {"name": 30, "fleet": 30, "role": 10, "link": Link(90)},
+        guarded=True,
+    ),
+    "tenancy.transfer_offer": Wording(
+        "Rada: {name} wants to hand the fleet {fleet} to you. Sign in at {link} to accept. "
+        "The Rada office will call you to confirm.",
+        {"name": 30, "fleet": 30, "link": Link(90)},
+        ("The Rada office will call you to confirm.",),
+        guarded=True,
+    ),
+    "tenancy.transfer_started_owner": Wording(
+        "Rada: you started handing the fleet {fleet} to a new owner. If this wasn't you, call the Rada office now.",
+        {"fleet": 30},
+        ("If this wasn't you, call the Rada office now.",),
+        guarded=True,
+    ),
+    "tenancy.ownership_transferred": Wording(
+        "Rada: ownership of the fleet {fleet} has moved to {new_owner}.",
+        {"fleet": 30, "new_owner": 30},
+        guarded=True,
+    ),
+    "identity.phone_approved": Wording(
+        "Rada: the office approved your new phone. Open the Rada app on it and request a sign-in code. "
+        "Your old phone is signed out.",
+        {},
+        ("Your old phone is signed out.",),
         guarded=True,
     ),
     "identity.phone_changed": Wording(

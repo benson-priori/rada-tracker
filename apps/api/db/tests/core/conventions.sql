@@ -122,17 +122,24 @@ select is(
                         'core.events_claim_unparked', 'core.events_parked_done', 'core.events_retire',
                         'devices.note_rejected', 'devices.job_prune_rejected', 'devices.get_profile',
                         'telemetry.partition_status', 'telemetry.job_ensure_partitions',
-                        'core.security_alert', 'identity.budget_hit', 'identity.job_prune_login_events',
-                        'identity.job_prune_rate_limits', 'identity.otp_issue', 'identity.otp_verify',
+                        'core.security_alert', 'identity.budget_hit', 'identity.deletion_request_open',
+                        'identity.job_prune_login_events',
+                        'identity.job_prune_rate_limits', 'identity.email_otp_issue', 'identity.email_otp_verify',
+                        'identity.otp_issue', 'identity.otp_verify',
                         'identity.phone_change_begin', 'identity.phone_change_complete',
                         'identity.pin_device_lockout', 'identity.pin_device_register', 'identity.pin_devices_list',
-                        'identity.rate_limit_hit', 'identity.revoke_sessions_of', 'identity.session_create',
+                        'identity.pin_reset', 'identity.pin_set_first', 'identity.pin_verify_begin',
+                        'identity.pin_verify_end',
+                        'identity.push_token_clear', 'identity.push_token_disable', 'identity.push_token_set',
+                        'identity.rate_limit_clear', 'identity.rate_limit_hit', 'identity.revoke_sessions_of',
+                        'identity.session_create',
                         'identity.session_refresh', 'identity.session_revoke', 'identity.sessions_list',
-                        'identity.sessions_revoke_all', 'identity.staff_login_pending_consume',
+                        'identity.sessions_revoke_all', 'identity.staff_login_otp_create',
+                        'identity.staff_login_otp_verify', 'identity.staff_login_pending_consume',
                         'identity.staff_login_pending_create', 'identity.staff_password_set',
                         'identity.staff_password_verify_end', 'identity.staff_totp_accept',
                         'identity.staff_totp_set', 'identity.stepup_code_issue', 'identity.stepup_code_verify',
-                        'identity.stepup_grant', 'identity.user_get')
+                        'identity.stepup_email_issue', 'identity.stepup_grant', 'identity.user_get')
        and prosrc not like '%set_config(''app.bypass_rls''%'
        and prosrc not like '%assert_member(%'
        and prosrc not like '%assert_staff(%'

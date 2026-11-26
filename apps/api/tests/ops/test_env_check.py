@@ -189,7 +189,6 @@ def test_an_unknown_rada_key_is_named_and_other_prefixes_are_left_alone():
             {"RADA_UNITS": "'rada-listener rada-api'"},
             [
                 "RADA_OTP_PEPPER: is required by rada-api",
-                "RADA_TOTP_KEY: is required by rada-api",
                 "RADA_WEB_APP_URL: is required by rada-api",
             ],
         ),
@@ -303,6 +302,7 @@ def test_a_setting_that_is_wrong_on_a_host_is_named(changes, expected):
 
 def test_the_api_secrets_follow_the_apis_own_rules():
     api = {"RADA_UNITS": "'rada-listener rada-api'", "RADA_WEB_APP_URL": "https://app.rada.example"}
+    assert faults(**api, RADA_OTP_PEPPER=PW) == []
     assert faults(**api, RADA_OTP_PEPPER=PW, RADA_TOTP_KEY=TOTP_KEY) == []
     assert faults(**api, RADA_OTP_PEPPER="short123", RADA_TOTP_KEY="nothex") == [
         "RADA_OTP_PEPPER: must be at least 16 characters",

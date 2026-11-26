@@ -8,7 +8,7 @@ from uuid import uuid4
 
 import rada
 from rada.trips import machine, outings
-from rada.trips.engines import V2, V3, per_tenant, tuned
+from rada.trips.engines import V2, V3, per_tenant
 from rada.trips.machine import MachineConfig
 
 RADA = Path(rada.__file__).parent
@@ -32,7 +32,6 @@ async def test_the_worker_builds_a_tenant_the_switch_leaves_alone_with_version_2
         return 2
 
     assert (await per_tenant(unswitched, thresholds)(uuid4())).version == 2
-    assert (await tuned(thresholds)()).version == 2
 
 
 REPLAY_ONLY = {"ops/trips_compare_cli.py"}

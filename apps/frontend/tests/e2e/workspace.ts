@@ -67,9 +67,9 @@ export class Workspace {
           kind: this.kind === "office" ? "staff" : "owner_user",
           name: "James Kamau",
           phone: "+254712345678",
-          email: this.kind === "office" ? "office@example.invalid" : null,
+          email: this.kind === "office" ? "office@example.invalid" : "james.kamau@example.invalid",
           has_password: this.kind === "office",
-          has_totp: this.kind === "office",
+          has_totp: false,
           cooling_until: null,
           created_at: "2026-10-01T08:00:00Z",
         };
@@ -270,6 +270,12 @@ export class Workspace {
         );
       } else if (resource === "/staff/audit") {
         body = { items: this.audit, before: null };
+      } else if (resource === "/staff/technician-phones/pending") {
+        body = { items: [], total: 0 };
+      } else if (resource === "/staff/technician-phones/pending/count") {
+        body = { total: 0 };
+      } else if (resource === "/staff/technician-phones/auto-approvals") {
+        body = { items: [] };
       } else if (resource === "/staff/devices/rejected") {
         body = { items: fixtures.data.rejectedDevices };
       } else if (/^\/staff\/devices\/\d{15}\/commands$/.test(resource)) {

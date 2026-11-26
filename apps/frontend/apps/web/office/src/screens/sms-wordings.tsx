@@ -9,17 +9,11 @@ import {
 import { ApiError } from "@rada/api-client";
 import { formatDate, formatTime } from "@rada/format";
 import { Button, Notice, PageTitle, Panel, Spinner } from "@rada/ui-web";
-import {
-  DataTable,
-  ErrorNotice,
-  Modal,
-  StepUpForm,
-  useMutation,
-  useResource,
-} from "@rada/ui-web/client";
+import { DataTable, ErrorNotice, Modal, useMutation, useResource } from "@rada/ui-web/client";
 import { useCallback, useId, useState } from "react";
 
 import type { OfficeServices } from "../services";
+import { OfficeStepUp } from "./email-step-up";
 
 const MAX_CHARS = 1000;
 
@@ -226,8 +220,8 @@ function WordingEditor({
         </Notice>
       ) : null}
       {code === "step_up_required" && pending ? (
-        <StepUpForm
-          verify={(stepCode) => services.identity.stepUp("totp", stepCode)}
+        <OfficeStepUp
+          services={services}
           onVerified={() => void submit(pending)}
           onCancel={cancel}
         />
@@ -339,7 +333,7 @@ export default function SmsWordingsScreen({ services }: { services: OfficeServic
       <PageTitle
         eyebrow="SMS WORDINGS"
         title="The words of every text Rada sends."
-        description="Read each SMS wording and its history, change the text, or return it to the approved seed. Every change needs a fresh authenticator check and is kept in the history."
+        description="Read each SMS wording and its history, change the text, or return it to the approved seed. Every change needs a fresh email code check and is kept in the history."
       />
       <Panel>
         <div className="panel-heading">

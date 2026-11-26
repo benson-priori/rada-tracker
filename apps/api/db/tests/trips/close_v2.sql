@@ -27,7 +27,7 @@ select tap.throws_hint($$select trips.trip_reasons(2, '{"status": "short", "reas
                        'RD400', 'trips_invalid', 'version 2 has no short_turn');
 select tap.throws_hint($$select trips.trip_reasons(1, '{"status": "short", "reason": "timeout"}')$$,
                        'RD400', 'trips_invalid', 'version 1 has no timeout');
-select tap.throws_hint($$select trips.trip_reasons(3, '{"status": "done", "reason": "arrived"}')$$,
+select tap.throws_hint($$select trips.trip_reasons(4, '{"status": "done", "reason": "arrived"}')$$,
                        'RD400', 'trips_invalid', 'an engine version the database does not know is refused');
 select tap.throws_hint($$select trips.trip_reasons(2, '{"status": "short", "reason": "stale", "reasons": []}')$$,
                        'RD400', 'trips_invalid', 'stale is still the job''s reason, not the engine''s');

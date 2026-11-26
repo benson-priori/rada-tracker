@@ -3,7 +3,7 @@ import { HesabuOutSchema, numberedPage, operationPath } from "@rada/contracts";
 
 import type { PaymentsGateway } from "../application/ports/gateway";
 
-/** The current operating day for the member's permitted vehicles, one page at a time. */
+/** One operating day for the member's permitted vehicles, one page at a time; the current day unless asked. */
 export function createPaymentsGateway(http: ApiTransport): PaymentsGateway {
   return {
     async list(params = {}, signal) {
@@ -13,6 +13,7 @@ export function createPaymentsGateway(http: ApiTransport): PaymentsGateway {
           limit,
           ...(params.offset ? { offset: params.offset } : {}),
           ...(params.q ? { q: params.q } : {}),
+          ...(params.day ? { day: params.day } : {}),
         },
         ...(signal ? { signal } : {}),
       });

@@ -130,7 +130,7 @@ test("an owner drafts a terminus on the zones screen and publishes it after a te
   await expect(dialog.getByText(/The draft changed since it was shown/)).toBeVisible();
   await expect(dialog.getByText(/These 5 zones become version 4/)).toBeVisible();
   await dialog.getByRole("button", { name: "Publish version 4", exact: true }).click();
-  await dialog.getByLabel("Code from the SMS").fill("123456");
+  await dialog.getByLabel("Code from your email").fill("123456");
   await dialog.getByRole("button", { name: "Verify and continue", exact: true }).click();
   await expect(page.getByText("Version 4 is live with 5 zones.", { exact: false })).toBeVisible();
   await expect(page.getByRole("button", { name: "Edit zones", exact: true })).toBeVisible();
@@ -143,7 +143,7 @@ test("an owner drafts a terminus on the zones screen and publishes it after a te
     { path: "/fleet/zones/draft/publish", body: { tag: (2).toString(16).padStart(32, "0") } },
     { path: "/fleet/zones/draft/publish", body: { tag: (3).toString(16).padStart(32, "0") } },
     { path: "/auth/step-up/send", body: {} },
-    { path: "/auth/step-up", body: { method: "sms_code", code: "123456" } },
+    { path: "/auth/step-up", body: { method: "email_code", code: "123456" } },
     { path: "/fleet/zones/draft/publish", body: { tag: (3).toString(16).padStart(32, "0") } },
   ]);
   await page.screenshot({ path: info.outputPath("zones.png"), fullPage: true });

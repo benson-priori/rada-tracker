@@ -67,6 +67,7 @@ test("office onboards a fleet and assigns it a tracker; its owner links it, publ
   const onboarding = page.getByRole("dialog");
   await onboarding.getByLabel("Owner's full name").fill("Wanjiru Kamau");
   await onboarding.getByLabel("Mobile number").fill("0712 000 111");
+  await onboarding.getByLabel("Email").fill("wanjiru@example.invalid");
   await onboarding.getByRole("button", { name: "Create owner and continue", exact: true }).click();
   await onboarding.getByLabel("Business type").selectOption("sacco");
   await onboarding.getByLabel("Fleet name").fill(FLEET);
@@ -100,14 +101,16 @@ test("office onboards a fleet and assigns it a tracker; its owner links it, publ
 
   const owner = await page.context().newPage();
   await world.attach(owner, "owner", "/fleet");
-  await owner.getByLabel("Phone number").fill("0712 000 11");
+  await owner.getByLabel("Email address").fill("not-an-email");
   await owner.getByRole("button", { name: "Send code →", exact: true }).click();
-  await expect(owner.getByText("Enter a Kenyan mobile number, like 0712 345 678.")).toBeVisible();
-  await owner.getByLabel("Phone number").fill("0712 000 112");
+  await expect(owner.getByText("Enter a valid email address.")).toBeVisible();
+  await owner.getByLabel("Email address").fill("other@example.invalid");
   await owner.getByRole("button", { name: "Send code →", exact: true }).click();
-  await expect(owner.getByText("If +254712000112 is registered", { exact: false })).toBeVisible();
-  await owner.getByRole("button", { name: "Change number", exact: true }).click();
-  await owner.getByLabel("Phone number").fill("0712 000 111");
+  await expect(
+    owner.getByText("If other@example.invalid is registered", { exact: false }),
+  ).toBeVisible();
+  await owner.getByRole("button", { name: "Change email", exact: true }).click();
+  await owner.getByLabel("Email address").fill("wanjiru@example.invalid");
   await owner.getByRole("button", { name: "Send code →", exact: true }).click();
   await owner.getByLabel("Six digit code").fill("123456");
   await owner.getByRole("button", { name: "Sign in →", exact: true }).click();
@@ -121,7 +124,7 @@ test("office onboards a fleet and assigns it a tracker; its owner links it, publ
   await link.getByLabel("Tracker IMEI").fill(IMEI);
   await link.getByRole("button", { name: "Link tracker", exact: true }).click();
   await link.getByRole("button", { name: "Confirm link", exact: true }).click();
-  await link.getByLabel("Code from the SMS").fill("123456");
+  await link.getByLabel("Code from your email").fill("123456");
   await link.getByRole("button", { name: "Verify and continue", exact: true }).click();
   await expect(vehicle.getByText(IMEI, { exact: true })).toBeVisible();
   await owner.keyboard.press("Escape");

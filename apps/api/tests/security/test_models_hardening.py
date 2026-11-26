@@ -9,8 +9,8 @@ from pydantic import BaseModel, ValidationError
 
 import rada.api
 from rada.api.security import models
-from rada.api.security.models import OtpSendIn, OtpVerifyIn, Plate, ResponseModel, StrictModel
-from tests.security.conftest import OWNER_PHONE, ProfileIn, bearer, otp_login
+from rada.api.security.models import OtpSendIn, OtpVerifyIn, PhoneChangeIn, Plate, ResponseModel, StrictModel
+from tests.security.conftest import OWNER_EMAIL, ProfileIn, bearer, otp_login
 
 
 def every_model_under_rada_api():
@@ -51,19 +51,19 @@ async def test_unknown_fields_are_400_and_not_echoed(client, world):
 
 
 async def test_server_owned_fields_on_auth_models_are_rejected(client, world):
-    r = await client.post("/auth/otp/send", json={"phone": OWNER_PHONE, "user_id": "x", "kind": "staff"})
-    assert r.status_code == 400 and world.sms.sent == []
-    r = await client.post("/auth/otp/verify", json={"phone": OWNER_PHONE, "code": "123456", "role": "owner"})
+    r = await client.post("/auth/otp/send", json={"email": OWNER_EMAIL, "user_id": "x", "kind": "staff"})
+    assert r.status_code == 400 and world.email.sent == []
+    r = await client.post("/auth/otp/verify", json={"email": OWNER_EMAIL, "code": "123456", "role": "owner"})
     assert r.status_code == 400
 
 
 def test_phone_validator_normalises_kenyan_numbers_and_rejects_others():
-    assert OtpSendIn(phone="0712 345 678").phone == "+254712345678"
-    assert OtpSendIn(phone="254712345678").phone == "+254712345678"
-    assert OtpSendIn(phone="+254 112 345 678").phone == "+254112345678"
+    assert PhoneChangeIn(phone="0712 345 678").phone == "+254712345678"
+    assert PhoneChangeIn(phone="254712345678").phone == "+254712345678"
+    assert PhoneChangeIn(phone="+254 112 345 678").phone == "+254112345678"
     for bad in ("+14155550100", "0812345678", "+2547123456", "+254712345678901", "abc", "+254712345678; DROP"):
         with pytest.raises(ValidationError):
-            OtpSendIn(phone=bad)
+            PhoneChangeIn(phone=bad)
 
 
 def test_plate_validator():
@@ -78,12 +78,13 @@ def test_plate_validator():
 
 
 def test_code_and_token_shapes():
-    OtpVerifyIn(phone=OWNER_PHONE, code="123456")
+    OtpSendIn(email=OWNER_EMAIL)
+    OtpVerifyIn(email=OWNER_EMAIL, code="123456")
     for bad in ("12345", "1234567", "12345a", "12 456"):
         with pytest.raises(ValidationError):
-            OtpVerifyIn(phone=OWNER_PHONE, code=bad)
+            OtpVerifyIn(email=OWNER_EMAIL, code=bad)
     with pytest.raises(ValidationError):
-        OtpVerifyIn(phone=OWNER_PHONE, code="123456", device_secret="rada_at_" + "a" * 43)
+        OtpVerifyIn(email=OWNER_EMAIL, code="123456", device_secret="rada_at_" + "a" * 43)
     with pytest.raises(ValidationError):
         models.StaffTotpIn(login_token="rada_rt_" + "a" * 43, code="123456")
 

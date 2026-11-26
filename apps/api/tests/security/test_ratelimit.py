@@ -9,28 +9,44 @@ from rada.adapters.sms.wording import SeedWordings
 from rada.api.security.app import install_security
 from rada.api.security.ratelimit import CLASSES, FAIL_CLOSED, Decision, Escalator, MemoryRateLimitStore, RateLimiter
 from rada.identity.testing import FakeClock
-from tests.security.conftest import OWNER_PHONE, bearer, make_settings, otp_login
+from tests.security.conftest import OTHER_OWNER_EMAIL, OWNER_EMAIL, bearer, make_settings, otp_login
 
 
-async def test_otp_send_limited_per_phone_not_only_per_ip(client, world):
+async def test_otp_send_limited_per_email_not_only_per_ip(client, world):
     for i in range(3):
-        r = await client.post("/auth/otp/send", json={"phone": OWNER_PHONE}, headers={"X-Real-IP": f"10.0.0.{i}"})
+        r = await client.post("/auth/otp/send", json={"email": OWNER_EMAIL}, headers={"X-Real-IP": f"10.0.0.{i}"})
         assert r.status_code == 202
-    r = await client.post("/auth/otp/send", json={"phone": OWNER_PHONE}, headers={"X-Real-IP": "10.0.0.9"})
+        world.clock.advance(seconds=31)
+    r = await client.post("/auth/otp/send", json={"email": OWNER_EMAIL}, headers={"X-Real-IP": "10.0.0.9"})
     assert r.status_code == 429 and r.json()["error"]["code"] == "rate_limited"
     assert int(r.headers["retry-after"]) > 0
     assert "x-ratelimit-limit" not in r.headers
-    r = await client.post("/auth/otp/send", json={"phone": "+254722000111"}, headers={"X-Real-IP": "10.0.0.9"})
+    r = await client.post("/auth/otp/send", json={"email": OTHER_OWNER_EMAIL}, headers={"X-Real-IP": "10.0.0.9"})
     assert r.status_code == 202
 
 
-async def test_otp_send_limited_per_ip_across_phones(client, world):
+async def test_a_code_is_resent_only_after_30_seconds_for_any_email_and_a_refusal_costs_no_budget(client, world):
+    for email in (OWNER_EMAIL, "unknown@rada.example"):
+        first = await client.post("/auth/otp/send", json={"email": email}, headers={"X-Real-IP": "10.0.0.1"})
+        assert first.status_code == 202
+        world.clock.advance(seconds=20)
+        early = await client.post("/auth/otp/send", json={"email": email}, headers={"X-Real-IP": "10.0.0.2"})
+        assert early.status_code == 429 and early.json()["error"]["code"] == "rate_limited"
+        assert 1 <= int(early.headers["retry-after"]) <= 11
+        world.clock.advance(seconds=11)
+        assert (await client.post("/auth/otp/send", json={"email": email})).status_code == 202
+        world.clock.advance(seconds=31)
+        assert (await client.post("/auth/otp/send", json={"email": email})).status_code == 202
+    assert [m.to for m in world.email.sent] == [OWNER_EMAIL] * 3
+
+
+async def test_otp_send_limited_per_ip_across_emails(client, world):
     for i in range(20):
         r = await client.post(
-            "/auth/otp/send", json={"phone": f"+2547000000{i:02d}"}, headers={"X-Real-IP": "10.1.1.1"}
+            "/auth/otp/send", json={"email": f"u{i:02d}@rada.example"}, headers={"X-Real-IP": "10.1.1.1"}
         )
         assert r.status_code == 202
-    r = await client.post("/auth/otp/send", json={"phone": "+254700000099"}, headers={"X-Real-IP": "10.1.1.1"})
+    r = await client.post("/auth/otp/send", json={"email": "u99@rada.example"}, headers={"X-Real-IP": "10.1.1.1"})
     assert r.status_code == 429
 
 
@@ -77,17 +93,17 @@ async def test_client_ip_ignores_spoofed_header_from_untrusted_peer():
     from rada.identity.testing import FakeSms
 
     store = MemoryIdentityStore(clock)
-    store.seed_user("owner_user", phone=OWNER_PHONE)
+    store.seed_user("owner_user", email=OWNER_EMAIL)
     app = FastAPI()
     identity = Identity(store, FakeSms(), settings, clock=clock, wordings=SeedWordings())
     install_security(app, settings=settings, identity=identity)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as c:
         for i in range(20):
             r = await c.post(
-                "/auth/otp/send", json={"phone": f"+2547000000{i:02d}"}, headers={"X-Real-IP": f"10.5.5.{i}"}
+                "/auth/otp/send", json={"email": f"u{i:02d}@rada.example"}, headers={"X-Real-IP": f"10.5.5.{i}"}
             )
             assert r.status_code == 202
-        r = await c.post("/auth/otp/send", json={"phone": "+254700000099"}, headers={"X-Real-IP": "10.5.5.250"})
+        r = await c.post("/auth/otp/send", json={"email": "u99@rada.example"}, headers={"X-Real-IP": "10.5.5.250"})
         assert r.status_code == 429
 
 
@@ -173,8 +189,24 @@ async def test_store_failure_fails_closed_for_auth_and_open_for_api():
 
     limiter = RateLimiter(Broken(), Escalator(clock), sink=Sink())
     assert not (await limiter.check("otp_send", {"ip": "1.1.1.1"})).allowed
+    assert not (await limiter.check("job_photo", {"ip": "1.1.1.1"})).allowed
     assert (await limiter.check("api", {"ip": "1.1.1.1"})).allowed
-    assert alerts == ["rate_limit_store_down"]
+    assert alerts == ["rate_limit_store_down"] * 3, "a fail-closed refusal alerts as loudly as a fail-open pass"
+
+
+async def test_a_failing_alert_sink_still_refuses_a_fail_closed_class_and_serves_an_open_one():
+    class Broken:
+        async def rate_limit_hit(self, key, window_seconds, limit):
+            raise RuntimeError("db down")
+
+    class DeadSink:
+        async def security_alert(self, rule, severity, subject, payload):
+            raise RuntimeError("alerts table down too")
+
+    limiter = RateLimiter(Broken(), Escalator(FakeClock()), sink=DeadSink())
+    refused = await limiter.check("job_identify", {"ip": "1.1.1.1"})
+    assert not refused.allowed and refused.retry_after == 30
+    assert (await limiter.check("api", {"ip": "1.1.1.1"})).allowed
 
 
 def test_every_class_has_an_ip_or_principal_rule_and_auth_classes_fail_closed():
@@ -183,10 +215,36 @@ def test_every_class_has_an_ip_or_principal_rule_and_auth_classes_fail_closed():
         assert all(r.limit > 0 and r.window_seconds > 0 for r in rules)
     assert {"otp_send", "otp_verify", "login", "totp", "step_up", "refresh", "lockout", "webhook"} <= FAIL_CLOSED
     assert "job_scan" in FAIL_CLOSED, "a typed IMEI is answered only behind its limit"
+    assert "job_photo" in FAIL_CLOSED, "an upload decodes and stores up to 5 MiB, so it runs only behind its limit"
+    assert "job_identify" in FAIL_CLOSED, "identify pairs a tracker to a job, so guessing runs only behind its limit"
+    assert "export" in FAIL_CLOSED, "an export reads a whole range of records, so it runs only behind its limit"
+    assert "phone_approve" in FAIL_CLOSED, "approving a phone hands it an account, so it never runs unlimited"
+    assert "phone_decline" in FAIL_CLOSED, "declining a phone locks it for good, so it never runs unlimited"
+    assert "phone_auto_approve" in FAIL_CLOSED, (
+        "auto-approval lets new phones take an account unreviewed, so switching it never runs unlimited"
+    )
+    assert "deletion_request" in FAIL_CLOSED, (
+        "a deletion request signs the member out everywhere, so it never runs unlimited"
+    )
+    assert "deletion_complete" in FAIL_CLOSED, "completing a deletion erases an account, so it never runs unlimited"
+    assert "deletion_decline" in FAIL_CLOSED, (
+        "declining a deletion answers a member for good, so it never runs unlimited"
+    )
     assert "api" not in FAIL_CLOSED
     with pytest.raises(ValueError):
         RateLimiter.rules("nope")
     assert Decision(True).retry_after == 0
+
+
+async def test_a_member_may_ask_for_deletion_three_times_an_hour():
+    clock = FakeClock()
+    limiter = RateLimiter(MemoryRateLimitStore(clock), Escalator(clock))
+    who = {"user": "u-1", "ip": "1.2.3.4"}
+    for _ in range(3):
+        assert (await limiter.check("deletion_request", who)).allowed
+    refused = await limiter.check("deletion_request", who)
+    assert not refused.allowed and refused.retry_after > 0
+    assert (await limiter.check("deletion_request", {"user": "u-2", "ip": "1.2.3.4"})).allowed
 
 
 async def test_disabled_limiter_allows_everything():

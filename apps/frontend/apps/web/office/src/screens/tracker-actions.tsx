@@ -4,10 +4,11 @@ import { ApiError } from "@rada/api-client";
 import type { TrackerOut } from "@rada/contracts";
 import { formatDate } from "@rada/format";
 import { Button, Notice, Panel, Spinner } from "@rada/ui-web";
-import { ErrorNotice, StepUpForm, useMutation, useResource } from "@rada/ui-web/client";
+import { ErrorNotice, useMutation, useResource } from "@rada/ui-web/client";
 import { useCallback, useState } from "react";
 
 import type { OfficeServices } from "../services";
+import { OfficeStepUp } from "./email-step-up";
 
 interface ActionProps {
   tracker: TrackerOut;
@@ -265,16 +266,12 @@ function SimAccept(props: ActionProps) {
         )}
       </div>
       {!confirming ? null : stepUpRequired ? (
-        <StepUpForm
-          verify={(code) => services.identity.stepUp("totp", code)}
-          onVerified={() => void accept()}
-          onCancel={cancel}
-        />
+        <OfficeStepUp services={services} onVerified={() => void accept()} onCancel={cancel} />
       ) : (
         <>
           <Notice tone="warning">
             The inventory SIM becomes {tracker.attested_iccid}. Do this only if the SIM was changed
-            on purpose. Accepting needs a fresh authenticator check and is written to the audit log.
+            on purpose. Accepting needs a fresh email code check and is written to the audit log.
           </Notice>
           {mutation.error ? (
             <ErrorNotice
@@ -333,11 +330,7 @@ function QuarantineClear(props: ActionProps) {
         )}
       </div>
       {!confirming ? null : stepUpRequired ? (
-        <StepUpForm
-          verify={(code) => services.identity.stepUp("totp", code)}
-          onVerified={() => void clear()}
-          onCancel={cancel}
-        />
+        <OfficeStepUp services={services} onVerified={() => void clear()} onCancel={cancel} />
       ) : (
         <>
           <fieldset className="choice-group" disabled={mutation.pending}>
@@ -368,7 +361,7 @@ function QuarantineClear(props: ActionProps) {
             {accept && canAccept
               ? ` The inventory SIM becomes ${tracker.attested_iccid}.`
               : ""}{" "}
-            Clearing needs a fresh authenticator check and is written to the audit log.
+            Clearing needs a fresh email code check and is written to the audit log.
           </Notice>
           {mutation.error ? (
             <ErrorNotice

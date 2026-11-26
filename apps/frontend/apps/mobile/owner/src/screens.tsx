@@ -8,7 +8,7 @@ import type {
   PositionOut,
   VehicleOut,
 } from "@rada/contracts";
-import { isOperationAvailable } from "@rada/contracts";
+import { DEFAULT_PAGE_SIZE, isOperationAvailable } from "@rada/contracts";
 import { colors } from "@rada/design-tokens";
 import { createFleetGateway, createFleetPositionsGateway } from "@rada/fleet";
 import {
@@ -18,8 +18,8 @@ import {
   formatTime,
   paymentTargetLabel,
 } from "@rada/format";
-import { useNativeMutation, useNativeQuery } from "@rada/native-runtime";
-import { createPaymentsGateway } from "@rada/payments";
+import { NoScreenCapture, useNativeMutation, useNativeQuery } from "@rada/native-runtime";
+import { createHesabuReader, createPaymentsGateway } from "@rada/payments";
 import { createReportsGateway } from "@rada/reports";
 import {
   NativeButton,
@@ -28,8 +28,10 @@ import {
   NativeLabel,
   NativePagedList,
 } from "@rada/ui-native";
-import { memo, type ReactElement, useCallback, useMemo, useState } from "react";
+import { useIsFocused, useRoute } from "@react-navigation/native";
+import { memo, type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type ListRenderItem, StyleSheet, Text, View } from "react-native";
+import { z } from "zod";
 
 import { CashEntry } from "./cash-entry";
 import { useOwnerSession } from "./context";
@@ -141,6 +143,7 @@ export function FleetScreen(): ReactElement {
     <NativePagedList
       searchLabel="Search vehicle plates"
       searchMaxLength={16}
+      pageSize={DEFAULT_PAGE_SIZE}
       load={load}
       rowKey={vehicleKey}
       renderItem={render}
@@ -170,9 +173,11 @@ export function FleetScreen(): ReactElement {
 const vehicleKey = (row: VehicleOut) => row.id;
 const AlertCard = memo(function AlertCard({
   alert,
+  opened,
   onSaved,
 }: {
   alert: AlertOut;
+  opened: boolean;
   onSaved: () => void;
 }) {
   const session = useOwnerSession();
@@ -192,6 +197,7 @@ const AlertCard = memo(function AlertCard({
 
   return (
     <NativeCard>
+      {opened ? <Text style={styles.opened}>Opened from your notification</Text> : null}
       <NativeLabel>
         {alert.severity} · {alert.plate ?? "Fleet"}
       </NativeLabel>
@@ -225,9 +231,24 @@ const AlertCard = memo(function AlertCard({
   );
 });
 
+const OpenedAlertSchema = z.object({
+  alertId: z.guid(),
+  notice: z.string().min(1).max(200),
+});
+
 export function AlertsScreen() {
   const [revision, setRevision] = useState(0);
   const onSaved = useCallback(() => setRevision((value) => value + 1), []);
+  const opened = OpenedAlertSchema.safeParse(useRoute().params).data;
+  const openedId = opened?.alertId ?? null;
+  const notice = opened?.notice ?? null;
+  const shownNotice = useRef(notice);
+  useEffect(() => {
+    if (notice && notice !== shownNotice.current) {
+      shownNotice.current = notice;
+      onSaved();
+    }
+  }, [notice, onSaved]);
   const { http } = useOwnerSession();
   const gateway = useMemo(() => createAlertsGateway(http), [http]);
   const load = useCallback(
@@ -235,13 +256,14 @@ export function AlertsScreen() {
     [gateway],
   );
   const render: ListRenderItem<AlertOut> = useCallback(
-    ({ item }) => <AlertCard alert={item} onSaved={onSaved} />,
-    [onSaved],
+    ({ item }) => <AlertCard alert={item} opened={item.id === openedId} onSaved={onSaved} />,
+    [onSaved, openedId],
   );
 
   return (
     <NativePagedList
       revision={revision}
+      pageSize={DEFAULT_PAGE_SIZE}
       load={load}
       rowKey={alertKey}
       renderItem={render}
@@ -337,7 +359,8 @@ const MoneyCard = memo(function MoneyCard({
 
 export function MoneyScreen() {
   const { http, actor } = useOwnerSession();
-  const gateway = useMemo(() => createPaymentsGateway(http), [http]);
+  const focused = useIsFocused();
+  const read = useMemo(() => createHesabuReader(createPaymentsGateway(http)), [http]);
   const [operatingDay, setOperatingDay] = useState<string | null>(null);
   const [selected, setSelected] = useState<HesabuRowOut | null>(null);
   const [revision, setRevision] = useState(0);
@@ -348,12 +371,12 @@ export function MoneyScreen() {
   }, []);
   const load = useCallback(
     async (params: ListParams, signal: AbortSignal) => {
-      const page = await gateway.list(params, signal);
+      const page = await read(params, signal);
       setOperatingDay(page.day);
 
       return page;
     },
-    [gateway],
+    [read],
   );
   const render: ListRenderItem<HesabuRowOut> = useCallback(
     ({ item }) => <MoneyCard row={item} canRecord={canRecord} onRecord={setSelected} />,
@@ -362,15 +385,21 @@ export function MoneyScreen() {
 
   return (
     <>
+      {focused ? <NoScreenCapture /> : null}
       <NativePagedList
         revision={revision}
+        searchLabel="Search plates"
+        searchMaxLength={16}
+        pageSize={DEFAULT_PAGE_SIZE}
         load={load}
         rowKey={hesabuKey}
         renderItem={render}
         header={
           <ScreenHeading
             title="Every shilling in view."
-            description="Review cash before following up on an estimated shortfall."
+            description={
+              operatingDay ? `Operating day · ${operatingDay}. ${cashAdvice}` : cashAdvice
+            }
           />
         }
       />
@@ -381,8 +410,14 @@ export function MoneyScreen() {
   );
 }
 const hesabuKey = (row: HesabuRowOut) => row.vehicle_id;
+const cashAdvice = "Review cash before following up on an estimated shortfall.";
 
 const styles = StyleSheet.create({
+  opened: {
+    color: colors.info,
+    fontSize: 12,
+    fontWeight: "700",
+  },
   heading: {
     gap: 9,
     paddingVertical: 12,

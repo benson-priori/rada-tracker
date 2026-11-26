@@ -24,8 +24,14 @@ class Rule:
 
 
 CLASSES: dict[str, tuple[Rule, ...]] = {
-    "otp_send": (Rule("otp_send_phone", 3, 3600, "phone"), Rule("otp_send_ip", 20, 3600, "ip")),
-    "otp_verify": (Rule("otp_verify_phone", 10, 600, "phone"), Rule("otp_verify_ip", 30, 600, "ip")),
+    "otp_send": (
+        Rule("otp_send_gap", 1, 30, "email"),
+        Rule("otp_send_email", 3, 3600, "email"),
+        Rule("otp_send_ip", 20, 3600, "ip"),
+    ),
+    "pin_verify": (Rule("pin_verify_device", 10, 600, "device"), Rule("pin_verify_ip", 30, 600, "ip")),
+    "pin_reset": (Rule("pin_reset_email", 10, 600, "email"), Rule("pin_reset_ip", 30, 600, "ip")),
+    "otp_verify": (Rule("otp_verify_email", 10, 600, "email"), Rule("otp_verify_ip", 30, 600, "ip")),
     "login": (Rule("login_ip", 10, 60, "ip"), Rule("login_email", 5, 900, "email")),
     "totp": (Rule("totp_token", 5, 300, "login_token"), Rule("totp_ip", 30, 300, "ip")),
     "step_up": (Rule("step_up_session", 5, 300, "session"), Rule("step_up_ip", 30, 300, "ip")),
@@ -37,12 +43,28 @@ CLASSES: dict[str, tuple[Rule, ...]] = {
     "export": (Rule("export_user", 10, 3600, "user"), Rule("export_ip", 60, 3600, "ip")),
     "job_scan": (Rule("job_scan_user", 20, 600, "user"), Rule("job_scan_ip", 60, 600, "ip")),
     "job_identify": (Rule("job_identify_user", 10, 300, "user"), Rule("job_identify_ip", 30, 300, "ip")),
+    "job_photo": (Rule("job_photo_user", 20, 600, "user"), Rule("job_photo_ip", 60, 600, "ip")),
+    "transfer_start": (Rule("transfer_start_user", 3, 86400, "user"), Rule("transfer_start_ip", 10, 3600, "ip")),
+    "phone_approve": (Rule("phone_approve_user", 10, 3600, "user"), Rule("phone_approve_ip", 30, 3600, "ip")),
+    "phone_decline": (Rule("phone_decline_user", 30, 3600, "user"), Rule("phone_decline_ip", 60, 3600, "ip")),
+    "phone_auto_approve": (
+        Rule("phone_auto_approve_user", 10, 3600, "user"),
+        Rule("phone_auto_approve_ip", 30, 3600, "ip"),
+    ),
+    "deletion_request": (Rule("deletion_request_user", 3, 3600, "user"), Rule("deletion_request_ip", 10, 3600, "ip")),
+    "deletion_complete": (
+        Rule("deletion_complete_user", 30, 3600, "user"),
+        Rule("deletion_complete_ip", 60, 3600, "ip"),
+    ),
+    "deletion_decline": (Rule("deletion_decline_user", 30, 3600, "user"), Rule("deletion_decline_ip", 60, 3600, "ip")),
     "api": (Rule("api_ip", 600, 60, "ip"), Rule("api_user", 300, 60, "user"), Rule("api_tenant", 3000, 60, "tenant")),
 }
 FAIL_CLOSED = frozenset(
     {
         "otp_send",
         "otp_verify",
+        "pin_verify",
+        "pin_reset",
         "login",
         "totp",
         "step_up",
@@ -52,6 +74,16 @@ FAIL_CLOSED = frozenset(
         "phone_change",
         "phone_verify",
         "job_scan",
+        "job_photo",
+        "job_identify",
+        "export",
+        "transfer_start",
+        "phone_approve",
+        "phone_decline",
+        "phone_auto_approve",
+        "deletion_request",
+        "deletion_complete",
+        "deletion_decline",
     }
 )
 REQUEST_DIMENSIONS = frozenset({"ip"})
@@ -66,6 +98,8 @@ FACTORS = {"normal": 1, "elevated": 2, "high": 5}
 
 class RateLimitStore(Protocol):
     async def rate_limit_hit(self, key: str, window_seconds: int, limit: int) -> RateHit: ...
+
+    async def rate_limit_clear(self, key: str) -> None: ...
 
 
 class AlertSink(Protocol):
@@ -94,6 +128,9 @@ class MemoryRateLimitStore:
             return RateHit(False, len(q), max(int((q[0] - cutoff).total_seconds()) + 1, 1))
         q.append(now)
         return RateHit(True, len(q), 0)
+
+    async def rate_limit_clear(self, key: str) -> None:
+        self.keys.pop(key, None)
 
 
 @dataclass
@@ -217,14 +254,22 @@ class RateLimiter:
                 hit = await self.store.rate_limit_hit(key, rule.window_seconds, limit)
             except Exception:
                 log.exception("rate limit store failed for class %s", class_name)
+                await self._alert_store_down(class_name)
                 if class_name in FAIL_CLOSED:
                     return Decision(False, 30, rule.name)
-                if self.sink is not None:
-                    await self.sink.security_alert("rate_limit_store_down", "high", class_name, {})
                 continue
             if not hit.allowed:
                 return Decision(False, max(hit.retry_after, 1), rule.name)
         return Decision(True)
+
+    async def _alert_store_down(self, class_name: str) -> None:
+        """A failing sink must not turn a fail-closed refusal into a 500, nor stop a fail-open class serving."""
+        if self.sink is None:
+            return
+        try:
+            await self.sink.security_alert("rate_limit_store_down", "high", class_name, {})
+        except Exception:
+            log.exception("rate limit store-down alert failed for class %s", class_name)
 
     async def enforce(
         self, class_name: str, values: dict[str, str], *, dimensions: frozenset[str] | None = None
@@ -232,6 +277,18 @@ class RateLimiter:
         decision = await self.check(class_name, values, dimensions=dimensions)
         if not decision.allowed:
             raise RateLimited("", "rate_limited", {"retry_after": decision.retry_after, "rule": decision.rule})
+
+    async def forget(self, class_name: str, rule_name: str, values: dict[str, str]) -> None:
+        """Ends one rule's wait early, as when a correct code ends the wait before the next code to that phone. A
+        store failure is logged and leaves the wait in place, which only delays the user."""
+        for rule in self.rules(class_name):
+            value = values.get(rule.dimension)
+            if rule.name != rule_name or value is None:
+                continue
+            try:
+                await self.store.rate_limit_clear(f"{rule.name}:{key_hash(value)}")
+            except Exception:
+                log.exception("rate limit clear failed for rule %s", rule.name)
 
     async def observe(self, ip: str, user_id: str | None, status: int, template: str) -> None:
         await self.escalator.record(f"ip:{ip}", status, template)

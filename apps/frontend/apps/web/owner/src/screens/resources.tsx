@@ -17,7 +17,7 @@ import {
   paymentTargetLabel,
   tripStatus,
 } from "@rada/format";
-import { type TripDetailOut, tripEnd, usualTripLines } from "@rada/trips";
+import { journeyLine, partialReasons, type TripDetailOut, tripEnd, usualTripAt } from "@rada/trips";
 import {
   Button,
   type CheckpointState,
@@ -33,7 +33,8 @@ import { useCallback, useMemo, useState } from "react";
 
 import type { OwnerServices } from "../services";
 import { NoiseRuns } from "./noise";
-import { AddVehicle, TrackerLink } from "./vehicle-actions";
+import { InviteMember, MemberActions, RevokeInvite } from "./team-actions";
+import { AddVehicle, EditVehicle, TrackerLink, VehicleStatusChange } from "./vehicle-actions";
 
 export function FleetScreen({
   services,
@@ -47,6 +48,8 @@ export function FleetScreen({
   const canEdit = actor.permissions.includes("vehicles_edit");
   const canAdd = canEdit && (demo || isOperationAvailable("vehicleCreate"));
   const canTrack = canEdit && (demo || isOperationAvailable("vehicleTrackerLink"));
+  const canRename = canEdit && (demo || isOperationAvailable("vehicleUpdate"));
+  const canMark = canEdit && (demo || isOperationAvailable("vehicleStatus"));
   const [selected, setSelected] = useState<VehicleOut | null>(null);
   const [adding, setAdding] = useState(false);
   const [listed, setListed] = useState(0);
@@ -150,8 +153,24 @@ export function FleetScreen({
               </dd>
             </div>
           </dl>
+          {canRename ? (
+            <EditVehicle
+              key={selected.id}
+              services={services}
+              vehicle={selected}
+              onChanged={changed}
+            />
+          ) : null}
           {canTrack ? (
             <TrackerLink
+              key={selected.id}
+              services={services}
+              vehicle={selected}
+              onChanged={changed}
+            />
+          ) : null}
+          {canMark ? (
+            <VehicleStatusChange
               key={selected.id}
               services={services}
               vehicle={selected}
@@ -305,9 +324,18 @@ function TripDetails({
         <ErrorNotice error={latest.error} retry={gone ? undefined : latest.reload} />
       ) : null}
       {latest.loading ? <Spinner label="Fetching the latest trip details" /> : null}
-      {gone ? null : <TripFacts trip={shown} />}
+      {gone ? null : (
+        <TripFacts
+          trip={shown}
+          why={latest.data?.status === "short" ? partialReasons(latest.data) : []}
+        />
+      )}
       {latest.data?.route_key && (demo || isOperationAvailable("routeNorms")) ? (
-        <UsualTrip routeKey={latest.data.route_key} services={services} />
+        <UsualTrip
+          routeKey={latest.data.route_key}
+          departed={latest.data.started_at}
+          services={services}
+        />
       ) : null}
       {latest.data && latest.data.status !== "live" ? (
         <TripCheckpoints trip={latest.data} services={services} demo={demo} />
@@ -325,7 +353,7 @@ function TripStatus({ status }: { status: string }) {
   return <StatusPill status={label} tone={tone} />;
 }
 
-function TripFacts({ trip }: { trip: TripOut }) {
+function TripFacts({ trip, why }: { trip: TripOut; why: readonly string[] }) {
   return (
     <dl className="detail-list">
       <div>
@@ -334,9 +362,19 @@ function TripFacts({ trip }: { trip: TripOut }) {
           <TripStatus status={trip.status} />
         </dd>
       </div>
+      {why.length > 0 ? (
+        <div>
+          <dt>Why partial</dt>
+          <dd>
+            {why.map((reason) => (
+              <p key={reason}>{reason}</p>
+            ))}
+          </dd>
+        </div>
+      ) : null}
       <div>
         <dt>Journey</dt>
-        <dd>{[trip.start_zone ?? "Unknown start", ...trip.via, tripEnd(trip)].join(" → ")}</dd>
+        <dd>{journeyLine(trip.start_zone, trip.via, tripEnd(trip))}</dd>
       </div>
       <div>
         <dt>Departed</dt>
@@ -382,24 +420,44 @@ function TripFacts({ trip }: { trip: TripOut }) {
   );
 }
 
-/** The usual trip on this route by time of day, for comparison only. Shows nothing until a band has enough trips, or when the read fails. */
-function UsualTrip({ routeKey, services }: { routeKey: string; services: OwnerServices }) {
+/**
+ * The usual trip on this route at the time of day the trip departed, for comparison only, then the other times of day.
+ * Shows nothing until a band has enough trips, or when the read fails.
+ */
+function UsualTrip({
+  routeKey,
+  departed,
+  services,
+}: {
+  routeKey: string;
+  departed: string;
+  services: OwnerServices;
+}) {
   const norms = useResource(
     useCallback(
       (signal: AbortSignal) => services.trips.routeNorms(routeKey, signal),
       [services, routeKey],
     ),
   );
-  const lines = usualTripLines(norms.data?.items ?? []);
-  if (lines.length === 0) {
+  const items = norms.data?.items ?? [];
+  if (items.length === 0) {
     return null;
   }
+  const { current, others } = usualTripAt(items, departed);
 
   return (
     <dl className="detail-list" aria-label="Usual trip on this route">
-      {lines.map((line) => (
+      <div>
+        <dt>Usual trip{current ? `, ${current.band}` : ""}</dt>
+        <dd>
+          {current
+            ? `${current.usual} · ${current.basis}`
+            : "Not enough trips at this time of day yet"}
+        </dd>
+      </div>
+      {others.map((line) => (
         <div key={line.band}>
-          <dt>Usual trip, {line.band}</dt>
+          <dt>Other times of day, {line.band}</dt>
           <dd>
             {line.usual} · {line.basis}
           </dd>
@@ -484,9 +542,15 @@ function TripCheckpoints({
 }
 
 export function TeamScreen({ services }: { services: OwnerServices }) {
+  const [inviting, setInviting] = useState(false);
+  const [revision, setRevision] = useState(0);
   const invites = useResource(
     useCallback((signal: AbortSignal) => services.members.invites(signal), [services]),
   );
+  const changed = () => {
+    setRevision((value) => value + 1);
+    invites.reload();
+  };
   const load = useCallback(
     (params: ListParams, signal: AbortSignal) => services.members.list(params, signal),
     [services],
@@ -498,10 +562,23 @@ export function TeamScreen({ services }: { services: OwnerServices }) {
         eyebrow="PEOPLE"
         title="The people behind your fleet."
         description="See who can access your account and which vehicles they can view."
-      />
+      >
+        <Button onClick={() => setInviting(true)}>Invite member</Button>
+      </PageTitle>
+      {inviting ? (
+        <InviteMember
+          services={services}
+          onDone={() => {
+            setInviting(false);
+            changed();
+          }}
+          onClose={() => setInviting(false)}
+        />
+      ) : null}
       <Records
         title="People on this account"
         paging="window"
+        revision={revision}
         search={false}
         load={load}
         rowKey={(row) => row.user_id}
@@ -534,6 +611,11 @@ export function TeamScreen({ services }: { services: OwnerServices }) {
             label: "Member since",
             cell: (row) => formatDate(row.since),
           },
+          {
+            key: "actions",
+            label: "",
+            cell: (row) => <MemberActions services={services} member={row} onDone={changed} />,
+          },
         ]}
       />
       <Panel>
@@ -563,6 +645,11 @@ export function TeamScreen({ services }: { services: OwnerServices }) {
                     : row.vehicle_scope.join(", ") || "No vehicles",
               },
               { key: "expires", label: "Expires", cell: (row) => formatDate(row.expires_at) },
+              {
+                key: "actions",
+                label: "",
+                cell: (row) => <RevokeInvite services={services} invite={row} onDone={changed} />,
+              },
             ]}
           />
         )}

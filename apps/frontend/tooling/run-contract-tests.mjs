@@ -128,13 +128,30 @@ for (const entry of [
   "packages/ui-web/src/chart-data.ts",
   "packages/ui-web/src/map-data.ts",
   "packages/ui-web/src/polling.ts",
+  "packages/ui-native/src/paging.ts",
+  "packages/ui-native/src/map-region.ts",
+  "packages/ui-native/src/deletion-view.ts",
+  "packages/native-runtime/src/deletion-client.ts",
+  "packages/api-client/src/client.ts",
+  "apps/mobile/owner/src/map/routes.ts",
+  "apps/mobile/owner/src/map/layers.ts",
+  "packages/design-tokens/src/index.ts",
+  "apps/mobile/owner/src/fleet/empty.ts",
+  "apps/mobile/owner/src/alerts/copy.ts",
+  "apps/mobile/owner/src/vehicle/flags.ts",
   ...fs.readdirSync(path.join(root, "features")).map((name) => `features/${name}/src/index.ts`),
 ]) {
   compile(path.join(root, entry));
 }
 const result = spawnSync(
   process.execPath,
-  ["--test", "--test-isolation=none", path.join(root, "tests/contracts.test.mjs")],
+  [
+    "--test",
+    "--test-isolation=none",
+    path.join(root, "tests/contracts.test.mjs"),
+    path.join(root, "tests/owner-tracking.test.mjs"),
+    path.join(root, "tests/account-deletion.test.mjs"),
+  ],
   {
     stdio: "inherit",
     env: {

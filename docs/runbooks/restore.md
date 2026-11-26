@@ -46,7 +46,7 @@ restored foreign keys with the dump's own table of contents (`tests/ops/test_dri
 
 ## What the backup contains
 
-Three files per night, all encrypted with `age` when a recipient is configured: the database dump
+Four files per night, all encrypted with `age` when a recipient is configured: the database dump
 (`rada-<stamp>.dump`), the manifest (`rada-<stamp>.manifest.json`, with per-relation row counts, the
 migration version and the dump's SHA-256) and the cluster roles (`rada-<stamp>.roles.sql`, from
 `pg_dumpall --roles-only --no-role-passwords`). The dump keeps every object's owner and every grant (dumps
@@ -59,6 +59,23 @@ loss the order is:
 3. Run `radactl db migrate` for any newer migrations. It refuses a copy whose objects are not all owned by
    `rada_owner`.
 4. Recreate the backup role (next section), or the next night's backup fails.
+
+A fourth file holds the install photos: `rada-<stamp>.objects.tar`, an uncompressed tar of `RADA_OBJECT_DIR`
+taken right after the dump, so every photo a dumped record names is in it. The manifest records its SHA-256,
+photo count and bytes, and the restore drill checks both against the archive. An empty `objects_file` in the
+manifest means that night had no photo archive (the store was missing or unreadable; the log says
+`photo archive failed`), while the dump itself is still good. To put the photos back, as root, with the API
+stopped:
+
+```sh
+age -d -i /etc/rada/backup.key -o /tmp/objects.tar rada-<stamp>.objects.tar.age
+sha256sum /tmp/objects.tar                     # must equal objects_sha256 in the manifest
+install -d -o rada -g rada -m 0700 /var/lib/rada/objects
+tar -xf /tmp/objects.tar -C /var/lib/rada/objects --no-same-permissions --no-overwrite-dir
+chown -R rada:rada /var/lib/rada/objects && chmod -R go-rwx /var/lib/rada/objects
+rm /tmp/objects.tar
+radactl adapters check                         # objects-disk must pass: owner rada, no group or other bits
+```
 
 ## The backup role
 

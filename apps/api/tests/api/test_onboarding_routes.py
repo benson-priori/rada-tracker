@@ -14,7 +14,7 @@ from rada.identity.actor import Actor
 from rada.identity.testing import FakeSms
 from tests.api.world import (
     BOOTSTRAP,
-    code_in,
+    email_code_in,
     fleet,
     invalid,
     member,
@@ -27,10 +27,13 @@ from tests.api.world import (
 )
 
 
-async def test_staff_onboard_an_owner_who_signs_in_and_brings_a_member_into_the_fleet(world):
+async def test_staff_onboard_an_owner_who_signs_in_and_brings_a_member_into_the_fleet(world, admin):
     world.act_as(staff(BOOTSTRAP, "super"))
     phone = new_phone()
-    r = await world.client.post("/staff/users", json={"kind": "owner_user", "phone": phone, "name": "Amina Owner"})
+    email = new_email()
+    r = await world.client.post(
+        "/staff/users", json={"kind": "owner_user", "phone": phone, "email": email, "name": "Amina Owner"}
+    )
     assert r.status_code == 201, r.text
     assert r.json()["kind"] == "owner_user" and "hash" not in r.text and "secret" not in r.text
     owner = r.json()["id"]
@@ -39,7 +42,7 @@ async def test_staff_onboard_an_owner_who_signs_in_and_brings_a_member_into_the_
     tenant = r.json()["id"]
     world.act_as(None)
 
-    auth = {**await sign_in(world, phone), "X-Rada-Tenant": tenant}
+    auth = {**await sign_in(world, email), "X-Rada-Tenant": tenant}
     r = await world.client.get("/team/members", headers=auth)
     assert [(m["user_id"], m["role"]) for m in r.json()["items"]] == [(owner, "owner")]
 
@@ -47,7 +50,9 @@ async def test_staff_onboard_an_owner_who_signs_in_and_brings_a_member_into_the_
     r = await world.client.post("/team/invites", json={"phone": invitee, "role": "viewer"}, headers=auth)
     refused(r, 403, "step_up_required")
     assert (await world.client.post("/auth/step-up/send", headers=auth)).status_code == 202
-    r = await world.client.post("/auth/step-up", json={"method": "sms_code", "code": code_in(world.otp)}, headers=auth)
+    r = await world.client.post(
+        "/auth/step-up", json={"method": "email_code", "code": email_code_in(world.email)}, headers=auth
+    )
     assert r.status_code == 200, r.text
 
     r = await world.client.post("/team/invites", json={"phone": invitee, "role": "viewer"}, headers=auth)
@@ -60,7 +65,9 @@ async def test_staff_onboard_an_owner_who_signs_in_and_brings_a_member_into_the_
     r = await world.client.get("/team/invites", headers=auth)
     assert [i["phone"] for i in r.json()["items"]] == [invitee]
 
-    joiner = await sign_in(world, invitee)
+    invitee_email = new_email()
+    await admin.execute("update identity.users set email = $1 where phone = $2", invitee_email, invitee)
+    joiner = await sign_in(world, invitee_email)
     r = await world.client.post("/invites/accept", json={"token": token}, headers=joiner)
     assert r.status_code == 200, r.text
     assert r.json() == {"tenant_id": tenant, "role": "viewer", "vehicle_scope": None}
@@ -128,7 +135,10 @@ async def test_staff_routes_gate_on_staff_and_step_up_where_the_policy_says(worl
     assert (r.json()["items"], r.json()["total"]) == ([], whole["total"])
     suspend = {"status": "suspended"}
     refused(await world.client.post(f"/staff/fleets/{tenant}/status", json=suspend), 403, "step_up_required")
+    edit = {"name": "Renamed Fleet", "owner_name": "New Owner", "owner_email": "Owner@Example.com"}
+    refused(await world.client.patch(f"/staff/fleets/{tenant}", json=edit), 403, "step_up_required")
     world.act_as(staff(ops, "ops", step_up=True))
+    assert (await world.client.patch(f"/staff/fleets/{tenant}", json=edit)).json()["name"] == "Renamed Fleet"
     assert (await world.client.post(f"/staff/fleets/{tenant}/status", json=suspend)).status_code == 204
     assert (await world.client.get(f"/staff/fleets/{tenant}")).json()["status"] == "suspended"
 
@@ -253,7 +263,7 @@ class SlowSms(FakeSms):
 
 
 async def test_a_slow_invite_sms_answers_pending_and_still_goes(world, monkeypatch):
-    monkeypatch.setattr(team, "SMS_WAIT_S", 0.05)
+    monkeypatch.setattr(team.INVITE_SMS, "wait_s", 0.05)
     slow = SlowSms()
     world.app.state.services.invites.sms = slow
     owner, tenant = await fleet(world)
@@ -262,7 +272,7 @@ async def test_a_slow_invite_sms_answers_pending_and_still_goes(world, monkeypat
     r = await world.client.post("/team/invites", json={"phone": phone, "role": "viewer"})
     assert r.status_code == 201, r.text
     assert r.json()["sms"] == "pending" and slow.sent == []
-    await asyncio.gather(*team._sending)
+    await asyncio.gather(*team.INVITE_SMS.sending)
     assert [m["to"] for m in slow.sent] == [phone]
 
 
@@ -271,13 +281,13 @@ async def test_a_pending_invite_sms_that_fails_later_is_logged(world, monkeypatc
         await asyncio.sleep(0.3)
         raise RuntimeError("alert write failed")
 
-    monkeypatch.setattr(team, "SMS_WAIT_S", 0.05)
+    monkeypatch.setattr(team.INVITE_SMS, "wait_s", 0.05)
     monkeypatch.setattr(invites, "deliver", fails_late)
     owner, tenant = await fleet(world)
     world.act_as(member(owner, tenant, "owner"))
     r = await world.client.post("/team/invites", json={"phone": new_phone(), "role": "viewer"})
     assert r.status_code == 201 and r.json()["sms"] == "pending", r.text
-    await asyncio.gather(*team._sending, return_exceptions=True)
+    await asyncio.gather(*team.INVITE_SMS.sending, return_exceptions=True)
     [failed] = [rec for rec in caplog.records if rec.getMessage().startswith("invite_sms_failed")]
     assert failed.getMessage() == f"invite_sms_failed invite={r.json()['invite']['id']}" and failed.exc_info
 
@@ -295,3 +305,28 @@ async def test_a_malformed_invite_token_gets_the_same_answer_as_an_unknown_one(w
         ]
     ]
     assert answers == [(404, "invite_not_found")] * 3
+
+
+async def test_staff_role_and_alert_phone_need_step_up_and_staff_manage(world):
+    target = await staff_user(world, "support")
+    changes = [
+        (f"/staff/users/{target}/role", {"role": "finance"}),
+        (f"/staff/users/{target}/alert-phone", {"phone": new_phone()}),
+    ]
+
+    ops = await staff_user(world, "ops")
+    world.act_as(staff(ops, "ops", step_up=True))
+    for path, body in changes:
+        refused(await world.client.put(path, json=body), 403, "permission_denied")
+
+    boss = await staff_user(world, "super")
+    world.act_as(staff(boss, "super"))
+    for path, body in changes:
+        refused(await world.client.put(path, json=body), 403, "step_up_required")
+
+    world.act_as(staff(boss, "super", step_up=True))
+    assert (await world.client.put(changes[0][0], json=changes[0][1])).status_code == 204
+    assert (await world.client.get(f"/staff/users/{target}")).json()["role"] == "finance"
+    assert (await world.client.put(changes[1][0], json=changes[1][1])).status_code == 204
+    assert (await world.client.get(f"/staff/users/{target}")).json()["phone"] == changes[1][1]["phone"]
+    assert (await world.client.put(changes[0][0], json={"role": "root"})).status_code == 400

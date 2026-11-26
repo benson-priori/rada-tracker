@@ -15,8 +15,9 @@
 # RADA_APP_DIR (default "apps/api"), RADA_PYTHON (default python3.13), RADA_REPO or RADA_SOURCE_DIR,
 # RADA_LEGACY_UNIT (for example fmb-listener), RADA_READY_TIMEOUT. A release from git ships only when the commit's
 # ci run is green, which deploy.sh asks GitHub with RADA_ARTEFACT_REPO (owner/name) and RADA_ARTEFACT_TOKEN
-# (read-only, Actions: read). A rada-web-* unit in RADA_UNITS also installs the web artefact CI built for the
-# commit: from RADA_WEB_ARTEFACT (a local .tar.gz with its .sha256 beside it) or from GitHub, and needs
+# (read-only: Actions and Contents). A rada-web-* unit in RADA_UNITS also installs the web artefact CI built for
+# the commit: from RADA_WEB_ARTEFACT (a local .tar.gz with its .sha256 beside it) or from the prerelease
+# web-builds, where CI publishes rada-web-<commit>.tar.gz on GitHub, and needs
 # /etc/rada/web-<app>.env (root 0600: RADA_WEB_ORIGIN, RADA_SESSION_KEY). RADA_MAP_STYLE_URL is set once, in
 # /etc/rada/env; every switch copies it into /etc/rada/web-shared.env, so the style the API hands out and the host
 # the owner web's CSP allows cannot drift. Port 5027 must end up held by rada-listener when it is in RADA_UNITS,
@@ -216,7 +217,7 @@ web_units() {
 }
 
 github_api() {
-  printf 'header = "Authorization: Bearer %s"\nheader = "Accept: application/vnd.github+json"\n' "$ARTEFACT_TOKEN" \
+  printf 'header = "Authorization: Bearer %s"\nheader = "Accept: %s"\n' "$ARTEFACT_TOKEN" "${2:-application/vnd.github+json}" \
     | curl -fsSL --proto '=https' --proto-redir '=https' --max-time 300 --config - "$1"
 }
 
@@ -233,7 +234,7 @@ require_green_ci() {
 }
 
 fetch_web() {
-  local release="$1" target="$2" work="$2/.web-download" tarball url
+  local release="$1" target="$2" work="$2/.web-download" tarball urls
   [ -n "$(web_units)" ] || return 0
   install -d -m 0700 "$work"
   if [ -n "$WEB_ARTEFACT" ]; then
@@ -241,13 +242,17 @@ fetch_web() {
     tarball="$work/$(basename "$WEB_ARTEFACT")"
   else
     require_green_ci "$release"
-    log "fetching the web artefact rada-web-$release from $ARTEFACT_REPO"
-    url="$(github_api "https://api.github.com/repos/$ARTEFACT_REPO/actions/artifacts?name=rada-web-$release&per_page=1" \
-      | "$PYTHON" -c 'import json,sys; a=(json.load(sys.stdin).get("artifacts") or [{}])[0]; print("" if a.get("expired", True) else a["archive_download_url"])')"
-    [ -n "$url" ] || die "CI has no unexpired artefact rada-web-$release (it is uploaded for main and release-* tags)"
-    github_api "$url" > "$work/web.zip"
-    "$PYTHON" -m zipfile -e "$work/web.zip" "$work/"
-    tarball="$work/rada-web-$release.tar.gz"
+    tarball="rada-web-$release.tar.gz"
+    log "fetching $tarball from the web-builds prerelease of $ARTEFACT_REPO"
+    urls="$(github_api "https://api.github.com/repos/$ARTEFACT_REPO/releases/tags/web-builds" | "$PYTHON" -c 'import json,sys
+names = [sys.argv[1], sys.argv[1] + ".sha256"]
+assets = {asset["name"]: asset["url"] for asset in json.load(sys.stdin).get("assets") or []}
+sys.exit(1) if any(name not in assets for name in names) else print(*(assets[name] for name in names), sep="\n")' "$tarball")" \
+      || urls=""
+    [ -n "$urls" ] || die "CI published no web build $tarball with its .sha256 in web-builds (it publishes for main and release-* tags once every CI job passes, and keeps the two newest commits), or RADA_ARTEFACT_TOKEN cannot read the repository's contents"
+    github_api "$(sed -n 1p <<<"$urls")" application/octet-stream > "$work/$tarball"
+    github_api "$(sed -n 2p <<<"$urls")" application/octet-stream > "$work/$tarball.sha256"
+    tarball="$work/$tarball"
   fi
   (cd "$work" && sha256sum -c --quiet "$(basename "$tarball").sha256") || die "the web artefact fails its checksum"
   rm -rf "$target/web"

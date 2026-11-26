@@ -2,7 +2,7 @@ import asyncio
 import json
 import random
 import re
-from datetime import timedelta
+from datetime import time, timedelta
 from pathlib import Path
 from uuid import uuid4
 
@@ -15,6 +15,8 @@ from rada.core.settings import Settings
 from rada.worker.jobs import (
     BILLING_CHECKS,
     BILLING_PAGE,
+    ENGINE_BEHIND_PAGE,
+    IDLE_PAGE,
     LEARNING_LOOP,
     LEARNING_OUTCOMES,
     PRUNE_PAGE,
@@ -38,7 +40,10 @@ ADR = Path(__file__).parents[4] / "docs" / "adr" / "0034-worker-process.md"
 
 
 async def test_every_job_calls_its_procedure_as_the_worker_with_the_configured_windows():
-    db = RecordingDb("rada_worker", {"trips.rerun_work_list": [], "fleet.route_learning_tenants": []})
+    db = RecordingDb(
+        "rada_worker",
+        {"trips.rerun_work_list": [], "fleet.route_learning_tenants": [], "alerts.push_receipts_due": []},
+    )
     jobs, _ = table(db)
     seen = {}
     for name, job in jobs.items():
@@ -54,13 +59,16 @@ async def test_every_job_calls_its_procedure_as_the_worker_with_the_configured_w
             "alerts.job_trip_payment_alerts",
             (timedelta(minutes=30), timedelta(hours=12), 0.5),
         ),
-        "alerts.job_tracker_silent": ("alerts.job_tracker_silent", (timedelta(minutes=30), 500, timedelta(hours=3))),
+        "alerts.job_tracker_silent": ("alerts.rules_current", ()),
+        "alerts.job_idle_at_terminus": ("alerts.job_idle_at_terminus", (200,)),
         "alerts.job_notifications_sweep": ("alerts.job_notifications_sweep", ()),
         "alerts.job_release_stale_sms_reservations": (
             "alerts.job_release_stale_sms_reservations",
             (timedelta(minutes=15),),
         ),
+        "alerts.push_receipts": ("alerts.push_receipts_due", (300,)),
         "trips.job_close_stale_trips": ("trips.job_close_stale_trips", (timedelta(hours=6),)),
+        "trips.job_engine_behind": ("trips.job_engine_behind", (timedelta(minutes=30), 100)),
         "trips.rerun_late_records": ("trips.rerun_work_list", (50, timedelta(minutes=2))),
         "core.outbox_backlog": ("core.events_backlog", ()),
         "billing.job_issue_invoices": ("billing.job_issue_invoices", (50,)),
@@ -81,6 +89,7 @@ async def test_every_job_calls_its_procedure_as_the_worker_with_the_configured_w
         "identity.job_prune_rate_limits": ("identity.job_prune_rate_limits", (timedelta(days=1), 10_000)),
         "identity.job_prune_login_events": ("identity.job_prune_login_events", (timedelta(days=90), 10_000)),
     }
+    assert [fn for fn, _ in seen["alerts.job_tracker_silent"]] == ["alerts.rules_current", "alerts.job_tracker_silent"]
     assert [fn for fn, _ in seen["telemetry.job_ensure_partitions"]] == [
         "telemetry.job_ensure_partitions",
         "telemetry.partition_status",
@@ -93,8 +102,6 @@ async def test_the_windows_come_from_settings():
         worker_payment_alert_grace_seconds=600,
         worker_payment_alert_lookback_seconds=7200,
         worker_payment_alert_low_ratio=0.3,
-        worker_tracker_silent_minutes=90,
-        worker_tracker_parked_minutes=240,
         worker_alerts_keep_days=30,
         worker_events_keep_days=3,
         worker_positions_keep_months=24,
@@ -104,13 +111,29 @@ async def test_the_windows_come_from_settings():
         worker_rerun_batch=20,
         worker_rerun_settle_seconds=600,
         worker_rerun_day_budget_seconds=30,
+        worker_engine_behind_minutes=45,
     )
-    db = RecordingDb("rada_worker", {"trips.rerun_work_list": []})
+    rules = {
+        "version": 4,
+        "tracker_silent_minutes": 90,
+        "tracker_parked_minutes": 240,
+        "idle_factor_pct": 200,
+        "idle_min_minutes": 30,
+        "idle_min_samples": 10,
+        "idle_lookback_days": 28,
+        "idle_day_start": time(5),
+        "idle_day_end": time(20),
+        "updated_at": AT,
+        "updated_by": None,
+    }
+    db = RecordingDb("rada_worker", {"trips.rerun_work_list": [], "alerts.rules_current": rules})
     jobs, _ = table(db, s)
     for name in (
         "payments.job_process_inbox",
         "alerts.job_trip_payment_alerts",
         "alerts.job_tracker_silent",
+        "alerts.job_idle_at_terminus",
+        "trips.job_engine_behind",
         "alerts.job_prune",
         "core.job_prune_events",
         "telemetry.job_apply_retention",
@@ -123,7 +146,10 @@ async def test_the_windows_come_from_settings():
     assert [args for _, args in db.calls] == [
         (500,),
         (timedelta(minutes=10), timedelta(hours=2), 0.3),
+        (),
         (timedelta(minutes=90), 500, timedelta(hours=4)),
+        (200,),
+        (timedelta(minutes=45), 100),
         (timedelta(days=30), 10_000),
         (timedelta(days=3), 10_000),
         (24, 6),
@@ -150,7 +176,7 @@ class Hangs(RecordingDb):
 
 async def test_a_rerun_day_and_a_tenant_over_their_budgets_count_as_timeouts_on_series_created_at_zero():
     script = {
-        "trips.rerun_work_list": [{"vehicle_id": uuid4(), "day": AT.date()}],
+        "trips.rerun_work_list": [{"vehicle_id": uuid4(), "day": AT.date(), "tenant_id": uuid4()}],
         "fleet.route_learning_tenants": [{"tenant_id": uuid4(), "zone_set_version": 3}],
     }
     db = Hangs({"trips.rerun_window", "fleet.zone_set_for_engine"}, script)
@@ -406,7 +432,27 @@ async def test_the_silent_tracker_job_repeats_while_a_call_considered_a_full_pag
         {"raised": 2, "considered": SILENT_PAGE},
         {"raised": 7, "considered": 7},
     ]
-    assert await repeats("alerts.job_tracker_silent", pages) == ["alerts.job_tracker_silent"] * 3
+    assert (
+        await repeats("alerts.job_tracker_silent", pages) == ["alerts.rules_current", "alerts.job_tracker_silent"] * 3
+    )
+
+
+async def test_the_idle_job_repeats_while_a_call_considered_a_full_page_and_stops_on_a_short_one():
+    pages = [
+        {"raised": IDLE_PAGE, "considered": IDLE_PAGE, "resolved": 3},
+        {"raised": 0, "considered": IDLE_PAGE, "resolved": 0},
+        {"raised": 4, "considered": 4, "resolved": 0},
+    ]
+    assert await repeats("alerts.job_idle_at_terminus", pages) == ["alerts.job_idle_at_terminus"] * 3
+
+
+async def test_the_engine_behind_job_repeats_while_a_call_raised_a_full_page_and_stops_on_a_short_one():
+    pages = [
+        {"raised": ENGINE_BEHIND_PAGE, "behind": 250, "cleared": 0},
+        {"raised": ENGINE_BEHIND_PAGE, "behind": 250, "cleared": 0},
+        {"raised": 50, "behind": 250, "cleared": 3},
+    ]
+    assert await repeats("trips.job_engine_behind", pages) == ["trips.job_engine_behind"] * 3
 
 
 async def test_the_rate_limit_prune_repeats_while_hits_or_budgets_filled_the_page_and_stops_when_neither_did():

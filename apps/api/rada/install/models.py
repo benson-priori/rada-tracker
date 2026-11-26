@@ -118,6 +118,7 @@ class JobDeviceStatus:
     sats: int | None
     ignition: int | None
     voltage_mv: int | None
+    speed: int | None
     power_started_at: datetime | None
     ignition_started_at: datetime | None
     gps_started_at: datetime | None

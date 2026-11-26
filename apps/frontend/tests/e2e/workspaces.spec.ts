@@ -23,7 +23,7 @@ test("fleet details render the HTTP projection without a tenant field or invente
   await expect(page.getByRole("dialog").getByText("Added to fleet", { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).not.toBeVisible();
-  await expect(page.getByRole("button", { name: "Next →", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Next page", exact: true })).toBeDisabled();
   await page.screenshot({ path: info.outputPath("fleet.png"), fullPage: true });
   expect(app.errors).toEqual([]);
 });
@@ -87,7 +87,7 @@ test("rejected tracker attempts and staff authentication setup have their own vi
     .click();
   await app.openDetails(first(fixtures.data.staff).name);
   await expect(page.getByRole("dialog").getByText("Password", { exact: true })).toBeVisible();
-  await expect(page.getByRole("dialog").getByText("Authenticator", { exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog").getByText("Email", { exact: true })).toBeVisible();
   expect(app.errors).toEqual([]);
 });
 
@@ -131,9 +131,12 @@ test("office onboards an owner, then their fleet, and the fleet joins the list",
   await page.getByRole("button", { name: "Onboard customer", exact: true }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Create owner and continue", exact: true }).click();
-  await expect(dialog.getByText("Enter the owner's name and mobile number.")).toBeVisible();
+  await expect(
+    dialog.getByText("Enter the owner's name, mobile number and a valid email address."),
+  ).toBeVisible();
   await dialog.getByLabel("Owner's full name").fill("  Wanjiru Kamau ");
   await dialog.getByLabel("Mobile number").fill("0712 000 111");
+  await dialog.getByLabel("Email").fill("  Wanjiru@Example.Invalid ");
   const audit = await new AxeBuilder({ page })
     .include("dialog[open]")
     .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
@@ -147,7 +150,7 @@ test("office onboards an owner, then their fleet, and the fleet joins the list",
     kind: "owner_user",
     name: "Wanjiru Kamau",
     phone: "0712 000 111",
-    email: null,
+    email: "wanjiru@example.invalid",
   });
   await expect(dialog.getByText("Step 2 of 2: the fleet.")).toBeVisible();
   await dialog.getByLabel("Business type").selectOption("sacco");
@@ -163,6 +166,7 @@ test("office onboards an owner, then their fleet, and the fleet joins the list",
   });
   await expect(dialog.getByText("Onboarding complete.")).toBeVisible();
   await expect(dialog.getByText("+254712000111", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("wanjiru@example.invalid", { exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "Done", exact: true }).click();
   await expect(page.getByRole("button", { name: "Githurai Line", exact: true })).toBeVisible();
   expect(app.errors).toEqual([]);

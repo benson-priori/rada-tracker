@@ -6,18 +6,33 @@ from uuid import UUID
 from rada.identity.actor import Membership
 
 OtpIssueOutcome = Literal["sent", "unknown_phone", "phone_limited", "ip_limited", "locked"]
+EmailOtpIssueOutcome = Literal["sent", "unknown_email", "email_limited", "ip_limited", "locked"]
 OtpVerifyOutcome = Literal["ok", "wrong", "expired", "locked", "unknown"]
 RefreshOutcome = Literal["rotated", "reused", "invalid", "device_mismatch"]
 StepUpCodeOutcome = Literal["sent", "limited"]
 StepUpVerifyOutcome = Literal["ok", "wrong", "expired", "locked"]
+StaffOtpOutcome = Literal["ok", "wrong", "invalid", "locked"]
 PhoneChangeBeginOutcome = Literal["sent", "limited", "phone_in_use"]
 PhoneChangeOutcome = Literal["ok", "wrong", "expired", "locked", "phone_in_use"]
 SessionKind = Literal["web", "mobile", "staff"]
+PinTryOutcome = Literal["check", "invalid_device", "phone_pending", "phone_locked", "no_pin", "locked"]
 
 
 @dataclass(frozen=True, slots=True)
 class OtpIssued:
     outcome: OtpIssueOutcome
+    user_id: UUID | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class EmailOtpIssued:
+    outcome: EmailOtpIssueOutcome
+    user_id: UUID | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class StaffOtpVerified:
+    outcome: StaffOtpOutcome
     user_id: UUID | None = None
 
 
@@ -74,6 +89,12 @@ class StepUpCodeIssued:
 
 
 @dataclass(frozen=True, slots=True)
+class StepUpEmailIssued:
+    outcome: StepUpCodeOutcome
+    email: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class StaffCredentials:
     user_id: UUID
     password_hash: str
@@ -100,6 +121,17 @@ class RateHit:
 
 
 @dataclass(frozen=True, slots=True)
+class PinTry:
+    """One PIN try the store has already counted as wrong; `locked_until` is the lock it sets if the PIN is wrong,
+    or the lock in force when the outcome is `locked`."""
+
+    outcome: PinTryOutcome
+    user_id: UUID | None = None
+    pin_hash: str | None = None
+    locked_until: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class BudgetHit:
     count: int
     allowed: bool
@@ -111,6 +143,70 @@ class Contact:
     email: str | None
     kind: str
     status: str
+
+
+@dataclass(frozen=True, slots=True)
+class MobileDevice:
+    """A registered phone, never its secret hash (`identity.device_t`)."""
+
+    device_id: UUID
+    user_id: UUID
+    name: str
+    platform: str
+    status: str
+    created_at: datetime
+    approved_at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class PendingPhone:
+    """A technician's phone waiting for staff approval, with the technician who registered it
+    (`identity.pin_devices_pending` without its `total`)."""
+
+    device_id: UUID
+    user_id: UUID
+    name: str
+    platform: str
+    created_at: datetime
+    technician_name: str
+    technician_phone: str | None
+    technician_status: str
+
+
+@dataclass(frozen=True, slots=True)
+class PendingPhones:
+    items: list[PendingPhone]
+    total: int
+    """Every waiting phone that matched, including those beyond `items`."""
+
+
+PENDING_PAGE = 100
+"""The most waiting phones one read returns, the bound `identity.pin_devices_pending` enforces."""
+
+
+@dataclass(frozen=True, slots=True)
+class AutoApproval:
+    """A technician whose new phones become active on registration, without waiting for the office, until `until`
+    (`identity.phone_auto_approve_set`)."""
+
+    user_id: UUID
+    until: datetime
+    set_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class AutoApprovedTechnician:
+    """A switch still in date, with who it is for (`identity.phone_auto_approvals_list`)."""
+
+    user_id: UUID
+    name: str | None
+    phone: str | None
+    until: datetime
+    set_at: datetime
+
+
+AUTO_APPROVALS_SHOWN = 100
+"""The most switches one read returns, the bound `identity.phone_auto_approvals_list` enforces."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,7 +225,11 @@ class Profile:
 class IdentityStore(Protocol):
     async def otp_issue(self, phone: str, ip: str, code_hash: str, ttl_seconds: int) -> OtpIssued: ...
 
+    async def email_otp_issue(self, email: str, ip: str, code_hash: str, ttl_seconds: int) -> EmailOtpIssued: ...
+
     async def otp_verify(self, phone: str, code_hash: str, ip: str, user_agent: str) -> OtpVerified: ...
+
+    async def email_otp_verify(self, email: str, code_hash: str, ip: str, user_agent: str) -> OtpVerified: ...
 
     async def session_create(
         self,
@@ -169,6 +269,8 @@ class IdentityStore(Protocol):
 
     async def stepup_code_issue(self, session_id: UUID, code_hash: str, ttl_seconds: int) -> StepUpCodeIssued: ...
 
+    async def stepup_email_issue(self, session_id: UUID, code_hash: str, ttl_seconds: int) -> StepUpEmailIssued: ...
+
     async def stepup_code_verify(self, session_id: UUID, code_hash: str) -> StepUpVerifyOutcome: ...
 
     async def staff_password_verify_begin(self, email: str, ip: str) -> StaffCredentials | None: ...
@@ -177,9 +279,17 @@ class IdentityStore(Protocol):
 
     async def staff_login_pending_create(self, user_id: UUID, token_hash: str, expires_at: datetime) -> None: ...
 
+    async def staff_login_otp_create(
+        self, user_id: UUID, token_hash: str, code_hash: str, expires_at: datetime
+    ) -> None: ...
+
     async def staff_login_pending_get(self, token_hash: str) -> UUID | None: ...
 
     async def staff_login_pending_consume(self, token_hash: str) -> UUID | None: ...
+
+    async def staff_login_otp_verify(
+        self, token_hash: str, code_hash: str, ip: str, user_agent: str
+    ) -> StaffOtpVerified: ...
 
     async def staff_password_only(self, user_id: UUID) -> bool: ...
 
@@ -205,11 +315,47 @@ class IdentityStore(Protocol):
         platform: str,
     ) -> str: ...
 
-    async def pin_device_verify(self, device_id: UUID, secret_hash: str) -> bool: ...
+    async def pin_device_verify(self, user_id: UUID, device_id: UUID, secret_hash: str) -> bool: ...
+
+    async def pin_device_refusal(self, user_id: UUID, device_id: UUID, secret_hash: str) -> str | None: ...
 
     async def pin_device_lockout(self, device_id: UUID, secret_hash: str) -> int: ...
 
-    async def pin_device_approve(self, actor: UUID, user_id: UUID, device_id: UUID) -> None: ...
+    async def pin_device_approve(self, actor: UUID, user_id: UUID, device_id: UUID) -> bool: ...
+
+    async def pin_device_decline(self, actor: UUID, user_id: UUID, device_id: UUID) -> bool: ...
+
+    async def pin_devices_list(self, actor: UUID, user_id: UUID | None = None) -> list[MobileDevice]: ...
+
+    async def pin_devices_pending(
+        self, actor: UUID, user_id: UUID | None = None, limit: int = PENDING_PAGE
+    ) -> PendingPhones: ...
+
+    async def phone_auto_approve_set(self, actor: UUID, user_id: UUID, until: datetime) -> AutoApproval: ...
+
+    async def phone_auto_approve_clear(self, actor: UUID, user_id: UUID) -> bool: ...
+
+    async def phone_auto_approvals_list(self, actor: UUID) -> list[AutoApprovedTechnician]: ...
+
+    async def push_token_set(self, actor: UUID, session_id: UUID, token: str) -> None: ...
+
+    async def push_token_clear(self, actor: UUID, session_id: UUID) -> bool: ...
+
+    async def pin_status(self, user_id: UUID) -> bool: ...
+
+    async def pin_set_first(self, actor: UUID, session_id: UUID, pin_hash: str) -> bool: ...
+
+    async def pin_verify_begin(
+        self, device_id: UUID, secret_hash: str, max_wrong: int, lock_seconds: int, ip: str, user_agent: str
+    ) -> PinTry: ...
+
+    async def pin_verify_end(
+        self, user_id: UUID, ok: bool, device_id: UUID, ip: str, user_agent: str
+    ) -> datetime | None: ...
+
+    async def pin_reset(
+        self, user_id: UUID, device_id: UUID, secret_hash: str, pin_hash: str, ip: str, user_agent: str
+    ) -> int: ...
 
     async def support_grant_create(self, actor: UUID, tenant_id: UUID, until: datetime) -> SupportGrant: ...
 
@@ -230,6 +376,8 @@ class IdentityStore(Protocol):
     async def phone_change_complete(self, actor: UUID, code_hash: str) -> PhoneChangeOutcome: ...
 
     async def rate_limit_hit(self, key: str, window_seconds: int, limit: int) -> RateHit: ...
+
+    async def rate_limit_clear(self, key: str) -> None: ...
 
     async def budget_hit(self, principal: UUID, day: str, limit: int) -> BudgetHit: ...
 

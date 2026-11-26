@@ -12,6 +12,11 @@ from rada.api.models import (
     FleetOut,
     FleetsOut,
     FleetStatusIn,
+    FleetUpdateIn,
+    StaffAlertPhoneIn,
+    StaffRoleIn,
+    TransferOut,
+    TransfersOut,
     UserCreateIn,
     UserOut,
     UsersOut,
@@ -79,6 +84,30 @@ async def user_set_status(
     return Response(status_code=204)
 
 
+@router.put(
+    "/users/{user_id}/role",
+    status_code=204,
+    dependencies=[Depends(requires("staff_manage")), Depends(requires_step_up)],
+)
+async def staff_role_set(
+    user_id: UUID, body: StaffRoleIn, actor: Actor = Depends(current_actor), svc: Services = Depends(services)
+) -> Response:
+    await svc.users.staff_role_set(actor.user_id, user_id, body.role)
+    return Response(status_code=204)
+
+
+@router.put(
+    "/users/{user_id}/alert-phone",
+    status_code=204,
+    dependencies=[Depends(requires("staff_manage")), Depends(requires_step_up)],
+)
+async def staff_alert_phone_set(
+    user_id: UUID, body: StaffAlertPhoneIn, actor: Actor = Depends(current_actor), svc: Services = Depends(services)
+) -> Response:
+    await svc.users.staff_phone_set(actor.user_id, user_id, body.phone)
+    return Response(status_code=204)
+
+
 @router.post("/fleets", status_code=201, response_model=FleetOut, dependencies=[Depends(requires("customers_edit"))])
 async def fleet_create(
     body: FleetCreateIn, actor: Actor = Depends(current_actor), svc: Services = Depends(services)
@@ -122,4 +151,52 @@ async def fleet_set_status(
     """Behind a step-up: suspending locks every member out and stops the fleet's work. Members keep their rows;
     every tenant procedure refuses a fleet that is not active."""
     await svc.tenancy.tenant_set_status(actor.user_id, tenant_id, body.status)
+    return Response(status_code=204)
+
+
+@router.patch(
+    "/fleets/{tenant_id}",
+    response_model=FleetOut,
+    dependencies=[Depends(requires("customers_edit")), Depends(requires_step_up)],
+)
+async def fleet_update(
+    tenant_id: UUID, body: FleetUpdateIn, actor: Actor = Depends(current_actor), svc: Services = Depends(services)
+) -> FleetOut:
+    """Behind a step-up: the fleet name and the owner's name and email. The owner's phone is theirs to change."""
+    return FleetOut.of(
+        await svc.tenancy.customer_update(actor.user_id, tenant_id, body.name, body.owner_name, body.owner_email)
+    )
+
+
+@router.get("/fleets/{tenant_id}/ownership-transfers", response_model=TransfersOut)
+async def fleet_transfers_list(
+    tenant_id: UUID, actor: Actor = Depends(current_actor), svc: Services = Depends(services)
+) -> TransfersOut:
+    """Newest first. Staff see both parties' numbers for the identity check."""
+    found = await svc.tenancy.ownership_transfers_list(actor.user_id, tenant_id)
+    return TransfersOut(items=[TransferOut.of(t, viewer="staff") for t in found])
+
+
+@router.post(
+    "/ownership-transfers/{transfer_id}/confirm",
+    response_model=TransferOut,
+    dependencies=[Depends(requires("customers_edit")), Depends(requires_step_up)],
+)
+async def transfer_confirm(
+    transfer_id: UUID, actor: Actor = Depends(current_actor), svc: Services = Depends(services)
+) -> TransferOut:
+    """Behind a step-up, after the office has verified both owners. It completes if the target already accepted,
+    and then both parties are told ownership has moved."""
+    transfer = await svc.transfers.confirm(actor.user_id, transfer_id)
+    return TransferOut.of(transfer, viewer="staff")
+
+
+@router.delete(
+    "/ownership-transfers/{transfer_id}", status_code=204, dependencies=[Depends(requires("customers_edit"))]
+)
+async def transfer_cancel(
+    transfer_id: UUID, actor: Actor = Depends(current_actor), svc: Services = Depends(services)
+) -> Response:
+    """Staff stop a transfer; cancelling a closed one is a no-op."""
+    await svc.tenancy.ownership_transfer_cancel(actor.user_id, transfer_id)
     return Response(status_code=204)

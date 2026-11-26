@@ -18,10 +18,12 @@ const {
 } = await load("guards");
 const { tripCovering } = await load("tripCover");
 const { noiseChoice, noiseKindLabel, noiseRunLine, noiseShown, shownWord } = await load("noise");
-const { tripEnd } = await load("tripJourney");
-const { usualTripLines } = await load("norms");
+const { journeyLine, partialReasons, tripEnd } = await load("tripJourney");
+const { usualTripAt } = await load("norms");
 const { auditActionFilter, auditDetails } = await load("audit");
 const { reportEndDate } = await load("reports");
+const { ALERT_RULE_FIELDS, alertRuleChange, alertRuleDrafts, alertRuleRefusal, alertRuleValue } =
+  await load("alertRules");
 const { contentSecurityPolicy, mapStyleOrigin, DEFAULT_MAP_STYLE_URL } = await load("csp");
 const { serverConfig } = await load("bffConfig");
 const json = (value, status = 200, headers = {}) =>
@@ -214,6 +216,63 @@ test("a closed trip without an end zone reads as outside the zones, never in pro
   assert.equal(tripEnd({ end_zone: "Kencom", ended_at: ended }), "Kencom");
   assert.equal(tripEnd({ end_zone: null, ended_at: ended }), "Outside named zones");
   assert.equal(tripEnd({ end_zone: null, ended_at: null }), "In progress");
+});
+test("a journey shows each place once, even when via already holds the start and the end", () => {
+  const via = ["Ngong Bus Terminus", "Naivas/Vet", "Kencom"];
+  assert.equal(
+    journeyLine("Ngong Bus Terminus", via, "Kencom"),
+    "Ngong Bus Terminus → Naivas/Vet → Kencom",
+  );
+  assert.equal(
+    journeyLine("Ngong Bus Terminus", ["Naivas/Vet"], "Kencom"),
+    "Ngong Bus Terminus → Naivas/Vet → Kencom",
+  );
+  assert.equal(
+    journeyLine("Ngong Bus Terminus", via.slice(0, 2)),
+    "Ngong Bus Terminus → Naivas/Vet",
+  );
+  assert.equal(
+    journeyLine("Kencom", ["Kencom", "Odeon", "Kencom"], "Kencom"),
+    "Kencom → Odeon → Kencom",
+  );
+  assert.equal(journeyLine(null, [], "In progress"), "Unknown start → In progress");
+});
+test("a partial trip says why in plain words, one line per recorded reason", () => {
+  const judged = (reasons, more = {}) => ({
+    reasons,
+    start_zone: "Ngong Bus Terminus",
+    end_zone: "Kencom",
+    checkpoints_passed: 5,
+    checkpoints_total: 8,
+    ...more,
+  });
+  assert.deepEqual(partialReasons(judged([])), []);
+  assert.deepEqual(partialReasons(judged(["low_checkpoints", "missing_last_checkpoint"])), [
+    "Passed 5 of 8 checkpoints in order",
+    "Reached Kencom but not by the route's last checkpoint",
+  ]);
+  assert.deepEqual(partialReasons(judged(["returned_to_origin"])), [
+    "Came back to Ngong Bus Terminus",
+  ]);
+  assert.deepEqual(partialReasons(judged(["off_route_end"], { end_zone: "Odeon" })), [
+    "Ended at Odeon, which none of the routes from Ngong Bus Terminus ends at",
+  ]);
+  assert.deepEqual(
+    partialReasons(
+      judged(["missing_last_checkpoint", "low_checkpoints"], {
+        end_zone: null,
+        checkpoints_passed: null,
+      }),
+    ),
+    [
+      "Did not pass the route's last checkpoint",
+      "Passed too few of the route's checkpoints in order",
+    ],
+  );
+  assert.deepEqual(
+    partialReasons(judged(["timeout", "gap", "too_short", "too_long", "km_out_of_range"])).length,
+    5,
+  );
 });
 test("a malformed successful response fails closed at the decoder", async () => {
   const http = new ApiClient({
@@ -1170,7 +1229,7 @@ test("a noise run reads in plain words, and one still out has no length yet", ()
   assert.equal(noiseKindLabel("garage"), "Garage");
 });
 
-test("a route's usual trip reads per band, and a route with no band shows nothing", () => {
+test("the usual trip is the band of the trip's own departure hour in Nairobi, apart from the other bands", () => {
   const band = (start, end, trips, seconds, metres) => ({
     band_start_hour: start,
     band_end_hour: end,
@@ -1178,12 +1237,96 @@ test("a route's usual trip reads per band, and a route with no band shows nothin
     duration_p50_s: seconds,
     distance_p50_m: metres,
   });
-  assert.deepEqual(usualTripLines([]), []);
-  assert.deepEqual(usualTripLines([band(5, 10, 14, 2520, 18500), band(20, 5, 1, 5400, 61049)]), [
-    { band: "05:00–10:00", usual: "42 min, 18.5 km", basis: "from 14 trips" },
-    { band: "20:00–05:00", usual: "1 h 30 min, 61.0 km", basis: "from 1 trip" },
+  const morning = { band: "05:00–10:00", usual: "42 min, 18.5 km", basis: "from 14 trips" };
+  const night = { band: "20:00–05:00", usual: "1 h 30 min, 61.0 km", basis: "from 1 trip" };
+  const norms = [band(5, 10, 14, 2520, 18500), band(20, 5, 1, 5400, 61049)];
+  assert.deepEqual(usualTripAt([], "2026-11-14T18:07:38+03:00"), { current: null, others: [] });
+  assert.deepEqual(usualTripAt(norms, "2026-11-14T06:30:00+03:00"), {
+    current: morning,
+    others: [night],
+  });
+  assert.deepEqual(usualTripAt(norms, "2026-11-14T15:07:38Z"), {
+    current: null,
+    others: [morning, night],
+  });
+  assert.deepEqual(usualTripAt(norms, "2026-11-14T09:59:59+03:00").current, morning);
+  assert.deepEqual(usualTripAt(norms, "2026-11-14T10:00:00+03:00").current, null);
+  assert.deepEqual(usualTripAt(norms, "2026-11-14T23:30:00+03:00"), {
+    current: night,
+    others: [morning],
+  });
+  assert.deepEqual(usualTripAt(norms, "2026-11-14T01:00:00Z"), {
+    current: night,
+    others: [morning],
+  });
+  assert.deepEqual(usualTripAt([band(0, 0, 6, 7200, 900)], "2026-11-14T13:00:00+03:00"), {
+    current: { band: "All day", usual: "2 h, 0.9 km", basis: "from 6 trips" },
+    others: [],
+  });
+});
+
+const RULES = {
+  version: 4,
+  tracker_silent_minutes: 30,
+  tracker_parked_minutes: 180,
+  idle_factor_pct: 200,
+  idle_min_minutes: 30,
+  idle_min_samples: 10,
+  idle_lookback_days: 28,
+  idle_day_start: "05:00",
+  idle_day_end: "20:00",
+  updated_at: "2026-11-24T06:00:00Z",
+  updated_by: null,
+};
+
+test("an alert-rules change names every threshold over the version read, and the same values change nothing", () => {
+  const drafts = alertRuleDrafts(RULES);
+  assert.equal(Object.keys(drafts).length, ALERT_RULE_FIELDS.length);
+  assert.deepEqual(alertRuleChange(RULES, drafts), {
+    body: {
+      expected_version: 4,
+      tracker_silent_minutes: 30,
+      tracker_parked_minutes: 180,
+      idle_factor_pct: 200,
+      idle_min_minutes: 30,
+      idle_min_samples: 10,
+      idle_lookback_days: 28,
+      idle_day_start: "05:00",
+      idle_day_end: "20:00",
+    },
+    changed: false,
+    problems: [],
+  });
+  const change = alertRuleChange(RULES, {
+    ...drafts,
+    idle_factor_pct: " 250 ",
+    idle_day_start: "06:30",
+  });
+  assert.equal(change.changed, true);
+  assert.equal(change.body.idle_factor_pct, 250);
+  assert.equal(change.body.idle_day_start, "06:30");
+  assert.equal(alertRuleValue(RULES, ALERT_RULE_FIELDS[0]), "30 minutes");
+  assert.equal(alertRuleValue(RULES, ALERT_RULE_FIELDS[2]), "200 %");
+  assert.equal(alertRuleValue(RULES, ALERT_RULE_FIELDS[6]), "05:00");
+});
+
+test("an alert-rules change names each slip before saving: whole numbers, ranges, clock times and their order", () => {
+  const drafts = alertRuleDrafts(RULES);
+  const problems = (changes) => alertRuleChange(RULES, { ...drafts, ...changes }).problems;
+  assert.match(problems({ idle_min_samples: "10.5" })[0], /whole number of waits/);
+  assert.match(problems({ idle_factor_pct: "-200" })[0], /whole number of %/);
+  assert.match(problems({ idle_factor_pct: "99" })[0], /between 100 and 1000 %/);
+  assert.match(problems({ tracker_silent_minutes: "5" })[0], /between 10 and 1440 minutes/);
+  assert.match(problems({ idle_day_end: "24:00" })[0], /time of day like 05:00/);
+  assert.match(problems({ idle_day_start: "5:00" })[0], /time of day like 05:00/);
+  assert.deepEqual(problems({ tracker_silent_minutes: "200" }), [
+    "A parked vehicle's tracker gets at least as long as a running one's.",
   ]);
-  assert.deepEqual(usualTripLines([band(0, 0, 6, 7200, 900)]), [
-    { band: "All day", usual: "2 h, 0.9 km", basis: "from 6 trips" },
+  assert.deepEqual(problems({ idle_day_start: "20:00", idle_day_end: "05:00" }), [
+    "The idle alerts start before they stop on the same day.",
   ]);
+  assert.equal(alertRuleChange(RULES, { ...drafts, idle_day_end: "" }).body, null);
+  assert.match(alertRuleRefusal("rules_stale"), /changed the alert rules while you were editing/);
+  assert.match(alertRuleRefusal("rules_invalid"), /Nothing was saved/);
+  assert.equal(alertRuleRefusal("step_up_required"), null);
 });

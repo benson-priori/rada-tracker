@@ -73,6 +73,14 @@ class Zone:
 
 
 @dataclass(frozen=True, slots=True)
+class ZoneRoute:
+    id: UUID
+    origin_zone: UUID
+    destination_zone: UUID
+    checkpoints: list[dict[str, float]]
+
+
+@dataclass(frozen=True, slots=True)
 class VehiclePosition:
     vehicle_id: UUID
     plate: str

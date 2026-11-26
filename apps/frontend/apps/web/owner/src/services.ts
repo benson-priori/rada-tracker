@@ -14,7 +14,7 @@ import {
   createUnmatchedPaymentsGateway,
 } from "@rada/payments";
 import { createReportsGateway } from "@rada/reports";
-import { createMembersGateway } from "@rada/tenancy";
+import { createMembersGateway, createTransfersGateway } from "@rada/tenancy";
 import { createFleetNoiseGateway, createTripsGateway } from "@rada/trips";
 
 export function createOwnerServices(http: ApiTransport) {
@@ -32,6 +32,7 @@ export function createOwnerServices(http: ApiTransport) {
     paymentCommands: createPaymentCommands(http),
     unmatched: createUnmatchedPaymentsGateway(http),
     members: createMembersGateway(http),
+    transfers: createTransfersGateway(http),
     identity: createIdentityGateway(http),
     cash: createCashReadGateway(http),
   };

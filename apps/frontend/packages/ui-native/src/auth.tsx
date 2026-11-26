@@ -1,4 +1,5 @@
 import { ApiError } from "@rada/api-client";
+import { normaliseEmail } from "@rada/contracts";
 import { colors } from "@rada/design-tokens";
 import { useCallback, useRef, useState } from "react";
 import {
@@ -16,9 +17,9 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { NativeButton } from "./controls";
 interface AuthActions {
-  sendCode: (phone: string) => Promise<void>;
+  sendCode: (email: string) => Promise<void>;
   verifyCode: (
-    phone: string,
+    email: string,
     code: string,
   ) => Promise<{
     enrolled: boolean;
@@ -27,9 +28,9 @@ interface AuthActions {
 }
 
 function useOtpForm(actions: AuthActions) {
-  const [phone, setPhone] = useState("+254");
+  const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
-  const [stage, setStage] = useState<"phone" | "code">("phone");
+  const [stage, setStage] = useState<"email" | "code">("email");
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -38,8 +39,14 @@ function useOtpForm(actions: AuthActions) {
     if (running.current) {
       return;
     }
-    if (!/^\+[1-9]\d{7,14}$/.test(phone) || (stage === "code" && !/^\d{6}$/.test(code))) {
-      setMessage("Enter a phone number in international format and a six digit code.");
+    const target = normaliseEmail(email);
+    if (!target) {
+      setMessage("Enter a valid email address.");
+
+      return;
+    }
+    if (stage === "code" && !/^\d{6}$/.test(code)) {
+      setMessage("Enter the six digit code sent to your email.");
 
       return;
     }
@@ -48,17 +55,18 @@ function useOtpForm(actions: AuthActions) {
     setError(null);
     setMessage("");
     try {
-      if (stage === "phone") {
-        await actions.sendCode(phone);
+      if (stage === "email") {
+        await actions.sendCode(target);
+        setEmail(target);
         setStage("code");
       } else {
-        const result = await actions.verifyCode(phone, code);
+        const result = await actions.verifyCode(target, code);
         setCode("");
         if (result.enrolled) {
-          setStage("phone");
+          setStage("email");
           setMessage(
             result.pending
-              ? "This phone needs approval from your manager. Once approved, request a new code to sign in."
+              ? "This phone is waiting for approval from the Rada office. Once they approve it, request a new code to sign in."
               : "Phone registered. Request a new code to finish signing in.",
           );
         }
@@ -69,20 +77,20 @@ function useOtpForm(actions: AuthActions) {
       running.current = false;
       setPending(false);
     }
-  }, [actions, phone, code, stage]);
+  }, [actions, email, code, stage]);
   const restart = () => {
     if (pending) {
       return;
     }
     setCode("");
-    setStage("phone");
+    setStage("email");
     setError(null);
     setMessage("");
   };
 
   return {
-    phone,
-    setPhone,
+    email,
+    setEmail,
     code,
     setCode,
     stage,
@@ -110,24 +118,29 @@ export function NativeAuthScreen({ title, actions }: { title: string; actions: A
           </View>
           <Text style={styles.eyebrow}>EVERY TRIP. EVERY SHILLING.</Text>
           <Text style={styles.title}>
-            {flow.stage === "phone" ? "Welcome back." : "One more check."}
+            {flow.stage === "email" ? "Welcome back." : "One more check."}
           </Text>
           <Text style={styles.description}>
-            {flow.stage === "phone"
-              ? "Use the phone number registered to your account."
-              : "If your number is registered, enter the code sent by SMS."}
+            {flow.stage === "email"
+              ? "Use the email address registered to your account."
+              : "If your email is registered, enter the six digit code we sent to your inbox."}
           </Text>
-          {flow.stage === "phone" ? (
+          {flow.stage === "email" ? (
             <View>
-              <Text style={styles.label}>Phone number</Text>
+              <Text style={styles.label}>Email address</Text>
               <TextInput
-                accessibilityLabel="Phone number"
+                accessibilityLabel="Email address"
                 style={styles.input}
-                keyboardType="phone-pad"
-                autoComplete="tel"
-                maxLength={16}
-                value={flow.phone}
-                onChangeText={flow.setPhone}
+                keyboardType="email-address"
+                textContentType="emailAddress"
+                autoComplete="email"
+                autoCapitalize="none"
+                autoCorrect={false}
+                placeholder="you@example.com"
+                placeholderTextColor={colors.muted}
+                maxLength={254}
+                value={flow.email}
+                onChangeText={flow.setEmail}
               />
             </View>
           ) : (
@@ -138,6 +151,7 @@ export function NativeAuthScreen({ title, actions }: { title: string; actions: A
                 style={styles.input}
                 keyboardType="number-pad"
                 textContentType="oneTimeCode"
+                autoComplete="one-time-code"
                 maxLength={6}
                 value={flow.code}
                 onChangeText={(value) => flow.setCode(value.replace(/\D/g, ""))}
@@ -152,7 +166,7 @@ export function NativeAuthScreen({ title, actions }: { title: string; actions: A
           <NativeError error={flow.error} />
           <NativeButton
             label={
-              flow.pending ? "Please wait…" : flow.stage === "phone" ? "Send code" : "Verify code"
+              flow.pending ? "Please wait…" : flow.stage === "email" ? "Send code" : "Verify code"
             }
             disabled={flow.pending}
             onPress={() => void flow.submit()}
@@ -185,6 +199,22 @@ export function NativeError({ error }: { error: unknown }) {
       {message}
       {error instanceof ApiError && error.requestId ? `\nReference: ${error.requestId}` : ""}
     </Text>
+  );
+}
+
+export function NativeTrustNotice({ trust }: { trust: "ok" | "update_due" | "pin_failed" }) {
+  if (trust === "ok") {
+    return null;
+  }
+
+  return (
+    <SafeAreaView edges={["top", "left", "right"]}>
+      <Text accessibilityRole="alert" style={styles.error}>
+        {trust === "pin_failed"
+          ? "Rada could not confirm this connection is secure, so it did not connect. Try another network, or update the app."
+          : "Update the app soon to keep connecting securely."}
+      </Text>
+    </SafeAreaView>
   );
 }
 

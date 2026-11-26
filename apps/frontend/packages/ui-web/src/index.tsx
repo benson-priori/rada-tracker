@@ -14,6 +14,7 @@ export {
   zoneRing,
 } from "./map-data";
 export { isWorkspaceSection, scopedPath } from "./navigation";
+export { PageTitle } from "./page-title";
 
 export function Button({
   className = "",
@@ -103,29 +104,6 @@ function statusTone(state: string): Tone {
           ].includes(state)
         ? "warning"
         : "neutral";
-}
-
-export function PageTitle({
-  eyebrow,
-  title,
-  description,
-  children,
-}: {
-  eyebrow: string;
-  title: string;
-  description: string;
-  children?: ReactNode;
-}) {
-  return (
-    <header className="rada-page-title">
-      <div>
-        <span>{eyebrow}</span>
-        <h1>{title}</h1>
-        <p>{description}</p>
-      </div>
-      {children ? <div className="rada-page-actions">{children}</div> : null}
-    </header>
-  );
 }
 
 export function Notice({

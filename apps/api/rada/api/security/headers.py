@@ -1,5 +1,8 @@
 import json
+import re
 import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass
 
 from rada.api.security.errors import PayloadTooLarge
 
@@ -14,10 +17,26 @@ SECURITY_HEADERS = {
 STRIP_HEADERS = {b"server", b"x-powered-by"}
 
 
+@dataclass(frozen=True, slots=True)
+class WiderBody:
+    """One route allowed a larger body than every other, matched on its method and its whole path."""
+
+    method: str
+    path: re.Pattern[str]
+    max_bytes: int
+
+
 class SecurityMiddleware:
-    def __init__(self, app, max_body_bytes: int = 262144):
+    def __init__(self, app, max_body_bytes: int = 262144, wider: Sequence[WiderBody] = ()):
         self.app = app
         self.max_body_bytes = max_body_bytes
+        self.wider = tuple(wider)
+
+    def body_cap(self, scope) -> int:
+        method, path = scope.get("method"), scope.get("path", "")
+        return next(
+            (w.max_bytes for w in self.wider if w.method == method and w.path.fullmatch(path)), self.max_body_bytes
+        )
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -25,11 +44,12 @@ class SecurityMiddleware:
             return
         request_id = uuid.uuid4().hex
         scope.setdefault("state", {})["request_id"] = request_id
+        cap = self.body_cap(scope)
         headers = {k.lower(): v for k, v in scope.get("headers", [])}
         declared = headers.get(b"content-length")
         if declared is not None:
             try:
-                if int(declared) > self.max_body_bytes:
+                if int(declared) > cap:
                     await self._reject(send, request_id)
                     return
             except ValueError:
@@ -42,7 +62,7 @@ class SecurityMiddleware:
             message = await receive()
             if message["type"] == "http.request":
                 received += len(message.get("body", b""))
-                if received > self.max_body_bytes:
+                if received > cap:
                     raise PayloadTooLarge()
             return message
 

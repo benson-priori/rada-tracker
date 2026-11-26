@@ -2,9 +2,7 @@
 invitee's accept. Every path id is checked inside the actor's fleet by the procedures, so another fleet's member or
 invite answers as if it did not exist."""
 
-import asyncio
 import logging
-from functools import partial
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Response
@@ -22,16 +20,15 @@ from rada.api.models import (
 from rada.api.security.deps import current_actor, rate_limited, requires, requires_step_up, tenant_scope
 from rada.api.security.models import MembershipOut
 from rada.api.services import Services, services
+from rada.api.sms_wait import SmsWait
 from rada.core.errors import NotFound
 from rada.identity.actor import Actor
 
 log = logging.getLogger("rada.api.team")
 router = APIRouter(tags=["team"], dependencies=[Depends(rate_limited("api"))])
 MANAGE = [Depends(requires("team_manage")), Depends(requires_step_up)]
-SMS_WAIT_S = 8.0
-"""How long an invite waits on its SMS before answering `pending`, inside Caddy's 10 s read timeout; the send
-goes on, so a retry does not replace an invite whose SMS is still on its way."""
-_sending: set[asyncio.Task] = set()
+INVITE_SMS = SmsWait(log, "invite_sms_failed")
+"""An invite answered `pending` still sends, so a retry does not replace an invite whose SMS is on its way."""
 
 
 @router.get("/team/members", response_model=MembersOut, dependencies=[Depends(requires("fleet_view"))])
@@ -83,21 +80,8 @@ async def invite_create(
     """The invite commits before its SMS goes; the answer says how the SMS went. Inviting the same number again
     replaces the open invite, which is how an owner resends one."""
     result = await svc.invites.create(actor, body.phone, body.role, body.vehicle_scope)
-    task = asyncio.ensure_future(result.send())
-    _sending.add(task)
-    task.add_done_callback(_sending.discard)
-    try:
-        sms = await asyncio.wait_for(asyncio.shield(task), SMS_WAIT_S)
-    except TimeoutError:
-        task.add_done_callback(partial(_late_failure, result.invite.id))
-        sms = "pending"
+    sms = await INVITE_SMS.status(result.send(), invite=result.invite.id)
     return InviteSentOut(invite=InviteOut.of(result.invite), sms=sms)
-
-
-def _late_failure(invite_id: UUID, task: asyncio.Task) -> None:
-    """A send answered `pending` has no request left to fail, so its failure is logged here or nowhere."""
-    if not task.cancelled() and task.exception() is not None:
-        log.error("invite_sms_failed invite=%s", invite_id, exc_info=task.exception())
 
 
 @router.delete("/team/invites/{invite_id}", status_code=204, dependencies=[Depends(requires("team_manage"))])
