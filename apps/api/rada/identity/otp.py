@@ -50,6 +50,7 @@ class Otp:
         pepper: bytes,
         wordings: Wordings,
         on_screen_phones: frozenset[str] = frozenset(),
+        on_screen_all: bool = False,
     ):
         self.store = store
         self.sms = sms
@@ -57,6 +58,7 @@ class Otp:
         self.pepper = pepper
         self.wordings = wordings
         self.on_screen_phones = on_screen_phones
+        self.on_screen_all = on_screen_all
 
     async def send(self, phone: str, ip: str) -> OtpSendResult:
         code = new_code(CODE_DIGITS)
@@ -79,7 +81,7 @@ class Otp:
                 subject=subject,
             )
 
-        if phone not in self.on_screen_phones:
+        if not self.on_screen_all and phone not in self.on_screen_phones:
             return OtpSendResult("sent", send_now)
         log.warning("otp_send on_screen phone_last3=%s", phone_last3(phone))
         return OtpSendResult("sent", send_now, code)

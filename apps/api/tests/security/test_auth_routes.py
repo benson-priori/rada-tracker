@@ -41,6 +41,35 @@ async def test_an_on_screen_phone_gets_its_code_in_the_reply_and_the_code_signs_
     assert r.status_code == 200 and r.json()["kind"] == "web"
 
 
+async def test_on_screen_all_returns_the_code_for_any_registered_phone(client, world):
+    world.identity.otp.on_screen_all = True
+    listed = await client.post("/auth/otp/send", json={"phone": OWNER_PHONE})
+    other = await client.post("/auth/otp/send", json={"phone": OTHER_OWNER_PHONE})
+    assert listed.status_code == other.status_code == 202
+    owner_code, other_code = listed.json()["code"], other.json()["code"]
+    assert owner_code == world.sms.sent[0]["body"].split("Rada code: ")[1][:6]
+    assert other_code == world.sms.sent[1]["body"].split("Rada code: ")[1][:6]
+    r = await client.post("/auth/otp/verify", json={"phone": OTHER_OWNER_PHONE, "code": other_code})
+    assert r.status_code == 200
+
+
+async def test_on_screen_all_still_sends_nothing_and_no_code_for_an_unknown_phone(client, world):
+    world.identity.otp.on_screen_all = True
+    r = await client.post("/auth/otp/send", json={"phone": "+254799999999"})
+    assert r.status_code == 202 and r.json() == {"status": "sent_if_registered"}
+    assert world.sms.sent == []
+
+
+async def test_step_up_on_screen_all_shows_the_code_to_any_phone(client, world):
+    tokens = await otp_login(client, world)
+    world.identity.stepup.on_screen_all = True
+    listed = await client.post("/auth/step-up/send", headers=bearer(tokens))
+    code = listed.json()["code"]
+    assert listed.status_code == 202 and code in world.sms.sent[-1]["body"]
+    r = await client.post("/auth/step-up", headers=bearer(tokens), json={"method": "sms_code", "code": code})
+    assert r.status_code == 200
+
+
 async def test_otp_login_then_me(client, world):
     tokens = await otp_login(client, world)
     assert tokens["token_type"] == "Bearer" and tokens["expires_in"] == 900 and tokens["kind"] == "web"

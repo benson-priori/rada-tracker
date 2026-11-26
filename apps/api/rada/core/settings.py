@@ -116,6 +116,12 @@ class Settings(BaseSettings):
     """Owner phones whose sign-in code also comes back in the send reply, for numbers the SMS gateway refuses.
     Anyone who types one of these numbers gets that owner's code, so list only the numbers that need it and
     empty it once they have signed in."""
+    otp_on_screen_all: bool = False
+    """STOPGAP for when the SMS gateway delivers to no one: true makes every sign-in and step-up code come back
+    in the send reply, so the app shows it on screen for anyone, not just `otp_on_screen_phones`. It drops the
+    phone-possession factor — whoever types a number receives that account's code, which enables account
+    takeover — so keep it false in production and revert it the moment SMS or email delivery works.
+    `RADA_OTP_ON_SCREEN_ALL`."""
     pin_max_wrong: int = Field(default=3, ge=1, le=10)
     """Wrong PINs in a row that lock PIN sign-in for the user (the user's notes of 2026-11-24 say 3)."""
     pin_lock_seconds: int = Field(default=900, ge=60, le=86400)

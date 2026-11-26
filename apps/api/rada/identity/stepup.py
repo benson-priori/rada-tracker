@@ -41,6 +41,7 @@ class StepUp:
         wordings: Wordings,
         devices: Devices,
         on_screen_phones: frozenset[str] = frozenset(),
+        on_screen_all: bool = False,
     ):
         self.store = store
         self.sms = sms
@@ -51,10 +52,12 @@ class StepUp:
         self.wordings = wordings
         self.devices = devices
         self.on_screen_phones = on_screen_phones
+        self.on_screen_all = on_screen_all
 
     async def send_code(self, actor: Actor) -> str | None:
-        """Texts a step-up code and returns it only for a phone in `RADA_OTP_ON_SCREEN_PHONES`, whose texts the
-        gateway refuses, so the app can show it; any other phone gets `None`."""
+        """Texts a step-up code and returns it so the app can show it when the phone is in
+        `RADA_OTP_ON_SCREEN_PHONES` (or `RADA_OTP_ON_SCREEN_ALL` is set), whose texts the gateway refuses; any
+        other phone gets `None`."""
         if actor.kind == "staff":
             raise Invalid(code="method_not_applicable")
         code = new_code()
@@ -72,7 +75,7 @@ class StepUp:
             purpose="step_up",
             subject=f"user:{actor.user_id}",
         )
-        if phone in self.on_screen_phones:
+        if self.on_screen_all or phone in self.on_screen_phones:
             log.warning("step_up_send on_screen phone_last3=%s", phone_last3(phone))
             return code
         # An unknown outcome means the code may already be on its way, so it is never resent: the caller is

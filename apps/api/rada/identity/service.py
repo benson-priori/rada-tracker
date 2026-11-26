@@ -1,3 +1,4 @@
+import logging
 from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
@@ -23,6 +24,8 @@ from rada.identity.store import IdentityStore, Profile, SessionActor, SessionInf
 from rada.identity.support import Support
 
 Client = Literal["web", "mobile"]
+
+log = logging.getLogger("rada.identity.service")
 
 
 class SystemClock:
@@ -75,12 +78,27 @@ class Identity:
         verifier = totp_verifier or Rfc6238Verifier()
         self.store = store
         self.sessions = Sessions(store, self.clock)
-        self.otp = Otp(store, sms, self.clock, pepper, wordings, on_screen_phones(settings))
+        on_screen = on_screen_phones(settings)
+        self.otp = Otp(store, sms, self.clock, pepper, wordings, on_screen, on_screen_all=settings.otp_on_screen_all)
         self.devices = Devices(store)
         self.deletion = AccountDeletion(store)
         self.stepup = StepUp(
-            store, sms, self.clock, pepper, verifier, box, wordings, self.devices, on_screen_phones(settings)
+            store,
+            sms,
+            self.clock,
+            pepper,
+            verifier,
+            box,
+            wordings,
+            self.devices,
+            on_screen,
+            on_screen_all=settings.otp_on_screen_all,
         )
+        if settings.otp_on_screen_all:
+            log.warning(
+                "otp_on_screen_all is ON: every sign-in and step-up code is returned to the caller, removing "
+                "the phone-possession factor; keep this off in production and revert once delivery works"
+            )
         self.staff = Staff(store, self.clock, box, verifier, breach_checker or RefuseBreachCheck(), self.sessions)
         self.support = Support(store, self.clock)
         self.phone = PhoneChange(store, sms, self.clock, pepper, wordings)
