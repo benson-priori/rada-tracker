@@ -113,8 +113,8 @@ begin
             if not exists (select 1 from alerts.alerts a where a.tenant_id = v_t.tenant_id and a.dedupe_key = v_key) then
                 perform alerts.raise_alert(
                     v_t.tenant_id, 'payment_target_missing', 'info', v_key,
-                    v_t.plate || ': no till or paybill set, so fares cannot be checked',
-                    'Trips are recorded, but payments cannot be matched to them until a till or paybill is set.',
+                    v_t.plate || ': no till or paybill',
+                    'Set a till or paybill to match fares.',
                     v_t.vehicle_id, null, jsonb_build_object('first_trip_id', v_t.id, 'lapsed_target_id', v_lapsed));
             end if;
             continue;

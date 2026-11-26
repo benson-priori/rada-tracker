@@ -53,6 +53,14 @@ export class AuthApi {
       body,
     });
   }
+  resendStaffLoginOtp(loginToken: string) {
+    return this.http.request("/auth/staff/login/resend", OtpSentSchema, {
+      method: "POST",
+      body: {
+        login_token: loginToken,
+      },
+    });
+  }
   completeStaffLogin(loginToken: string, code: string) {
     return this.http.request("/auth/staff/totp", TokenPairSchema, {
       method: "POST",

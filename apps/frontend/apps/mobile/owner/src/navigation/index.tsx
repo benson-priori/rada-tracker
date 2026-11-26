@@ -2,7 +2,7 @@ import { isOperationAvailable, type Me } from "@rada/contracts";
 import { brand, brandFonts } from "@rada/design-tokens";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet } from "react-native";
 
 import { AccountScreen } from "../account";
 import { ChangePinScreen } from "../account/change-pin";
@@ -11,9 +11,11 @@ import { useOwnerSession } from "../context";
 import { FleetScreen } from "../fleet";
 import { HomeScreen } from "../home";
 import { FullMapScreen } from "../map";
-import { MoneyScreen, ReportsScreen } from "../screens";
+import { ReportsScreen } from "../reports";
+import { MoneyScreen } from "../screens";
 import { TripScreen } from "../trip";
 import { VehicleScreen } from "../vehicle";
+import { TabIcon } from "./icons";
 import type { RootParams, TabParams } from "./routes";
 
 const Tab = createBottomTabNavigator<TabParams>();
@@ -41,14 +43,16 @@ function OwnerTabs() {
 
   return (
     <Tab.Navigator
-      screenOptions={{
+      screenOptions={({ route }) => ({
         headerShown: false,
         tabBarActiveTintColor: brand.navy,
         tabBarInactiveTintColor: brand.muted,
         tabBarLabelStyle: styles.tabLabel,
         tabBarStyle: styles.tabBar,
-        tabBarIcon: ({ focused }) => <View style={focused ? styles.activeDot : styles.dot} />,
-      }}
+        tabBarIcon: ({ color, focused }) => (
+          <TabIcon name={route.name} color={color} focused={focused} />
+        ),
+      })}
     >
       {access.fleet ? (
         <>
@@ -57,6 +61,7 @@ function OwnerTabs() {
         </>
       ) : null}
       {access.alerts ? <Tab.Screen name="Alerts" component={AlertsScreen} /> : null}
+      {access.fleet ? <Tab.Screen name="Reports" component={ReportsScreen} /> : null}
       <Tab.Screen name="Account" component={AccountScreen} />
     </Tab.Navigator>
   );
@@ -81,7 +86,6 @@ export function OwnerNavigator() {
           <Stack.Screen name="Vehicle" component={VehicleScreen} options={{ title: "" }} />
           <Stack.Screen name="Trip" component={TripScreen} options={{ title: "Trip" }} />
           <Stack.Screen name="FullMap" component={FullMapScreen} options={{ headerShown: false }} />
-          <Stack.Screen name="Reports" component={ReportsScreen} options={{ title: "Reports" }} />
         </>
       ) : null}
       {access.money ? (
@@ -111,17 +115,5 @@ const styles = StyleSheet.create({
   tabLabel: {
     fontFamily: brandFonts.heading,
     fontSize: 12,
-  },
-  dot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: brand.line,
-  },
-  activeDot: {
-    width: 9,
-    height: 9,
-    borderRadius: 5,
-    backgroundColor: brand.orange,
   },
 });

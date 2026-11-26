@@ -1,5 +1,5 @@
 import type { ListParams } from "@rada/contracts";
-import { colors } from "@rada/design-tokens";
+import { brand, colors } from "@rada/design-tokens";
 import { formatDate, formatTime } from "@rada/format";
 import {
   createInstallGateway,
@@ -7,12 +7,15 @@ import {
   type JobDateChoice,
   jobDateRange,
 } from "@rada/install";
-import { NativeButton, NativeCard, NativePagedList } from "@rada/ui-native";
+import { NativeCard, NativePagedList } from "@rada/ui-native";
+import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
+import type { CompositeScreenProps } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { memo, useCallback, useMemo, useState } from "react";
 import { type ListRenderItem, Pressable, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
-import { type JobRoutes, useTechnicianSession } from "./context";
+import { type JobRoutes, type TechnicianTabParams, useTechnicianSession } from "./context";
 import { JobFilters, type JobStatusChoice, jobStatusLabel } from "./job-filters";
 const JobCard = memo(function JobCard({
   job,
@@ -45,8 +48,12 @@ const JobCard = memo(function JobCard({
 });
 const jobKey = (job: InstallJob) => job.id;
 
-export function JobsScreen({ navigation }: NativeStackScreenProps<JobRoutes, "Jobs">) {
-  const account = useCallback(() => navigation.navigate("Account"), [navigation]);
+export function JobsScreen({
+  navigation,
+}: CompositeScreenProps<
+  BottomTabScreenProps<TechnicianTabParams, "Jobs">,
+  NativeStackScreenProps<JobRoutes>
+>) {
   const session = useTechnicianSession();
   const gateway = useMemo(() => createInstallGateway(session.http), [session.http]);
   const [status, setStatus] = useState<JobStatusChoice>("all");
@@ -87,9 +94,25 @@ export function JobsScreen({ navigation }: NativeStackScreenProps<JobRoutes, "Jo
       load={load}
       rowKey={jobKey}
       renderItem={render}
+      stickyTop={
+        <SafeAreaView edges={["top", "left", "right"]} style={styles.stickyWrap}>
+          <View style={styles.stickyHeader}>
+            <Text accessibilityRole="header" style={styles.headerTitle}>
+              Rada Fundi
+            </Text>
+          </View>
+          <View style={styles.filterBar}>
+            <JobFilters
+              status={status}
+              date={dates.choice}
+              onStatus={setStatus}
+              onDate={chooseDate}
+            />
+          </View>
+        </SafeAreaView>
+      }
       header={
         <View style={styles.heading}>
-          <NativeButton label="Account & sessions" onPress={account} />
           {session.demo ? (
             <Text style={styles.sample}>SAMPLE DATA · no live device is activated</Text>
           ) : null}
@@ -97,21 +120,36 @@ export function JobsScreen({ navigation }: NativeStackScreenProps<JobRoutes, "Jo
           <Text style={styles.detail}>
             Jobs assigned to you, for the fleets you are allowed to serve.
           </Text>
-          <JobFilters
-            status={status}
-            date={dates.choice}
-            onStatus={setStatus}
-            onDate={chooseDate}
-          />
         </View>
       }
     />
   );
 }
 const styles = StyleSheet.create({
+  stickyWrap: {
+    backgroundColor: brand.paper,
+    borderBottomWidth: 1,
+    borderBottomColor: brand.line,
+  },
+  stickyHeader: {
+    height: 48,
+    paddingHorizontal: 14,
+    justifyContent: "center",
+    backgroundColor: brand.paper,
+  },
+  headerTitle: {
+    fontSize: 17,
+    fontWeight: "700",
+    color: brand.navy,
+  },
+  filterBar: {
+    paddingHorizontal: 12,
+    paddingBottom: 10,
+    backgroundColor: brand.paper,
+  },
   heading: {
-    paddingVertical: 14,
-    gap: 10,
+    paddingVertical: 8,
+    gap: 6,
   },
   title: {
     fontSize: 28,

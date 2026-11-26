@@ -81,19 +81,10 @@ export function NativeMap({
   }
 
   const googleMaps = googleMapsKeyed();
-  if (!googleMaps && Platform.OS !== "ios") {
-    return (
-      <View style={[styles.map, styles.empty, style]} accessibilityLabel={label}>
-        <Text style={styles.emptyText}>
-          The map is not available in this version of the app yet.
-        </Text>
-      </View>
-    );
-  }
 
   return (
     <MapView
-      provider={googleMaps ? PROVIDER_GOOGLE : undefined}
+      provider={googleMaps || Platform.OS === "android" ? PROVIDER_GOOGLE : undefined}
       style={[styles.map, style]}
       initialRegion={region}
       accessibilityLabel={label}

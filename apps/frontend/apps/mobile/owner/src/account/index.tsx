@@ -1,17 +1,17 @@
+import { brand } from "@rada/design-tokens";
 import { createIdentityGateway } from "@rada/identity";
 import { useAccountDeletion } from "@rada/native-runtime";
-import { NativeAccount, NativeButton, NativeDeletionCard, NativePushCard } from "@rada/ui-native";
+import { NativeAccount, NativeActionRow, NativeDeletionRow, NativePushCard } from "@rada/ui-native";
 import { useNavigation } from "@react-navigation/native";
 import { useMemo } from "react";
+import { StyleSheet, View } from "react-native";
 
 import { useOwnerSession } from "../context";
-import { useOwnerAccess } from "../navigation";
 import { AlertsSection } from "./alerts-section";
 import { SecuritySection } from "./security-section";
 
 export function AccountScreen() {
   const session = useOwnerSession();
-  const access = useOwnerAccess();
   const navigation = useNavigation();
   const deletion = useAccountDeletion(session);
   const identity = useMemo(() => createIdentityGateway(session.http), [session.http]);
@@ -25,14 +25,34 @@ export function AccountScreen() {
       revokeSession={identity.revoke}
       onLogout={session.logout}
       onTenant={session.selectTenant}
+      accessRows={
+        <>
+          <View style={styles.divider}>
+            <NativeActionRow
+              glyph="P"
+              title="Change PIN"
+              subtitle="Confirmed with an email code"
+              onPress={() => navigation.navigate("ChangePin")}
+            />
+          </View>
+          <View style={styles.divider}>
+            <NativeDeletionRow {...deletion} />
+          </View>
+        </>
+      }
     >
       <SecuritySection />
       <AlertsSection />
       <NativePushCard push={session.push} />
-      {access.fleet ? (
-        <NativeButton label="Reports" onPress={() => navigation.navigate("Reports")} />
-      ) : null}
-      <NativeDeletionCard {...deletion} />
     </NativeAccount>
   ) : null;
 }
+
+const styles = StyleSheet.create({
+  divider: {
+    marginTop: 6,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: brand.line,
+  },
+});

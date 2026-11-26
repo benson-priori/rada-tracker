@@ -1,4 +1,4 @@
-import { ApiError } from "@rada/api-client";
+import { ApiError, serverNowMs } from "@rada/api-client";
 import type { NativeSession } from "@rada/native-runtime";
 import { useRef, useState } from "react";
 
@@ -57,7 +57,7 @@ export function PinReset({
   const send = async (target: string) => {
     await session.sendCode(target);
     setEmail(target);
-    setSentAt(performance.now());
+    setSentAt(serverNowMs());
     setRound((value) => value + 1);
     setStep("code");
   };

@@ -3,6 +3,7 @@ import type { NativeSession } from "@rada/native-runtime";
 import { useCallback, useEffect, useState } from "react";
 import { Modal } from "react-native";
 
+import { glance } from "./biometric";
 import { pinGateway } from "./gateway";
 import { NewPin } from "./new-pin";
 import { AuthFrame, Problem } from "./ui";
@@ -49,11 +50,16 @@ export function PinGate({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [attempt, setAttempt] = useState(0);
-  const choose = async (pin: string) => {
+  const choose = async (pin: string, enableBiometric = false) => {
     setBusy(true);
     setError(null);
     try {
       await pinGateway.set(session.http, pin);
+      if (enableBiometric) {
+        await glance.turnOn(pin).catch(() => undefined);
+      } else {
+        await glance.markOffered().catch(() => undefined);
+      }
       onSet(pin);
     } catch (caught) {
       if (caught instanceof ApiError && caught.code === "pin_already_set") {
@@ -75,7 +81,7 @@ export function PinGate({
           key={attempt}
           title="Choose your PIN"
           busy={busy}
-          onChosen={(pin) => void choose(pin)}
+          onChosen={(pin, enableBio) => void choose(pin, enableBio)}
         />
         <Problem error={error} />
       </AuthFrame>

@@ -1,3 +1,4 @@
+import { formatCountdown, formatServerTime, serverNowMs } from "@rada/api-client";
 import { useEffect, useState } from "react";
 
 import {
@@ -8,19 +9,22 @@ import {
 } from "./rules";
 import { Body, CodeField, Heading, LinkButton, PrimaryButton, Problem } from "./ui";
 
-function useResendCountdown(sentAt: number | null): number {
-  const [now, setNow] = useState(() => performance.now());
+function useResendCountdown(sentAt: number | null): { wait: number; serverTimeText: string } {
+  const [now, setNow] = useState(() => serverNowMs());
   const left = resendSecondsLeft(sentAt, now);
   useEffect(() => {
     if (left === 0) {
       return;
     }
-    const timer = setInterval(() => setNow(performance.now()), 1000);
+    const timer = setInterval(() => setNow(serverNowMs()), 500);
 
     return () => clearInterval(timer);
   }, [left]);
 
-  return sentAt === null ? 0 : Math.min(left, RESEND_GAP_SECONDS);
+  return {
+    wait: sentAt === null ? 0 : Math.min(left, RESEND_GAP_SECONDS),
+    serverTimeText: formatServerTime(now),
+  };
 }
 
 /** One field for the six-digit email code, so the phone can fill it from the message, with a resend timer. */
@@ -44,7 +48,7 @@ export function CodeStep({
   onChangeEmail: () => void;
 }) {
   const [code, setCode] = useState("");
-  const wait = useResendCountdown(sentAt);
+  const { wait, serverTimeText } = useResendCountdown(sentAt);
   const submit = () => {
     if (isCompleteCode(code)) {
       onSubmit(code);
@@ -65,7 +69,11 @@ export function CodeStep({
         onPress={submit}
       />
       <LinkButton
-        label={wait > 0 ? `Send a new code in ${wait} s` : "Send a new code"}
+        label={
+          wait > 0
+            ? `Send a new code in ${formatCountdown(wait)} (server time ${serverTimeText})`
+            : "Send a new code"
+        }
         disabled={busy || wait > 0}
         onPress={onResend}
       />

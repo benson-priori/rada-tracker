@@ -2,24 +2,15 @@
 
 import { ApiError } from "@rada/api-client";
 import { normaliseEmail, OtpSentSchema, VerificationCode } from "@rada/contracts";
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { type FormEvent, useCallback, useState } from "react";
 import { z } from "zod";
 
 import { readableError, useMutation } from "./hooks";
 import { Button, Notice } from "./index";
+import { OtpResendRow, useOtpResend } from "./otp-resend";
 import { browserClient } from "./session";
 
-const RESEND_COOLDOWN_SECONDS = 30;
 const CODE_PATTERN = /^\d{6}$/;
-
-function formatCountdown(seconds: number): string {
-  const minutes = Math.floor(seconds / 60)
-    .toString()
-    .padStart(2, "0");
-  const remainder = (seconds % 60).toString().padStart(2, "0");
-
-  return `${minutes}:${remainder}`;
-}
 
 function useLoginFlow(mode: "owner" | "office", complete: () => Promise<void>) {
   const [stage, setStage] = useState<"identity" | "code">("identity");
@@ -28,18 +19,8 @@ function useLoginFlow(mode: "owner" | "office", complete: () => Promise<void>) {
   const [code, setCode] = useState("");
   const [shownCode, setShownCode] = useState<string | null>(null);
   const [resent, setResent] = useState(false);
-  const [resendSeconds, setResendSeconds] = useState(0);
-
-  useEffect(() => {
-    if (stage !== "code" || resendSeconds <= 0) {
-      return;
-    }
-    const timer = setInterval(() => {
-      setResendSeconds((current) => (current > 1 ? current - 1 : 0));
-    }, 1000);
-
-    return () => clearInterval(timer);
-  }, [stage, resendSeconds]);
+  const resendTimer = useOtpResend(false);
+  const { start: startResend } = resendTimer;
 
   const submit = useCallback(async () => {
     const client = browserClient("/api");
@@ -59,7 +40,7 @@ function useLoginFlow(mode: "owner" | "office", complete: () => Promise<void>) {
         setShownCode(sent.code ?? null);
         setCode(sent.code ?? "");
         setResent(false);
-        setResendSeconds(RESEND_COOLDOWN_SECONDS);
+        startResend();
       } else {
         const started = await client.request(
           "/auth/staff/login",
@@ -85,6 +66,7 @@ function useLoginFlow(mode: "owner" | "office", complete: () => Promise<void>) {
         setShownCode(started.code ?? null);
         setCode(started.code ?? "");
         setResent(false);
+        startResend();
       }
       setStage("code");
 
@@ -115,21 +97,32 @@ function useLoginFlow(mode: "owner" | "office", complete: () => Promise<void>) {
     setShownCode(null);
     setResent(false);
     await complete();
-  }, [mode, stage, email, password, code, complete]);
+  }, [mode, stage, email, password, code, complete, startResend]);
 
   const resendAction = useCallback(async () => {
     const client = browserClient("/api");
-    const sent = await client.request("/auth/otp/send", OtpSentSchema, {
-      method: "POST",
-      body: {
-        email,
-      },
-    });
-    setShownCode(sent.code ?? null);
-    setCode(sent.code ?? "");
-    setResent(true);
-    setResendSeconds(RESEND_COOLDOWN_SECONDS);
-  }, [email]);
+    try {
+      const sent =
+        mode === "owner"
+          ? await client.request("/auth/otp/send", OtpSentSchema, {
+              method: "POST",
+              body: {
+                email,
+              },
+            })
+          : await client.request("/auth/staff/resend", OtpSentSchema, {
+              method: "POST",
+              body: {},
+            });
+      setShownCode(sent.code ?? null);
+      setCode(sent.code ?? "");
+      setResent(true);
+      resendTimer.start();
+    } catch (caught) {
+      resendTimer.syncFromError(caught);
+      throw caught;
+    }
+  }, [mode, email, resendTimer]);
 
   const mutation = useMutation(submit);
   const resendMutation = useMutation(resendAction);
@@ -143,7 +136,7 @@ function useLoginFlow(mode: "owner" | "office", complete: () => Promise<void>) {
     setCode("");
     setShownCode(null);
     setResent(false);
-    setResendSeconds(0);
+    resendTimer.reset();
     mutation.reset();
     resendMutation.reset();
   };
@@ -158,7 +151,8 @@ function useLoginFlow(mode: "owner" | "office", complete: () => Promise<void>) {
     setCode,
     shownCode,
     resent,
-    resendSeconds,
+    resendSeconds: resendTimer.secondsLeft,
+    serverTimeText: resendTimer.serverTimeText,
     mutation,
     resendMutation,
     restart,
@@ -292,27 +286,13 @@ export function LoginCard({
                       }
                     />
                   </label>
-                  {mode === "owner" ? (
-                    <div className="otp-resend-row">
-                      {flow.resendSeconds > 0 ? (
-                        <span className="muted">
-                          Didn’t receive a code? Resend in {formatCountdown(flow.resendSeconds)}
-                        </span>
-                      ) : (
-                        <>
-                          <span className="muted">Didn’t receive a code?</span>
-                          <button
-                            type="button"
-                            className="text-button"
-                            disabled={busy}
-                            onClick={resend}
-                          >
-                            {flow.resendMutation.pending ? "Sending…" : "Resend code"}
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  ) : null}
+                  <OtpResendRow
+                    secondsLeft={flow.resendSeconds}
+                    serverTimeText={flow.serverTimeText}
+                    pending={flow.resendMutation.pending}
+                    disabled={busy}
+                    onResend={resend}
+                  />
                 </>
               )}
               {flow.mutation.error ? (

@@ -1,11 +1,13 @@
 import type { ListParams, Page } from "@rada/contracts";
-import { colors } from "@rada/design-tokens";
+import { brand } from "@rada/design-tokens";
 import { useNativeQuery } from "@rada/native-runtime";
 import { type ReactElement, useCallback, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
   type ListRenderItem,
+  Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -14,13 +16,14 @@ import {
 
 import { NativeError } from "./auth";
 import { NativeButton } from "./controls";
-import { nextStep, pageRequest, type PageStep, pageSummary, settledSteps } from "./paging";
+import { nextStep, pageRequest, type PageStep, settledSteps } from "./paging";
 
 export function NativePagedList<T>({
   load,
   renderItem,
   rowKey,
   header,
+  stickyTop,
   revision = 0,
   searchLabel,
   searchMaxLength = 100,
@@ -31,6 +34,7 @@ export function NativePagedList<T>({
   renderItem: ListRenderItem<T>;
   rowKey: (row: T) => string;
   header?: ReactElement;
+  stickyTop?: ReactElement;
   revision?: number;
   searchLabel?: string;
   searchMaxLength?: number;
@@ -65,7 +69,7 @@ export function NativePagedList<T>({
     setSearch(draft.trim());
   };
 
-  return (
+  const listEl = (
     <FlatList
       ref={list}
       data={query.data?.items ?? []}
@@ -98,73 +102,114 @@ export function NativePagedList<T>({
       }
       ListEmptyComponent={
         query.loading ? (
-          <ActivityIndicator color={colors.night} />
+          <ActivityIndicator color={brand.navy} />
         ) : (
           <Text style={styles.empty}>{emptyText}</Text>
         )
       }
       ListFooterComponent={
-        <View style={styles.footer}>
-          <NativeButton
-            label="Previous"
-            disabled={!steps.length || query.loading}
-            onPress={() => go(steps.slice(0, -1))}
-          />
-          <Text style={styles.page} accessibilityLiveRegion="polite">
-            {pageSummary(query.data, steps, pageSize)}
-          </Text>
-          <NativeButton
-            label="Next"
-            disabled={!next || query.loading}
-            onPress={() => {
-              if (next) {
-                go([...steps, next]);
-              }
-            }}
-          />
-        </View>
+        steps.length > 0 || next ? (
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.footer}
+            accessibilityRole="toolbar"
+            accessibilityLabel="Pages"
+          >
+            {Array.from({ length: steps.length + 1 }, (_, index) => {
+              const active = index === steps.length;
+
+              return (
+                <Pressable
+                  key={`page-${index}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Page ${index + 1}`}
+                  accessibilityState={{ selected: active }}
+                  disabled={active || query.loading}
+                  hitSlop={6}
+                  onPress={() => go(steps.slice(0, index))}
+                  style={[styles.pill, active ? styles.pillActive : styles.pillInactive]}
+                />
+              );
+            })}
+            {next ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Page ${steps.length + 2}`}
+                disabled={query.loading}
+                hitSlop={6}
+                onPress={() => go([...steps, next])}
+                style={[styles.pill, styles.pillInactive]}
+              />
+            ) : null}
+          </ScrollView>
+        ) : undefined
       }
       initialNumToRender={10}
       maxToRenderPerBatch={10}
       windowSize={5}
     />
   );
+
+  if (stickyTop) {
+    return (
+      <View style={styles.root}>
+        {stickyTop}
+        {listEl}
+      </View>
+    );
+  }
+
+  return listEl;
 }
 const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    backgroundColor: brand.cream,
+  },
   search: {
-    minHeight: 44,
-    padding: 12,
+    minHeight: 42,
+    paddingHorizontal: 12,
     borderWidth: 1,
-    borderColor: colors.line,
-    borderRadius: 8,
-    color: colors.night,
-    backgroundColor: "white",
+    borderColor: brand.line,
+    borderRadius: 12,
+    color: brand.navy,
+    backgroundColor: brand.paper,
+    fontSize: 14,
   },
   content: {
-    padding: 16,
-    gap: 12,
+    padding: 12,
+    gap: 8,
     flexGrow: 1,
-    backgroundColor: colors.ground,
+    backgroundColor: brand.cream,
   },
   header: {
-    gap: 12,
+    gap: 8,
   },
   empty: {
-    padding: 25,
+    padding: 20,
     textAlign: "center",
-    color: colors.muted,
+    color: brand.muted,
+    fontSize: 13,
   },
   footer: {
+    flexGrow: 1,
     flexDirection: "row",
-    justifyContent: "space-between",
+    justifyContent: "center",
     alignItems: "center",
-    gap: 10,
-    paddingVertical: 18,
+    gap: 8,
+    paddingVertical: 14,
   },
-  page: {
-    flexShrink: 1,
-    textAlign: "center",
-    color: colors.muted,
-    fontSize: 11,
+  pill: {
+    height: 8,
+    borderRadius: 4,
+  },
+  pillActive: {
+    width: 28,
+    backgroundColor: brand.navy,
+  },
+  pillInactive: {
+    width: 14,
+    backgroundColor: brand.navySoft,
   },
 });

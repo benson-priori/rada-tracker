@@ -16,7 +16,7 @@ async def test_otp_send_limited_per_email_not_only_per_ip(client, world):
     for i in range(3):
         r = await client.post("/auth/otp/send", json={"email": OWNER_EMAIL}, headers={"X-Real-IP": f"10.0.0.{i}"})
         assert r.status_code == 202
-        world.clock.advance(seconds=31)
+        world.clock.advance(seconds=61)
     r = await client.post("/auth/otp/send", json={"email": OWNER_EMAIL}, headers={"X-Real-IP": "10.0.0.9"})
     assert r.status_code == 429 and r.json()["error"]["code"] == "rate_limited"
     assert int(r.headers["retry-after"]) > 0
@@ -25,17 +25,17 @@ async def test_otp_send_limited_per_email_not_only_per_ip(client, world):
     assert r.status_code == 202
 
 
-async def test_a_code_is_resent_only_after_30_seconds_for_any_email_and_a_refusal_costs_no_budget(client, world):
+async def test_a_code_is_resent_only_after_60_seconds_for_any_email_and_a_refusal_costs_no_budget(client, world):
     for email in (OWNER_EMAIL, "unknown@rada.example"):
         first = await client.post("/auth/otp/send", json={"email": email}, headers={"X-Real-IP": "10.0.0.1"})
         assert first.status_code == 202
         world.clock.advance(seconds=20)
         early = await client.post("/auth/otp/send", json={"email": email}, headers={"X-Real-IP": "10.0.0.2"})
         assert early.status_code == 429 and early.json()["error"]["code"] == "rate_limited"
-        assert 1 <= int(early.headers["retry-after"]) <= 11
-        world.clock.advance(seconds=11)
+        assert 1 <= int(early.headers["retry-after"]) <= 41
+        world.clock.advance(seconds=41)
         assert (await client.post("/auth/otp/send", json={"email": email})).status_code == 202
-        world.clock.advance(seconds=31)
+        world.clock.advance(seconds=61)
         assert (await client.post("/auth/otp/send", json={"email": email})).status_code == 202
     assert [m.to for m in world.email.sent] == [OWNER_EMAIL] * 3
 

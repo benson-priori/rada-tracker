@@ -10,8 +10,44 @@ import { brand, brandFonts, statusColors } from "@rada/design-tokens";
 import { whereLine } from "@rada/fleet";
 import { formatTime } from "@rada/format";
 import { tripRow } from "@rada/trips";
-import type { PropsWithChildren } from "react";
+import type { PropsWithChildren, ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+
+/** Standardized sticky screen header with SafeArea (iOS + Android) and a subtle non-blocking radar motif. */
+export function ScreenHeader({
+  title,
+  subtitle,
+  left,
+  right,
+  children,
+}: {
+  title: string;
+  subtitle?: string | undefined;
+  left?: ReactNode;
+  right?: ReactNode;
+  children?: ReactNode;
+}) {
+  return (
+    <SafeAreaView style={styles.screenHeaderSafe} edges={["top", "left", "right"]}>
+      <View style={styles.screenHeaderBar}>
+        {left ? <View style={styles.headerSide}>{left}</View> : null}
+        <View style={styles.headerTitleWrap}>
+          <Text accessibilityRole="header" style={styles.headerTitle} numberOfLines={1}>
+            {title}
+          </Text>
+          {subtitle ? (
+            <Text style={styles.headerSub} numberOfLines={1}>
+              {subtitle}
+            </Text>
+          ) : null}
+        </View>
+        {right ? <View style={styles.headerSide}>{right}</View> : null}
+      </View>
+      {children ? <View style={styles.headerStickyExtra}>{children}</View> : null}
+    </SafeAreaView>
+  );
+}
 
 export function Section({
   title,
@@ -28,8 +64,9 @@ export function Section({
         {title}
       </Text>
       {action && onAction ? (
-        <Pressable accessibilityRole="button" onPress={onAction} hitSlop={8}>
+        <Pressable accessibilityRole="button" onPress={onAction} hitSlop={8} style={styles.moreBtn}>
           <Text style={styles.more}>{action}</Text>
+          <View style={styles.moreArrow} />
         </Pressable>
       ) : null}
     </View>
@@ -38,6 +75,62 @@ export function Section({
 
 export function Card({ children }: PropsWithChildren) {
   return <View style={styles.card}>{children}</View>;
+}
+
+/** Lean 2x2 bento KPI card shared between Home and Reports; scales long values cleanly without distorting. */
+export function MetricCard({
+  label,
+  value,
+  sub,
+  icon,
+  onPress,
+  accessibilityLabel,
+}: {
+  label: string;
+  value: string;
+  sub?: string;
+  icon: ReactNode;
+  onPress?: () => void;
+  accessibilityLabel?: string;
+}) {
+  const inner = (
+    <>
+      <View style={styles.metricText}>
+        <Text style={styles.metricLabel} numberOfLines={1}>
+          {label}
+        </Text>
+        <Text
+          style={styles.metricValue}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          minimumFontScale={0.65}
+        >
+          {value}
+        </Text>
+        {sub ? (
+          <Text style={styles.metricSub} numberOfLines={1}>
+            {sub}
+          </Text>
+        ) : null}
+      </View>
+      {icon}
+    </>
+  );
+
+  if (onPress) {
+    return (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel ?? `${label} ${value}`}
+        onPress={onPress}
+        style={styles.metricCard}
+      >
+        {inner}
+      </Pressable>
+    );
+  }
+
+  return <View style={styles.metricCard}>{inner}</View>;
 }
 
 export function StatusDot({ kind, size = 9 }: { kind: FleetStatusKind; size?: number }) {
@@ -183,48 +276,47 @@ export function AlertRow({ alert, onPress }: { alert: AlertOut; onPress: (() => 
 export const look = StyleSheet.create({
   screen: {
     flexGrow: 1,
-    padding: 16,
-    gap: 12,
+    padding: 12,
+    gap: 10,
     backgroundColor: brand.cream,
   },
   eyebrow: {
     color: brand.muted,
     fontFamily: brandFonts.heading,
-    fontSize: 13,
+    fontSize: 12,
   },
   title: {
     color: brand.navy,
     fontFamily: brandFonts.heading,
-    fontSize: 28,
+    fontSize: 22,
   },
   plateLarge: {
     color: brand.navy,
     fontFamily: brandFonts.number,
-    fontSize: 34,
+    fontSize: 28,
     letterSpacing: 1,
   },
   text: {
     color: brand.navy,
     fontFamily: brandFonts.text,
-    fontSize: 16,
+    fontSize: 14,
   },
   muted: {
     color: brand.muted,
     fontFamily: brandFonts.text,
-    fontSize: 14,
+    fontSize: 12,
   },
   chips: {
     flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
+    gap: 6,
   },
   chip: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    minHeight: 40,
-    paddingHorizontal: 14,
-    borderRadius: 20,
+    gap: 5,
+    minHeight: 34,
+    paddingHorizontal: 12,
+    borderRadius: 17,
     borderWidth: 1,
     borderColor: brand.line,
     backgroundColor: brand.paper,
@@ -236,12 +328,12 @@ export const look = StyleSheet.create({
   chipText: {
     color: brand.navy,
     fontFamily: brandFonts.heading,
-    fontSize: 15,
+    fontSize: 13,
   },
   button: {
-    minHeight: 44,
-    paddingHorizontal: 16,
-    borderRadius: 22,
+    minHeight: 40,
+    paddingHorizontal: 14,
+    borderRadius: 20,
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: brand.orange,
@@ -249,53 +341,118 @@ export const look = StyleSheet.create({
   buttonText: {
     color: brand.navy,
     fontFamily: brandFonts.heading,
-    fontSize: 15,
+    fontSize: 14,
   },
   number: {
     color: brand.navy,
     fontFamily: brandFonts.number,
-    fontSize: 22,
+    fontSize: 20,
   },
 });
 
 const styles = StyleSheet.create({
+  screenHeaderSafe: {
+    backgroundColor: brand.paper,
+    borderBottomWidth: 1,
+    borderBottomColor: brand.line,
+  },
+  screenHeaderBar: {
+    minHeight: 50,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  headerSide: {
+    flexShrink: 0,
+  },
+  headerTitleWrap: {
+    flex: 1,
+    gap: 1,
+  },
+  headerTitle: {
+    color: brand.navy,
+    fontFamily: brandFonts.heading,
+    fontSize: 18,
+  },
+  headerSub: {
+    color: brand.muted,
+    fontFamily: brandFonts.text,
+    fontSize: 12,
+  },
+  headerStickyExtra: {
+    paddingHorizontal: 12,
+    paddingBottom: 10,
+    gap: 8,
+  },
   section: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginTop: 12,
+    marginTop: 6,
   },
   sectionTitle: {
     color: brand.navy,
     fontFamily: brandFonts.heading,
-    fontSize: 19,
+    fontSize: 16,
+  },
+  moreBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
   },
   more: {
     color: brand.navy,
     fontFamily: brandFonts.heading,
-    fontSize: 15,
-    textDecorationLine: "underline",
+    fontSize: 13,
+  },
+  moreArrow: {
+    width: 7,
+    height: 7,
+    borderTopWidth: 2,
+    borderRightWidth: 2,
+    borderColor: brand.navy,
+    transform: [{ rotate: "45deg" }],
   },
   card: {
     backgroundColor: brand.paper,
-    borderRadius: 18,
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: brand.line,
-    padding: 14,
-    gap: 10,
+    padding: 12,
+    gap: 8,
   },
+  metricCard: {
+    flexBasis: "48%",
+    flexGrow: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    paddingHorizontal: 11,
+    paddingVertical: 10,
+    borderRadius: 14,
+    backgroundColor: brand.paper,
+    borderWidth: 1,
+    borderColor: brand.line,
+  },
+  metricText: { flex: 1, minWidth: 0, gap: 2 },
+  metricLabel: { color: brand.navy, fontFamily: brandFonts.heading, fontSize: 12 },
+  metricValue: { color: brand.navy, fontFamily: brandFonts.number, fontSize: 18 },
+  metricSub: { color: brand.muted, fontFamily: brandFonts.text, fontSize: 10 },
   dot: {
     flexShrink: 0,
   },
   note: {
     color: brand.muted,
     fontFamily: brandFonts.text,
-    fontSize: 15,
-    lineHeight: 22,
+    fontSize: 13,
+    lineHeight: 19,
   },
   flag: {
-    borderRadius: 14,
-    padding: 12,
+    borderRadius: 12,
+    padding: 10,
   },
   flagBad: {
     backgroundColor: brand.dangerSoft,
@@ -306,14 +463,14 @@ const styles = StyleSheet.create({
   flagText: {
     color: brand.warning,
     fontFamily: brandFonts.heading,
-    fontSize: 15,
-    lineHeight: 21,
+    fontSize: 13,
+    lineHeight: 19,
   },
   flagTextBad: {
     color: brand.danger,
     fontFamily: brandFonts.heading,
-    fontSize: 15,
-    lineHeight: 21,
+    fontSize: 13,
+    lineHeight: 19,
   },
   grid: {
     flexDirection: "row",
@@ -326,20 +483,20 @@ const styles = StyleSheet.create({
   statValue: {
     color: brand.navy,
     fontFamily: brandFonts.number,
-    fontSize: 22,
+    fontSize: 20,
   },
   statLabel: {
     color: brand.muted,
     fontFamily: brandFonts.text,
-    fontSize: 13,
+    fontSize: 12,
   },
   row: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    minHeight: 60,
-    padding: 12,
-    borderRadius: 16,
+    gap: 8,
+    minHeight: 52,
+    padding: 10,
+    borderRadius: 14,
     backgroundColor: brand.paper,
     borderWidth: 1,
     borderColor: brand.line,
@@ -347,8 +504,8 @@ const styles = StyleSheet.create({
   plate: {
     color: brand.navy,
     fontFamily: brandFonts.heading,
-    fontSize: 16,
-    letterSpacing: 0.5,
+    fontSize: 15,
+    letterSpacing: 0.4,
   },
   rowMiddle: {
     flex: 1,
@@ -358,9 +515,9 @@ const styles = StyleSheet.create({
   },
   rowText: {
     flexShrink: 1,
-    color: brand.navy,
+    color: brand.muted,
     fontFamily: brandFonts.text,
-    fontSize: 15,
+    fontSize: 13,
   },
   rowEnd: {
     alignItems: "flex-end",
@@ -368,35 +525,35 @@ const styles = StyleSheet.create({
   rowFigure: {
     color: brand.navy,
     fontFamily: brandFonts.heading,
-    fontSize: 15,
+    fontSize: 14,
   },
   small: {
     color: brand.muted,
     fontFamily: brandFonts.text,
-    fontSize: 13,
+    fontSize: 12,
   },
   trip: {
-    gap: 4,
-    paddingVertical: 10,
+    gap: 3,
+    paddingVertical: 8,
     borderBottomWidth: 1,
     borderBottomColor: brand.line,
   },
   tripTop: {
     flexDirection: "row",
     justifyContent: "space-between",
-    gap: 10,
+    gap: 8,
   },
   tripEnds: {
     flex: 1,
     color: brand.navy,
     fontFamily: brandFonts.heading,
-    fontSize: 15,
+    fontSize: 14,
   },
   alert: {
     flexDirection: "row",
-    gap: 12,
-    padding: 14,
-    borderRadius: 16,
+    gap: 10,
+    padding: 11,
+    borderRadius: 14,
     backgroundColor: brand.paper,
     borderWidth: 1,
     borderColor: brand.line,

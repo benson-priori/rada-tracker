@@ -13,9 +13,15 @@ export function useTechnicianSession(): NativeSession {
   return value;
 }
 
-export type JobRoutes = {
-  Account: undefined;
+import type { NavigatorScreenParams } from "@react-navigation/native";
+
+export type TechnicianTabParams = {
   Jobs: undefined;
+  Account: undefined;
+};
+
+export type JobRoutes = {
+  Tabs: NavigatorScreenParams<TechnicianTabParams> | undefined;
   Job: {
     job: InstallJob;
   };

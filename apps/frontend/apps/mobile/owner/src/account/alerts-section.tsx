@@ -1,14 +1,14 @@
 import { ALERT_SWITCHES, type AlertSwitch, createAlertPreferences, withSwitch } from "@rada/alerts";
 import type { AlertPreferencesOut } from "@rada/contracts";
-import { brand, brandFonts } from "@rada/design-tokens";
+import { brand } from "@rada/design-tokens";
 import { useNativeMutation } from "@rada/native-runtime";
-import { NativeError } from "@rada/ui-native";
+import { NativeCard, NativeError, NativeSectionHeader, NativeToggle } from "@rada/ui-native";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { StyleSheet, Switch, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 
 import { useOwnerSession } from "../context";
 import { useOperationQuery } from "../map/data";
-import { Card, Note, Section } from "../map/parts";
+import { Note } from "../map/parts";
 
 /** The owner's alert switches. Each change saves the whole set; a save that fails puts the switch back. */
 export function AlertsSection() {
@@ -40,22 +40,20 @@ export function AlertsSection() {
 
   return (
     <View style={styles.section}>
-      <Section title="Alerts" />
-      <Card>
+      <NativeSectionHeader title="Alerts" />
+      <NativeCard>
         {shown ? (
-          ALERT_SWITCHES.map((item) => (
-            <View key={item.key} style={styles.row}>
+          ALERT_SWITCHES.map((item, index) => (
+            <View key={item.key} style={[styles.row, index > 0 && styles.divider]}>
               <View style={styles.text}>
                 <Text style={styles.title}>{item.title}</Text>
                 <Text style={styles.hint}>{item.hint}</Text>
               </View>
-              <Switch
+              <NativeToggle
                 accessibilityLabel={`${item.title} alerts`}
                 value={shown[item.key]}
                 disabled={save.pending}
                 onValueChange={(on) => void change(item.key, on)}
-                trackColor={{ false: brand.line, true: brand.orange }}
-                thumbColor={brand.paper}
               />
             </View>
           ))
@@ -70,7 +68,7 @@ export function AlertsSection() {
         )}
         <NativeError error={loaded.error} />
         <NativeError error={save.error} />
-      </Card>
+      </NativeCard>
     </View>
   );
 }
@@ -83,7 +81,13 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    minHeight: 56,
+    paddingVertical: 4,
+  },
+  divider: {
+    marginTop: 6,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: brand.line,
   },
   text: {
     flex: 1,
@@ -91,12 +95,11 @@ const styles = StyleSheet.create({
   },
   title: {
     color: brand.navy,
-    fontFamily: brandFonts.heading,
-    fontSize: 16,
+    fontSize: 14,
+    fontWeight: "700",
   },
   hint: {
     color: brand.muted,
-    fontFamily: brandFonts.text,
-    fontSize: 14,
+    fontSize: 12,
   },
 });

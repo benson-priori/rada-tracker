@@ -1,3 +1,4 @@
+import { serverNowMs } from "@rada/api-client";
 import type { DeviceCredentials } from "@rada/contracts";
 import type { NativeSession } from "@rada/native-runtime";
 import { useEffect, useState } from "react";
@@ -67,7 +68,7 @@ export function OwnerSignIn({
   const send = async (target: string, next: Stage) => {
     await session.sendCode(target);
     setEmail(target);
-    setSentAt(performance.now());
+    setSentAt(serverNowMs());
     setRound((value) => value + 1);
     setStage(next);
   };

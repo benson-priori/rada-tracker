@@ -12,6 +12,7 @@ export type TabParams = {
   Home: undefined;
   Fleet: { status?: FleetStatus } | undefined;
   Alerts: PushTap | undefined;
+  Reports: undefined;
   Account: undefined;
 };
 
@@ -21,7 +22,6 @@ export type RootParams = {
   Trip: { tripId: string; vehicleId: string };
   FullMap: { vehicleId?: string } | undefined;
   Money: undefined;
-  Reports: undefined;
   ChangePin: undefined;
 };
 

@@ -1012,6 +1012,11 @@ export const StaffLoginInSchema = z.strictObject({
 });
 export type StaffLoginIn = z.infer<typeof StaffLoginInSchema>;
 
+export const StaffLoginResendInSchema = z.strictObject({
+  login_token: z.string().max(2000).regex(new RegExp("^rada_lt_[A-Za-z0-9_-]{43}$")),
+});
+export type StaffLoginResendIn = z.infer<typeof StaffLoginResendInSchema>;
+
 export const StaffRoleInSchema = z.strictObject({
   role: z.enum(["super", "ops", "finance", "support"]),
 });
@@ -1729,6 +1734,19 @@ export const apiRoutes = [
     "body": "StaffLoginIn",
     "responses": {
       "200": null,
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "staff_login_resend_auth_staff_login_resend_post",
+    "method": "POST",
+    "path": "/auth/staff/login/resend",
+    "pathParams": [],
+    "query": [],
+    "body": "StaffLoginResendIn",
+    "responses": {
+      "202": "OtpSentOut",
       "400": "ErrorEnvelope",
       "default": "ErrorEnvelope"
     }

@@ -81,7 +81,8 @@
           "color": "#030e54",
           "defaultChannel": "default"
         }
-      ]
+      ],
+      "expo-sharing"
     ],
     "extra": {
       "eas": {

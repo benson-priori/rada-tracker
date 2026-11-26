@@ -10,6 +10,7 @@ fs.mkdirSync(target, {
 });
 const modules = {
   client: "packages/api-client/src/client.ts",
+  serverClock: "packages/api-client/src/server-clock.ts",
   session: "packages/api-client/src/session.ts",
   errors: "packages/contracts/src/errors.ts",
   images: "packages/api-client/src/images.ts",
@@ -36,6 +37,7 @@ for (const [name, source] of Object.entries(modules)) {
     .replaceAll('"@rada/contracts/errors"', '"./errors.mjs"')
     .replaceAll('"@rada/api-client"', '"./client.mjs"')
     .replaceAll('"./client"', '"./client.mjs"')
+    .replaceAll('"./server-clock"', '"./serverClock.mjs"')
     .replaceAll('"./guards"', '"./guards.mjs"');
   fs.writeFileSync(path.join(target, `${name}.mjs`), code);
 }

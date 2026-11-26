@@ -1,6 +1,8 @@
+import { OTP_RESEND_COOLDOWN_SECONDS, resendSecondsRemaining } from "@rada/api-client";
+
 export const PIN_LENGTH = 4;
 export const CODE_LENGTH = 6;
-export const RESEND_GAP_SECONDS = 30;
+export const RESEND_GAP_SECONDS = OTP_RESEND_COOLDOWN_SECONDS;
 export const CODE_LIFETIME_MINUTES = 10;
 
 /** The email code as the field should hold it: a typed, pasted or auto-filled code keeps its first six digits. */
@@ -45,13 +47,13 @@ export const NEW_PIN_PROBLEMS: Record<NewPinProblem, string> = {
   mismatch: "The two PINs do not match. Enter the new PIN again.",
 };
 
-/** Whole seconds until a new code may be sent, from a monotonic clock the user cannot wind forward. */
+/** Whole seconds until a new code may be sent, anchored to server time. */
 export function resendSecondsLeft(sentAt: number | null, now: number): number {
   if (sentAt === null) {
     return 0;
   }
 
-  return Math.max(0, Math.ceil((sentAt + RESEND_GAP_SECONDS * 1000 - now) / 1000));
+  return resendSecondsRemaining(sentAt + RESEND_GAP_SECONDS * 1000, now);
 }
 
 export function waitText(seconds: number): string {

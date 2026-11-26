@@ -29,6 +29,7 @@ export function PinEntry({
   const [glanceLabel, setGlanceLabel] = useState<string | null>(null);
   const [voided, setVoided] = useState(false);
   const running = useRef(false);
+  const autoPrompted = useRef(false);
   useEffect(() => {
     let live = true;
     void Promise.all([glance.isOn(), glance.support()]).then(([on, support]) => {
@@ -81,7 +82,8 @@ export function PinEntry({
     }
   }, [check]);
   useEffect(() => {
-    if (glanceLabel) {
+    if (glanceLabel && !autoPrompted.current) {
+      autoPrompted.current = true;
       void readGlance();
     }
   }, [glanceLabel, readGlance]);

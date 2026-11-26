@@ -106,6 +106,43 @@ class Staff:
             raise Invalid(code="email_undeliverable")
         raise Unavailable(code="email_unavailable")
 
+    async def resend_login_otp(self, login_token: str) -> str | None:
+        """Issue a fresh 6-digit email OTP for a pending staff login, replacing and invalidating the previous code."""
+        if token_kind(login_token) != "lt":
+            raise Unauthenticated(code="invalid_credentials")
+        pending_hash = token_hash(login_token)
+        user_id = await self.store.staff_login_pending_get(pending_hash)
+        if user_id is None:
+            raise Unauthenticated(code="invalid_credentials")
+        contact = await self.store.user_contact(user_id)
+        if contact is None or not contact.email or contact.status != "active" or contact.kind != "staff":
+            raise Unauthenticated(code="invalid_credentials")
+        target = contact.email.strip().lower()
+        now = self.clock.now()
+        code = new_code(CODE_DIGITS)
+        hashed_code = code_hash(code, f"staff_login:{pending_hash}", self.pepper)
+        await self.store.staff_login_otp_create(
+            user_id, pending_hash, hashed_code, now + timedelta(seconds=PENDING_LOGIN_SECONDS)
+        )
+        mail_subject, body_text, body_html = render_otp_email(
+            code, purpose="staff_sign_in", ttl_minutes=max(1, PENDING_LOGIN_SECONDS // 60)
+        )
+        key = f"staff_login:{pending_hash[:16]}:{int(now.timestamp())}"
+        outcome = await deliver_email(
+            self.store,
+            lambda: self.email.send(target, mail_subject, body_text, body_html, key),
+            purpose="staff_login",
+            subject=f"user:{user_id}",
+        )
+        if self.on_screen_all or target in self.on_screen_emails:
+            log.warning("staff_login_resend on_screen recipient_hash=%s", recipient_hash(target))
+            return code
+        if outcome in ("sent", "unknown"):
+            return None
+        if outcome == "undeliverable":
+            raise Invalid(code="email_undeliverable")
+        raise Unavailable(code="email_unavailable")
+
     async def totp_login(self, login_token: str, code: str, *, ip: str, user_agent: str) -> TokenPair:
         """Complete staff sign-in by verifying the 6-digit email OTP bound to `login_token`."""
         if token_kind(login_token) != "lt":
