@@ -37,12 +37,12 @@ STATUS = {
 def test_selected_adapters_covers_every_port():
     names = {getattr(a, "name", type(a).__name__) for a in cli.selected_adapters(Settings(_env_file=None))}
     assert names == {"fake", "none", "rfc6238", "objects-disk"}
-    assert len(cli.selected_adapters(Settings(_env_file=None))) == 7
+    assert len(cli.selected_adapters(Settings(_env_file=None))) == 8
 
 
 async def test_run_checks_reports_one_result_per_adapter():
     results = await cli.run_checks(IN_MEMORY, connect=None)
-    assert len(results) == 7 and all(r.ok for r in results)
+    assert len(results) == 8 and all(r.ok for r in results)
     assert "objects-memory" in {r.adapter for r in results}
 
 
@@ -64,7 +64,7 @@ async def test_an_unreachable_database_is_one_failed_line_and_the_rest_still_rep
         raise ConnectionRefusedError("[Errno 10061] secret-free but noisy")
 
     results = await cli.run_checks(IN_MEMORY, connect=refuse)
-    assert len(results) == 8 and sum(not r.ok for r in results) == 1
+    assert len(results) == 9 and sum(not r.ok for r in results) == 1
     assert results[-1].adapter == "database" and results[-1].detail.endswith("ConnectionRefusedError")
 
 
@@ -79,7 +79,7 @@ def test_check_exits_zero_when_every_adapter_is_healthy(monkeypatch, capsys):
     monkeypatch.setattr(cli, "settings", lambda: IN_MEMORY)
     assert cli.cmd_adapters_check(args()) == 0
     out = capsys.readouterr().out
-    assert out.count("ok  ") == 7 and "FAIL" not in out
+    assert out.count("ok  ") == 8 and "FAIL" not in out
 
 
 def test_a_photo_folder_that_is_missing_fails_the_check_and_is_not_created(monkeypatch, capsys, tmp_path):

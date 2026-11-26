@@ -73,7 +73,8 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 | Hint | SQLSTATE | Raised by | When |
 |---|---|---|---|
 | `phone_invalid` | RD400 | `identity.otp_*`, `identity.user_create`, `identity.phone_change_begin`, `identity.staff_phone_set`, `tenancy.invite_create`, `tenancy.ownership_transfer_start_by_phone` | not `+254` followed by 9 digits (`staff_phone_set`: or null) |
-| `email_invalid` | RD400 | `identity.user_create` | not a lower-case address with one `@` and a dot in the domain |
+| `email_invalid` | RD400 | `identity.user_create`, `identity.email_otp_issue`, `identity.email_otp_verify` | not a lower-case address with one `@` and a dot in the domain |
+| `email_missing` | RD400 | `identity.stepup_email_issue` | the user has no valid email address on file for email step-up |
 | `hash_invalid` | RD400 | every procedure taking a token, code, refresh or device-secret hash | not 64 lower-case hex characters (the app sends hex SHA-256) |
 | `secret_invalid` | RD400 | `identity.staff_totp_set` | encrypted secret not 16 to 256 bytes |
 | `lifetime_invalid` | RD400 | `identity.session_create`, `stepup_grant`, `staff_login_pending_create`, the code issuers | an expiry in the past, an idle timeout outside 60 s to 90 days, or a code ttl outside 1 minute to 1 hour |

@@ -108,8 +108,9 @@ def read_phone(stdin: TextIO, ask: Callable[[str], str] = getpass.getpass) -> st
 def staff_domain(s: Settings, db: Db) -> Staff:
     store, clock = PgIdentityStore(db), SystemClock()
     from rada.adapters import email
-    from rada.identity.service import on_screen_emails, otp_pepper, totp_box_optional
+    from rada.identity.service import on_screen_emails, totp_box_optional
 
+    pepper = s.otp_pepper.get_secret_value().encode() if s.otp_pepper is not None else b"staff-cli-no-login-pepper"
     return Staff(
         store,
         clock,
@@ -118,7 +119,7 @@ def staff_domain(s: Settings, db: Db) -> Staff:
         breach.select(s),
         Sessions(store, clock),
         email=email.select(s, clock=clock),
-        pepper=otp_pepper(s),
+        pepper=pepper,
         on_screen_emails=on_screen_emails(s),
         on_screen_all=s.otp_on_screen_all,
     )

@@ -6,7 +6,19 @@ throwaway database only."""
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
-from tests.api.world import BOOTSTRAP, World, fleet, invalid, member, new_phone, refused, sign_in, staff, staff_user
+from tests.api.world import (
+    BOOTSTRAP,
+    World,
+    fleet,
+    invalid,
+    member,
+    new_email,
+    new_phone,
+    refused,
+    sign_in,
+    staff,
+    staff_user,
+)
 
 PHONES = "/staff/technician-phones"
 LIST = f"{PHONES}/auto-approvals"
@@ -20,9 +32,10 @@ def days(n: int) -> str:
     return (datetime.now(UTC) + timedelta(days=n)).isoformat()
 
 
-async def technician(world: World, name: str = "Otieno Fundi") -> tuple[UUID, str]:
-    phone = new_phone()
-    return await world.users.user_create(BOOTSTRAP, "technician", phone, None, name, "in_house"), phone
+async def technician(world: World, name: str = "Otieno Fundi") -> tuple[UUID, str, str]:
+    phone, email = new_phone(), new_email()
+    uid = await world.users.user_create(BOOTSTRAP, "technician", phone, email, name, "in_house")
+    return uid, phone, email
 
 
 async def editor(world: World) -> None:
@@ -37,7 +50,7 @@ async def listed(world: World, *users: UUID) -> list[dict]:
 
 
 async def test_turning_the_switch_on_answers_the_switch_and_a_repeat_replaces_the_date(world):
-    tech, phone = await technician(world)
+    tech, phone, _ = await technician(world)
     await editor(world)
 
     first = days(3)
@@ -57,8 +70,8 @@ async def test_turning_the_switch_on_answers_the_switch_and_a_repeat_replaces_th
 
 
 async def test_the_list_runs_soonest_to_end_first_and_turning_off_is_idempotent(world):
-    late, _ = await technician(world, "Late Fundi")
-    soon, _ = await technician(world, "Soon Fundi")
+    late, _, _ = await technician(world, "Late Fundi")
+    soon, _, _ = await technician(world, "Soon Fundi")
     await editor(world)
     assert (await world.client.put(switch(late), json={"until": days(9)})).status_code == 200
     assert (await world.client.put(switch(soon), json={"until": days(2)})).status_code == 200
@@ -72,8 +85,8 @@ async def test_the_list_runs_soonest_to_end_first_and_turning_off_is_idempotent(
 
 
 async def test_a_switched_on_technicians_new_phone_is_active_on_registration(world):
-    tech, phone = await technician(world)
-    auth = await sign_in(world, phone)
+    tech, _, email = await technician(world)
+    auth = await sign_in(world, email)
     register = {"json": {"name": "Old Android", "platform": "android"}, "headers": auth}
     assert (await world.client.post("/devices/register", **register)).json()["status"] == "active"
 
@@ -86,7 +99,7 @@ async def test_a_switched_on_technicians_new_phone_is_active_on_registration(wor
 
 
 async def test_the_body_takes_only_an_until_with_its_offset(world):
-    tech, _ = await technician(world)
+    tech, _, _ = await technician(world)
     await editor(world)
     smuggled = {"until": days(3), "user_id": str(uuid4())}
     invalid(await world.client.put(switch(tech), json=smuggled), "body.user_id", "extra_forbidden")
@@ -103,7 +116,7 @@ async def test_the_body_takes_only_an_until_with_its_offset(world):
 
 
 async def test_the_database_refusals_reach_the_client_as_their_own_codes(world):
-    tech, _ = await technician(world)
+    tech, _, _ = await technician(world)
     await editor(world)
     refused(await world.client.put(switch(tech), json={"until": days(-1)}), 400, "until_invalid")
     refused(await world.client.put(switch(uuid4()), json={"until": days(3)}), 404, "technician_unknown")
@@ -118,8 +131,8 @@ async def test_the_database_refusals_reach_the_client_as_their_own_codes(world):
 
 
 async def test_only_technician_editors_with_step_up_switch_and_fleet_members_see_nothing(world):
-    tech, phone = await technician(world)
-    auth = await sign_in(world, phone)
+    tech, _, email = await technician(world)
+    auth = await sign_in(world, email)
     body = {"until": days(3)}
 
     ops = await staff_user(world, "ops")

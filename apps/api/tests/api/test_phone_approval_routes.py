@@ -14,9 +14,10 @@ from rada.identity.testing import FakeSms
 from tests.api.world import (
     BOOTSTRAP,
     World,
-    code_in,
+    email_code_in,
     fleet,
     member,
+    new_email,
     new_phone,
     refused,
     sign_in,
@@ -41,9 +42,10 @@ def decline(device: str) -> str:
     return f"{PHONES}/{device}/decline"
 
 
-async def technician(world: World) -> tuple[UUID, str]:
-    phone = new_phone()
-    return await world.users.user_create(BOOTSTRAP, "technician", phone, None, "Otieno Fundi", "in_house"), phone
+async def technician(world: World) -> tuple[UUID, str, str]:
+    phone, email = new_phone(), new_email()
+    uid = await world.users.user_create(BOOTSTRAP, "technician", phone, email, "Otieno Fundi", "in_house")
+    return uid, phone, email
 
 
 async def register(world: World, auth: dict[str, str], name: str) -> dict:
@@ -52,11 +54,11 @@ async def register(world: World, auth: dict[str, str], name: str) -> dict:
     return r.json()
 
 
-async def mobile_sign_in(world: World, phone: str, device: dict):
-    assert (await world.client.post("/auth/otp/send", json={"phone": phone})).status_code == 202
+async def mobile_sign_in(world: World, email: str, device: dict):
+    assert (await world.client.post("/auth/otp/send", json={"email": email})).status_code == 202
     body = {
-        "phone": phone,
-        "code": code_in(world.otp),
+        "email": email,
+        "code": email_code_in(world.email),
         "client": "mobile",
         "device_id": device["device_id"],
         "device_secret": device["device_secret"],
@@ -73,12 +75,12 @@ async def test_the_office_approves_a_replacement_phone_and_the_technician_signs_
         return await real_send(user_id, device_id)
 
     monkeypatch.setattr(notices, "send", counted)
-    tech, phone = await technician(world)
-    auth = await sign_in(world, phone)
+    tech, phone, email = await technician(world)
+    auth = await sign_in(world, email)
     old = await register(world, auth, "Old Android")
     new = await register(world, auth, "New Android")
     assert (old["status"], new["status"]) == ("active", "pending")
-    refused(await mobile_sign_in(world, phone, new), 401, "phone_pending")
+    refused(await mobile_sign_in(world, email, new), 401, "phone_pending")
 
     ops = await staff_user(world, "ops")
     world.act_as(staff(ops, "ops"))
@@ -130,14 +132,14 @@ async def test_the_office_approves_a_replacement_phone_and_the_technician_signs_
     assert r.json()["items"] == []
 
     world.act_as(None)
-    r = await mobile_sign_in(world, phone, new)
+    r = await mobile_sign_in(world, email, new)
     assert r.status_code == 200, r.text
     assert r.json()["kind"] == "mobile"
 
 
 async def waiting_phone(world: World) -> tuple[UUID, dict]:
-    tech, phone = await technician(world)
-    auth = await sign_in(world, phone)
+    tech, _, email = await technician(world)
+    auth = await sign_in(world, email)
     await register(world, auth, "Old Android")
     new = await register(world, auth, "New Android")
     ops = await staff_user(world, "ops")
@@ -177,8 +179,8 @@ async def test_a_slow_sms_answers_pending_and_still_goes(world, monkeypatch):
 
 
 async def test_the_office_declines_a_waiting_phone_and_the_count_follows(world):
-    tech, phone = await technician(world)
-    auth = await sign_in(world, phone)
+    tech, phone, email = await technician(world)
+    auth = await sign_in(world, email)
     old = await register(world, auth, "Old Android")
     stranger = await register(world, auth, "Stranger Android")
     body = {"user_id": str(tech)}
@@ -206,14 +208,14 @@ async def test_the_office_declines_a_waiting_phone_and_the_count_follows(world):
     assert [e["meta"] for e in r.json()["items"]] == [{"user_id": str(tech), "device_id": stranger["device_id"]}]
 
     world.act_as(None)
-    refused(await mobile_sign_in(world, phone, stranger), 401, "phone_locked")
-    r = await mobile_sign_in(world, phone, old)
+    refused(await mobile_sign_in(world, email, stranger), 401, "phone_locked")
+    r = await mobile_sign_in(world, email, old)
     assert r.status_code == 200, r.text
 
 
 async def test_approving_one_waiting_phone_retires_the_others(world):
-    tech, phone = await technician(world)
-    auth = await sign_in(world, phone)
+    tech, _, email = await technician(world)
+    auth = await sign_in(world, email)
     await register(world, auth, "Old Android")
     new = await register(world, auth, "New Android")
     stale = await register(world, auth, "Reinstalled Android")
@@ -240,9 +242,9 @@ async def test_a_disabled_technicians_phone_is_refused_but_can_be_declined(world
 
 
 async def test_approval_answers_404_for_a_phone_of_another_technician_or_none_at_all(world):
-    tech, phone = await technician(world)
-    other, _ = await technician(world)
-    auth = await sign_in(world, phone)
+    tech, _, email = await technician(world)
+    other, _, _ = await technician(world)
+    auth = await sign_in(world, email)
     await register(world, auth, "Old Android")
     new = await register(world, auth, "New Android")
     ops = await staff_user(world, "ops")
@@ -256,8 +258,8 @@ async def test_approval_answers_404_for_a_phone_of_another_technician_or_none_at
 
 
 async def test_only_technician_editors_approve_and_fleet_members_see_nothing(world):
-    tech, phone = await technician(world)
-    auth = await sign_in(world, phone)
+    tech, _, email = await technician(world)
+    auth = await sign_in(world, email)
     await register(world, auth, "Old Android")
     new = await register(world, auth, "New Android")
     body = {"user_id": str(tech)}

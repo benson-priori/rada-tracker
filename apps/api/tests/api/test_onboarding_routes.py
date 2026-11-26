@@ -14,7 +14,7 @@ from rada.identity.actor import Actor
 from rada.identity.testing import FakeSms
 from tests.api.world import (
     BOOTSTRAP,
-    code_in,
+    email_code_in,
     fleet,
     invalid,
     member,
@@ -27,10 +27,13 @@ from tests.api.world import (
 )
 
 
-async def test_staff_onboard_an_owner_who_signs_in_and_brings_a_member_into_the_fleet(world):
+async def test_staff_onboard_an_owner_who_signs_in_and_brings_a_member_into_the_fleet(world, admin):
     world.act_as(staff(BOOTSTRAP, "super"))
     phone = new_phone()
-    r = await world.client.post("/staff/users", json={"kind": "owner_user", "phone": phone, "name": "Amina Owner"})
+    email = new_email()
+    r = await world.client.post(
+        "/staff/users", json={"kind": "owner_user", "phone": phone, "email": email, "name": "Amina Owner"}
+    )
     assert r.status_code == 201, r.text
     assert r.json()["kind"] == "owner_user" and "hash" not in r.text and "secret" not in r.text
     owner = r.json()["id"]
@@ -39,7 +42,7 @@ async def test_staff_onboard_an_owner_who_signs_in_and_brings_a_member_into_the_
     tenant = r.json()["id"]
     world.act_as(None)
 
-    auth = {**await sign_in(world, phone), "X-Rada-Tenant": tenant}
+    auth = {**await sign_in(world, email), "X-Rada-Tenant": tenant}
     r = await world.client.get("/team/members", headers=auth)
     assert [(m["user_id"], m["role"]) for m in r.json()["items"]] == [(owner, "owner")]
 
@@ -47,7 +50,9 @@ async def test_staff_onboard_an_owner_who_signs_in_and_brings_a_member_into_the_
     r = await world.client.post("/team/invites", json={"phone": invitee, "role": "viewer"}, headers=auth)
     refused(r, 403, "step_up_required")
     assert (await world.client.post("/auth/step-up/send", headers=auth)).status_code == 202
-    r = await world.client.post("/auth/step-up", json={"method": "sms_code", "code": code_in(world.otp)}, headers=auth)
+    r = await world.client.post(
+        "/auth/step-up", json={"method": "email_code", "code": email_code_in(world.email)}, headers=auth
+    )
     assert r.status_code == 200, r.text
 
     r = await world.client.post("/team/invites", json={"phone": invitee, "role": "viewer"}, headers=auth)
@@ -60,7 +65,9 @@ async def test_staff_onboard_an_owner_who_signs_in_and_brings_a_member_into_the_
     r = await world.client.get("/team/invites", headers=auth)
     assert [i["phone"] for i in r.json()["items"]] == [invitee]
 
-    joiner = await sign_in(world, invitee)
+    invitee_email = new_email()
+    await admin.execute("update identity.users set email = $1 where phone = $2", invitee_email, invitee)
+    joiner = await sign_in(world, invitee_email)
     r = await world.client.post("/invites/accept", json={"token": token}, headers=joiner)
     assert r.status_code == 200, r.text
     assert r.json() == {"tenant_id": tenant, "role": "viewer", "vehicle_scope": None}

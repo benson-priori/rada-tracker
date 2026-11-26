@@ -239,9 +239,10 @@ async def test_the_phone_steps_up_with_its_device_secret_and_activation_goes_liv
 ):
     tech, job, imei = await ready_to_go_live(world, api_db, listener_db, admin)
     device, secret = await phone_secret(admin, tech)
-    phone = (await world.users.user_get(BOOTSTRAP, tech)).phone
+    email = f"tech-{uuid4().hex[:12]}@rada.example"
+    await admin.execute("update identity.users set email = $1 where id = $2", email, tech)
     world.act_as(None)
-    auth = await sign_in(world, phone, client="mobile", device_id=str(device), device_secret=secret)
+    auth = await sign_in(world, email, client="mobile", device_id=str(device), device_secret=secret)
     c = world.client
 
     refused(await c.post(f"/jobs/{job}/activate", headers=auth), 403, "step_up_required")

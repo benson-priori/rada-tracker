@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 
+from rada.adapters.email import FakeEmailGateway
 from rada.api.app import create_app
 from rada.identity.testing import FakeSms
 from rada.identity.users import IdentityUsers
@@ -17,12 +18,12 @@ from tests.identity.conftest import settings_for_tests
 
 @pytest.fixture
 async def pg(api_db):
-    otp, notice = FakeSms(), FakeSms()
+    otp, notice, email = FakeSms(), FakeSms(), FakeEmailGateway()
     settings = settings_for_tests().model_copy(update={"web_app_url": APP})
-    app = create_app(settings, api_db, otp_sms=otp, notice_sms=notice)
+    app = create_app(settings, api_db, otp_sms=otp, notice_sms=notice, email_sender=email)
     transport = httpx.ASGITransport(app=app, client=(f"10.9.{uuid4().int % 250}.{uuid4().int % 250}", 40000))
     async with httpx.AsyncClient(transport=transport, base_url="http://rada.test") as client:
-        yield World(app, client, otp, notice, IdentityUsers(api_db), TenancyStore(api_db))
+        yield World(app, client, otp, notice, email, IdentityUsers(api_db), TenancyStore(api_db))
 
 
 async def page(pg: World, **params) -> dict:

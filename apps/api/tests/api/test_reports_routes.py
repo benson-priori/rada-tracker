@@ -90,8 +90,9 @@ async def test_a_report_range_is_bounded_where_the_client_can_see_it(world, admi
 async def test_the_export_is_limited_per_user(world, admin):
     owner, tenant = await fleet(world)
     await premium(admin, tenant)
-    phone = (await world.users.user_get(owner, owner)).phone
-    auth = await sign_in(world, phone) | {"X-Rada-Tenant": str(tenant)}
+    email = (await world.users.user_get(owner, owner)).email
+    assert email is not None
+    auth = await sign_in(world, email) | {"X-Rada-Tenant": str(tenant)}
     for _ in range(10):
         r = await world.client.get("/reports/trips.csv", params={"to": str(PAST)}, headers=auth)
         assert r.status_code == 200, r.text

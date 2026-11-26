@@ -1,7 +1,7 @@
 from uuid import UUID, uuid4
 
 from rada.api.routers import staff_deletions
-from tests.api.world import World, code_in, fleet, invalid, member, refused, sign_in, staff, staff_user
+from tests.api.world import World, email_code_in, fleet, invalid, member, refused, sign_in, staff, staff_user
 
 ME = "/me/deletion-request"
 QUEUE = "/staff/deletion-requests"
@@ -23,15 +23,16 @@ async def as_staff(world: World, role: str = "ops") -> None:
 
 async def test_a_request_needs_step_up_then_signs_out_every_session_and_drops_push_tokens(world, admin):
     owner, _ = await fleet(world)
-    phone = (await world.users.user_get(owner, owner)).phone
-    web = await sign_in(world, phone)
+    email = (await world.users.user_get(owner, owner)).email
+    assert email is not None
+    web = await sign_in(world, email)
     r = await world.client.post("/devices/register", json={"name": "Pixel", "platform": "android"}, headers=web)
     assert r.status_code == 200, r.text
     device = r.json()
-    assert (await world.client.post("/auth/otp/send", json={"phone": phone})).status_code == 202
+    assert (await world.client.post("/auth/otp/send", json={"email": email})).status_code == 202
     body = {
-        "phone": phone,
-        "code": code_in(world.otp),
+        "email": email,
+        "code": email_code_in(world.email),
         "client": "mobile",
         "device_id": device["device_id"],
         "device_secret": device["device_secret"],
@@ -44,7 +45,9 @@ async def test_a_request_needs_step_up_then_signs_out_every_session_and_drops_pu
 
     refused(await world.client.post(ME, json={}, headers=web), 403, "step_up_required")
     assert (await world.client.post("/auth/step-up/send", headers=web)).status_code == 202
-    r = await world.client.post("/auth/step-up", json={"method": "sms_code", "code": code_in(world.otp)}, headers=web)
+    r = await world.client.post(
+        "/auth/step-up", json={"method": "email_code", "code": email_code_in(world.email)}, headers=web
+    )
     assert r.status_code == 200, r.text
 
     r = await world.client.post(ME, json={"reason": "  Done with it  "}, headers=web)

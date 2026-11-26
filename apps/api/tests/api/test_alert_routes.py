@@ -158,8 +158,8 @@ async def test_real_otp_session_reaches_alerts_without_an_actor_override(world, 
     owner, tenant = await ready_fleet(world, admin)
     alert = await raised(worker_db, admin, tenant)
     user = await world.users.user_get(BOOTSTRAP, owner)
-    assert user.phone is not None
-    headers = await sign_in(world, user.phone)
+    assert user.email is not None
+    headers = await sign_in(world, user.email)
     headers["X-Rada-Tenant"] = str(tenant)
     response = await world.client.get("/alerts", headers=headers)
     assert response.status_code == 200, response.text
