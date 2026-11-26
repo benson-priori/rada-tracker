@@ -1,5 +1,39 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
 import type { ConfigContext, ExpoConfig } from "expo/config";
+import { withDangerousMod } from "expo/config-plugins";
 import { z } from "zod";
+
+const PROGUARD_RULES = `
+# WorkManager / Room (androidx.startup InitializationProvider -> WorkDatabase_Impl)
+-keep class * extends androidx.room.RoomDatabase { <init>(); }
+-keep class androidx.work.** { *; }
+-keep class androidx.room.** { *; }
+-keep class androidx.startup.** { *; }
+# react-native-ssl-public-key-pinning reflects NetworkingModule.customClientBuilder
+-keepclassmembers class com.facebook.react.modules.network.NetworkingModule {
+  static com.facebook.react.modules.network.NetworkingModule$CustomClientBuilder customClientBuilder;
+}
+`.trim();
+
+function withAndroidProguardRules(config: ExpoConfig): ExpoConfig {
+  return withDangerousMod(config, [
+    "android",
+    (mod) => {
+      const file = join(mod.modRequest.platformProjectRoot, "app", "proguard-rules.pro");
+      const current = readFileSync(file, "utf8");
+      if (
+        !current.includes("androidx.work.impl") &&
+        !current.includes("androidx.room.RoomDatabase")
+      ) {
+        writeFileSync(file, `${current.trimEnd()}\n\n${PROGUARD_RULES}\n`, "utf8");
+      }
+
+      return mod;
+    },
+  ]);
+}
 
 const BuildEnvSchema = z.object({
   GOOGLE_MAPS_IOS_API_KEY: z.string().optional(),
@@ -32,7 +66,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     );
   }
 
-  return {
+  return withAndroidProguardRules({
     ...config,
     name: config.name ?? "Rada",
     slug: config.slug ?? "rada-owner",
@@ -54,5 +88,5 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         },
       ],
     ],
-  };
+  });
 };

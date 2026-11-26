@@ -8,8 +8,13 @@ import {
   NativeLoading,
   NativeTrustNotice,
 } from "@rada/ui-native";
-import { NavigationContainer } from "@react-navigation/native";
+import {
+  type InitialState,
+  NavigationContainer,
+  type NavigationState,
+} from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
+import { useEffect, useState } from "react";
 import { Alert, StyleSheet, Text } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 
@@ -22,6 +27,26 @@ const Stack = createNativeStackNavigator<JobRoutes>();
 export default function App() {
   const session = useNativeSession("technician");
   const lock = useAppLock(session, "Unlock Rada Fundi");
+  const [booted, setBooted] = useState(false);
+  const [kept] = useState(() => {
+    let saved: { scope: string; state: NavigationState } | null = null;
+
+    return {
+      remember(scope: string | null, state: NavigationState | undefined) {
+        saved = scope && state ? { scope, state } : null;
+      },
+      restore(scope: string | null): InitialState | undefined {
+        return scope !== null && saved?.scope === scope ? saved.state : undefined;
+      },
+    };
+  });
+  const scope = session.actor ? nativeScopeKey(session.actor) : null;
+  const restored = kept.restore(scope);
+  useEffect(() => {
+    if (!session.loading) {
+      setBooted(true);
+    }
+  }, [session.loading]);
   const logout = () =>
     Alert.alert(
       "Sign out of Rada Fundi?",
@@ -50,18 +75,22 @@ export default function App() {
           <NativeButton label="Retry sign-out" onPress={() => void session.logout()} />
         </SafeAreaView>
       ) : !session.actor ? (
-        session.loading ? (
-          <NativeLoading />
-        ) : (
+        booted ? (
           <>
             <NativeError error={session.error} />
             <NativeAuthScreen title="Fundi · for technicians" actions={session} />
+            {session.loading ? <NativeLoading overlay /> : null}
           </>
+        ) : (
+          <NativeLoading />
         )
       ) : (
         <NativeAppLock lock={lock} title="Rada Fundi" onSignOut={logout}>
           <TechnicianContext.Provider key={nativeScopeKey(session.actor)} value={session}>
-            <NavigationContainer>
+            <NavigationContainer
+              {...(restored ? { initialState: restored } : {})}
+              onStateChange={(state) => kept.remember(scope, state)}
+            >
               <Stack.Navigator
                 screenOptions={{
                   headerStyle: {

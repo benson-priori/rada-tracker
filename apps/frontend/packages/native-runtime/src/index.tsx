@@ -236,6 +236,9 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
     void reload();
   }, [reload]);
   useEffect(() => {
+    if (!actor) {
+      return;
+    }
     const listener = AppState.addEventListener("change", (state) => {
       if (state !== "active") {
         setLoading(true);
