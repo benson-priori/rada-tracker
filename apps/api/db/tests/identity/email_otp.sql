@@ -3,13 +3,20 @@ select plan(20);
 
 select tap.mk_user('owner_user') as owner \gset
 update identity.users set email = 'owner-tap@rada.example' where id = :'owner'::uuid;
-select tap.mk_user('staff') as staff \gset
+select tap.mk_user('staff', 'ops') as staff \gset
 update identity.users set email = 'staff-tap@rada.example' where id = :'staff'::uuid;
 select tap.mk_user('owner_user') as no_email_owner \gset
 update identity.users set email = null where id = :'no_email_owner'::uuid;
 select tap.hash('123456') as good \gset
 select tap.hash('999999') as bad \gset
 select tap.hash('login-token-1') as ltok \gset
+
+select session_id as s_owner from identity.session_create(:'owner', 'web', tap.hash('e-at-1'), tap.hash('e-rt-1'),
+    now() + interval '15 minutes', 1800, now() + interval '12 hours', null, false, '1.2.3.4', 'tap-ua') \gset
+select session_id as s_staff from identity.session_create(:'staff', 'staff', tap.hash('e-at-2'), tap.hash('e-rt-2'),
+    now() + interval '15 minutes', 1800, now() + interval '12 hours', null, false, '1.2.3.4', 'tap-ua') \gset
+select session_id as s_no_email from identity.session_create(:'no_email_owner', 'web', tap.hash('e-at-3'), tap.hash('e-rt-3'),
+    now() + interval '15 minutes', 1800, now() + interval '12 hours', null, false, '1.2.3.4', 'tap-ua') \gset
 
 select tap.throws_hint(format('select * from identity.email_otp_issue(%L, %L, %L, interval ''5 minutes'')', 'not-an-email', '1.2.3.4', :'good'),
                        'RD400', 'email_invalid', 'a malformed email is refused');
@@ -41,12 +48,12 @@ select is((select outcome from identity.email_otp_verify('owner-tap@rada.example
 update identity.email_otp_state set wrong = 4 where email = 'owner-tap@rada.example';
 select is((select outcome from identity.email_otp_verify('owner-tap@rada.example', :'bad', '1.2.3.4', 'tap')), 'locked', 'the fifth wrong attempt locks the email');
 
--- stepup_email_issue works for both owner_user and staff, and refuses users without email
-select is((select email from identity.stepup_email_issue(:'owner'::uuid, :'good', interval '5 minutes')), 'owner-tap@rada.example',
+-- stepup_email_issue works for both owner_user and staff sessions, and refuses users without email
+select is((select email from identity.stepup_email_issue(:'s_owner'::uuid, :'good', interval '5 minutes')), 'owner-tap@rada.example',
           'owner step-up returns email');
-select is((select email from identity.stepup_email_issue(:'staff'::uuid, :'good', interval '5 minutes')), 'staff-tap@rada.example',
+select is((select email from identity.stepup_email_issue(:'s_staff'::uuid, :'good', interval '5 minutes')), 'staff-tap@rada.example',
           'staff step-up returns email');
-select tap.throws_hint(format('select * from identity.stepup_email_issue(%L::uuid, %L, interval ''5 minutes'')', :'no_email_owner', :'good'),
+select tap.throws_hint(format('select * from identity.stepup_email_issue(%L::uuid, %L, interval ''5 minutes'')', :'s_no_email', :'good'),
                        'RD400', 'email_missing', 'a user without email cannot request email step-up');
 
 -- staff_login_otp_create and staff_login_otp_verify
