@@ -1,8 +1,15 @@
 import { brand, brandFonts } from "@rada/design-tokens";
 import { googleMapsKeyed } from "@rada/native-runtime";
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Platform, type StyleProp, StyleSheet, Text, View, type ViewStyle } from "react-native";
-import MapView, { Circle, Marker, Polyline, PROVIDER_GOOGLE } from "react-native-maps";
+import MapView, {
+  Circle,
+  type MapStyleElement,
+  Marker,
+  Polyline,
+  PROVIDER_GOOGLE,
+  type Region,
+} from "react-native-maps";
 
 import { fitRegion, type LatLon } from "./map-region";
 
@@ -26,9 +33,16 @@ export interface MapLine {
   color: string;
 }
 
-const ZONE_STROKE = "rgba(3, 14, 84, 0.55)";
-const ZONE_FILL = "rgba(3, 14, 84, 0.08)";
+const ZONE_STROKE = "rgba(3, 14, 84, 0.45)";
+const ZONE_FILL = "rgba(3, 14, 84, 0.06)";
 const CHECKPOINT = "rgba(3, 14, 84, 0.7)";
+const ZONE_LABEL_MAX_DELTA = 0.08;
+
+const CLEAN_MAP_STYLE: MapStyleElement[] = [
+  { featureType: "poi", elementType: "labels", stylers: [{ visibility: "off" }] },
+  { featureType: "poi.business", stylers: [{ visibility: "off" }] },
+  { featureType: "transit", elementType: "labels.icon", stylers: [{ visibility: "off" }] },
+];
 
 const at = (point: LatLon) => ({ latitude: point.lat, longitude: point.lon });
 
@@ -72,6 +86,15 @@ export function NativeMap({
           ),
     [focus, pins, line, zones, minSpan],
   );
+  const mapRef = useRef<MapView | null>(null);
+  const [regionDelta, setRegionDelta] = useState<number>(region?.latitudeDelta ?? 1);
+  useEffect(() => {
+    if (region) {
+      setRegionDelta(region.latitudeDelta);
+      mapRef.current?.animateToRegion(region, 250);
+    }
+  }, [region]);
+
   if (!region) {
     return (
       <View style={[styles.map, styles.empty, style]} accessibilityLabel={label}>
@@ -81,12 +104,18 @@ export function NativeMap({
   }
 
   const googleMaps = googleMapsKeyed();
+  const showZoneNames = interactive && regionDelta <= ZONE_LABEL_MAX_DELTA;
+  const hasTargets = pins.length > 0 || (line?.points.length ?? 0) > 0 || Boolean(focus);
 
   return (
     <MapView
+      key={!interactive && Platform.OS === "android" ? (hasTargets ? "targets" : "zones") : "map"}
+      ref={mapRef}
       provider={googleMaps || Platform.OS === "android" ? PROVIDER_GOOGLE : undefined}
+      customMapStyle={CLEAN_MAP_STYLE}
       style={[styles.map, style]}
       initialRegion={region}
+      onRegionChangeComplete={(next: Region) => setRegionDelta(next.latitudeDelta)}
       accessibilityLabel={label}
       liteMode={!interactive && Platform.OS === "android"}
       scrollEnabled={interactive}
@@ -105,22 +134,26 @@ export function NativeMap({
           radius={zone.radiusM}
           strokeColor={ZONE_STROKE}
           fillColor={ZONE_FILL}
-          strokeWidth={zone.main ? 2 : 1}
+          strokeWidth={zone.main ? 1.5 : 1}
         />
       ))}
-      {zones
-        .filter((zone) => zone.main)
-        .map((zone) => (
-          <Marker
-            key={`${zone.key}-name`}
-            coordinate={at(zone)}
-            anchor={{ x: 0.5, y: 0.5 }}
-            tracksViewChanges={false}
-            tappable={false}
-          >
-            <Text style={styles.zoneName}>{zone.name}</Text>
-          </Marker>
-        ))}
+      {showZoneNames
+        ? zones
+            .filter((zone) => zone.main)
+            .map((zone) => (
+              <Marker
+                key={`${zone.key}-name`}
+                coordinate={at(zone)}
+                anchor={{ x: 0.5, y: 0.5 }}
+                tracksViewChanges={false}
+                tappable={false}
+              >
+                <View style={styles.zonePill}>
+                  <Text style={styles.zoneName}>{zone.name}</Text>
+                </View>
+              </Marker>
+            ))
+        : null}
       {checkpoints.map((checkpoint, index) => (
         <Circle
           key={`checkpoint-${index}`}
@@ -172,11 +205,17 @@ const styles = StyleSheet.create({
     fontSize: 15,
     textAlign: "center",
   },
+  zonePill: {
+    backgroundColor: "rgba(255, 255, 255, 0.9)",
+    borderColor: "rgba(3, 14, 84, 0.16)",
+    borderWidth: 1,
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
   zoneName: {
     color: brand.navy,
-    fontSize: 12,
+    fontSize: 11,
     fontFamily: brandFonts.heading,
-    textShadowColor: "white",
-    textShadowRadius: 3,
   },
 });
