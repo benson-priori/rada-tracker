@@ -17,7 +17,7 @@ begin
     if p_until is null or p_until <= now() then
         raise exception 'the date must be in the future' using errcode = 'RD400', hint = 'until_invalid';
     end if;
-    select u.status into v_status from identity.users u where u.id = p_user and u.kind = 'technician' for update;
+    select u.status into v_status from identity.users u where u.id = p_user and identity.holds_kind(u.id, array['technician']) for update;
     if not found then
         raise exception 'no such technician' using errcode = 'RD404', hint = 'technician_unknown';
     end if;

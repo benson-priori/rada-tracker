@@ -80,6 +80,9 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 | `lifetime_invalid` | RD400 | `identity.session_create`, `stepup_grant`, `staff_login_pending_create`, the code issuers | an expiry in the past, an idle timeout outside 60 s to 90 days, or a code ttl outside 1 minute to 1 hour |
 | `kind_invalid` | RD400 | `identity.session_create`, `identity.user_create`, `tenancy.tenant_create`, `fleet.learned_place_observe` | unknown session kind, user kind or tenant kind, or a kind that does not fit the user; a learned place that is not a `turn` or a `stop` |
 | `role_invalid` | RD400 | `identity.user_create`, `identity.staff_role_set`, `tenancy.member_set_role`, `tenancy.invite_create` | role unknown for the kind, or a role nobody may be given directly (`owner`) |
+| `same_user` | RD400 | `identity.user_merge` | the two rows to merge are the same row, or one of them is null |
+| `email_not_held` | RD400 | `identity.user_merge` | the address asked for belongs to neither of the two rows, so a merge cannot set it |
+| `phone_not_held` | RD400 | `identity.user_merge` | the number asked for belongs to neither of the two rows, so a merge cannot set it |
 | `vehicle_scope_empty` | RD400 | `tenancy.member_set_role`, `tenancy.invite_create` | a vehicle scope with no plate in it; null means every vehicle |
 | `status_invalid` | RD400 | `identity.user_set_status`, `tenancy.tenant_set_status` | status outside the table's vocabulary |
 | `name_invalid` | RD400 | `identity.user_create`, `identity.pin_device_register`, `tenancy.tenant_create`, `tenancy.customer_update`, `fleet.learned_place_observe`, `fleet.learned_place_rename`, `fleet.learned_place_promote` | empty after trimming or over the column limit; a learned place's name over 80 characters, with a control, line-break or bidi character or a phone number, a blank rename, or promoting an unnamed place |
@@ -110,6 +113,7 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 | `transfer_not_found` | RD404 | `tenancy.ownership_transfer_*` | unknown transfer, or one the actor is not a party to (`accept` needs the target, `cancel` either party or staff `customers_edit`); the two are indistinguishable so a transfer id cannot be probed |
 | `phone_in_use` | RD409 | `identity.user_create`, `identity.staff_phone_set`, `tenancy.invite_create`, `tenancy.ownership_transfer_start_by_phone` | the number belongs to another user (or to a staff or technician user) |
 | `email_in_use` | RD409 | `identity.user_create`, `tenancy.customer_update` | the address belongs to another user |
+| `role_held` | RD409 | `identity.user_role_grant` | the user already holds that kind, so there is nothing to grant |
 | `super_admin_cap` | RD409 | `identity.user_create`, `identity.staff_role_set`, `identity.user_set_status` | a third active super admin would exist (created, promoted or enabled again) |
 | `last_super` | RD409 | `identity.user_set_status`, `identity.staff_role_set` | disabling or demoting the target would leave no active super admin |
 | `self_disable` | RD409 | `identity.user_set_status` | a staff actor tried to disable itself |

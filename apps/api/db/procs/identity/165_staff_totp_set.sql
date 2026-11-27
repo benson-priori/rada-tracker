@@ -16,7 +16,7 @@ begin
     if p_user is distinct from p_actor and not identity.staff_has(p_actor, 'staff_manage') then
         raise exception 'only self or staff_manage' using errcode = 'RD403', hint = 'permission_denied';
     end if;
-    if not exists (select 1 from identity.users u where u.id = p_user and u.kind = 'staff') then
+    if not exists (select 1 from identity.users u where u.id = p_user and identity.holds_kind(u.id, array['staff'])) then
         raise exception 'unknown staff user' using errcode = 'RD404', hint = 'user_unknown';
     end if;
     if p_secret_enc is null or length(p_secret_enc) not between 16 and 256 then

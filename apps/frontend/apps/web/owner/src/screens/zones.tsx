@@ -1,5 +1,6 @@
 "use client";
 
+import { can } from "@rada/access";
 import { ApiError } from "@rada/api-client";
 import {
   isOperationAvailable,
@@ -330,8 +331,7 @@ export function ZonesScreen({
   actor: Me;
   demo?: boolean;
 }) {
-  const canEdit =
-    actor.permissions.includes("zones_edit") && (demo || isOperationAvailable("zoneDraft"));
+  const canEdit = can(actor, "zones_edit") && (demo || isOperationAvailable("zoneDraft"));
   const mapAvailable = demo || isOperationAvailable("liveMap");
   const published = useResource(
     useCallback((signal: AbortSignal) => services.positions.zones(signal), [services]),

@@ -13,6 +13,7 @@
     "react-dom": "^19.0.0"
   },
   "dependencies": {
+    "@rada/access": "*",
     "@rada/api-client": "*",
     "@rada/contracts": "*",
     "@rada/design-tokens": "*",

@@ -13,13 +13,12 @@ language plpgsql volatile
 security definer set search_path = pg_catalog, tenancy
 as $$
 declare
-    v_kind text;
     v_matrix_kind text := 'owner_user';
     v_role text;
     v_scope text[];
     v_tenant_status text;
 begin
-    v_kind := identity.actor_kind(p_actor);
+    perform identity.actor_kind(p_actor);
     if p_tenant is null then
         raise exception 'tenant required' using errcode = 'RD403', hint = 'not_a_member';
     end if;
@@ -30,10 +29,9 @@ begin
     join tenancy.tenants t on t.id = m.tenant_id
     where m.tenant_id = p_tenant and m.user_id = p_actor and m.status = 'active';
     if not found then
-        if v_kind = 'staff'
-           and exists (select 1 from identity.users u
-                       join identity.permission_matrix pm on pm.kind = 'staff' and pm.role = u.staff_role
-                       where u.id = p_actor and pm.perm = 'fleet_view_granted')
+        if exists (select 1 from identity.permission_matrix pm
+                   where pm.kind = 'staff' and pm.role = identity.staff_role_of(p_actor)
+                     and pm.perm = 'fleet_view_granted')
            and exists (select 1 from tenancy.support_grants g
                        where g.tenant_id = p_tenant and g.ended_at is null and g.until > now()) then
             v_matrix_kind := 'support_grant';

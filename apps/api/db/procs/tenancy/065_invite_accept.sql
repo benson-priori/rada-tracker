@@ -15,7 +15,7 @@ declare
     v_inv tenancy.invites;
     v_m tenancy.memberships;
 begin
-    if identity.actor_kind(p_actor) <> 'owner_user' then
+    if not (identity.actor_kind(p_actor) is not null and identity.holds_kind(p_actor, array['owner_user'])) then
         raise exception 'only owner users accept invites' using errcode = 'RD403', hint = 'permission_denied';
     end if;
     if not identity.hash_ok(p_token_hash) then

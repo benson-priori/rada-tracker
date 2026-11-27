@@ -94,8 +94,6 @@ class Pins:
         if token_kind(device_secret) != "ds":
             raise Unauthenticated(code="invalid_device")
         verified = await self.otp.verify(email, code, ip, user_agent)
-        if verified.kind == "staff":
-            raise Unauthenticated(code="invalid_code")
         await self.devices.admit(verified.user_id, device_id, device_secret)
         try:
             others = await self.store.pin_reset(

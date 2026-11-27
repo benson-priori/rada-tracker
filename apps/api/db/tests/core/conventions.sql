@@ -139,7 +139,8 @@ select is(
                         'identity.staff_login_pending_create', 'identity.staff_password_set',
                         'identity.staff_password_verify_end', 'identity.staff_totp_accept',
                         'identity.staff_totp_set', 'identity.stepup_code_issue', 'identity.stepup_code_verify',
-                        'identity.stepup_email_issue', 'identity.stepup_grant', 'identity.user_get')
+                        'identity.stepup_email_issue', 'identity.stepup_grant', 'identity.user_get', 'identity.users_sync_role',
+                        'identity.staff_role_of', 'identity.holds_kind')
        and prosrc not like '%set_config(''app.bypass_rls''%'
        and prosrc not like '%assert_member(%'
        and prosrc not like '%assert_staff(%'

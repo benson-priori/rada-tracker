@@ -132,9 +132,12 @@ export const StaffLoginStartSchema = z.discriminatedUnion("totp_required", [
   StaffSignedInSchema,
 ]);
 
+export const ActorKindSchema = z.enum(["owner_user", "technician", "staff", "support_grant"]);
+
 export const MeSchema = z.object({
   user_id: Uuid,
-  kind: z.enum(["owner_user", "technician", "staff", "support_grant"]),
+  kind: ActorKindSchema,
+  kinds: z.array(ActorKindSchema).default([]),
   role: z.string().max(80).nullable(),
   tenant_id: Uuid.nullable(),
   memberships: z.array(
@@ -237,6 +240,7 @@ export const SessionsSchema = z.object({
   items: z.array(SessionInfoSchema),
 });
 
+export type ActorKind = z.infer<typeof ActorKindSchema>;
 export type Me = z.infer<typeof MeSchema>;
 
 export type TokenPair = z.infer<typeof TokenPairSchema>;

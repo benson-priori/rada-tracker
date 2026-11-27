@@ -29,11 +29,11 @@ changelog at the end.
 
 | Type | Attributes |
 |---|---|
-| `identity.actor_t` | `user_id uuid, kind text, staff_role text, memberships jsonb, stepped_up boolean, session_id uuid, stepped_up_until timestamptz, cooling_until timestamptz, device_id uuid, session_kind text` (returned by `identity.session_get_actor`; `staff_role` carries the technician role for technicians; `memberships` is `[{"tenant_id", "role", "vehicle_scope"}]`) |
+| `identity.actor_t` | `user_id uuid, kind text, staff_role text, memberships jsonb, stepped_up boolean, session_id uuid, stepped_up_until timestamptz, cooling_until timestamptz, device_id uuid, session_kind text, roles text[]` (returned by `identity.session_get_actor`; `staff_role` carries the technician role for technicians; `memberships` is `[{"tenant_id", "role", "vehicle_scope"}]`) |
 | `identity.session_t` | `session_id uuid, kind text, device_id uuid, device_name text, created_at timestamptz, last_seen timestamptz, trusted_until timestamptz, user_agent text` |
-| `identity.user_t` | `id uuid, kind text, phone text, email text, name text, role text, status text, cooling_until timestamptz, has_password boolean, has_totp boolean, created_at timestamptz` |
+| `identity.user_t` | `id uuid, kind text, phone text, email text, name text, role text, status text, cooling_until timestamptz, has_password boolean, has_totp boolean, created_at timestamptz, roles text[]` |
 | `identity.device_t` | `device_id uuid, user_id uuid, name text, platform text, status text, created_at timestamptz, approved_at timestamptz` |
-| `tenancy.tenant_t` | `id uuid, kind text, name text, status text, owner_user_id uuid, created_at timestamptz` |
+| `tenancy.tenant_t` | `id uuid, kind text, name text, status text, owner_user_id uuid, created_at timestamptz, owner_name text, owner_phone text` (`owner_user_id`, `owner_name` and `owner_phone` are null when the tenant has no active owner membership; the phone is unmasked, the API decides who sees it) |
 | `tenancy.member_t` | `tenant_id uuid, user_id uuid, role text, vehicle_scope text[], name text, phone text, since timestamptz` |
 | `tenancy.invite_t` | `id uuid, tenant_id uuid, phone text, role text, vehicle_scope text[], invited_by uuid, expires_at timestamptz, created_at timestamptz` |
 | `tenancy.transfer_t` | `id uuid, tenant_id uuid, from_user uuid, to_user uuid, status text, started_at timestamptz, accepted_at timestamptz, confirmed_by uuid, confirmed_at timestamptz, completed_at timestamptz, expires_at timestamptz, expired boolean, fleet_name text, from_name text, from_phone text, to_name text, to_phone text` (the phones are returned in full; the API shows a phone only to the audience allowed to see it) |
@@ -415,7 +415,7 @@ other at once leave one. The bootstrap actor counts as a `super` while it is act
 Errors in order: `actor_unknown`, `actor_disabled`, `not_staff`, `status_invalid`, `user_unknown`,
 `permission_denied`, `self_disable`, `last_super`, `super_admin_cap`.
 
-#### `identity.user_contact(p_user uuid) returns table(phone text, email text, kind text, status text)`
+#### `identity.user_contact(p_user uuid) returns table(phone text, email text, kind text, status text, roles text[])`
 Zero rows when the user does not exist.
 
 #### `identity.phone_change_begin(p_actor uuid, p_new_phone text, p_code_hash text, p_ttl interval) returns text`
@@ -3825,3 +3825,14 @@ transaction left behind (`db/REVIEW.md`, enforced by `db/tests/core/conventions.
   phone is `active` instead of `pending` and their other phones are locked and signed out. New audits
   `identity.phone_auto_approve_set`, `identity.phone_auto_approve_cleared` and `identity.device_auto_approved`. Hints
   `until_invalid` (RD400), `technician_unknown` (RD404) and `user_disabled` (RD409) reused.
+- 2026-11-27 (multi-role users): migration `0075_user_roles.sql` adds `identity.user_roles(user_id, kind, role)`,
+  backfilled from `users.kind`/`staff_role` and kept in step by a trigger on `identity.users`; `users.kind` and
+  `staff_role` stay as the legacy primary role and no longer gate (checks `users_role_by_kind` and
+  `users_password_only_staff` dropped). Staff gates (`assert_staff`, `staff_has`, `tenancy.assert_member`'s support-grant
+  branch) read the staff row of `user_roles` through `identity.staff_role_of`; `actor_kind` still returns the legacy kind.
+  New for rada_api `identity.user_permissions(uuid) returns setof text` (staff and technician roles by matrix role, an
+  owner_user's by the role of each active membership). `identity.user_t`, `identity.actor_t` gain `roles text[]` (kinds
+  held); `identity.user_contact` returns a fifth column `roles text[]` (dropped and recreated). `session_get_actor`'s
+  `staff_role` is the `user_roles` staff role when held, else the legacy value. `email_otp_issue` and `email_otp_verify`
+  no longer filter on kind: any active user with the email. `user_create` also writes the `user_roles` row.
+- 2026-11-27 (tenant owner display fields): `tenancy.tenant_t` gains `owner_name text` and `owner_phone text` as its last two attributes, filled by `tenancy.tenant_row` through a left join, so a tenant without an active owner membership still lists with nulls. No signature or grant change.

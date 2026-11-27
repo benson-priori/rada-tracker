@@ -129,14 +129,14 @@ async def acting(users: IdentityUsers, actor: UUID) -> Actor:
     """The --actor as the domain sees a signed-in staff user. Its session id names no session, so a change to the
     actor's own password through here keeps none of the actor's sessions."""
     me = await users.user_get(actor, actor)
-    if me.kind != "staff":
+    if "staff" not in me.kinds:
         raise Forbidden(code="not_staff")
-    return Actor(me.id, "staff", session_id=uuid4(), role=me.role)
+    return Actor(me.id, "staff", session_id=uuid4(), role=me.role, kinds=me.kinds)
 
 
 async def staff_user(users: IdentityUsers, actor: Actor, user: UUID) -> User:
     found = await users.user_get(actor.user_id, user)
-    if found.kind != "staff" or found.email is None:
+    if "staff" not in found.kinds or found.email is None:
         raise NotFound(code="user_unknown")
     return found
 

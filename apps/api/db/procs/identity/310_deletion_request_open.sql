@@ -21,7 +21,7 @@ begin
     if length(v_reason) > 200 then
         raise exception 'reason longer than 200 characters' using errcode = 'RD400', hint = 'reason_invalid';
     end if;
-    perform 1 from identity.users u where u.id = p_actor and u.kind in ('owner_user', 'technician') for update;
+    perform 1 from identity.users u where u.id = p_actor and identity.holds_kind(u.id, array['owner_user', 'technician']) for update;
     if not found then
         raise exception 'not an app user' using errcode = 'RD403', hint = 'not_mobile_user';
     end if;

@@ -1,7 +1,8 @@
 "use client";
 
+import { holdsKind } from "@rada/access";
 import { ApiClient, ApiError } from "@rada/api-client";
-import { type Me, MeSchema } from "@rada/contracts";
+import { type ActorKind, type Me, MeSchema } from "@rada/contracts";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { z } from "zod";
 let refreshFlight: Promise<boolean> | null = null;
@@ -92,7 +93,7 @@ export function browserClient(baseUrl = "/api/rada", tenantId: string | null = n
   });
 }
 
-export function useWebSession(expected: "owner_user" | "staff", demoActor?: Me) {
+export function useWebSession(expected: ActorKind, demoActor?: Me) {
   const [actor, setActor] = useState<Me | null>(demoActor ?? null);
   const [tenantId, updateTenantId] = useState<string | null>(() => {
     if (demoActor) {
@@ -132,7 +133,7 @@ export function useWebSession(expected: "owner_user" | "staff", demoActor?: Me) 
     setError(null);
     try {
       const me = await browserClient("/api", tenantId).request("/auth/me", MeSchema);
-      if (me.kind !== expected) {
+      if (!holdsKind(me, expected)) {
         throw new ApiError(403, "wrong_app");
       }
       setActor(me);

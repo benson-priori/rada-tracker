@@ -1,10 +1,11 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from rada.core.db import Db
 from rada.core.records import from_row, from_rows, jsonb
+from rada.identity.roles import kinds_from
 
 UserKind = Literal["owner_user", "technician", "staff"]
 UserStatus = Literal["active", "disabled"]
@@ -26,6 +27,12 @@ class User:
     has_password: bool
     has_totp: bool
     created_at: datetime
+    roles: list[Any] = field(default_factory=list)
+
+    @property
+    def kinds(self) -> tuple[str, ...]:
+        """Every kind the user holds, `kind` (the legacy single value) first."""
+        return kinds_from(self.roles, self.kind)
 
 
 @dataclass(frozen=True, slots=True)

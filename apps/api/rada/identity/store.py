@@ -60,6 +60,8 @@ class SessionActor:
     stepped_up_until: datetime | None
     cooling_until: datetime | None
     device_id: UUID | None
+    kinds: tuple[str, ...] = ()
+    permissions: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,6 +145,7 @@ class Contact:
     email: str | None
     kind: str
     status: str
+    kinds: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -220,6 +223,7 @@ class Profile:
     has_totp: bool
     cooling_until: datetime | None
     created_at: datetime
+    kinds: tuple[str, ...] = ()
 
 
 class IdentityStore(Protocol):

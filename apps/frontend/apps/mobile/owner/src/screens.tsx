@@ -1,3 +1,4 @@
+import { can } from "@rada/access";
 import { createAlertCommands, createAlertsGateway } from "@rada/alerts";
 import { ApiError } from "@rada/api-client";
 import type {
@@ -220,7 +221,7 @@ const AlertCard = memo(function AlertCard({
       ) : null}
       <NativeError error={mutation.error} />
       {requiresReview ? <NativeButton label="Reload alerts" onPress={onSaved} /> : null}
-      {session.actor?.permissions.includes("alerts_manage") && alert.status === "open" ? (
+      {can(session.actor, "alerts_manage") && alert.status === "open" ? (
         <NativeButton
           label={mutation.pending ? "Saving…" : "Acknowledge"}
           disabled={mutation.pending || requiresReview}
@@ -364,7 +365,7 @@ export function MoneyScreen() {
   const [operatingDay, setOperatingDay] = useState<string | null>(null);
   const [selected, setSelected] = useState<HesabuRowOut | null>(null);
   const [revision, setRevision] = useState(0);
-  const canRecord = Boolean(operatingDay && actor?.permissions.includes("cash_record"));
+  const canRecord = Boolean(operatingDay && can(actor, "cash_record"));
   const close = useCallback(() => {
     setSelected(null);
     setRevision((value) => value + 1);

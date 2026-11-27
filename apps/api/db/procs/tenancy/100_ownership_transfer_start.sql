@@ -26,7 +26,7 @@ begin
     end if;
     perform set_config('app.bypass_rls', 'on', true);
     if not exists (select 1 from identity.users u
-                   where u.id = p_to_user and u.kind = 'owner_user' and u.status = 'active') then
+                   where u.id = p_to_user and identity.holds_kind(u.id, array['owner_user']) and u.status = 'active') then
         raise exception 'target must be an active owner user' using errcode = 'RD404', hint = 'user_unknown';
     end if;
     perform set_config('app.bypass_rls', 'off', true);

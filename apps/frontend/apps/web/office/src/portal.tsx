@@ -1,6 +1,6 @@
 "use client";
 
-import { OFFICE_NAV } from "@rada/access";
+import { can, OFFICE_NAV } from "@rada/access";
 import { isOperationAvailable, type Me } from "@rada/contracts";
 import { createDemoTransport, demoActor } from "@rada/demo-data";
 import { Button, EmptyState, Spinner } from "@rada/ui-web";
@@ -91,8 +91,7 @@ export default function Portal({ section }: { section: string }) {
   const services = useMemo(() => createOfficeServices(transport), [transport]);
   const waiting = useWaitingPhones(
     services.waitingPhones,
-    Boolean(session.actor?.permissions.includes("technicians_view")) &&
-      (demo || isOperationAvailable("pendingPhoneCount")),
+    can(session.actor, "technicians_view") && (demo || isOperationAvailable("pendingPhoneCount")),
   );
   if (session.loading) {
     return (
@@ -154,7 +153,7 @@ export default function Portal({ section }: { section: string }) {
       {screen &&
       Screen &&
       available(section) &&
-      (!screen.permission || session.actor.permissions.includes(screen.permission)) ? (
+      (!screen.permission || can(session.actor, screen.permission)) ? (
         <Suspense
           fallback={
             <div className="loading-area">

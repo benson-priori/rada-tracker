@@ -1,5 +1,6 @@
 "use client";
 
+import { can } from "@rada/access";
 import type { Me } from "@rada/contracts";
 import { type ReactNode, useState } from "react";
 
@@ -43,9 +44,7 @@ export function PortalShell({
   children: ReactNode;
 }) {
   const [pageTitleTarget, setPageTitleTarget] = useState<HTMLDivElement | null>(null);
-  const visible = nav.filter(
-    (item) => !item.permission || actor.permissions.includes(item.permission),
-  );
+  const visible = nav.filter((item) => !item.permission || can(actor, item.permission));
   const scoped = (href: string) => scopedPath(href, actor.tenant_id);
 
   return (

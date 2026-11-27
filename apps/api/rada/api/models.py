@@ -50,12 +50,14 @@ class UserOut(ResponseModel):
     has_password: bool
     has_totp: bool
     created_at: datetime
+    kinds: list[UserKind]
 
     @classmethod
     def of(cls, u: User) -> "UserOut":
         return cls(
             id=u.id,
             kind=u.kind,
+            kinds=list(u.kinds),
             phone=u.phone,
             email=u.email,
             name=u.name,
@@ -92,17 +94,28 @@ class FleetUpdateIn(StrictModel):
 
 
 class FleetOut(ResponseModel):
+    """`owner_name` is how the office identifies a customer; `name` is the fleet's own name, which for a sacco is
+    its number. Both are null-safe: a fleet with no active owner membership has no owner to name. The owner's phone
+    is deliberately not published here, because naming the customer does not need it."""
+
     id: UUID
     kind: TenantKind
     name: str
     status: TenantStatus
-    owner_user_id: UUID
+    owner_user_id: UUID | None
+    owner_name: str | None
     created_at: datetime
 
     @classmethod
     def of(cls, t: Tenant) -> "FleetOut":
         return cls(
-            id=t.id, kind=t.kind, name=t.name, status=t.status, owner_user_id=t.owner_user_id, created_at=t.created_at
+            id=t.id,
+            kind=t.kind,
+            name=t.name,
+            status=t.status,
+            owner_user_id=t.owner_user_id,
+            owner_name=t.owner_name,
+            created_at=t.created_at,
         )
 
 

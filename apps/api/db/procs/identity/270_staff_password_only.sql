@@ -9,6 +9,6 @@ language sql stable
 security definer set search_path = pg_catalog, identity
 as $$
     select coalesce((select u.password_only from identity.users u
-                     where u.id = p_user and u.kind = 'staff' and u.status = 'active' and u.password_hash is not null),
+                     where u.id = p_user and identity.holds_kind(u.id, array['staff']) and u.status = 'active' and u.password_hash is not null),
                     false)
 $$;

@@ -1,6 +1,6 @@
 "use client";
 
-import { OWNER_NAV } from "@rada/access";
+import { can, OWNER_NAV } from "@rada/access";
 import type { Me } from "@rada/contracts";
 import { isOperationAvailable } from "@rada/contracts";
 import { createDemoTransport, demoActor } from "@rada/demo-data";
@@ -144,7 +144,7 @@ export default function Portal({ section }: { section: string }) {
       {screen &&
       Screen &&
       available(section) &&
-      (!screen.permission || session.actor.permissions.includes(screen.permission)) ? (
+      (!screen.permission || can(session.actor, screen.permission)) ? (
         <Suspense
           fallback={
             <div className="loading-area">

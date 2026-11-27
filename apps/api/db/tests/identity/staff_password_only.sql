@@ -1,4 +1,4 @@
--- Password-only staff sign-in: the users_password_only_staff check, identity.staff_password_only (what the login path
+-- Password-only staff sign-in: identity.staff_password_only (what the login path
 -- reads) and identity.staff_password_only_set (refusals, audit, the staff_trust_reset alert, and no process role).
 select plan(24);
 
@@ -26,11 +26,12 @@ create function pg_temp.audits(p_user uuid) returns integer language sql as $$
     where a.what = 'identity.staff_password_only_set' and a.meta ->> 'user_id' = p_user::text
 $$;
 
--- The check: only staff can carry the flag, whatever path writes the row.
-select throws_ok(format('update identity.users set password_only = true where id = %L', :'owner'), '23514', null,
-                 'an owner user can never be password-only');
-select throws_ok(format('update identity.users set password_only = true where id = %L', :'tech'), '23514', null,
-                 'a technician can never be password-only');
+-- The kind no longer gates the column (a user may hold several kinds); identity.staff_password_only_set still
+-- refuses a user who is not staff.
+select lives_ok(format('update identity.users set password_only = true where id = %L', :'owner'),
+                'the column is not coupled to users.kind');
+select lives_ok(format('update identity.users set password_only = false where id = %L', :'owner'),
+                'and can be cleared again');
 select is((select password_only from identity.users where id = :'sam'), false, 'staff start with the TOTP step');
 
 -- identity.staff_password_only, as the login path reads it.

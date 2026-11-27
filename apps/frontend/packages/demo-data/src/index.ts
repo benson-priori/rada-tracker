@@ -63,6 +63,7 @@ export function createDemoTransport(role: DemoRole, now: () => number = Date.now
         value = {
           user_id: demoActor(role).user_id,
           kind: demoActor(role).kind,
+          kinds: demoActor(role).kinds,
           name: "James Kamau",
           phone: "+254712345678",
           email: role === "office" ? "office@example.invalid" : "james.kamau@example.invalid",
@@ -417,6 +418,7 @@ export function createDemoTransport(role: DemoRole, now: () => number = Date.now
           value = {
             id: `00000000-0000-4000-8001-${String(users.length + 1).padStart(12, "0")}`,
             kind: body.kind,
+            kinds: [body.kind],
             phone,
             email: body.email ?? null,
             name: body.name,
@@ -441,6 +443,7 @@ export function createDemoTransport(role: DemoRole, now: () => number = Date.now
             name: body.name,
             status: "active",
             owner_user_id: owner.id,
+            owner_name: owner.name ?? null,
             created_at: "2026-10-27T08:00:00Z",
           };
           data.customers = [value as Record<string, unknown>, ...(data.customers ?? [])];

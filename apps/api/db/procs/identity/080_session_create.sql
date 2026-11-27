@@ -37,8 +37,9 @@ begin
     if v_user.id is null then
         raise exception 'unknown or inactive user' using errcode = 'RD404', hint = 'user_unknown';
     end if;
-    if (p_kind = 'staff') <> (v_user.kind = 'staff') then
-        raise exception 'session kind does not fit the user kind' using errcode = 'RD400', hint = 'kind_invalid';
+    if p_kind = 'staff' and not identity.holds_kind(p_user, array['staff'])
+       or p_kind <> 'staff' and not identity.holds_kind(p_user, array['owner_user', 'technician']) then
+        raise exception 'session kind does not fit the roles the user holds' using errcode = 'RD400', hint = 'kind_invalid';
     end if;
     if p_kind = 'mobile' then
         select d.id into v_device from identity.devices d

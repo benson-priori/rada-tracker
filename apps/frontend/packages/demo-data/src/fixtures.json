@@ -3,6 +3,7 @@
     "owner": {
       "user_id": "00000000-0000-4000-8000-000000000600",
       "kind": "owner_user",
+      "kinds": ["owner_user"],
       "role": "owner",
       "tenant_id": "00000000-0000-4000-8000-000000000001",
       "memberships": [
@@ -34,6 +35,7 @@
     "office": {
       "user_id": "00000000-0000-4000-8000-000000000600",
       "kind": "staff",
+      "kinds": ["staff"],
       "role": "super",
       "tenant_id": null,
       "memberships": [],
@@ -57,6 +59,7 @@
     "technician": {
       "user_id": "00000000-0000-4000-8000-000000000900",
       "kind": "technician",
+      "kinds": ["technician"],
       "role": "in_house",
       "tenant_id": null,
       "memberships": [],
@@ -1148,6 +1151,7 @@
         "name": "Kawangware Line Partners",
         "kind": "group",
         "owner_user_id": "00000000-0000-4000-8000-000000000600",
+        "owner_name": "James Kamau",
         "status": "active",
         "created_at": "2026-10-27T07:42:00Z"
       },
@@ -1156,6 +1160,7 @@
         "name": "City Shuttle SACCO",
         "kind": "group",
         "owner_user_id": "00000000-0000-4000-8000-000000000600",
+        "owner_name": "James Kamau",
         "status": "active",
         "created_at": "2026-10-27T07:42:00Z"
       },
@@ -1164,6 +1169,7 @@
         "name": "Kikuyu Express",
         "kind": "group",
         "owner_user_id": "00000000-0000-4000-8000-000000000600",
+        "owner_name": "James Kamau",
         "status": "suspended",
         "created_at": "2026-10-27T07:42:00Z"
       }
@@ -1201,6 +1207,7 @@
         "phone": null,
         "email": "staff0@example.invalid",
         "kind": "staff",
+        "kinds": ["staff"],
         "role": "super",
         "status": "active",
         "has_password": true,
@@ -1214,6 +1221,7 @@
         "phone": null,
         "email": "staff1@example.invalid",
         "kind": "staff",
+        "kinds": ["staff"],
         "role": "ops",
         "status": "active",
         "has_password": true,
@@ -1227,6 +1235,7 @@
         "phone": null,
         "email": "staff2@example.invalid",
         "kind": "staff",
+        "kinds": ["staff"],
         "role": "finance",
         "status": "active",
         "has_password": true,
@@ -1309,6 +1318,7 @@
         "phone": "+254700000600",
         "email": "grace.wambui@example.invalid",
         "kind": "owner_user",
+        "kinds": ["owner_user"],
         "role": null,
         "status": "active",
         "has_password": false,
@@ -1324,6 +1334,7 @@
         "phone": "+254712345678",
         "email": "john.otieno@example.invalid",
         "kind": "technician",
+        "kinds": ["technician"],
         "role": null,
         "status": "active",
         "has_password": false,

@@ -15,7 +15,7 @@ declare
     v_locked timestamptz;
     v_failures bigint;
 begin
-    select u.staff_locked_until into v_locked from identity.users u where u.id = p_user and u.kind = 'staff' for update;
+    select u.staff_locked_until into v_locked from identity.users u where u.id = p_user and identity.holds_kind(u.id, array['staff']) for update;
     if not found then
         raise exception 'unknown staff user' using errcode = 'RD404', hint = 'user_unknown';
     end if;

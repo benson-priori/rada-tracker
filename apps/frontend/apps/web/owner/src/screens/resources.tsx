@@ -1,5 +1,6 @@
 "use client";
 
+import { can } from "@rada/access";
 import { ApiError } from "@rada/api-client";
 import {
   isOperationAvailable,
@@ -45,7 +46,7 @@ export function FleetScreen({
   actor: Me;
   demo?: boolean;
 }) {
-  const canEdit = actor.permissions.includes("vehicles_edit");
+  const canEdit = can(actor, "vehicles_edit");
   const canAdd = canEdit && (demo || isOperationAvailable("vehicleCreate"));
   const canTrack = canEdit && (demo || isOperationAvailable("vehicleTrackerLink"));
   const canRename = canEdit && (demo || isOperationAvailable("vehicleUpdate"));

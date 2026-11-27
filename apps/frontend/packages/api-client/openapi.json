@@ -1782,6 +1782,7 @@
       },
       "FleetOut": {
         "additionalProperties": false,
+        "description": "`owner_name` is how the office identifies a customer; `name` is the fleet's own name, which for a sacco is\nits number. Both are null-safe: a fleet with no active owner membership has no owner to name. The owner's phone\nis deliberately not published here, because naming the customer does not need it.",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -1806,10 +1807,28 @@
             "title": "Name",
             "type": "string"
           },
+          "owner_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner Name"
+          },
           "owner_user_id": {
-            "format": "uuid",
-            "title": "Owner User Id",
-            "type": "string"
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Owner User Id"
           },
           "status": {
             "enum": [
@@ -1827,6 +1846,7 @@
           "name",
           "status",
           "owner_user_id",
+          "owner_name",
           "created_at"
         ],
         "title": "FleetOut",
@@ -2956,6 +2976,13 @@
             "title": "Kind",
             "type": "string"
           },
+          "kinds": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
           "memberships": {
             "items": {
               "$ref": "#/components/schemas/MembershipOut"
@@ -3014,6 +3041,7 @@
         "required": [
           "user_id",
           "kind",
+          "kinds",
           "role",
           "tenant_id",
           "memberships",
@@ -4495,6 +4523,13 @@
             "title": "Kind",
             "type": "string"
           },
+          "kinds": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
           "name": {
             "anyOf": [
               {
@@ -4526,6 +4561,7 @@
         "required": [
           "user_id",
           "kind",
+          "kinds",
           "name",
           "phone",
           "email",
@@ -6857,6 +6893,18 @@
             "title": "Kind",
             "type": "string"
           },
+          "kinds": {
+            "items": {
+              "enum": [
+                "owner_user",
+                "technician",
+                "staff"
+              ],
+              "type": "string"
+            },
+            "title": "Kinds",
+            "type": "array"
+          },
           "name": {
             "anyOf": [
               {
@@ -6910,7 +6958,8 @@
           "cooling_until",
           "has_password",
           "has_totp",
-          "created_at"
+          "created_at",
+          "kinds"
         ],
         "title": "UserOut",
         "type": "object"

@@ -28,7 +28,7 @@ begin
     end if;
     select d.* into v_device from identity.devices d join identity.users u on u.id = d.user_id
     where d.id = p_device_id and d.secret_hash = p_secret_hash and u.status = 'active'
-      and u.kind in ('owner_user', 'technician');
+      and identity.holds_kind(u.id, array['owner_user', 'technician']);
     if v_device.id is null then
         perform identity.login_event('pin_verify', 'invalid_device', null, null, p_ip, p_user_agent);
         return query select 'invalid_device'::text, null::uuid, null::text, null::timestamptz;

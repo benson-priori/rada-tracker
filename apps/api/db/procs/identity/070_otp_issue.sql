@@ -43,7 +43,7 @@ begin
         return;
     end if;
     select u.id into v_user from identity.users u
-    where u.phone = p_phone and u.status = 'active' and u.kind in ('owner_user', 'technician');
+    where u.phone = p_phone and u.status = 'active' and identity.holds_kind(u.id, array['owner_user', 'technician']);
     if v_user is null then
         perform identity.login_event('otp_issue', 'unknown_phone', null, p_phone, p_ip, null);
         return query select 'unknown_phone'::text, null::uuid;

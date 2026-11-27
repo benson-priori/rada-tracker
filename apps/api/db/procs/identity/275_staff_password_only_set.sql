@@ -15,7 +15,7 @@ declare
 begin
     perform identity.assert_staff(p_actor, 'staff_manage');
     select u.password_only, u.password_hash into v_was, v_hash
-    from identity.users u where u.id = p_user and u.kind = 'staff' for update;
+    from identity.users u where u.id = p_user and identity.holds_kind(u.id, array['staff']) for update;
     if not found then
         raise exception 'unknown staff user' using errcode = 'RD404', hint = 'user_unknown';
     end if;

@@ -1,5 +1,6 @@
 "use client";
 
+import { can } from "@rada/access";
 import { ApiError } from "@rada/api-client";
 import type { HesabuRowOut, ListParams, Me, PaymentOut } from "@rada/contracts";
 import { formatMoney, formatTime, parseMoney } from "@rada/format";
@@ -388,7 +389,7 @@ export default function Money({ services, actor }: { services: OwnerServices; ac
             label: "Variance",
             cell: (row) => formatMoney(row.variance_cents),
           },
-          ...(actor.permissions.includes("cash_record")
+          ...(can(actor, "cash_record")
             ? [
                 {
                   key: "action",
@@ -411,7 +412,7 @@ export default function Money({ services, actor }: { services: OwnerServices; ac
         Expected takings are an estimate. Review cash and unmatched payments before following up on
         a shortfall.
       </Notice>
-      {actor.permissions.includes("payments_assign") ? (
+      {can(actor, "payments_assign") ? (
         <Records
           title="Unmatched M-Pesa payments"
           paging="numbered"

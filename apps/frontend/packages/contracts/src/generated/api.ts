@@ -366,7 +366,8 @@ export const FleetOutSchema = z.object({
   id: z.guid(),
   kind: z.enum(["sacco", "group", "owner"]),
   name: z.string(),
-  owner_user_id: z.guid(),
+  owner_name: z.string().nullable(),
+  owner_user_id: z.guid().nullable(),
   status: z.enum(["active", "suspended", "closed"]),
 });
 export type FleetOut = z.infer<typeof FleetOutSchema>;
@@ -630,6 +631,7 @@ export const MeOutSchema = z.object({
   cooling_until: z.iso.datetime({ offset: true }).nullable(),
   device_id: z.guid().nullable(),
   kind: z.string(),
+  kinds: z.array(z.string()),
   memberships: z.array(MembershipOutSchema),
   permissions: z.array(z.string()),
   role: z.string().nullable(),
@@ -906,6 +908,7 @@ export const ProfileOutSchema = z.object({
   has_password: z.boolean(),
   has_totp: z.boolean(),
   kind: z.string(),
+  kinds: z.array(z.string()),
   name: z.string().nullable(),
   phone: z.string().nullable(),
   user_id: z.guid(),
@@ -1289,6 +1292,7 @@ export const UserOutSchema = z.object({
   has_totp: z.boolean(),
   id: z.guid(),
   kind: z.enum(["owner_user", "technician", "staff"]),
+  kinds: z.array(z.enum(["owner_user", "technician", "staff"])),
   name: z.string().nullable(),
   phone: z.string().nullable(),
   role: z.string().nullable(),

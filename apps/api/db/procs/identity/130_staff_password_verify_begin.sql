@@ -11,5 +11,5 @@ security definer set search_path = pg_catalog, identity
 as $$
     select u.id, u.password_hash, case when u.staff_locked_until > now() then u.staff_locked_until end
     from identity.users u
-    where u.email = lower(p_email) and u.kind = 'staff' and u.status = 'active' and u.password_hash is not null
+    where u.email = lower(p_email) and identity.holds_kind(u.id, array['staff']) and u.status = 'active' and u.password_hash is not null
 $$;

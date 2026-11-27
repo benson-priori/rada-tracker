@@ -20,14 +20,17 @@ declare
     v_was text;
     v_trusted timestamptz;
 begin
-    if identity.actor_kind(p_actor) <> 'staff' then
+    perform identity.actor_kind(p_actor);
+    if identity.staff_role_of(p_actor) is null then
         raise exception 'staff only' using errcode = 'RD403', hint = 'not_staff';
     end if;
     if p_status not in ('active', 'disabled') then
         raise exception 'status must be active or disabled' using errcode = 'RD400', hint = 'status_invalid';
     end if;
     perform pg_advisory_xact_lock(hashtext('identity:super_cap'));
-    select u.kind, u.staff_role, u.status into v_kind, v_role, v_was from identity.users u where u.id = p_user for update;
+    select case when identity.holds_kind(u.id, array['staff']) then 'staff' else u.kind end,
+           (select r.role from identity.user_roles r where r.user_id = u.id and r.kind = 'staff'), u.status
+    into v_kind, v_role, v_was from identity.users u where u.id = p_user for update;
     if v_kind is null then
         raise exception 'unknown user' using errcode = 'RD404', hint = 'user_unknown';
     end if;
@@ -37,12 +40,14 @@ begin
         raise exception 'cannot disable yourself' using errcode = 'RD409', hint = 'self_disable';
     end if;
     if v_kind = 'staff' and v_role = 'super' and v_was = 'active' and p_status = 'disabled'
-       and not exists (select 1 from identity.users u where u.kind = 'staff' and u.staff_role = 'super' and u.status = 'active'
+       and not exists (select 1 from identity.users u join identity.user_roles r on r.user_id = u.id and r.kind = 'staff' and r.role = 'super'
+            where u.status = 'active'
                        and u.id <> p_user) then
         raise exception 'the last active super admin' using errcode = 'RD409', hint = 'last_super';
     end if;
     if v_kind = 'staff' and v_role = 'super' and v_was <> 'active' and p_status = 'active'
-       and (select count(*) from identity.users u where u.kind = 'staff' and u.staff_role = 'super' and u.status = 'active'
+       and (select count(*) from identity.users u join identity.user_roles r on r.user_id = u.id and r.kind = 'staff' and r.role = 'super'
+            where u.status = 'active'
             and u.id <> p_user) >= 2 then
         raise exception 'at most two super admins' using errcode = 'RD409', hint = 'super_admin_cap';
     end if;

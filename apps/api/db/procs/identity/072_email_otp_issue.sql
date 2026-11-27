@@ -3,7 +3,7 @@
 -- Callers: rada_api.
 -- Parameters: p_email (lower-case well-formed email), p_ip, p_code_hash (hex sha256 of the code), p_ttl (1m..1h).
 -- Raises: RD400 email_invalid, hash_invalid, lifetime_invalid.
--- Invariants: outcomes in order locked, email_limited, ip_limited, unknown_email, sent; a resend replaces the code
+-- Invariants: any active user with the email gets a code, whatever kinds it holds; outcomes in order locked, email_limited, ip_limited, unknown_email, sent; a resend replaces the code
 -- but never resets the wrong-attempt counter; every outcome writes a login event.
 create or replace function identity.email_otp_issue(p_email text, p_ip text, p_code_hash text, p_ttl interval)
 returns table(outcome text, user_id uuid)
@@ -45,7 +45,7 @@ begin
         return;
     end if;
     select u.id into v_user from identity.users u
-    where u.email = v_email and u.status = 'active' and u.kind in ('owner_user', 'technician');
+    where u.email = v_email and u.status = 'active';
     if v_user is null then
         perform identity.login_event('otp_issue', 'unknown_email', null, null, p_ip, null);
         return query select 'unknown_email'::text, null::uuid;

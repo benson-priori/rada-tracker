@@ -123,6 +123,7 @@ for (const entry of [
   "apps/web/office/src/services.ts",
   "packages/demo-data/src/index.ts",
   "packages/native-runtime/src/scope.ts",
+  "packages/access/src/index.ts",
   "packages/native-runtime/src/restore.ts",
   "packages/observability/src/index.ts",
   "packages/ui-web/src/chart-data.ts",

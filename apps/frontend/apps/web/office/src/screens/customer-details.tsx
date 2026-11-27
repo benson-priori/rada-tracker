@@ -37,10 +37,12 @@ export function CustomerDetails({
     ),
   );
   const shown = fleet.data ?? customer;
+  const ownerId = shown.owner_user_id;
   const owner = useResource(
     useCallback(
-      (signal: AbortSignal) => services.identity.user(shown.owner_user_id, signal),
-      [services, shown.owner_user_id],
+      (signal: AbortSignal) =>
+        ownerId === null ? Promise.resolve(null) : services.identity.user(ownerId, signal),
+      [services, ownerId],
     ),
   );
   const [editing, setEditing] = useState(false);
@@ -50,10 +52,11 @@ export function CustomerDetails({
   };
 
   return (
-    <Modal title={shown.name} wide onClose={() => onClose(changed)}>
+    <Modal title={shown.owner_name ?? "Owner not set"} wide onClose={() => onClose(changed)}>
       {fleet.error ? <ErrorNotice error={fleet.error} retry={fleet.reload} /> : null}
       <DetailList
         items={[
+          { label: "Fleet", value: shown.name },
           { label: "Business type", value: fleetKindLabel(shown.kind) },
           { label: "Status", value: <StatusPill status={shown.status} /> },
           {

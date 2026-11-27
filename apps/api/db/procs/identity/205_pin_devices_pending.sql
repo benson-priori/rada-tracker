@@ -24,7 +24,7 @@ begin
         select d.id, d.user_id, d.name, d.platform, d.created_at, u.name, u.phone, u.status, count(*) over ()
         from identity.devices d
         join identity.users u on u.id = d.user_id
-        where d.status = 'pending' and u.kind = 'technician' and (p_user is null or d.user_id = p_user)
+        where d.status = 'pending' and identity.holds_kind(u.id, array['technician']) and (p_user is null or d.user_id = p_user)
         order by d.created_at, d.id
         limit p_limit;
 end $$;

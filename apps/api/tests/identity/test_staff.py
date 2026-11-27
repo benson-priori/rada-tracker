@@ -173,7 +173,7 @@ async def test_only_staff_managers_change_others_and_super_cap_holds(identity, s
     other = store.seed_user("staff", email="brian@rada.example", role="support")
     with pytest.raises(Forbidden):
         await identity.staff.set_role(ops, other, "super")
-    store.users[staff].role = "super"
+    store.users[staff].set_role("super")
     clock.advance(seconds=1)
     super_actor = await identity.actor_for(pair.access_token, None)
     await identity.staff.set_role(super_actor, other, "super")
@@ -210,7 +210,7 @@ async def test_a_manager_changing_someone_elses_password_revokes_all_of_theirs(i
         "staff", email="brian@rada.example", role="ops", password_hash=passwords.hash_password("an old long passphrase")
     )
     their_session = await identity.sessions.create(other, "staff", device_id=None, trusted=False, ip=IP, user_agent=UA)
-    store.users[staff].role = "super"
+    store.users[staff].set_role("super")
     mine = await login(identity, email)
     actor = await identity.actor_for(mine.access_token, None)
     await identity.staff.set_password(actor, other, "a fresh long passphrase", "brian@rada.example")

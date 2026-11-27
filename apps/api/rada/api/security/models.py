@@ -150,6 +150,7 @@ class PhoneChangeOut(ResponseModel):
 class ProfileOut(ResponseModel):
     user_id: UUID
     kind: str
+    kinds: list[str]
     name: str | None
     phone: str | None
     email: str | None
@@ -246,6 +247,7 @@ class MembershipOut(ResponseModel):
 class MeOut(ResponseModel):
     user_id: UUID
     kind: str
+    kinds: list[str]
     role: str | None
     tenant_id: UUID | None
     memberships: list[MembershipOut]

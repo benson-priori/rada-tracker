@@ -1,5 +1,6 @@
 "use client";
 
+import { can } from "@rada/access";
 import type { Me } from "@rada/contracts";
 import { AccountView } from "@rada/ui-web/client";
 
@@ -18,7 +19,7 @@ export default function Account({ services, actor }: { services: OwnerServices; 
         loadSessions={services.identity.sessions}
         revokeSession={services.identity.revoke}
         phoneChange={
-          actor.permissions.includes("phone_change")
+          can(actor, "phone_change")
             ? (onChanged) => <PhoneChange services={services} onChanged={onChanged} />
             : undefined
         }

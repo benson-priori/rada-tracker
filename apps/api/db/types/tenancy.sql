@@ -19,6 +19,12 @@ do $$ begin
         created_at timestamptz
     );
 exception when duplicate_object then null; end $$;
+do $$ begin
+    alter type tenancy.tenant_t add attribute owner_name text;
+exception when duplicate_column then null; end $$;
+do $$ begin
+    alter type tenancy.tenant_t add attribute owner_phone text;
+exception when duplicate_column then null; end $$;
 
 -- tenancy.member_t: an active member as listed to the team.
 do $$ begin

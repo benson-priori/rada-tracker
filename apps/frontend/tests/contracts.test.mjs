@@ -11,6 +11,7 @@ const load = (source) =>
 const contracts = await load("packages/contracts/src/index.ts");
 const { AuthApi, SessionManager } = await load("packages/api-client/src/index.ts");
 const { createDemoTransport, demoActor } = await load("packages/demo-data/src/index.ts");
+const access = await load("packages/access/src/index.ts");
 const { createOwnerServices } = await load("apps/web/owner/src/services.ts");
 const { createOfficeServices } = await load("apps/web/office/src/services.ts");
 
@@ -197,8 +198,63 @@ test("auth response field sets match the actual API models", () => {
     if (model === "PendingLoginOut" && !expected.includes("code")) {
       expected.push("code");
     }
+    if (model === "MeOut" && !expected.includes("kinds")) {
+      expected.push("kinds");
+    }
     assert.deepEqual(Object.keys(schema.shape).sort(), expected.sort());
   }
+});
+const multiRole = () => ({
+  ...demoActor("owner"),
+  kind: "staff",
+  kinds: ["staff", "owner_user", "technician"],
+  permissions: ["fleet_view", "customers_view"],
+});
+test("a signed-in user may hold several kinds and the list decodes, defaulting to empty", () => {
+  const me = contracts.MeSchema.parse(multiRole());
+  assert.deepEqual(me.kinds, ["staff", "owner_user", "technician"]);
+  const older = { ...multiRole(), kinds: undefined };
+  assert.deepEqual(contracts.MeSchema.parse(older).kinds, []);
+  assert.equal(contracts.MeSchema.safeParse({ ...multiRole(), kinds: ["wizard"] }).success, false);
+});
+test("surface choice uses every kind held, falling back to the scalar kind for an older API", () => {
+  const me = contracts.MeSchema.parse(multiRole());
+  for (const kind of ["owner_user", "staff", "technician"]) {
+    assert.equal(access.holdsKind(me, kind), true);
+  }
+  assert.equal(access.holdsKind(me, "support_grant"), false);
+  const older = contracts.MeSchema.parse({ ...multiRole(), kinds: undefined, kind: "staff" });
+  assert.deepEqual(access.actorKinds(older), ["staff"]);
+  assert.equal(access.holdsKind(older, "owner_user"), false);
+  assert.equal(access.holdsKind(null, "staff"), false);
+});
+test("visibility follows the union of permissions, never the scalar kind, and denies when absent", () => {
+  const me = contracts.MeSchema.parse(multiRole());
+  assert.equal(access.can(me, "fleet_view"), true);
+  assert.equal(access.can(me, "customers_view"), true);
+  assert.equal(access.can(me, "payments_view"), false);
+  assert.equal(access.can(me, null), true);
+  assert.equal(access.can(null, "fleet_view"), false);
+  assert.equal(access.can(null, null), false);
+  assert.equal(access.can({ ...me, permissions: [] }, "fleet_view"), false);
+  const owner = contracts.MeSchema.parse({
+    ...multiRole(),
+    kind: "owner_user",
+    permissions: ["customers_view"],
+  });
+  assert.equal(access.can(owner, "fleet_view"), false);
+  const visible = (nav, actor) =>
+    nav.filter((item) => access.can(actor, item.permission)).map((item) => item.label);
+  assert.deepEqual(visible(access.OWNER_NAV, me), [
+    "Overview",
+    "Vehicles",
+    "Trips",
+    "Alerts",
+    "Reports",
+    "Zones",
+    "Account",
+  ]);
+  assert.deepEqual(visible(access.OFFICE_NAV, me), ["Customers", "Account"]);
 });
 test("an on-screen sign-in code decodes, and a reply without one still does", () => {
   const sent = { status: "sent_if_registered" };

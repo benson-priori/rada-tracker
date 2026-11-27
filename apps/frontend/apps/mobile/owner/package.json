@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@expo-google-fonts/lato": "^0.4.1",
+    "@rada/access": "*",
     "@rada/alerts": "*",
     "@rada/api-client": "*",
     "@rada/contracts": "*",

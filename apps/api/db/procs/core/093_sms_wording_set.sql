@@ -64,11 +64,11 @@ begin
 
     if v_row.guarded then
         select coalesce(jsonb_agg(u.id order by u.id), '[]'::jsonb) into v_notify
-        from identity.users u
-        where u.kind = 'staff' and u.status = 'active' and u.id <> p_actor
-          and (u.staff_role = 'super'
+        from identity.users u join identity.user_roles r on r.user_id = u.id and r.kind = 'staff'
+        where u.status = 'active' and u.id <> p_actor
+          and (r.role = 'super'
                or exists (select 1 from identity.permission_matrix pm
-                          where pm.kind = 'staff' and pm.role = u.staff_role and pm.perm = 'platform_settings'));
+                          where pm.kind = 'staff' and pm.role = r.role and pm.perm = 'platform_settings'));
         perform core.security_alert('sms_wording_changed', 'high', p_key, jsonb_build_object(
             'actor', p_actor, 'key', p_key, 'version', v_row.version + 1, 'old', v_row.body, 'new', p_text,
             'notify', v_notify));
