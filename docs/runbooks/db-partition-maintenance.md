@@ -71,3 +71,61 @@ A detached partition is no longer counted by `partition_status()` or dropped by 
 
 Both are job parameters: `job_ensure_partitions(p_months_ahead)` and
 `job_apply_retention(p_keep_months, p_keep_raw_months)`. Change the worker's schedule, not the SQL.
+
+## Adding an index to telemetry.positions
+
+A migration cannot do this on its own. The runner wraps every migration in one transaction
+(`rada/ops/migrate.py`), `CREATE INDEX CONCURRENTLY` cannot run inside a transaction, and a plain
+`CREATE INDEX` on the parent takes ACCESS EXCLUSIVE on every partition at once - including the month the
+listener is writing to, which would stall ingest for the length of the build.
+
+So the migration creates the index on the parent only, and attaches the partitions one at a time:
+
+```sql
+create index <name> on only telemetry.positions(<cols>) [where <predicate>];
+create index <name_default> on telemetry.positions_default(<cols>) [where <predicate>];
+alter index telemetry.<name> attach partition telemetry.<name_default>;
+```
+
+`on only` writes a catalogue row and scans nothing. The index is **invalid** - the planner ignores it
+entirely - until every partition has an index attached to it. A partition created later (by
+`job_ensure_partitions`, or by `create table ... partition of` by hand) inherits and attaches it on its own,
+which is why a fresh build comes out valid: `post_migrate.sql` runs `job_ensure_partitions` after the
+migrations, so at migration time `positions_default` is the only partition there is.
+
+On a database that already has monthly partitions, the rest is this runbook's job, after the deploy:
+
+```sql
+-- As rada_owner, one statement per partition, each outside a transaction. CONCURRENTLY takes only
+-- SHARE UPDATE EXCLUSIVE, so ingest keeps writing while it builds.
+create index concurrently positions_202611_legacy_first
+    on telemetry.positions_202611(imei, time) where source = 'legacy';
+alter index telemetry.positions_legacy_first attach partition telemetry.positions_202611_legacy_first;
+```
+
+List what is left, and confirm the parent went valid when the last one is attached:
+
+```sql
+select c.relname as partition,
+       (select ci.relname from pg_inherits hi
+        join pg_class ci on ci.oid = hi.inhrelid
+        join pg_index xi on xi.indexrelid = ci.oid
+        where hi.inhparent = 'telemetry.positions_legacy_first'::regclass and xi.indrelid = c.oid) as attached
+from pg_class c join pg_inherits h on h.inhrelid = c.oid
+where h.inhparent = 'telemetry.positions'::regclass
+order by 1;
+
+select indisvalid from pg_index where indexrelid = 'telemetry.positions_legacy_first'::regclass;
+```
+
+A null `attached` is a partition still to build. Do not look for the index by name: a partition that inherited
+it carries a name Postgres chose, `positions_202612_imei_time_idx` rather than anything with `legacy_first` in
+it, so what the query asks is which partition has an index attached to the parent, not what it is called.
+
+`indisvalid = false` after the last attach means a partition was missed - the query above names it. A
+`CREATE INDEX CONCURRENTLY` that fails leaves an invalid index of its own behind; drop it (also
+`concurrently`) and build it again rather than attaching it.
+
+Until the parent is valid the reads that want it fall back to what they did before, which is slower but
+correct: `telemetry.legacy_day_counts` reads the device's history twice instead of once, so run the attaches
+in the same maintenance window as the deploy rather than leaving them for later.

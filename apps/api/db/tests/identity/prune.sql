@@ -1,6 +1,6 @@
 -- identity prunes: each call deletes at most p_limit rows, a keep that could reopen a live rate limit or drop the
 -- detector's look-back is refused, and the unbounded one-argument versions are gone.
-select plan(26);
+select plan(27);
 
 delete from identity.rate_limit_hits;
 delete from identity.budget_hits;
@@ -61,5 +61,20 @@ select is((select count(*) from identity.login_events), 1::bigint, 'the event in
 
 select hasnt_function('identity', 'job_prune_rate_limits', array['interval'], 'the unbounded rate-limit prune is gone');
 select hasnt_function('identity', 'job_prune_login_events', array['interval'], 'the unbounded login-event prune is gone');
+
+
+-- identity.login_events_since asks for the events after a moment in id order. at carried only a BRIN, which cannot
+-- order and rechecks a whole range per hit, so the feed read the table from its oldest row and sorted what it
+-- found; (at, id) bounds the scan to the window asked for.
+insert into identity.login_events(kind, outcome, at)
+select 'otp_verify', 'ok', now() - interval '200 days' + (g * interval '96 minutes')
+from generate_series(1, 3000) g;
+analyze identity.login_events;
+select tap.explain_text(format($q$select e.id, e.at, e.kind, e.outcome, e.user_id, e.phone_last3, e.ip,
+                                         e.user_agent, e.meta
+                                  from identity.login_events e where e.at > %L::timestamptz
+                                  order by e.id limit 1000$q$, now() - interval '12 hours')) as feed_plan \gset
+select ok(:'feed_plan' like '%login_events_by_at_id%' and :'feed_plan' not like '%Seq Scan%',
+          'the login-event feed reads only the window it asks for: ' || replace(:'feed_plan', chr(10), ' | '));
 
 select * from finish();
