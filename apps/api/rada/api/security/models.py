@@ -177,6 +177,10 @@ class PinResetOut(TokenPairOut):
 
 class PinStatusOut(ResponseModel):
     set: bool
+    code_email: str | None
+    """The address a code to change the PIN goes to, masked as `al***@example.com`, or null for a user with no
+    email address. The masking happens on the way out, so the whole address never reaches the phone for the screen
+    that shows it back."""
 
 
 class PendingLoginOut(ResponseModel):

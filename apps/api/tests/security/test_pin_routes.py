@@ -30,6 +30,7 @@ PINS = json.loads(
 )
 FIRST, SECOND = PINS["fine"][0], PINS["fine"][1]
 UNKNOWN_EMAIL = "unknown@rada.example"
+MASKED_OWNER_EMAIL = "ow***@rada.example"
 
 
 async def _register(client, web):
@@ -88,7 +89,10 @@ def _error(r):
 
 async def test_the_first_pin_is_set_once_from_the_callers_own_phone_and_stored_only_as_argon2id(client, world):
     web, _, mobile = await _enrolled(client, world)
-    assert (await client.get("/me/pin", headers=bearer(mobile))).json() == {"set": False}
+    assert (await client.get("/me/pin", headers=bearer(mobile))).json() == {
+        "set": False,
+        "code_email": MASKED_OWNER_EMAIL,
+    }
     assert (await client.put("/me/pin", json={"pin": FIRST})).status_code == 401
     assert _error(await client.put("/me/pin", json={"pin": FIRST}, headers=bearer(web))) == (403, "not_mobile_session")
     for pin in PINS["easy"]:
@@ -99,8 +103,12 @@ async def test_the_first_pin_is_set_once_from_the_callers_own_phone_and_stored_o
     assert _error(r) == (400, "invalid")
     assert world.store.pins == {}
     assert (await client.put("/me/pin", json={"pin": FIRST}, headers=bearer(mobile))).status_code == 204
-    assert (await client.get("/me/pin", headers=bearer(mobile))).json() == {"set": True}
-    assert (await client.get("/me/pin", headers=bearer(web))).json() == {"set": True}
+    for token in (mobile, web):
+        r = await client.get("/me/pin", headers=bearer(token))
+        assert r.json() == {"set": True, "code_email": MASKED_OWNER_EMAIL}
+        # The screen that offers to email a code names the address, so the route must hand over the mask and never
+        # the address itself: a phone that can read it back is a phone that can leak it.
+        assert OWNER_EMAIL not in r.text
     r = await client.put("/me/pin", json={"pin": SECOND}, headers=bearer(mobile))
     assert _error(r) == (409, "pin_already_set")
     stored = world.store.pins[world.owner].pin_hash

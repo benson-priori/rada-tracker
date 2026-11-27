@@ -79,9 +79,10 @@ async def test_pin_sign_in_lock_and_reset_round_trip(pg, api_db):
         user, "mobile", device_id=theirs.device_id, trusted=False, ip=IP, user_agent=UA
     )
     on_phone = await identity.actor_for(here.access_token, None)
-    assert not await identity.pin_status(on_phone)
+    before = await identity.pin_status(on_phone)
+    assert not before.is_set and before.code_email == "pi***@rada.example"
     await identity.pin_set_first(on_phone, "1357")
-    assert await identity.pin_status(on_phone)
+    assert (await identity.pin_status(on_phone)).is_set
 
     opened = await identity.pin_verify(mine.device_id, mine.device_secret, "1357", ip=IP, user_agent=UA)
     assert opened.kind == "mobile"

@@ -16,7 +16,7 @@ from rada.identity.devices import DeviceRegistration, Devices
 from rada.identity.otp import Otp, OtpSendResult
 from rada.identity.phone_change import PhoneChange, PhoneChangeStarted
 from rada.identity.phones import normalise_phone
-from rada.identity.pin_signin import PinReset, Pins
+from rada.identity.pin_signin import PinReset, Pins, PinStatus
 from rada.identity.ports import BreachedPasswordChecker, Clock, EmailSender, SmsSender, TotpVerifier
 from rada.identity.secretbox import SecretBox
 from rada.identity.sessions import Sessions, TokenPair
@@ -267,8 +267,8 @@ class Identity:
     async def pin_lockout(self, device_id: UUID, device_secret: str) -> int:
         return await self.devices.lockout(device_id, device_secret)
 
-    async def pin_status(self, actor: Actor) -> bool:
-        return await self.pins.is_set(actor)
+    async def pin_status(self, actor: Actor) -> PinStatus:
+        return await self.pins.status(actor)
 
     async def pin_set_first(self, actor: Actor, pin: str) -> None:
         await self.pins.set_first(actor, pin)

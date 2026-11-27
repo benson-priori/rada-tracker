@@ -260,7 +260,7 @@ export function NativeError({ error }: { error: unknown }) {
   return (
     <Text accessibilityRole="alert" style={styles.error}>
       {message}
-      {error instanceof ApiError && error.requestId ? `\nReference: ${error.requestId}` : ""}
+      {error instanceof ApiError && error.reference ? `\nReference: ${error.reference}` : ""}
     </Text>
   );
 }

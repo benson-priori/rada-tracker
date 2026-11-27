@@ -72,7 +72,7 @@
       [
         "expo-local-authentication",
         {
-          "faceIDPermission": "Allow Rada to unlock with Face ID."
+          "faceIDPermission": "Allow Rada to unlock with your fingerprint."
         }
       ],
       [

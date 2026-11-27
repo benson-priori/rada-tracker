@@ -861,6 +861,7 @@ export const PinSetInSchema = z.strictObject({
 export type PinSetIn = z.infer<typeof PinSetInSchema>;
 
 export const PinStatusOutSchema = z.object({
+  code_email: z.string().nullable(),
   set: z.boolean(),
 });
 export type PinStatusOut = z.infer<typeof PinStatusOutSchema>;

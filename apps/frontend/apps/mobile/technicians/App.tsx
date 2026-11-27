@@ -212,7 +212,6 @@ export default function App() {
                 />
               </Stack.Navigator>
             </NavigationContainer>
-            {session.loading ? <NativeLoading overlay /> : null}
           </TechnicianContext.Provider>
         </NativeAppLock>
       )}

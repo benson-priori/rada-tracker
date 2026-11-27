@@ -230,8 +230,11 @@ async def pin_reset(body: PinResetIn, request: Request) -> PinResetOut:
 
 @router.get("/me/pin", response_model=PinStatusOut, dependencies=[Depends(rate_limited("api"))])
 async def pin_status(request: Request, actor: Actor = Depends(current_actor)) -> PinStatusOut:
-    """Whether the caller has a PIN, so the app knows to ask for one after the first SMS sign-in on a phone."""
-    return PinStatusOut(set=await runtime(request).identity.pin_status(actor))
+    """Whether the caller has a PIN, so the app knows to ask for one after the first SMS sign-in on a phone, and the
+    masked address a code to set or change it goes to, so the app can name it without ever holding the whole
+    address for that screen."""
+    status = await runtime(request).identity.pin_status(actor)
+    return PinStatusOut(set=status.is_set, code_email=status.code_email)
 
 
 @router.put("/me/pin", status_code=204, dependencies=[Depends(rate_limited("api"))])

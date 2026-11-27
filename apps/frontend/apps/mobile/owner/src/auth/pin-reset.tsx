@@ -1,6 +1,7 @@
 import { ApiError, serverNowMs } from "@rada/api-client";
+import { PinStatusOutSchema } from "@rada/contracts";
 import type { NativeSession } from "@rada/native-runtime";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { CodeStep } from "./code-step";
 import { pinGateway } from "./gateway";
@@ -11,6 +12,17 @@ import { pinUpdatedText } from "./rules";
 import { Body, Heading, LinkButton, Notice, PrimaryButton, Problem } from "./ui";
 
 type Step = "email" | "code" | "pin" | "pending" | "done";
+
+const ACCOUNT_ADDRESS = "the address registered to your account";
+
+/** What the screen says the code is going to. The API masks the address, so the whole one never comes to the phone
+ *  for this screen; `undefined` is before it has answered, when the sentence names no address rather than one the
+ *  next render would replace, and `null` is an account it names none for. */
+function confirmationText(masked: string | null | undefined): string {
+  return masked === undefined
+    ? "We will send a six digit code by email to confirm it is you."
+    : `We will send a six digit code by email to ${masked ?? ACCOUNT_ADDRESS} to confirm it is you.`;
+}
 
 /** Email, then the six-digit code, then a new PIN twice. The server checks the code and the PIN together and signs out
  *  every other session. A phone that has never signed in registers with the first code and confirms with a second. */
@@ -33,6 +45,7 @@ export function PinReset({
 }) {
   const [step, setStep] = useState<Step>("email");
   const [email, setEmail] = useState<string | null>(fixedEmail);
+  const [codeEmail, setCodeEmail] = useState<string | null | undefined>(undefined);
   const [sentAt, setSentAt] = useState<number | null>(null);
   const [round, setRound] = useState(0);
   const [registered, setRegistered] = useState(false);
@@ -40,6 +53,20 @@ export function PinReset({
   const [error, setError] = useState<unknown>(null);
   const [notice, setNotice] = useState("");
   const code = useRef("");
+  useEffect(() => {
+    if (!fixedEmail) {
+      return;
+    }
+    let live = true;
+    void session.http
+      .request("/me/pin", PinStatusOutSchema)
+      .then((status) => (live ? setCodeEmail(status.code_email) : undefined))
+      .catch(() => (live ? setCodeEmail(null) : undefined));
+
+    return () => {
+      live = false;
+    };
+  }, [fixedEmail, session]);
   const run = async (work: () => Promise<void>) => {
     if (busy) {
       return;
@@ -111,7 +138,7 @@ export function PinReset({
     return fixedEmail ? (
       <>
         <Heading>{firstPin ? "Set your PIN" : "Change your PIN"}</Heading>
-        <Body>{`We will send a six digit code by email to ${fixedEmail} to confirm it is you.`}</Body>
+        <Body>{confirmationText(codeEmail)}</Body>
         <Problem error={error} />
         <PrimaryButton
           label={busy ? "Please wait…" : "Send code"}
@@ -145,7 +172,7 @@ export function PinReset({
         ) : null}
         <CodeStep
           key={round}
-          email={email}
+          email={fixedEmail ? (codeEmail ?? ACCOUNT_ADDRESS) : email}
           sentAt={sentAt}
           busy={busy}
           error={error}

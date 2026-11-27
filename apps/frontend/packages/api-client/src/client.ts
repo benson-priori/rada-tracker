@@ -26,6 +26,17 @@ export class ApiError extends Error {
   fieldRule(path: string): string | null {
     return this.fields.find((field) => field.path === path)?.type ?? null;
   }
+
+  /**
+   * The support reference to show the person, or null when there is nothing for support to look up.
+   * A 4xx means the server understood the request and refused it on its merits, so a wrong PIN, a wrong
+   * code or a rejected field shows none: a reference there dresses the person's own mistake up as a fault
+   * in Rada. Only a server that broke, or an answer Rada could not read, is Rada's to explain. `requestId`
+   * stays whole either way, because telemetry wants every failure correlated.
+   */
+  get reference(): string | null {
+    return this.status >= 500 || this.outcome === "invalid_response" ? this.requestId : null;
+  }
 }
 
 export interface ApiClientOptions {
@@ -409,6 +420,24 @@ function errorMessage(status: number, code: string, outcome: FailureOutcome): st
   }
   if (code === "tenant_inactive") {
     return "That fleet is suspended or closed.";
+  }
+  if (code === "vehicle_not_found") {
+    return "That vehicle could not be found. Reload the list.";
+  }
+  if (code === "same_tenant") {
+    return "The vehicle is already in that fleet. Choose another fleet.";
+  }
+  if (code === "reason_invalid") {
+    return "Say why this vehicle is moving, in up to 200 characters.";
+  }
+  if (code === "trip_live") {
+    return "This vehicle is on a trip right now. Close the trip first, then move it.";
+  }
+  if (code === "member_unknown") {
+    return "One of the people you chose is no longer on this account. Reload the list and choose again.";
+  }
+  if (code === "users_required") {
+    return "Choose who this vehicle belongs to, or untick everyone to leave it to nobody.";
   }
   if (code === "device_unknown") {
     return "That tracker is not in the inventory. Reload the list.";

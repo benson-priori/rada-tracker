@@ -4249,13 +4249,25 @@
       "PinStatusOut": {
         "additionalProperties": false,
         "properties": {
+          "code_email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code Email"
+          },
           "set": {
             "title": "Set",
             "type": "boolean"
           }
         },
         "required": [
-          "set"
+          "set",
+          "code_email"
         ],
         "title": "PinStatusOut",
         "type": "object"
@@ -11409,7 +11421,7 @@
     },
     "/me/pin": {
       "get": {
-        "description": "Whether the caller has a PIN, so the app knows to ask for one after the first SMS sign-in on a phone.",
+        "description": "Whether the caller has a PIN, so the app knows to ask for one after the first SMS sign-in on a phone, and the\nmasked address a code to set or change it goes to, so the app can name it without ever holding the whole\naddress for that screen.",
         "operationId": "pin_status_me_pin_get",
         "responses": {
           "200": {

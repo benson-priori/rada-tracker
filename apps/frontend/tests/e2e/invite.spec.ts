@@ -62,7 +62,7 @@ test("an invitation link is accepted once, with the token only in the body, and 
   expect(app.errors).toEqual([]);
 });
 
-test("a spent invitation shows the wording and the reference, and cannot be sent again", async ({
+test("a spent invitation shows the wording and no reference, and cannot be sent again", async ({
   page,
 }) => {
   const app = new Workspace(page);
@@ -78,7 +78,7 @@ test("a spent invitation shows the wording and the reference, and cannot be sent
   const accept = page.getByRole("button", { name: "Accept invitation", exact: true });
   await accept.click();
   await expect(page.getByText(spentWording, { exact: false })).toBeVisible();
-  await expect(page.getByText("Reference: e2e-invite-spent", { exact: true })).toBeVisible();
+  await expect(page.getByText("Reference:", { exact: false })).toHaveCount(0);
   await expect(accept).toBeDisabled();
   expect(writes).toBe(1);
   expect(app.errors).toEqual([]);

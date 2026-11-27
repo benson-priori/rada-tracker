@@ -9,7 +9,7 @@ import { AuthFrame } from "./ui";
 
 /** Locked when the app opens on a stored session and after five minutes away; never while signed out, in demo, or
  *  before the owner has a PIN. While locked the app's screens are unmounted, so nothing fetches or shows fleet data
- *  with the stored session before the PIN replaces it. */
+ *  before the server has checked the PIN. */
 export function useOwnerLock(
   session: Pick<NativeSession, "actor" | "loading" | "demo">,
   pinSet: boolean | null,
