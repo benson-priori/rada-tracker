@@ -87,7 +87,11 @@ async def started(s: Settings, wired, app=make_app) -> asyncio.Task:
 async def test_a_stop_signal_stops_the_server_then_closes_the_ops_server_and_the_pool(wired):
     s = Settings(api_port=free_port(), ops_port=free_port(), api_db_pool_max=4)
     task = await started(s, wired)
-    assert wired.connect == (s.db_api_dsn, {"max_size": 4, "statement_timeout_ms": s.db_api_statement_timeout_ms})
+    # Connections are opened before the first request, never more of them than the pool may hold.
+    assert wired.connect == (
+        s.db_api_dsn,
+        {"min_size": 4, "max_size": 4, "statement_timeout_ms": s.db_api_statement_timeout_ms},
+    )
     for port in (s.api_port, s.ops_port):
         code, body = await get(port, "/readyz") if port == s.ops_port else (await fetch(port, "/readyz"))[::2]
         assert code == 200 and json.loads(body)["checks"].keys() == {"db", "http"}
