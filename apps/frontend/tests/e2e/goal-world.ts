@@ -37,6 +37,7 @@ interface Fleet {
   name: string;
   status: string;
   owner_user_id: string;
+  owner_name: string | null;
   created_at: string;
 }
 type Owner = (typeof fixtures.data.ownerUsers)[number];
@@ -332,6 +333,7 @@ export class GoalWorld {
           name: String(body.name),
           status: "active",
           owner_user_id: String(body.owner_user_id),
+          owner_name: this.owner?.name ?? null,
           created_at: NOW,
         };
 
