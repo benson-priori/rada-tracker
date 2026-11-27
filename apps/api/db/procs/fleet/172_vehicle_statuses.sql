@@ -11,6 +11,10 @@
 -- latest_positions' rule. place_name is the zone the vehicle sits in, else the name of a learned place that is not
 -- dismissed and whose grid cell holds the point (most visited first), else null; a quarantined fix has none, so a
 -- client never names a place it may not draw.
+-- The three time lookups each walk telemetry.positions backwards or forwards from one end of the window and stop at
+-- the first row, on positions_dedupe's (imei, time) prefix, rather than reading the window into a CTE: a fleet whose
+-- trackers report every few seconds has tens of thousands of fixes a day, and reading them all took the owner app's
+-- list past the API's five-second pool deadline, which the app showed as Rada being unavailable.
 create or replace function fleet.vehicle_statuses(p_actor uuid, p_tenant uuid)
 returns table(vehicle_id uuid, plate text, imei text, "time" timestamptz, received_at timestamptz,
               lat double precision, lon double precision, angle integer, speed integer, ignition integer,
@@ -24,41 +28,54 @@ begin
     perform tenancy.assert_member(p_actor, p_tenant, 'fleet_view');
     return query
         with p as (
-            select l.*, d.effective_from
+            select l.*,
+                   greatest(l.time - interval '24 hours', d.effective_from) as window_from,
+                   l.time is not null and not l.quarantined and not l.stale as dated
             from fleet.latest_positions(p_actor, p_tenant) with ordinality l
             left join fleet.vehicle_devices d on d.vehicle_id = l.vehicle_id and d.effective_to is null
-        ),
-        fixes as (
-            select p.vehicle_id, x.time,
-                   case when x.io ? '240' then (x.io ->> '240') = '1' else coalesce(x.speed, 0) >= 5 end as moving
-            from p
-            join telemetry.positions x on x.imei = p.imei
-            where p.time is not null and not p.quarantined and not p.stale
-              and x.time between greatest(p.time - interval '24 hours', p.effective_from) and p.time
-              and not x.quarantined
         )
         select p.vehicle_id, p.plate, p.imei, p.time, p.received_at, p.lat, p.lon, p.angle, p.speed, p.ignition,
                p.online, p.stale, p.quarantined, p.moving, p.zone_name,
                case when p.time is null or p.quarantined then null
                     when p.stale then p.time
-                    else coalesce(
-                        (select min(f.time) from fixes f
-                         where f.vehicle_id = p.vehicle_id
-                           and f.time > (select max(o.time) from fixes o
-                                         where o.vehicle_id = p.vehicle_id and o.moving is distinct from p.moving)),
-                        (select min(f.time) from fixes f where f.vehicle_id = p.vehicle_id),
-                        p.time)
+                    else coalesce(entered.time, oldest.time, p.time)
                end,
-               case when p.quarantined then null
-                    else coalesce(p.zone_name,
-                                  (select lp.name from fleet.learned_places lp
-                                   where p.lat is not null and lp.tenant_id = p_tenant and lp.name is not null
-                                     and lp.status <> 'dismissed'
-                                     and lp.cell_lat = floor(round(p.lat * 1000000) / lp.cell_size)
-                                     and lp.cell_lon = floor(round(p.lon * 1000000) / lp.cell_size)
-                                   order by lp.visits desc, lp.id
-                                   limit 1))
-               end
+               case when p.quarantined then null else coalesce(p.zone_name, place.name) end
         from p
+        left join lateral (
+            select x.time
+            from telemetry.positions x
+            where p.dated and x.imei = p.imei and x.time >= p.window_from and x.time <= p.time
+              and not x.quarantined
+              and (case when x.io ? '240' then (x.io ->> '240') = '1'
+                        else coalesce(x.speed, 0) >= 5 end) is distinct from p.moving
+            order by x.time desc
+            limit 1
+        ) flipped on true
+        left join lateral (
+            select x.time
+            from telemetry.positions x
+            where x.imei = p.imei and x.time > flipped.time and x.time <= p.time and not x.quarantined
+            order by x.time
+            limit 1
+        ) entered on true
+        left join lateral (
+            select x.time
+            from telemetry.positions x
+            where p.dated and flipped.time is null
+              and x.imei = p.imei and x.time >= p.window_from and x.time <= p.time and not x.quarantined
+            order by x.time
+            limit 1
+        ) oldest on true
+        left join lateral (
+            select lp.name
+            from fleet.learned_places lp
+            where not p.quarantined and p.zone_name is null and p.lat is not null
+              and lp.tenant_id = p_tenant and lp.name is not null and lp.status <> 'dismissed'
+              and lp.cell_lat = floor(round(p.lat * 1000000) / lp.cell_size)
+              and lp.cell_lon = floor(round(p.lon * 1000000) / lp.cell_size)
+            order by lp.visits desc, lp.id
+            limit 1
+        ) place on true
         order by p.ordinality;
 end $$;

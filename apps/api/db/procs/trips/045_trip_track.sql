@@ -6,6 +6,10 @@
 -- Invariants: the fixes are those of every device linked to the trip's vehicle while it was linked, from the trip's
 -- start to its end (to now for a live trip), never a quarantined one. Past p_limit they are thinned evenly, keeping
 -- the first and the last, so a long trip still draws end to end. A trip with no fixes returns no rows.
+-- How many fixes the window holds is counted by a subquery over that same window, evaluated once, rather than by
+-- count(*) over (), which held every fix of the window in memory with its IO payload to answer one number: a live
+-- trip open for a day is tens of thousands of fixes, and a window that large spilled to disk on a database with
+-- 4 MB of work_mem, which is where the seconds went.
 create or replace function trips.trip_track(p_actor uuid, p_tenant uuid, p_trip uuid, p_limit integer default 5000)
 returns setof telemetry.position_t
 language plpgsql volatile
@@ -23,19 +27,23 @@ begin
     where t.id = p_trip and t.tenant_id = p_tenant;
     perform set_config('app.bypass_rls', 'on', true);
     return query
-        with fixes as (
+        select f.seq, f.imei, f.time, f.received_at, f.lat, f.lon, f.alt, f.angle, f.sats, f.speed, f.priority,
+               f.event_io, f.io, f.quarantined
+        from (
             select p.seq, p.imei, p.time, p.received_at, p.lat, p.lon, p.alt, p.angle, p.sats, p.speed, p.priority,
                    p.event_io, p.io, p.quarantined,
                    row_number() over (order by p.time, p.seq) as n,
-                   count(*) over () as total
+                   (select count(*)
+                    from fleet.vehicle_devices c
+                    join telemetry.positions q on q.imei = c.imei and q.time >= c.effective_from
+                                              and q.time < coalesce(c.effective_to, 'infinity'::timestamptz)
+                    where c.vehicle_id = v_vehicle and q.time >= v_from and q.time <= v_until
+                      and not q.quarantined) as total
             from fleet.vehicle_devices d
             join telemetry.positions p on p.imei = d.imei and p.time >= d.effective_from
                                       and p.time < coalesce(d.effective_to, 'infinity'::timestamptz)
             where d.vehicle_id = v_vehicle and p.time >= v_from and p.time <= v_until and not p.quarantined
-        )
-        select f.seq, f.imei, f.time, f.received_at, f.lat, f.lon, f.alt, f.angle, f.sats, f.speed, f.priority,
-               f.event_io, f.io, f.quarantined
-        from fixes f
+        ) f
         where f.total <= v_limit
            or f.n = f.total
            or (f.n - 1) % ceil(f.total::numeric / (v_limit - 1))::bigint = 0

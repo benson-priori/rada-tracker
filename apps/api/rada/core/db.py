@@ -5,7 +5,10 @@ import asyncpg
 from rada.core.errors import DbUnavailable, error_from_pg
 
 ACQUIRE_TIMEOUT_S = 5.0
-CONNECT_TIMEOUT_S = 10.0
+# A connection opened to satisfy an acquire has only until the acquire's own deadline, so a connect bound beyond it
+# can never be reached: the acquire gives up first and the half-opened connection is thrown away, which production
+# logged as a run of "connection to client lost" while the pool tried to grow under load.
+CONNECT_TIMEOUT_S = 4.0
 COMMAND_MARGIN_S = 1.0
 ROLE_LIMIT_COMMAND_TIMEOUT_S = 65.0
 

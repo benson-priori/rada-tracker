@@ -1,7 +1,7 @@
 -- The legacy history import (0045): the old listener's records written as legacy positions before the seam, a
 -- tracker link moved back or added closed over that history, the live engine's cursor raised past it, and the
 -- bounded replay's trips kept out of expected takings and payment alerts. Only a super with legacy_import runs it.
-select plan(81);
+select plan(82);
 
 select tap.mk_tenant('Legacy A') as a \gset
 select tap.mk_tenant('Legacy B') as b \gset
@@ -311,5 +311,25 @@ set role rada_worker;
 select is((select row(no_payment, low_payment, target_missing, waiting)::text from alerts.job_trip_payment_alerts()),
           '(0,0,0,1)', 'only the live trip is judged for a payment alert, never the history one');
 reset role;
+
+-- fleet.legacy_backdate_link reads the first legacy fix and the seam as two separate minima, so each one stops at
+-- the first row of its source instead of reading every fix the device ever sent. One aggregate with filters over
+-- both sources cannot stop, and scanned the whole history on every call.
+select tap.luhn_imei('35400239565100') as dplan \gset
+select tap.mk_device(:'dplan', :'a', 'assigned', 'KDL 301L');
+insert into telemetry.positions(imei, time, tenant_id, lat, lon, io, io_hash, source)
+select :'dplan', now() - interval '20 days' + (g * interval '1 second'), :'a', -1.3, 36.8, '{}', md5(g::text)::uuid,
+       case when g <= 1500 then 'legacy' else 'native' end
+from generate_series(1, 3000) g;
+analyze telemetry.positions;
+select tap.explain_text(format($q$select (select min(p.time) from telemetry.positions p
+                                         where p.imei = %L and p.source = 'legacy'),
+                                        (select min(p.time) from telemetry.positions p
+                                         where p.imei = %L and p.source = 'native')$q$,
+                               :'dplan', :'dplan')) as seam_plan \gset
+select ok(:'seam_plan' like '%Limit%' and :'seam_plan' like '%Index Scan%' and :'seam_plan' not like '%Seq Scan%'
+          and :'seam_plan' not like '%Aggregate%',
+          'the first legacy fix and the seam each stop at one row on the (imei, time) index: '
+          || replace(:'seam_plan', chr(10), ' | '));
 
 select * from finish();

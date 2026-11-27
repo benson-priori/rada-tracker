@@ -190,7 +190,14 @@ async def run_api(s: Settings | None = None, *, make_app: Callable[[Settings, Db
     s = s or settings()
     obs = configure(API, s=s)
     metrics = Metrics(API, obs.release)
-    db = await Db.connect(s.db_api_dsn, max_size=s.api_db_pool_max, statement_timeout_ms=s.db_api_statement_timeout_ms)
+    # Connections are opened before the first request rather than on the request that needs them, so a burst after a
+    # quiet spell does not pay for a handshake inside its own acquire deadline.
+    db = await Db.connect(
+        s.db_api_dsn,
+        min_size=min(4, s.api_db_pool_max),
+        max_size=s.api_db_pool_max,
+        statement_timeout_ms=s.db_api_statement_timeout_ms,
+    )
     ops = None
     closers: Sequence[Closer] = ()
     drains: Sequence[Drain] = ()
