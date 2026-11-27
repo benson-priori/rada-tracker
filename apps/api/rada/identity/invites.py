@@ -134,7 +134,7 @@ class Invites:
         await self._limit(f"invite_accept_user:{actor.user_id}", HOUR, ACCEPT_PER_USER_PER_HOUR)
         if (
             not actor.has_kind("owner_user")
-            or actor.kind == "support_grant"
+            or actor.kind in ("support_grant", "super_admin")
             or not isinstance(token, str)
             or not TOKEN.fullmatch(token)
         ):

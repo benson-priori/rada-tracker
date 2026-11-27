@@ -141,6 +141,7 @@ grant execute on function tenancy.customer_update(uuid, uuid, text, text, text) 
 grant execute on function tenancy.members_list(uuid, uuid) to rada_api;
 grant execute on function tenancy.member_set_role(uuid, uuid, uuid, text, text[]) to rada_api;
 grant execute on function tenancy.member_remove(uuid, uuid, uuid) to rada_api;
+grant execute on function tenancy.vehicle_members_set(uuid, uuid, uuid, uuid[]) to rada_api;
 grant execute on function tenancy.invite_create(uuid, uuid, text, text, text[], text) to rada_api;
 grant execute on function tenancy.invite_accept(uuid, text) to rada_api;
 grant execute on function tenancy.invite_revoke(uuid, uuid, uuid) to rada_api;
@@ -164,6 +165,9 @@ grant execute on function fleet.vehicles_list(uuid, uuid, jsonb) to rada_api;
 grant execute on function fleet.vehicles_count(uuid, uuid, jsonb) to rada_api;
 grant execute on function fleet.vehicle_update(uuid, uuid, uuid, text, integer, text[]) to rada_api;
 grant execute on function fleet.vehicle_set_status(uuid, uuid, uuid, text) to rada_api;
+grant execute on function fleet.vehicle_reassign(uuid, uuid, uuid, text) to rada_api;
+grant execute on function fleet.staff_vehicles_list(uuid, jsonb) to rada_api;
+grant execute on function fleet.staff_vehicles_count(uuid, jsonb) to rada_api;
 grant execute on function fleet.vehicle_set_payment_target(uuid, uuid, uuid, text, text, text, text, timestamptz) to rada_api;
 grant execute on function fleet.payment_target_current(uuid, uuid, uuid) to rada_api;
 grant execute on function fleet.payment_targets_list(uuid, uuid, uuid) to rada_api;

@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import * as generated from "./generated/api";
+import { VehicleMembersInSchema, VehicleReassignInSchema } from "./generated/api";
 import { ListParamsSchema } from "./pagination";
 type Method = "GET" | "POST" | "PATCH" | "PUT" | "DELETE";
 
@@ -442,6 +443,19 @@ export const operations: readonly OperationDefinition[] = (
       path: "/staff/devices/{imei}/quarantine/clear",
       confirmed: true,
     },
+    { key: "staffVehicles", method: "GET", path: "/staff/vehicles", confirmed: true },
+    {
+      key: "vehicleReassign",
+      method: "POST",
+      path: "/staff/vehicles/{vehicleId}/reassign",
+      confirmed: true,
+    },
+    {
+      key: "vehicleMembersSet",
+      method: "PUT",
+      path: "/fleet/vehicles/{vehicleId}/members",
+      confirmed: true,
+    },
     { key: "invites", method: "GET", path: "/team/invites", confirmed: true },
     { key: "inviteAccept", method: "POST", path: "/invites/accept", confirmed: true },
     { key: "inviteCreate", method: "POST", path: "/team/invites", confirmed: true },
@@ -751,6 +765,8 @@ export function validateMutationBody(operation: OperationDefinition, body: unkno
         code: z.string().regex(/^\d{6}$/),
       })
       .strict(),
+    vehicleReassign: VehicleReassignInSchema,
+    vehicleMembersSet: VehicleMembersInSchema,
   };
 
   return (bodies[operation.key] ?? empty).parse(body ?? {});
@@ -763,6 +779,7 @@ const pagedOperations = new Set([
   "installRequests",
   "technicians",
   "devices",
+  "staffVehicles",
   "packages",
   "customers",
   "members",

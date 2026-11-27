@@ -37,6 +37,10 @@ const screens: Record<
     permission: "customers_view",
     view: resource("Customers"),
   },
+  vehicles: {
+    permission: "customers_view",
+    view: lazy(() => import("./screens/vehicles")),
+  },
   packages: {
     permission: "packages_view",
     view: resource("Packages"),
@@ -121,6 +125,7 @@ export default function Portal({ section }: { section: string }) {
     account: "profile",
     dashboard: "customers",
     customers: "customers",
+    vehicles: "staffVehicles",
     packages: "packages",
     installations: "officeJobs",
     devices: "devices",

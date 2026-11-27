@@ -16,6 +16,7 @@ const NUMBERED = new Set([
   "officeJobs",
   "pendingPhones",
   "staff",
+  "staffVehicles",
   "unmatched",
   "vehicles",
 ]);
@@ -159,6 +160,13 @@ export function createDemoTransport(role: DemoRole, now: () => number = Date.now
         }
         if (operation.key === "deviceCommands") {
           records = data.deviceCommands ?? [];
+        }
+        if (operation.key === "staffVehicles") {
+          records = (data.vehicles ?? []).map((vehicle) => ({
+            ...vehicle,
+            tenant_name:
+              data.customers?.find((fleet) => fleet.id === vehicle.tenant_id)?.name ?? "",
+          }));
         }
         if (operation.key === "vehicleDays") {
           records = data.vehicleDays ?? [];
@@ -556,6 +564,54 @@ export function createDemoTransport(role: DemoRole, now: () => number = Date.now
             Object.assign(vehicle, body);
             value = vehicle;
           }
+        } else if (operation.key === "vehicleReassign") {
+          const vehicle = data.vehicles?.find((item) => item.id === id);
+          if (!vehicle) {
+            throw new ApiError(404, "vehicle_not_found");
+          }
+          const fleet = data.customers?.find((item) => item.id === body.to_tenant);
+          if (!fleet) {
+            throw new ApiError(404, "tenant_not_found");
+          }
+          if (fleet.status !== "active") {
+            throw new ApiError(403, "tenant_inactive");
+          }
+          if (vehicle.tenant_id === fleet.id) {
+            throw new ApiError(400, "same_tenant");
+          }
+          vehicle.tenant_id = fleet.id;
+          vehicle.payment_target_kind = null;
+          vehicle.payment_target_ref = null;
+          value = {
+            vehicle_id: vehicle.id,
+            tenant_id: fleet.id,
+            plate: vehicle.plate,
+            current_imei: vehicle.current_imei ?? null,
+          };
+        } else if (operation.key === "vehicleMembersSet") {
+          const vehicle = data.vehicles?.find((item) => item.id === id);
+          if (!vehicle) {
+            throw new ApiError(404, "vehicle_not_found");
+          }
+          const chosen = new Set(Array.isArray(body.user_ids) ? body.user_ids : []);
+          for (const userId of chosen) {
+            if (!data.members?.some((member) => member.user_id === userId)) {
+              throw new ApiError(400, "member_unknown");
+            }
+          }
+          for (const member of data.members ?? []) {
+            if (!Array.isArray(member.vehicle_scope)) {
+              continue;
+            }
+            const plates = new Set(member.vehicle_scope.map(String));
+            if (chosen.has(member.user_id)) {
+              plates.add(String(vehicle.plate));
+            } else {
+              plates.delete(String(vehicle.plate));
+            }
+            member.vehicle_scope = [...plates];
+          }
+          value = undefined;
         } else if (operation.key === "revokeSession") {
           data.sessions = data.sessions?.filter((item) => item.session_id !== id) ?? [];
           value = undefined;

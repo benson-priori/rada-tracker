@@ -141,6 +141,36 @@ class VehicleFilter:
 
 
 @dataclass(frozen=True, slots=True)
+class StaffVehicleFilter:
+    """The office's filter across fleets. No tenant: the list is every fleet's, and `q` searches the plate and the
+    fleet's name together, which is what someone looking for a vehicle whose fleet is wrong has to hand."""
+
+    status: VehicleStatus | None = None
+    q: str | None = None
+    limit: int | None = None
+    offset: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class StaffVehicle:
+    """A vehicle as the office sees it: the fleet's name beside it, because a list across fleets is unreadable
+    without it."""
+
+    id: UUID
+    tenant_id: UUID
+    tenant_name: str
+    plate: str
+    model: str | None
+    seats: int | None
+    status: str
+    current_imei: str | None
+    device_since: datetime | None
+    payment_target_kind: str | None
+    payment_target_ref: str | None
+    created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
 class LearnedPlace:
     id: UUID
     tenant_id: UUID

@@ -20,6 +20,7 @@ from rada.fleet.models import (
     Paybill,
     PaymentTarget,
     RoutesPublished,
+    StaffVehicleFilter,
     Till,
     Vehicle,
     VehicleFilter,
@@ -86,6 +87,10 @@ async def exercise_store(db: RecordingDb) -> None:
     await s.learned_place_dismiss(ACTOR, TENANT, PLACE)
     await s.learned_place_promote(ACTOR, TENANT, PLACE)
     await s.learned_place_promote(ACTOR, TENANT, PLACE, 150)
+    await s.staff_vehicles_list(ACTOR)
+    await s.staff_vehicles_list(ACTOR, StaffVehicleFilter(status="active", q="kda", limit=50, offset=50))
+    await s.staff_vehicles_count(ACTOR, StaffVehicleFilter(q="kda"))
+    await s.vehicle_reassign(ACTOR, VEHICLE, TENANT, "enrolled under the wrong sacco")
 
 
 async def exercise_lookups(db: RecordingDb) -> None:

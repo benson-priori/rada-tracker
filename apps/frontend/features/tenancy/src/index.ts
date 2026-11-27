@@ -10,6 +10,14 @@ export {
   type TransferStatus,
   transferStatusWords,
 } from "./domain/transfer";
+export {
+  seesNoVehicle,
+  type VehicleMemberChoice,
+  vehicleMemberIds,
+  type VehicleMemberPicker,
+  vehicleMemberPicker,
+  vehicleMembersChanged,
+} from "./domain/vehicle-members";
 export { createFleetCommands } from "./infrastructure/commands";
 export { createTenancyGateway } from "./infrastructure/http-gateway";
 export { createMembersGateway } from "./infrastructure/members";

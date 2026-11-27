@@ -69,6 +69,11 @@ export const OFFICE_NAV: ReadonlyArray<{
     permission: "customers_view",
   },
   {
+    label: "Vehicles",
+    href: "/vehicles",
+    permission: "customers_view",
+  },
+  {
     label: "Packages",
     href: "/packages",
     permission: "packages_view",
@@ -141,6 +146,11 @@ export function can(actor: Permitted, permission: string | null | undefined): bo
   }
 
   return Boolean(actor) && hasPermission(actor?.permissions ?? [], permission);
+}
+
+/** Presentation only: hides staff actions reserved for a super admin. The API refuses them again. */
+export function isSuperAdmin(actor: { readonly role: string | null } | null | undefined): boolean {
+  return actor?.role === "super";
 }
 
 /** Every kind the actor holds; falls back to the scalar kind while an older API omits the list. */

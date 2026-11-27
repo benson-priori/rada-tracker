@@ -377,6 +377,19 @@ passes `tenancy.assert_member(p_staff, p_tenant, p_perm)` for the `support_grant
 tenant read procedure works under a grant without a second code path. The app records each such
 request with `tenancy.support_view_record`.
 
+### `tenancy.assert_member` under a staff super
+A staff actor whose `identity.staff_role_of` is `super` passes `tenancy.assert_member(p_staff, p_tenant, p_perm)`
+for every permission the matrix lists under kind `owner_user`, in any active tenant, with no support grant and no
+membership, with role `super_admin` and no vehicle scope. The check sits before the membership lookup, so super
+power wins over the actor's own membership rather than being narrowed by it. The context is still
+`app.tenant_id = p_tenant` with `app.bypass_rls = off`, so RLS keeps every read inside that one tenant; a tenant
+that is not `active` is still refused (`tenant_inactive`) and a tenant id that does not exist is `not_a_member`.
+The call also sets `app.actor_role = 'super_admin'` for the transaction, and `audit.record` folds
+`by: super_admin` into `meta` on every row written while it is set, so the fleet's own activity list shows what was
+done under that power. Every other `assert_member` call clears the mark at entry. No `identity.permission_matrix`
+rows exist for `super_admin`: the matrix and `rada.identity.policy` are unchanged, and the seed contract test is
+unaffected.
+
 ### Users
 
 #### `identity.user_create(p_actor uuid, p_kind text, p_phone text, p_email text, p_name text, p_role text) returns uuid`
@@ -739,6 +752,18 @@ only through a transfer, `RD409 owner_immutable`); `p_vehicle_scope` is plates (
 null = all). A scope with no plate in it (`{}` or blanks) is `RD400 vehicle_scope_empty`, never stored as all.
 `RD404 member_not_found`. Audit `tenancy.member_role_set`.
 
+#### `tenancy.vehicle_members_set(p_actor uuid, p_tenant uuid, p_vehicle uuid, p_users uuid[]) returns void`
+Member with `team_manage`. The vehicle-first counterpart of `member_set_role`: the vehicle plate is added to the
+`vehicle_scope` of every member in `p_users` and removed from the other active members of the tenant. A member whose
+scope is null sees every vehicle and is left null either way. A member left with no plate is stored as `{}`, meaning
+no vehicle, never null. An empty `p_users` scopes nobody to the vehicle and is not an error; null is
+`RD400 users_required`, so an omitted argument cannot clear the team. An id that is not an active member is
+`RD400 member_unknown`, which is about the ids named, unlike the actor's own `RD403 not_a_member`. The vehicle comes
+from `fleet.visible_vehicle`, so another tenant's vehicle, an unknown one, or one outside the actor's own scope is
+`RD404 vehicle_not_found`, and the row is locked for the rewrite. Audit `tenancy.vehicle_members_set`.
+Errors in order: `actor_unknown`, `actor_disabled`, `not_a_member`, `tenant_inactive`, `permission_denied`,
+`vehicle_not_found`, `users_required`, `member_unknown`.
+
 #### `tenancy.member_remove(p_actor uuid, p_tenant uuid, p_user uuid) returns boolean`
 Member with `team_manage`. False when there is no active membership; `RD409 owner_immutable` for the
 owner. The membership becomes `removed`; when the user has no other active membership every session
@@ -1017,6 +1042,40 @@ Audit `fleet.vehicle_updated`.
 Member with `vehicles_edit`. `active`, `sold` or `retired` (`RD400 status_invalid`). Leaving `active` closes the
 open device link and the open payment target as of now, so nothing keeps matching to a vehicle that is gone.
 Audit `fleet.vehicle_status_set`, event `fleet.vehicle_status_set`.
+
+### `fleet.vehicle_reassign(p_actor uuid, p_vehicle uuid, p_to_tenant uuid, p_reason text) returns fleet.vehicle_t`
+Staff with `vehicle_reassign` (super only; the app also asserts step-up). Moves a vehicle from the fleet it is in
+to another: the vehicle row, the open device link, the tracker row, `telemetry.latest`, the engine state and the
+vehicle's learned night spots all come under the destination tenant, and the open payment target is closed, because
+a till that belongs to the old owner must not keep collecting for a vehicle that has left. Of the tracker only
+`tenant_id` moves, so a unit left `tamper` or `offline` keeps that status, unlike `devices.assign_to_fleet` where
+`stock` to `assigned` is a real change of state. The queued and sent commands of that tracker are cancelled, since
+a reply to one of them would otherwise be written against the fleet that no longer owns the vehicle.
+History stays where it happened: trips, trip events and checkpoints, vehicle and odometer days, excursions,
+payments and assignments, cash hand-ins, invoice lines, alerts, learned place visits, install records and stored
+positions all keep the tenant they were written under, so the old fleet can still account for what it paid for and
+the new one sees only its own time with the vehicle. `p_reason` is 1 to 200 characters
+(`RD400 reason_invalid`), checked before any row is locked. An unknown destination is `RD404 tenant_not_found` and
+one that is not `active` is `RD403 tenant_inactive`; an unknown vehicle is `RD404 vehicle_not_found`; the fleet it
+already belongs to is `RD400 same_tenant`; a vehicle with a live trip is `RD409 trip_live` and nothing moves.
+One audit row `fleet.vehicle_reassigned` against the destination tenant, meta
+`{vehicle_id, from_tenant, to_tenant, plate, imei, commands_cancelled, reason}`, and event
+`fleet.vehicle_reassigned` on `vehicle:<id>`.
+Errors in order: `actor_unknown`, `actor_disabled`, `not_staff`, `permission_denied`, `reason_invalid`,
+`tenant_not_found`, `tenant_inactive`, `vehicle_not_found`, `same_tenant`, `trip_live`.
+
+### `fleet.staff_vehicles_list(p_actor uuid, p_filter jsonb default '{}'::jsonb) returns table(id, tenant_id, tenant_name, plate, model, seats, status, current_imei, device_since, payment_target_kind, payment_target_ref, created_at)`
+Staff with `vehicle_reassign`, behind `GET /staff/vehicles`. One page of every fleet's vehicles for the office, each
+with the name of the fleet holding it: the one vehicle read that crosses tenants, which is why the gate is the
+permission that moves them and no permission was added for it. Filter keys `status`, `q` (any part of the plate or
+of the fleet's name, any case, spaces ignored, up to 60 characters, literal text, so a `%` matches only itself),
+`limit` (1..1000, default 200) and `offset`; anything else is `RD400 filter_invalid`. Plate order, which is unique
+platform-wide, so a page boundary never skips or repeats a vehicle. The page is cut inside
+`fleet.staff_vehicles_matching`, never by the caller, so a list across every fleet cannot be made to read every
+vehicle. Read-only, nothing audited. `fleet.staff_vehicles_count(p_actor uuid, p_filter jsonb) returns bigint` is
+the same filter's total across fleets, counted through the same matching function so the total can never describe a
+different set from the page; its `limit` and `offset` are checked and then ignored.
+Errors in order: `actor_unknown`, `actor_disabled`, `not_staff`, `permission_denied`, `filter_invalid`.
 
 ### `fleet.vehicle_set_payment_target(p_actor uuid, p_tenant uuid, p_vehicle uuid, p_kind text, p_till text, p_paybill text, p_account_ref text, p_effective_from timestamptz default null) returns fleet.payment_target_t`
 Member with `payment_target_edit`. The app asserts step-up and the cooling period, and the database is the

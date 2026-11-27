@@ -3,13 +3,19 @@
 -- Parameters: p_actor (null for machine paths), p_tenant (null for staff or global actions), p_what (dotted
 -- event name, for example devices.command_enqueued), p_meta (jsonb details).
 -- Raises: nothing of its own.
--- Invariants: the audit row commits with the change it describes or not at all.
+-- Invariants: the audit row commits with the change it describes or not at all. While app.actor_role is
+-- super_admin, set by tenancy.assert_member when a staff super acts inside a tenant without a membership, every row
+-- carries meta.by = super_admin, so the tenant's own activity list shows which actions were taken under that power.
 create or replace function audit.record(p_actor uuid, p_tenant uuid, p_what text, p_meta jsonb default '{}'::jsonb)
 returns bigint
 language sql volatile
 security definer set search_path = pg_catalog, audit
 as $$
-    insert into audit.log(actor, tenant, what, meta) values (p_actor, p_tenant, p_what, coalesce(p_meta, '{}'::jsonb))
+    insert into audit.log(actor, tenant, what, meta)
+    values (p_actor, p_tenant, p_what,
+            coalesce(p_meta, '{}'::jsonb)
+            || case when nullif(current_setting('app.actor_role', true), '') = 'super_admin'
+                    then jsonb_build_object('by', 'super_admin') else '{}'::jsonb end)
     returning id
 $$;
 

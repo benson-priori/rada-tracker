@@ -2191,3 +2191,188 @@ test("Hesabu pages after the first stay on the first page's operating day when 0
   await read({ limit: size, offset: size });
   assert.equal(asked[3].day, "2026-11-23");
 });
+
+test("the office vehicle move names its consequence in full and sends the reason the API requires", async () => {
+  const { reassignConsequence, reassignReasonGiven, REASSIGN_REASON_MAX } = await load(
+    "features/fleet/src/index.ts",
+  );
+  const consequence = reassignConsequence("KDM 295M", "101", "Kawangware Line Partners");
+  assert.match(consequence, /^KDM 295M moves to 101\./);
+  assert.match(consequence, /Its tracker moves with it\./);
+  assert.match(
+    consequence,
+    /Past trips, takings and invoices stay with Kawangware Line Partners\./,
+  );
+  assert.match(consequence, /The open payment target is closed\./);
+  assert.match(consequence, /This cannot be undone from this screen\./);
+  assert.match(
+    reassignConsequence("KDM 295M", "101", null),
+    /stay with its current fleet/,
+    "an unnamed old fleet still says where the history stays",
+  );
+  assert.equal(reassignReasonGiven("   "), false);
+  assert.equal(reassignReasonGiven("Sold to Mwangi"), true);
+  assert.equal(reassignReasonGiven("x".repeat(REASSIGN_REASON_MAX + 1)), false);
+
+  const vehicle = fixtures.data.vehicles[0];
+  const fleet = fixtures.data.customers[0];
+  const writes = [];
+  const office = createOfficeServices({
+    async request(path, decoder, request) {
+      writes.push({ path, method: request.method, body: request.body });
+
+      return decoder.parse({
+        vehicle_id: vehicle.id,
+        tenant_id: fleet.id,
+        plate: vehicle.plate,
+        current_imei: vehicle.current_imei,
+      });
+    },
+  });
+  const moved = await office.vehicleCommands.reassign(vehicle.id, fleet.id, "  Sold to Mwangi  ");
+  assert.equal(moved.tenant_id, fleet.id);
+  assert.equal(moved.plate, vehicle.plate);
+  assert.deepEqual(writes, [
+    {
+      path: `/staff/vehicles/${vehicle.id}/reassign`,
+      method: "POST",
+      body: { to_tenant: fleet.id, reason: "Sold to Mwangi" },
+    },
+  ]);
+  await assert.rejects(() => office.vehicleCommands.reassign("../other", fleet.id, "Sold"));
+  await assert.rejects(() => office.vehicleCommands.reassign(vehicle.id, fleet.id, " "));
+  const reassign = contracts.operations.find((item) => item.key === "vehicleReassign");
+  assert.deepEqual(
+    contracts.validateMutationBody(reassign, { to_tenant: fleet.id, reason: "Sold" }),
+    {
+      to_tenant: fleet.id,
+      reason: "Sold",
+    },
+  );
+  assert.throws(() =>
+    contracts.validateMutationBody(reassign, { to_tenant: fleet.id, reason: "" }),
+  );
+  assert.throws(() =>
+    contracts.validateMutationBody(reassign, {
+      to_tenant: fleet.id,
+      reason: "Sold",
+      tenant_id: fleet.id,
+    }),
+  );
+});
+
+test("only a super admin is offered the vehicle move, and the API is still asked", () => {
+  assert.equal(access.isSuperAdmin({ role: "super" }), true);
+  for (const role of ["ops", "finance", "support", null]) {
+    assert.equal(access.isSuperAdmin({ role }), false, `${role} is not a super admin`);
+  }
+  assert.equal(access.isSuperAdmin(null), false);
+  assert.equal(contracts.isOperationAvailable("vehicleReassign"), true);
+});
+
+test("a live trip, a refused move and an unknown member read as sentences, not codes", async () => {
+  const { ApiError } = await load("packages/api-client/src/index.ts");
+  assert.match(new ApiError(409, "trip_live").message, /on a trip right now/);
+  assert.match(new ApiError(409, "trip_live").message, /Close the trip first/);
+  assert.match(new ApiError(403, "permission_denied").message, /do not have permission/);
+  assert.match(new ApiError(403, "tenant_inactive").message, /suspended or closed/);
+  assert.match(new ApiError(404, "vehicle_not_found").message, /could not be found/);
+  assert.match(new ApiError(404, "tenant_not_found").message, /fleet was not found/);
+  assert.match(new ApiError(400, "same_tenant").message, /already in that fleet/);
+  assert.match(new ApiError(400, "reason_invalid").message, /why this vehicle is moving/);
+  assert.match(new ApiError(400, "member_unknown").message, /no longer on this account/);
+  assert.match(new ApiError(400, "users_required").message, /Choose who this vehicle belongs to/);
+  for (const error of [
+    new ApiError(409, "trip_live"),
+    new ApiError(403, "permission_denied"),
+    new ApiError(400, "member_unknown"),
+  ]) {
+    assert.equal(error.reference, null);
+    assert.ok(error.message.endsWith("."));
+  }
+});
+
+test("the vehicle member picker never narrows a member who sees every vehicle", async () => {
+  const { seesNoVehicle, vehicleMemberIds, vehicleMemberPicker, vehicleMembersChanged } =
+    await load("features/tenancy/src/index.ts");
+  const everyone = {
+    user_id: fixtures.data.members[0].user_id,
+    name: "James Kamau",
+    role: "owner",
+    vehicle_scope: null,
+    since: "2026-10-27T07:42:00Z",
+  };
+  const scoped = {
+    ...everyone,
+    user_id: fixtures.data.members[1].user_id,
+    name: "Mary Njeri",
+    role: "manager",
+    vehicle_scope: ["kdm 295m"],
+  };
+  const elsewhere = {
+    ...scoped,
+    user_id: fixtures.data.members[2].user_id,
+    name: "Peter Mwangi",
+    role: "viewer",
+    vehicle_scope: ["KDN 100A"],
+  };
+  const nowhere = {
+    ...scoped,
+    user_id: "00000000-0000-4000-8000-000000000603",
+    name: "Alice Wairimu",
+    vehicle_scope: [],
+  };
+  const picker = vehicleMemberPicker([everyone, scoped, elsewhere, nowhere], "KDM 295M");
+  assert.deepEqual(
+    picker.everyVehicle.map((member) => member.name),
+    ["James Kamau"],
+  );
+  assert.deepEqual(
+    picker.choices.map((choice) => [choice.name, choice.belongs]),
+    [
+      ["Mary Njeri", true],
+      ["Peter Mwangi", false],
+      ["Alice Wairimu", false],
+    ],
+  );
+  assert.deepEqual(vehicleMemberIds(picker, [everyone.user_id, scoped.user_id]), [scoped.user_id]);
+  assert.deepEqual(vehicleMemberIds(picker, []), []);
+  assert.equal(vehicleMembersChanged(picker, [scoped.user_id]), false);
+  assert.equal(vehicleMembersChanged(picker, [scoped.user_id, everyone.user_id]), false);
+  assert.equal(vehicleMembersChanged(picker, []), true);
+  assert.equal(vehicleMembersChanged(picker, [scoped.user_id, nowhere.user_id]), true);
+  assert.equal(seesNoVehicle(nowhere), true);
+  assert.equal(seesNoVehicle(everyone), false);
+  assert.equal(seesNoVehicle(scoped), false);
+
+  const vehicle = fixtures.data.vehicles[0];
+  const writes = [];
+  const owner = createOwnerServices({
+    async request(path, decoder, request) {
+      writes.push({ path, method: request.method, body: request.body });
+
+      return decoder.parse(undefined);
+    },
+  });
+  await owner.members.setVehicleMembers(vehicle.id, [scoped.user_id]);
+  await owner.members.setVehicleMembers(vehicle.id, []);
+  assert.deepEqual(writes, [
+    {
+      path: `/fleet/vehicles/${vehicle.id}/members`,
+      method: "PUT",
+      body: { user_ids: [scoped.user_id] },
+    },
+    { path: `/fleet/vehicles/${vehicle.id}/members`, method: "PUT", body: { user_ids: [] } },
+  ]);
+  await assert.rejects(() => owner.members.setVehicleMembers("../other", []));
+  await assert.rejects(() => owner.members.setVehicleMembers(vehicle.id, ["not-a-uuid"]));
+  const set = contracts.operations.find((item) => item.key === "vehicleMembersSet");
+  assert.deepEqual(contracts.validateMutationBody(set, { user_ids: [] }), { user_ids: [] });
+  assert.throws(() => contracts.validateMutationBody(set, {}));
+  assert.throws(() =>
+    contracts.validateMutationBody(set, {
+      user_ids: [],
+      tenant_id: fixtures.actors.owner.tenant_id,
+    }),
+  );
+});

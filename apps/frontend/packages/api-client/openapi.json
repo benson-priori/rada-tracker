@@ -5199,6 +5199,154 @@
         "title": "StaffTotpIn",
         "type": "object"
       },
+      "StaffVehicleOut": {
+        "additionalProperties": false,
+        "description": "One vehicle in the office's list. `tenant_id` and `tenant_name` are the fleet that holds it today; everything\nelse is the vehicle as its own fleet sees it.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "current_imei": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Imei"
+          },
+          "device_since": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Since"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "payment_target_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "till",
+                  "paybill"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Target Kind"
+          },
+          "payment_target_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payment Target Ref"
+          },
+          "plate": {
+            "title": "Plate",
+            "type": "string"
+          },
+          "seats": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Seats"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "sold",
+              "retired"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "tenant_id": {
+            "format": "uuid",
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "tenant_name": {
+            "title": "Tenant Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "tenant_id",
+          "tenant_name",
+          "plate",
+          "model",
+          "seats",
+          "status",
+          "current_imei",
+          "device_since",
+          "payment_target_kind",
+          "payment_target_ref",
+          "created_at"
+        ],
+        "title": "StaffVehicleOut",
+        "type": "object"
+      },
+      "StaffVehiclesOut": {
+        "additionalProperties": false,
+        "description": "`total` counts every vehicle the filter reaches across all fleets, not just this page.",
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StaffVehicleOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "StaffVehiclesOut",
+        "type": "object"
+      },
       "StatusCountsOut": {
         "additionalProperties": false,
         "properties": {
@@ -7242,6 +7390,26 @@
         "title": "VehicleDaysOut",
         "type": "object"
       },
+      "VehicleMembersIn": {
+        "additionalProperties": false,
+        "description": "`user_ids` is the whole answer, not a change to it: send the members this vehicle belongs to as they should be\nafter the call. An empty list is a legitimate answer and means no member is scoped to this vehicle; members who\nsee every vehicle, having no scope of their own, keep that whether they are named or not.",
+        "properties": {
+          "user_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 500,
+            "title": "User Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "user_ids"
+        ],
+        "title": "VehicleMembersIn",
+        "type": "object"
+      },
       "VehicleOut": {
         "additionalProperties": false,
         "properties": {
@@ -7353,6 +7521,68 @@
           "created_at"
         ],
         "title": "VehicleOut",
+        "type": "object"
+      },
+      "VehicleReassignIn": {
+        "additionalProperties": false,
+        "description": "`reason` is kept on the audit row, so a move can be explained months later; it is required.",
+        "properties": {
+          "reason": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Reason",
+            "type": "string"
+          },
+          "to_tenant": {
+            "format": "uuid",
+            "title": "To Tenant",
+            "type": "string"
+          }
+        },
+        "required": [
+          "to_tenant",
+          "reason"
+        ],
+        "title": "VehicleReassignIn",
+        "type": "object"
+      },
+      "VehicleReassignedOut": {
+        "additionalProperties": false,
+        "description": "The vehicle as it stands in the destination fleet. `payment_target_kind` and `payment_target_ref` are absent\nbecause the move closes the open payment target: the new fleet sets its own.",
+        "properties": {
+          "current_imei": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Imei"
+          },
+          "plate": {
+            "title": "Plate",
+            "type": "string"
+          },
+          "tenant_id": {
+            "format": "uuid",
+            "title": "Tenant Id",
+            "type": "string"
+          },
+          "vehicle_id": {
+            "format": "uuid",
+            "title": "Vehicle Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vehicle_id",
+          "tenant_id",
+          "plate",
+          "current_imei"
+        ],
+        "title": "VehicleReassignedOut",
         "type": "object"
       },
       "VehicleStatusIn": {
@@ -9351,6 +9581,63 @@
           }
         },
         "summary": "Vehicle Update",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/fleet/vehicles/{vehicle_id}/members": {
+      "put": {
+        "description": "The named members gain this vehicle's plate, the other members with a scope of their own lose it, and a member\nwho sees every vehicle is left that way. An empty list means no member is scoped to this vehicle. A member id\nthat is not in this fleet refuses the whole call (400 `member_unknown`).",
+        "operationId": "vehicle_members_set_fleet_vehicles__vehicle_id__members_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vehicle_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Vehicle Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VehicleMembersIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Vehicle Members Set",
         "tags": [
           "fleet"
         ]
@@ -15656,6 +15943,186 @@
           }
         },
         "summary": "User Set Status",
+        "tags": [
+          "staff"
+        ]
+      }
+    },
+    "/staff/vehicles": {
+      "get": {
+        "description": "One page of every fleet's vehicles in plate order, 200 when `limit` is unset, with how many there are in all.\nPlate order holds still while the fleets report, so a page boundary never skips or repeats a vehicle. The page is\ncut in the database, not here.",
+        "operationId": "staff_vehicles_list_staff_vehicles_get",
+        "parameters": [
+          {
+            "description": "Any part of the plate or of the fleet's name, any case, spaces ignored.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[^\\x00-\\x1f\\x7f]{1,60}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Any part of the plate or of the fleet's name, any case, spaces ignored.",
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "active",
+                    "sold",
+                    "retired"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 500,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "Rows to skip, for a later page.",
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Rows to skip, for a later page.",
+              "maximum": 999999999,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaffVehiclesOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Staff Vehicles List",
+        "tags": [
+          "staff"
+        ]
+      }
+    },
+    "/staff/vehicles/{vehicle_id}/reassign": {
+      "post": {
+        "description": "Moves the vehicle to `to_tenant`. `reason` is required and is kept on the audit row.",
+        "operationId": "vehicle_reassign_staff_vehicles__vehicle_id__reassign_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vehicle_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Vehicle Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VehicleReassignIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehicleReassignedOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Vehicle Reassign",
         "tags": [
           "staff"
         ]
