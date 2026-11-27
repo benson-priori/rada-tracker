@@ -71,7 +71,7 @@ export const OFFICE_NAV: ReadonlyArray<{
   {
     label: "Vehicles",
     href: "/vehicles",
-    permission: "customers_view",
+    permission: "vehicle_reassign",
   },
   {
     label: "Packages",

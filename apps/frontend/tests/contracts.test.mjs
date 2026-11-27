@@ -2239,8 +2239,8 @@ test("the office vehicle move names its consequence in full and sends the reason
       body: { to_tenant: fleet.id, reason: "Sold to Mwangi" },
     },
   ]);
-  await assert.rejects(() => office.vehicleCommands.reassign("../other", fleet.id, "Sold"));
-  await assert.rejects(() => office.vehicleCommands.reassign(vehicle.id, fleet.id, " "));
+  assert.throws(() => office.vehicleCommands.reassign("../other", fleet.id, "Sold"));
+  assert.throws(() => office.vehicleCommands.reassign(vehicle.id, fleet.id, " "));
   const reassign = contracts.operations.find((item) => item.key === "vehicleReassign");
   assert.deepEqual(
     contracts.validateMutationBody(reassign, { to_tenant: fleet.id, reason: "Sold" }),
@@ -2364,8 +2364,8 @@ test("the vehicle member picker never narrows a member who sees every vehicle", 
     },
     { path: `/fleet/vehicles/${vehicle.id}/members`, method: "PUT", body: { user_ids: [] } },
   ]);
-  await assert.rejects(() => owner.members.setVehicleMembers("../other", []));
-  await assert.rejects(() => owner.members.setVehicleMembers(vehicle.id, ["not-a-uuid"]));
+  assert.throws(() => owner.members.setVehicleMembers("../other", []));
+  assert.throws(() => owner.members.setVehicleMembers(vehicle.id, ["not-a-uuid"]));
   const set = contracts.operations.find((item) => item.key === "vehicleMembersSet");
   assert.deepEqual(contracts.validateMutationBody(set, { user_ids: [] }), { user_ids: [] });
   assert.throws(() => contracts.validateMutationBody(set, {}));
