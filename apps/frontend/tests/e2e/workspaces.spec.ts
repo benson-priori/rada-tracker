@@ -107,7 +107,7 @@ test("customer views show the actual fleet fields and status filter", async ({ p
       request.url().endsWith(`/staff/users/${customer.owner_user_id}`),
     ),
   ]);
-  await app.openDetails(customer.name);
+  await app.openDetails(`${customer.owner_name}, ${customer.name}`);
   await reads;
   const owner = fixtures.data.ownerUsers.find((row) => row.id === customer.owner_user_id);
   if (!owner) {
@@ -168,7 +168,11 @@ test("office onboards an owner, then their fleet, and the fleet joins the list",
   await expect(dialog.getByText("+254712000111", { exact: true })).toBeVisible();
   await expect(dialog.getByText("wanjiru@example.invalid", { exact: true })).toBeVisible();
   await dialog.getByRole("button", { name: "Done", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Githurai Line", exact: true })).toBeVisible();
+  // The office finds a customer by the person who owns it; the fleet rides along so one owner's several fleets
+  // are still told apart.
+  await expect(
+    page.getByRole("button", { name: "Wanjiru Kamau, Githurai Line", exact: true }),
+  ).toBeVisible();
   expect(app.errors).toEqual([]);
 });
 

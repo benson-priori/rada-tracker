@@ -195,6 +195,7 @@ test("an owner changes their phone after a texted step-up, and only a valid code
         json: {
           user_id: fixtures.actors.owner.user_id,
           kind: "owner_user",
+          kinds: ["owner_user"],
           name: "James Kamau",
           phone: NEW_PHONE,
           email: null,

@@ -177,8 +177,16 @@ export function Customers({ services, actor }: { services: OfficeServices; actor
           {
             key: "owner_name",
             label: "Customer",
+            // One person can own several fleets, so the owner's name alone names three identical buttons and tells
+            // nobody which fleet they are opening. The name read aloud carries the fleet as well; the name on
+            // screen stays the person, which is what the office looks for.
             cell: (row) => (
-              <button type="button" className="text-button" onClick={() => setSelected(row)}>
+              <button
+                type="button"
+                className="text-button"
+                aria-label={`${row.owner_name ?? "Owner not set"}, ${row.name}`}
+                onClick={() => setSelected(row)}
+              >
                 {row.owner_name ?? "Owner not set"}
               </button>
             ),
