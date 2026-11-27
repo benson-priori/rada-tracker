@@ -81,6 +81,10 @@ class StaffTotpIn(StrictModel):
     code: TotpCode
 
 
+class StaffLoginResendIn(StrictModel):
+    login_token: LoginToken
+
+
 class StepUpIn(StrictModel):
     method: Literal["email_code", "device"]
     code: Annotated[str, Field(pattern=r"^\d{6}$")] | None = None

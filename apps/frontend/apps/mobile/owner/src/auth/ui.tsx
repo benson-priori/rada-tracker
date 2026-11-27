@@ -322,9 +322,8 @@ const styles = StyleSheet.create({
   },
   linkText: {
     fontFamily: brandFonts.heading,
-    fontSize: 16,
+    fontSize: 15,
     color: brand.navy,
-    textDecorationLine: "underline",
   },
   pad: {
     gap: 28,

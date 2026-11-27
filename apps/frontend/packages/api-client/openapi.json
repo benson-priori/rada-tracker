@@ -5034,6 +5034,22 @@
         "title": "StaffLoginIn",
         "type": "object"
       },
+      "StaffLoginResendIn": {
+        "additionalProperties": false,
+        "properties": {
+          "login_token": {
+            "maxLength": 2000,
+            "pattern": "^rada_lt_[A-Za-z0-9_-]{43}$",
+            "title": "Login Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "login_token"
+        ],
+        "title": "StaffLoginResendIn",
+        "type": "object"
+      },
       "StaffRoleIn": {
         "additionalProperties": false,
         "properties": {
@@ -8461,6 +8477,57 @@
           }
         },
         "summary": "Staff Login",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/staff/login/resend": {
+      "post": {
+        "operationId": "staff_login_resend_auth_staff_login_resend_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StaffLoginResendIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OtpSentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Staff Login Resend",
         "tags": [
           "auth"
         ]

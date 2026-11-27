@@ -1,11 +1,11 @@
-import { colors } from "@rada/design-tokens";
+import { brand } from "@rada/design-tokens";
 import {
   INSTALL_JOB_STATUSES,
   type InstallJobStatus,
   JOB_DATE_CHOICES,
   type JobDateChoice,
 } from "@rada/install";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 const JOB_STATUS_LABELS: Record<InstallJobStatus, string> = {
   scheduled: "Scheduled",
@@ -51,7 +51,11 @@ function Choices<T extends string>({
   return (
     <View accessibilityRole="radiogroup" accessibilityLabel={label} style={styles.group}>
       <Text style={styles.label}>{label}</Text>
-      <View style={styles.chips}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.chips}
+      >
         {options.map((option) => {
           const chosen = option === value;
 
@@ -67,7 +71,7 @@ function Choices<T extends string>({
             </Pressable>
           );
         })}
-      </View>
+      </ScrollView>
     </View>
   );
 }
@@ -104,13 +108,13 @@ export function JobFilters({
 }
 const styles = StyleSheet.create({
   filters: {
-    gap: 12,
+    gap: 8,
   },
   group: {
-    gap: 6,
+    gap: 4,
   },
   label: {
-    color: colors.muted,
+    color: brand.muted,
     fontSize: 11,
     fontWeight: "600",
     letterSpacing: 0.3,
@@ -118,28 +122,27 @@ const styles = StyleSheet.create({
   },
   chips: {
     flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
+    gap: 6,
   },
   chip: {
-    minHeight: 36,
+    minHeight: 30,
     justifyContent: "center",
-    paddingHorizontal: 12,
-    borderRadius: 18,
+    paddingHorizontal: 10,
+    borderRadius: 15,
     borderWidth: 1,
-    borderColor: colors.line,
-    backgroundColor: colors.card,
+    borderColor: brand.line,
+    backgroundColor: brand.paper,
   },
   chosen: {
-    borderColor: colors.night,
-    backgroundColor: colors.night,
+    borderColor: brand.orange,
+    backgroundColor: brand.orange,
   },
   chipText: {
-    color: colors.night,
+    color: brand.navy,
     fontSize: 12,
     fontWeight: "600",
   },
   chosenText: {
-    color: colors.card,
+    color: brand.navy,
   },
 });

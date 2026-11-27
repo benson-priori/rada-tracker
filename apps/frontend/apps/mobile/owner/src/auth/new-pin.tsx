@@ -1,6 +1,10 @@
 import { isEasyPin } from "@rada/contracts";
-import { useState } from "react";
+import { brand, brandFonts } from "@rada/design-tokens";
+import { NativeToggle } from "@rada/ui-native";
+import { useEffect, useState } from "react";
+import { StyleSheet, Text, View } from "react-native";
 
+import { glance } from "./biometric";
 import { NEW_PIN_PROBLEMS, newPinProblem, PIN_LENGTH, pressPinKey } from "./rules";
 import { Body, Heading, PinPad, Problem } from "./ui";
 
@@ -12,12 +16,26 @@ export function NewPin({
 }: {
   title: string;
   busy: boolean;
-  onChosen: (pin: string) => void;
+  onChosen: (pin: string, enableBiometric?: boolean) => void;
 }) {
   const [first, setFirst] = useState("");
   const [second, setSecond] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [bioLabel, setBioLabel] = useState<string | null>(null);
+  const [useBio, setUseBio] = useState(true);
+  useEffect(() => {
+    let live = true;
+    void glance.support().then((support) => {
+      if (live && support.available) {
+        setBioLabel(support.label);
+      }
+    });
+
+    return () => {
+      live = false;
+    };
+  }, []);
   const onKey = (key: string) => {
     if (key === "glance") {
       return;
@@ -48,7 +66,7 @@ export function NewPin({
         setSecond("");
         setConfirming(false);
       } else {
-        onChosen(next);
+        onChosen(next, bioLabel !== null && useBio);
       }
     }
   };
@@ -67,7 +85,34 @@ export function NewPin({
         glanceLabel={null}
         disabled={busy}
       />
+      {bioLabel ? (
+        <View style={styles.bioRow}>
+          <Text style={styles.bioText}>{`Also unlock with ${bioLabel.toLowerCase()}`}</Text>
+          <NativeToggle
+            accessibilityLabel={`Also unlock with ${bioLabel}`}
+            value={useBio}
+            disabled={busy}
+            onValueChange={setUseBio}
+          />
+        </View>
+      ) : null}
       <Problem error={problem} />
     </>
   );
 }
+
+const styles = StyleSheet.create({
+  bioRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+    paddingVertical: 4,
+  },
+  bioText: {
+    flex: 1,
+    color: brand.navy,
+    fontFamily: brandFonts.text,
+    fontSize: 15,
+  },
+});

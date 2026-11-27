@@ -1,6 +1,9 @@
 import { type FieldError, parseErrorEnvelope } from "@rada/contracts/errors";
 
 import type { ApiQuery, ApiRequest, ApiTransport, Decoder } from "./contracts";
+import { recordServerTime } from "./server-clock";
+
+export { OTP_RESEND_COOLDOWN_SECONDS, resendSecondsRemaining } from "./server-clock";
 
 export const MAX_CSV_BYTES = 8_388_608;
 
@@ -91,6 +94,7 @@ export class ApiClient implements ApiTransport {
         redirect: "error",
       });
       const requestId = safeReference(response.headers.get("x-request-id"));
+      recordServerTime(response.headers.get("x-rada-server-time") ?? response.headers.get("date"));
       try {
         this.options.onResponse?.({
           status: response.status,

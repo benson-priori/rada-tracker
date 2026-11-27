@@ -1,9 +1,9 @@
-import { colors } from "@rada/design-tokens";
+import { brand } from "@rada/design-tokens";
 import type { NativePush, PushStatus } from "@rada/native-runtime";
 import { useCallback } from "react";
-import { Linking, StyleSheet, Switch, Text, View } from "react-native";
+import { Linking, StyleSheet, Text, View } from "react-native";
 
-import { NativeButton, NativeCard, NativeLabel } from "./controls";
+import { NativeButton, NativeCard, NativeSectionHeader, NativeToggle } from "./controls";
 
 const DETAIL: Record<PushStatus, string> = {
   on: "This phone shows an alert as soon as something needs you.",
@@ -20,33 +20,44 @@ export function NativePushCard({ push }: { push: NativePush }) {
   const settable = push.status === "on" || push.status === "off" || push.status === "denied";
 
   return (
-    <NativeCard>
-      <NativeLabel>Alerts on this phone</NativeLabel>
-      <View style={styles.row}>
-        <Text style={styles.name}>Push alerts</Text>
-        <Switch
-          accessibilityLabel="Push alerts on this phone"
-          value={push.status === "on"}
-          disabled={!settable || push.busy}
-          onValueChange={toggle}
-          trackColor={{ true: colors.accent, false: colors.line }}
-        />
-      </View>
-      <Text style={styles.detail}>{DETAIL[push.status]}</Text>
-      {push.status === "denied" ? (
-        <NativeButton label="Open phone settings" onPress={openSettings} />
-      ) : null}
-      {push.failed ? (
-        <Text accessibilityRole="alert" style={styles.detail}>
-          The change was not confirmed. Check your connection and try again.
-        </Text>
-      ) : null}
-    </NativeCard>
+    <View style={styles.section}>
+      <NativeSectionHeader title="Alerts on this phone" />
+      <NativeCard>
+        <View style={styles.row}>
+          <View style={styles.body}>
+            <Text style={styles.title}>Push alerts</Text>
+            <Text style={styles.sub}>{DETAIL[push.status]}</Text>
+          </View>
+          <NativeToggle
+            accessibilityLabel="Push alerts on this phone"
+            value={push.status === "on"}
+            disabled={!settable || push.busy}
+            onValueChange={toggle}
+          />
+        </View>
+        {push.status === "denied" ? (
+          <NativeButton label="Open phone settings" onPress={openSettings} />
+        ) : null}
+        {push.failed ? (
+          <Text accessibilityRole="alert" style={styles.sub}>
+            The change was not confirmed. Check your connection and try again.
+          </Text>
+        ) : null}
+      </NativeCard>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12 },
-  name: { color: colors.ink, fontSize: 18, fontWeight: "600", marginVertical: 6 },
-  detail: { color: colors.muted, fontSize: 13, lineHeight: 21, marginVertical: 4 },
+  section: { gap: 8 },
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+    paddingVertical: 4,
+  },
+  body: { flex: 1, gap: 2 },
+  title: { color: brand.navy, fontSize: 14, fontWeight: "700" },
+  sub: { color: brand.muted, fontSize: 12, lineHeight: 17 },
 });

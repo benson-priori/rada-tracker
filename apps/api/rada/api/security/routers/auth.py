@@ -20,6 +20,7 @@ from rada.api.security.models import (
     PushTokenIn,
     RefreshIn,
     StaffLoginIn,
+    StaffLoginResendIn,
     StaffSignedInOut,
     StaffTotpIn,
     StepUpIn,
@@ -34,7 +35,7 @@ from rada.identity.tokens import key_hash
 router = APIRouter(tags=["auth"])
 
 RESEND_GAP = "otp_send_gap"
-"""The `otp_send` rule that holds a second code to an email for 30 s; a correct code ends that wait early."""
+"""The `otp_send` rule that holds a second code to an email for 60 s; a correct code ends that wait early."""
 
 
 @asynccontextmanager
@@ -120,6 +121,21 @@ async def staff_login(body: StaffLoginIn, request: Request) -> PendingLoginOut |
     if isinstance(pending, TokenPair):
         return StaffSignedInOut(**_pair_out(pending).model_dump())
     return PendingLoginOut(login_token=pending.login_token, expires_in=pending.expires_in, code=pending.code)
+
+
+@router.post(
+    "/auth/staff/login/resend",
+    status_code=202,
+    response_model=OtpSentOut,
+    response_model_exclude_none=True,
+    dependencies=[Depends(rate_limited("staff_login_resend"))],
+)
+async def staff_login_resend(body: StaffLoginResendIn, request: Request) -> OtpSentOut:
+    rt = runtime(request)
+    await rt.limiter.enforce(
+        "staff_login_resend", {"login_token": key_hash(body.login_token)}, dimensions=frozenset({"login_token"})
+    )
+    return OtpSentOut(code=await rt.identity.staff_login_resend(body.login_token))
 
 
 @router.post("/auth/staff/totp", response_model=TokenPairOut, dependencies=[Depends(rate_limited("totp"))])

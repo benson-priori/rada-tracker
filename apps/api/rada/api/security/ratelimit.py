@@ -25,7 +25,7 @@ class Rule:
 
 CLASSES: dict[str, tuple[Rule, ...]] = {
     "otp_send": (
-        Rule("otp_send_gap", 1, 30, "email"),
+        Rule("otp_send_gap", 1, 60, "email"),
         Rule("otp_send_email", 3, 3600, "email"),
         Rule("otp_send_ip", 20, 3600, "ip"),
     ),
@@ -33,6 +33,10 @@ CLASSES: dict[str, tuple[Rule, ...]] = {
     "pin_reset": (Rule("pin_reset_email", 10, 600, "email"), Rule("pin_reset_ip", 30, 600, "ip")),
     "otp_verify": (Rule("otp_verify_email", 10, 600, "email"), Rule("otp_verify_ip", 30, 600, "ip")),
     "login": (Rule("login_ip", 10, 60, "ip"), Rule("login_email", 5, 900, "email")),
+    "staff_login_resend": (
+        Rule("staff_login_resend_gap", 1, 60, "login_token"),
+        Rule("staff_login_resend_ip", 20, 3600, "ip"),
+    ),
     "totp": (Rule("totp_token", 5, 300, "login_token"), Rule("totp_ip", 30, 300, "ip")),
     "step_up": (Rule("step_up_session", 5, 300, "session"), Rule("step_up_ip", 30, 300, "ip")),
     "refresh": (Rule("refresh_session", 30, 3600, "session"), Rule("refresh_ip", 120, 3600, "ip")),
@@ -66,6 +70,7 @@ FAIL_CLOSED = frozenset(
         "pin_verify",
         "pin_reset",
         "login",
+        "staff_login_resend",
         "totp",
         "step_up",
         "refresh",

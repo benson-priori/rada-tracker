@@ -1,5 +1,5 @@
 import type { FleetVehicleStatus } from "@rada/contracts";
-import { brand, brandFonts, MIN_INPUT_FONT_SIZE } from "@rada/design-tokens";
+import { brand, brandFonts } from "@rada/design-tokens";
 import {
   filterLabel,
   FLEET_FILTERS,
@@ -10,11 +10,11 @@ import {
 import { NativeError } from "@rada/ui-native";
 import { useRoute } from "@react-navigation/native";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { today, useOperationQuery, useTrackingServices } from "../map/data";
 import { useOpen } from "../map/open";
-import { look, Note, VehicleRow } from "../map/parts";
+import { look, Note, ScreenHeader, VehicleRow } from "../map/parts";
 import { vehicleTarget } from "../map/routes";
 import { fleetEmptyText } from "./empty";
 
@@ -58,77 +58,81 @@ export function FleetScreen() {
   );
 
   return (
-    <FlatList
-      data={view.rows}
-      keyExtractor={(item) => item.vehicle_id}
-      renderItem={render}
-      contentContainerStyle={look.screen}
-      onRefresh={() => {
-        status.reload();
-        summary.reload();
-      }}
-      refreshing={status.loading}
-      ListHeaderComponent={
-        <View style={styles.header}>
-          <Text style={look.eyebrow}>Your fleet</Text>
-          <Text style={look.title}>{status.data ? `${items.length} vehicles` : "Vehicles"}</Text>
-          <TextInput
-            style={styles.search}
-            accessibilityLabel="Search by plate"
-            placeholder="Search by plate"
-            placeholderTextColor={brand.muted}
-            value={query}
-            onChangeText={setQuery}
-            maxLength={16}
-            autoCapitalize="characters"
-            autoCorrect={false}
-            returnKeyType="search"
-          />
-          <View style={look.chips} accessibilityRole="toolbar" accessibilityLabel="Filter vehicles">
-            {FLEET_FILTERS.map((each) => (
-              <Pressable
-                key={each}
-                accessibilityRole="button"
-                accessibilityState={{ selected: filter === each }}
-                onPress={() => setFilter(each)}
-                style={[look.chip, filter === each ? look.chipOn : null]}
-              >
-                <Text style={look.chipText}>
-                  {filterLabel(each)} {status.data ? view.counts[each] : ""}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-          <NativeError error={status.error} />
-        </View>
-      }
-      ListEmptyComponent={
-        <Note>
-          {status.loading
-            ? "Loading vehicles…"
-            : status.missing
-              ? "Vehicle status is not available yet."
-              : fleetEmptyText(filter, query, items.length)}
-        </Note>
-      }
-    />
+    <View style={styles.root}>
+      <ScreenHeader title="Fleet" subtitle={status.data ? `${items.length} vehicles` : "Vehicles"}>
+        <TextInput
+          style={styles.search}
+          accessibilityLabel="Search by plate"
+          placeholder="Search by plate"
+          placeholderTextColor={brand.muted}
+          value={query}
+          onChangeText={setQuery}
+          maxLength={16}
+          autoCapitalize="characters"
+          autoCorrect={false}
+          returnKeyType="search"
+        />
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={look.chips}
+          accessibilityRole="toolbar"
+          accessibilityLabel="Filter vehicles"
+        >
+          {FLEET_FILTERS.map((each) => (
+            <Pressable
+              key={each}
+              accessibilityRole="button"
+              accessibilityState={{ selected: filter === each }}
+              onPress={() => setFilter(each)}
+              style={[look.chip, filter === each ? look.chipOn : null]}
+            >
+              <Text style={look.chipText}>
+                {filterLabel(each)} {status.data ? view.counts[each] : ""}
+              </Text>
+            </Pressable>
+          ))}
+        </ScrollView>
+      </ScreenHeader>
+      <FlatList
+        data={view.rows}
+        keyExtractor={(item) => item.vehicle_id}
+        renderItem={render}
+        contentContainerStyle={look.screen}
+        onRefresh={() => {
+          status.reload();
+          summary.reload();
+        }}
+        refreshing={status.loading}
+        ListHeaderComponent={<NativeError error={status.error} />}
+        ListEmptyComponent={
+          <Note>
+            {status.loading
+              ? "Loading vehicles…"
+              : status.missing
+                ? "Vehicle status is not available yet."
+                : fleetEmptyText(filter, query, items.length)}
+          </Note>
+        }
+      />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  header: {
-    gap: 10,
-    marginBottom: 4,
+  root: {
+    flex: 1,
+    backgroundColor: brand.cream,
   },
   search: {
-    minHeight: 48,
-    paddingHorizontal: 14,
-    borderRadius: 14,
+    minHeight: 38,
+    paddingHorizontal: 12,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: brand.line,
-    backgroundColor: brand.paper,
+    backgroundColor: brand.cream,
     color: brand.navy,
     fontFamily: brandFonts.text,
-    fontSize: MIN_INPUT_FONT_SIZE,
+    fontSize: 14,
   },
 });

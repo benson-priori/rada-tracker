@@ -1,22 +1,13 @@
 "use client";
 
-import { type FormEvent, useCallback, useEffect, useState } from "react";
+import { type FormEvent, useCallback, useState } from "react";
 
 import { ErrorNotice } from "./data";
 import { useMutation } from "./hooks";
 import { Button, Notice } from "./index";
+import { OtpResendRow, useOtpResend } from "./otp-resend";
 
 const CODE = /^\d{6}$/;
-const RESEND_COOLDOWN_SECONDS = 30;
-
-function formatCountdown(seconds: number): string {
-  const minutes = Math.floor(seconds / 60)
-    .toString()
-    .padStart(2, "0");
-  const remainder = (seconds % 60).toString().padStart(2, "0");
-
-  return `${minutes}:${remainder}`;
-}
 
 export interface StepUpFormProps {
   verify: (code: string) => Promise<unknown>;
@@ -32,31 +23,25 @@ export function StepUpForm({ verify, onVerified, onCancel, onResend, shownCode }
   const [invalid, setInvalid] = useState(false);
   const [resent, setResent] = useState(false);
   const [resentCode, setResentCode] = useState<string | null>(null);
-  const [resendSeconds, setResendSeconds] = useState(onResend ? RESEND_COOLDOWN_SECONDS : 0);
-
-  useEffect(() => {
-    if (!onResend || resendSeconds <= 0) {
-      return;
-    }
-    const timer = setInterval(() => {
-      setResendSeconds((current) => (current > 1 ? current - 1 : 0));
-    }, 1000);
-
-    return () => clearInterval(timer);
-  }, [onResend, resendSeconds]);
+  const resendTimer = useOtpResend(Boolean(onResend));
 
   const mutation = useMutation(verify);
   const resendAction = useCallback(async () => {
     if (!onResend) {
       return;
     }
-    const sent = await onResend();
-    if (sent && typeof sent === "object" && "code" in sent) {
-      setResentCode(sent.code ?? null);
+    try {
+      const sent = await onResend();
+      if (sent && typeof sent === "object" && "code" in sent) {
+        setResentCode(sent.code ?? null);
+      }
+      setResent(true);
+      resendTimer.start();
+    } catch (caught) {
+      resendTimer.syncFromError(caught);
+      throw caught;
     }
-    setResent(true);
-    setResendSeconds(RESEND_COOLDOWN_SECONDS);
-  }, [onResend]);
+  }, [onResend, resendTimer]);
   const resendMutation = useMutation(resendAction);
 
   const displayedCode = resentCode ?? shownCode ?? null;
@@ -100,28 +85,16 @@ export function StepUpForm({ verify, onVerified, onCancel, onResend, shownCode }
         />
       </label>
       {onResend ? (
-        <div className="otp-resend-row">
-          {resendSeconds > 0 ? (
-            <span className="muted">
-              Didn’t receive a code? Resend in {formatCountdown(resendSeconds)}
-            </span>
-          ) : (
-            <>
-              <span className="muted">Didn’t receive a code?</span>
-              <button
-                type="button"
-                className="text-button"
-                disabled={busy}
-                onClick={() => {
-                  mutation.reset();
-                  void resendMutation.run(undefined);
-                }}
-              >
-                {resendMutation.pending ? "Sending…" : "Resend code"}
-              </button>
-            </>
-          )}
-        </div>
+        <OtpResendRow
+          secondsLeft={resendTimer.secondsLeft}
+          serverTimeText={resendTimer.serverTimeText}
+          pending={resendMutation.pending}
+          disabled={busy}
+          onResend={() => {
+            mutation.reset();
+            void resendMutation.run(undefined);
+          }}
+        />
       ) : null}
       {invalid ? <Notice tone="error">Enter the 6 digits from your email.</Notice> : null}
       {mutation.error ? <ErrorNotice error={mutation.error} /> : null}

@@ -7,13 +7,13 @@ import { useNativeMutation } from "@rada/native-runtime";
 import { NativeButton, NativeError, NativePagedList } from "@rada/ui-native";
 import { useRoute } from "@react-navigation/native";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type ListRenderItem, StyleSheet, Text, View } from "react-native";
+import { type ListRenderItem, Pressable, StyleSheet, Text, View } from "react-native";
 import { z } from "zod";
 
 import { useOwnerSession } from "../context";
 import { useOperationQuery, useTrackingServices } from "../map/data";
 import { useOpen } from "../map/open";
-import { AlertRow, look } from "../map/parts";
+import { AlertRow, ScreenHeader } from "../map/parts";
 import { alertTarget } from "../map/routes";
 import { alertsEmptyText, alertsTitle } from "./copy";
 
@@ -55,11 +55,16 @@ const AlertItem = memo(function AlertItem({
       <NativeError error={mutation.error} />
       {requiresReview ? <NativeButton label="Reload alerts" onPress={onSaved} /> : null}
       {session.actor?.permissions.includes("alerts_manage") && alert.status === "open" ? (
-        <NativeButton
-          label={mutation.pending ? "Saving…" : "Acknowledge"}
-          disabled={mutation.pending || requiresReview}
-          onPress={() => void acknowledge()}
-        />
+        <View style={styles.ackRow}>
+          <Pressable
+            accessibilityRole="button"
+            disabled={mutation.pending || requiresReview}
+            onPress={() => void acknowledge()}
+            style={[styles.ackBtn, (mutation.pending || requiresReview) && styles.ackBtnDisabled]}
+          >
+            <Text style={styles.ackText}>{mutation.pending ? "Saving…" : "Acknowledge"}</Text>
+          </Pressable>
+        </View>
       ) : null}
     </View>
   );
@@ -134,32 +139,53 @@ export function AlertsScreen() {
   );
 
   return (
-    <NativePagedList
-      revision={revision}
-      pageSize={DEFAULT_PAGE_SIZE}
-      load={load}
-      rowKey={alertKey}
-      renderItem={render}
-      emptyText={alertsEmptyText(preferences.data)}
-      header={
-        <View style={styles.header}>
-          <Text style={look.eyebrow}>Alerts</Text>
-          <Text style={look.title}>{openCount === null ? "Alerts" : alertsTitle(openCount)}</Text>
-          <NativeError error={pushError} />
-        </View>
-      }
-    />
+    <View style={styles.root}>
+      <ScreenHeader
+        title="Alerts"
+        subtitle={openCount === null ? undefined : alertsTitle(openCount)}
+      />
+      <NativePagedList
+        revision={revision}
+        pageSize={DEFAULT_PAGE_SIZE}
+        load={load}
+        rowKey={alertKey}
+        renderItem={render}
+        emptyText={alertsEmptyText(preferences.data)}
+        header={<NativeError error={pushError} />}
+      />
+    </View>
   );
 }
 
 const alertKey = (row: AlertOut) => row.id;
 
 const styles = StyleSheet.create({
-  header: {
-    gap: 4,
+  root: {
+    flex: 1,
+    backgroundColor: brand.cream,
   },
   item: {
-    gap: 8,
+    gap: 6,
+  },
+  ackRow: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+  },
+  ackBtn: {
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 10,
+    backgroundColor: brand.navySoft,
+    borderWidth: 1,
+    borderColor: brand.line,
+  },
+  ackBtnDisabled: {
+    opacity: 0.5,
+  },
+  ackText: {
+    color: brand.navy,
+    fontFamily: brandFonts.heading,
+    fontSize: 12,
   },
   opened: {
     color: brand.navy,

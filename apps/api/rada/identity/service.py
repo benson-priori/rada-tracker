@@ -170,6 +170,9 @@ class Identity:
     async def staff_login(self, email: str, password: str, *, ip: str, user_agent: str) -> PendingLogin | TokenPair:
         return await self.staff.login(email, password, ip=ip, user_agent=user_agent)
 
+    async def staff_login_resend(self, login_token: str) -> str | None:
+        return await self.staff.resend_login_otp(login_token)
+
     async def staff_totp(self, login_token: str, code: str, *, ip: str, user_agent: str) -> TokenPair:
         return await self.staff.totp_login(login_token, code, ip=ip, user_agent=user_agent)
 

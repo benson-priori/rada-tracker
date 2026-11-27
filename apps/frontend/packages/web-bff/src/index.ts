@@ -253,6 +253,9 @@ export function handleAuth(request: Request, kind: PortalKind): Promise<Response
 
       return Response.json(await auth.sendOtp(input.email), {
         status: 202,
+        headers: {
+          "X-Rada-Server-Time": new Date().toUTCString(),
+        },
       });
     }
     if (path === "otp/verify" && kind === "owner") {
@@ -280,9 +283,29 @@ export function handleAuth(request: Request, kind: PortalKind): Promise<Response
       };
       await session.save();
 
-      return Response.json({
-        totp_required: true,
-        ...(pending.code ? { code: pending.code } : {}),
+      return Response.json(
+        {
+          totp_required: true,
+          ...(pending.code ? { code: pending.code } : {}),
+        },
+        {
+          headers: {
+            "X-Rada-Server-Time": new Date().toUTCString(),
+          },
+        },
+      );
+    }
+    if (path === "staff/resend" && kind === "office") {
+      z.object({}).strict().parse(body);
+      if (!session.pending || session.pending.until <= Date.now()) {
+        throw new ApiError(401, "invalid_credentials");
+      }
+
+      return Response.json(await auth.resendStaffLoginOtp(session.pending.token), {
+        status: 202,
+        headers: {
+          "X-Rada-Server-Time": new Date().toUTCString(),
+        },
       });
     }
     if (path === "staff/totp" && kind === "office") {

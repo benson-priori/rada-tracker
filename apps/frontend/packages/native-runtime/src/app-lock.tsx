@@ -31,6 +31,7 @@ export function useAppLock(
   const [unlocking, setUnlocking] = useState(false);
   const [problem, setProblem] = useState<UnlockProblem | null>(null);
   const hiddenAt = useRef<number | null>(null);
+  const unlockingRef = useRef(false);
   const signedOut = !session.loading && !session.actor;
   useEffect(() => {
     if (signedOut) {
@@ -54,6 +55,10 @@ export function useAppLock(
     return () => listener.remove();
   }, [graceMs, now]);
   const unlock = useCallback(async () => {
+    if (unlockingRef.current) {
+      return;
+    }
+    unlockingRef.current = true;
     setUnlocking(true);
     try {
       if ((await getEnrolledLevelAsync()) === SecurityLevel.NONE) {
@@ -71,6 +76,7 @@ export function useAppLock(
     } catch {
       setProblem("failed");
     } finally {
+      unlockingRef.current = false;
       setUnlocking(false);
     }
   }, [prompt]);

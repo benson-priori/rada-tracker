@@ -1,7 +1,14 @@
-import { ApiError } from "@rada/api-client";
+import {
+  ApiError,
+  formatCountdown,
+  formatServerTime,
+  OTP_RESEND_COOLDOWN_SECONDS,
+  resendSecondsRemaining,
+  serverNowMs,
+} from "@rada/api-client";
 import { normaliseEmail } from "@rada/contracts";
 import { colors } from "@rada/design-tokens";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -34,7 +41,23 @@ function useOtpForm(actions: AuthActions) {
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [deadlineMs, setDeadlineMs] = useState<number | null>(null);
+  const [nowMs, setNowMs] = useState(() => serverNowMs());
   const running = useRef(false);
+  const resendSeconds = resendSecondsRemaining(deadlineMs, nowMs);
+  useEffect(() => {
+    if (stage !== "code" || deadlineMs === null || resendSeconds <= 0) {
+      return;
+    }
+    const timer = setInterval(() => setNowMs(serverNowMs()), 500);
+
+    return () => clearInterval(timer);
+  }, [stage, deadlineMs, resendSeconds]);
+  const startCooldown = useCallback((seconds = OTP_RESEND_COOLDOWN_SECONDS) => {
+    const now = serverNowMs();
+    setNowMs(now);
+    setDeadlineMs(now + Math.max(0, seconds) * 1000);
+  }, []);
   const submit = useCallback(async () => {
     if (running.current) {
       return;
@@ -59,11 +82,13 @@ function useOtpForm(actions: AuthActions) {
         await actions.sendCode(target);
         setEmail(target);
         setStage("code");
+        startCooldown();
       } else {
         const result = await actions.verifyCode(target, code);
         setCode("");
         if (result.enrolled) {
           setStage("email");
+          setDeadlineMs(null);
           setMessage(
             result.pending
               ? "This phone is waiting for approval from the Rada office. Once they approve it, request a new code to sign in."
@@ -77,13 +102,41 @@ function useOtpForm(actions: AuthActions) {
       running.current = false;
       setPending(false);
     }
-  }, [actions, email, code, stage]);
+  }, [actions, email, code, stage, startCooldown]);
+  const resend = useCallback(async () => {
+    if (running.current || resendSeconds > 0) {
+      return;
+    }
+    const target = normaliseEmail(email);
+    if (!target) {
+      return;
+    }
+    running.current = true;
+    setPending(true);
+    setError(null);
+    setMessage("");
+    try {
+      await actions.sendCode(target);
+      setCode("");
+      setMessage("A new code was sent to your email.");
+      startCooldown();
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.status === 429 && caught.retryAfter) {
+        startCooldown(caught.retryAfter);
+      }
+      setError(caught);
+    } finally {
+      running.current = false;
+      setPending(false);
+    }
+  }, [actions, email, resendSeconds, startCooldown]);
   const restart = () => {
     if (pending) {
       return;
     }
     setCode("");
     setStage("email");
+    setDeadlineMs(null);
     setError(null);
     setMessage("");
   };
@@ -97,7 +150,10 @@ function useOtpForm(actions: AuthActions) {
     message,
     error,
     pending,
+    resendSeconds,
+    serverTimeText: formatServerTime(nowMs),
     submit,
+    resend,
     restart,
   };
 }
@@ -172,11 +228,18 @@ export function NativeAuthScreen({ title, actions }: { title: string; actions: A
             onPress={() => void flow.submit()}
           />
           {flow.stage === "code" ? (
-            <NativeButton
-              label="Start again or request a new code"
-              disabled={flow.pending}
-              onPress={flow.restart}
-            />
+            <>
+              <NativeButton
+                label={
+                  flow.resendSeconds > 0
+                    ? `Resend code in ${formatCountdown(flow.resendSeconds)} (server time ${flow.serverTimeText})`
+                    : "Resend code"
+                }
+                disabled={flow.pending || flow.resendSeconds > 0}
+                onPress={() => void flow.resend()}
+              />
+              <NativeButton label="Change email" disabled={flow.pending} onPress={flow.restart} />
+            </>
           ) : null}
           <Text style={styles.note}>
             Keep your verification code private. A replacement technician phone may need approval.

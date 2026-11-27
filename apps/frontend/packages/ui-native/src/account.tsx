@@ -1,13 +1,13 @@
 import type { Me, ProfileOut, SessionOut, SessionsOut } from "@rada/contracts";
-import { colors } from "@rada/design-tokens";
+import { brand } from "@rada/design-tokens";
 import { formatDate } from "@rada/format";
 import { useNativeMutation, useNativeQuery } from "@rada/native-runtime";
 import { memo, type ReactNode, useCallback, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
-  FlatList,
-  type ListRenderItem,
+  Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -15,7 +15,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { NativeError } from "./auth";
-import { NativeButton, NativeCard, NativeLabel } from "./controls";
+import { NativeButton, NativeCard, RefreshIcon } from "./controls";
 
 interface NativeAccountProps {
   actor: Me;
@@ -25,35 +25,96 @@ interface NativeAccountProps {
   onLogout: () => Promise<void>;
   onTenant?: (id: string) => Promise<void>;
   demo: boolean;
+  accessRows?: ReactNode;
   children?: ReactNode;
 }
 
-const SessionCard = memo(function SessionCard({
+function initialsOf(name: string | null | undefined, email: string | null | undefined): string {
+  const source = (name ?? email ?? "R").trim();
+  const parts = source.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0]?.[0] ?? ""}${parts[1]?.[0] ?? ""}`.toUpperCase();
+  }
+
+  return source.slice(0, 2).toUpperCase();
+}
+
+function SectionHeader({
+  title,
+  badge,
+  badgeTone = "muted",
+}: {
+  title: string;
+  badge?: string;
+  badgeTone?: "live" | "muted";
+}) {
+  return (
+    <View style={styles.sectionHead}>
+      <Text style={styles.sectionTitle}>{title}</Text>
+      {badge ? (
+        <Text style={[styles.sectionBadge, badgeTone === "live" && styles.sectionBadgeLive]}>
+          {badge}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+function IconCircle({ bg, fg, label }: { bg: string; fg: string; label: string }) {
+  return (
+    <View style={[styles.iconCircle, { backgroundColor: bg }]}>
+      <Text style={[styles.iconGlyph, { color: fg }]}>{label}</Text>
+    </View>
+  );
+}
+
+const SessionRow = memo(function SessionRow({
   row,
   disabled,
   select,
+  isFirst,
 }: {
   row: SessionOut;
   disabled: boolean;
   select: (row: SessionOut) => void;
+  isFirst: boolean;
 }) {
   const open = useCallback(() => select(row), [select, row]);
 
   return (
-    <NativeCard>
-      <NativeLabel>{row.kind}</NativeLabel>
-      <Text style={styles.name}>{row.device_name ?? row.user_agent ?? "Unnamed device"}</Text>
-      <Text style={styles.detail}>Signed in {formatDate(row.created_at)}</Text>
-      <Text style={styles.detail}>Last active {formatDate(row.last_seen)}</Text>
-      <Text style={styles.detail}>
-        {row.trusted_until ? `Trusted until ${formatDate(row.trusted_until)}` : "Not trusted"}
-      </Text>
-      {row.current ? (
-        <Text style={styles.detail}>This session</Text>
-      ) : (
-        <NativeButton label="Sign out this device" onPress={open} disabled={disabled} />
-      )}
-    </NativeCard>
+    <View style={[styles.sessionRow, !isFirst && styles.rowDivider]}>
+      <IconCircle
+        bg={row.current ? brand.liveSoft : brand.navySoft}
+        fg={row.current ? brand.live : brand.navy}
+        label={row.kind === "mobile" ? "M" : "W"}
+      />
+      <View style={styles.sessionBody}>
+        <View style={styles.sessionTitleRow}>
+          <Text style={styles.rowTitle} numberOfLines={1}>
+            {row.device_name ?? row.user_agent ?? "Unnamed device"}
+          </Text>
+          {row.current ? (
+            <View style={styles.currentPill}>
+              <Text style={styles.currentPillText}>● This device</Text>
+            </View>
+          ) : null}
+        </View>
+        <Text style={styles.rowSub} numberOfLines={1}>
+          Active {formatDate(row.last_seen)}
+          {row.trusted_until ? ` · Trusted` : ""}
+        </Text>
+      </View>
+      {!row.current ? (
+        <Pressable
+          accessibilityRole="button"
+          disabled={disabled}
+          onPress={open}
+          style={[styles.signOutChip, disabled && styles.disabled]}
+        >
+          <Text style={styles.signOutChipText}>Sign out</Text>
+        </Pressable>
+      ) : null}
+    </View>
   );
 });
 
@@ -89,6 +150,7 @@ export function NativeAccount({
   onLogout,
   onTenant,
   demo,
+  accessRows,
   children,
 }: NativeAccountProps) {
   const profile = useNativeQuery(loadProfile);
@@ -161,6 +223,37 @@ export function NativeAccount({
       reloadProfile();
     }
   }, [reloadSessions, reloadProfile]);
+  const sessionItems = sessions.data?.items ?? [];
+  const otherSessions = sessionItems.filter((row) => !row.current);
+  const signOutAllOthers = useCallback(() => {
+    if (!otherSessions.length || blocked || loadingSessions || inFlight.current) {
+      return;
+    }
+    Alert.alert(
+      "Sign out all other devices?",
+      `This will end ${otherSessions.length} active session${otherSessions.length === 1 ? "" : "s"} while keeping this device signed in.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Sign Out All",
+          style: "destructive",
+          onPress: () => {
+            void (async () => {
+              inFlight.current = true;
+              setBlocked(true);
+              setMessage("");
+              for (const row of otherSessions) {
+                await run(row.session_id);
+              }
+              inFlight.current = false;
+              setMessage("Signed out of all other devices.");
+              reloadSessions();
+            })();
+          },
+        },
+      ],
+    );
+  }, [otherSessions, blocked, loadingSessions, run, reloadSessions]);
   const logout = useCallback(() => {
     Alert.alert("Sign out of this phone?", "This phone will lose access until you sign in again.", [
       { text: "Cancel", style: "cancel" },
@@ -173,120 +266,337 @@ export function NativeAccount({
       },
     ]);
   }, [onLogout]);
-  const render: ListRenderItem<SessionOut> = useCallback(
-    ({ item }) => <SessionCard row={item} disabled={blocked || mutation.pending} select={select} />,
-    [blocked, mutation.pending, select],
-  );
 
   return (
-    <SafeAreaView style={styles.safe} edges={["bottom", "left", "right"]}>
-      <FlatList
-        data={sessions.data?.items ?? []}
-        renderItem={render}
-        keyExtractor={sessionKey}
-        contentContainerStyle={styles.content}
-        refreshing={sessions.loading}
-        onRefresh={refresh}
-        ListHeaderComponent={
-          <View style={styles.header}>
-            {demo ? (
-              <Text style={styles.detail}>SAMPLE DATA · changes stay in this session</Text>
-            ) : null}
-            <Text accessibilityRole="header" style={styles.title}>
-              Your account.
-            </Text>
-            <NativeButton
-              label="Refresh account"
-              onPress={refresh}
-              disabled={mutation.pending || sessions.loading}
-            />
-            {profile.loading ? (
-              <ActivityIndicator accessibilityLabel="Loading profile" />
-            ) : (
-              <NativeError error={profile.error} />
-            )}
-            {profile.data ? (
-              <NativeCard>
-                <NativeLabel>Profile</NativeLabel>
-                <Text style={styles.name}>{profile.data.name ?? "Name not available"}</Text>
-                <Text style={styles.detail}>{profile.data.phone ?? "Phone not available"}</Text>
-                <Text style={styles.detail}>{profile.data.email ?? "Email not available"}</Text>
-                <Text style={styles.detail}>
-                  Member since {formatDate(profile.data.created_at)}
+    <SafeAreaView style={styles.safe} edges={["top", "left", "right"]}>
+      <View style={styles.stickyHeader}>
+        <View style={styles.headerSpacer} />
+        <Text accessibilityRole="header" style={styles.stickyTitle}>
+          Account
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Refresh account"
+          disabled={mutation.pending || sessions.loading}
+          onPress={refresh}
+          style={[styles.refreshBtn, (mutation.pending || sessions.loading) && styles.disabled]}
+        >
+          <RefreshIcon color={brand.navy} size={15} />
+        </Pressable>
+      </View>
+
+      <ScrollView contentContainerStyle={styles.content}>
+        {demo ? (
+          <Text style={styles.rowSub}>SAMPLE DATA · changes stay in this session</Text>
+        ) : null}
+        {profile.loading ? (
+          <ActivityIndicator accessibilityLabel="Loading profile" color={brand.navy} />
+        ) : (
+          <NativeError error={profile.error} />
+        )}
+
+        <NativeCard>
+          <View style={styles.profileTop}>
+            <View style={styles.avatarWrap}>
+              <View style={styles.avatar}>
+                <Text style={styles.avatarText}>
+                  {initialsOf(profile.data?.name, profile.data?.email)}
                 </Text>
-                <Text style={styles.detail}>
-                  Password: {profile.data.has_password ? "Configured" : "Not configured"}
-                </Text>
-              </NativeCard>
-            ) : null}
-            <NativeCard>
-              <NativeLabel>Access</NativeLabel>
-              <Text style={styles.name}>{actor.role ?? actor.kind}</Text>
-              <Text style={styles.detail}>{actor.memberships.length} business memberships</Text>
-              <Text style={styles.detail}>
+              </View>
+              <View style={styles.verifiedDot}>
+                <Text style={styles.verifiedCheck}>✓</Text>
+              </View>
+            </View>
+            <View style={styles.profileMeta}>
+              <Text style={styles.profileName} numberOfLines={1}>
+                {profile.data?.name ?? "Rada member"}
+              </Text>
+              <Text style={styles.rowSub} numberOfLines={1}>
+                {profile.data?.email ?? "Email not set"}
+              </Text>
+              <View style={styles.pillRow}>
+                {profile.data?.phone ? (
+                  <View style={styles.metaPill}>
+                    <Text style={styles.metaPillText}>{profile.data.phone}</Text>
+                  </View>
+                ) : null}
+                <View style={styles.rolePill}>
+                  <Text style={styles.rolePillText}>{actor.role ?? actor.kind}</Text>
+                </View>
+              </View>
+            </View>
+          </View>
+          {profile.data ? (
+            <View style={styles.profileFoot}>
+              <Text style={styles.rowSub}>Member since {formatDate(profile.data.created_at)}</Text>
+              <Text style={styles.rowSub}>
+                {actor.memberships.length}{" "}
+                {actor.memberships.length === 1 ? "business" : "businesses"}
+              </Text>
+            </View>
+          ) : null}
+        </NativeCard>
+
+        <SectionHeader title="ACCESS" />
+        <NativeCard>
+          <View style={styles.infoRow}>
+            <IconCircle bg={brand.navySoft} fg={brand.navy} label="R" />
+            <View style={styles.sessionBody}>
+              <Text style={styles.rowTitle}>Workspace role</Text>
+              <Text style={styles.rowSub}>
+                {actor.memberships.length}{" "}
+                {actor.memberships.length === 1 ? "business" : "businesses"}
+              </Text>
+            </View>
+            <View style={styles.rolePill}>
+              <Text style={styles.rolePillText}>{actor.role ?? actor.kind}</Text>
+            </View>
+          </View>
+          <View style={[styles.infoRow, styles.rowDivider]}>
+            <IconCircle bg={brand.cream} fg={brand.orange} label="V" />
+            <View style={styles.sessionBody}>
+              <Text style={styles.rowTitle}>Verification</Text>
+              <Text style={styles.rowSub}>
                 {actor.stepped_up_until
-                  ? `Additional verification until ${formatDate(actor.stepped_up_until)}`
-                  : "Additional verification requested when needed"}
+                  ? `Verified until ${formatDate(actor.stepped_up_until)}`
+                  : "Confirmed by email code when needed"}
               </Text>
-              <Text style={styles.detail}>
-                {actor.cooling_until
-                  ? `Cooling period until ${formatDate(actor.cooling_until)}`
-                  : "No cooling period reported"}
-              </Text>
-              {onTenant && actor.memberships.length > 1
-                ? actor.memberships.map((membership, index) => (
-                    <MembershipButton
-                      key={membership.tenant_id}
-                      id={membership.tenant_id}
-                      selected={membership.tenant_id === actor.tenant_id}
-                      index={index}
-                      onTenant={onTenant}
-                    />
-                  ))
-                : null}
-            </NativeCard>
-            {children}
-            <Text accessibilityRole="header" style={styles.name}>
-              Where you are signed in
-            </Text>
-            {message ? (
-              <Text accessibilityRole="alert" style={styles.detail}>
-                {message}
-              </Text>
-            ) : null}
-            <NativeError error={mutation.error} />
-            <NativeError error={sessions.error} />
+            </View>
           </View>
-        }
-        ListEmptyComponent={
-          <View>
-            {sessions.loading ? (
-              <ActivityIndicator accessibilityLabel="Loading sessions" />
-            ) : !sessions.error ? (
-              <Text style={styles.detail}>
-                No sessions returned. Refresh to check your sign-ins.
-              </Text>
-            ) : null}
-          </View>
-        }
-        ListFooterComponent={
-          <NativeButton
-            label={demo ? "Reload sample workspace" : "Sign out"}
-            onPress={logout}
-            disabled={mutation.pending}
-          />
-        }
-      />
+          {accessRows}
+          {onTenant && actor.memberships.length > 1 ? (
+            <View style={[styles.memberships, styles.rowDivider]}>
+              {actor.memberships.map((membership, index) => (
+                <MembershipButton
+                  key={membership.tenant_id}
+                  id={membership.tenant_id}
+                  selected={membership.tenant_id === actor.tenant_id}
+                  index={index}
+                  onTenant={onTenant}
+                />
+              ))}
+            </View>
+          ) : null}
+        </NativeCard>
+
+        {children}
+
+        <SectionHeader title="WHERE YOU ARE SIGNED IN" badge={`${sessionItems.length} active`} />
+        {message ? (
+          <Text accessibilityRole="alert" style={styles.rowSub}>
+            {message}
+          </Text>
+        ) : null}
+        <NativeError error={mutation.error} />
+        <NativeError error={sessions.error} />
+        <NativeCard>
+          {sessions.loading && !sessionItems.length ? (
+            <ActivityIndicator accessibilityLabel="Loading sessions" color={brand.navy} />
+          ) : sessionItems.length ? (
+            <>
+              {sessionItems.map((row, index) => (
+                <SessionRow
+                  key={row.session_id}
+                  row={row}
+                  isFirst={index === 0}
+                  disabled={blocked || mutation.pending}
+                  select={select}
+                />
+              ))}
+              {otherSessions.length > 0 ? (
+                <View style={styles.signOutAllWrap}>
+                  <Pressable
+                    accessibilityRole="button"
+                    disabled={blocked || mutation.pending}
+                    onPress={signOutAllOthers}
+                    style={[styles.signOutAllBtn, (blocked || mutation.pending) && styles.disabled]}
+                  >
+                    <Text style={styles.signOutAllText}>Sign out all other devices</Text>
+                  </Pressable>
+                </View>
+              ) : null}
+            </>
+          ) : !sessions.error ? (
+            <Text style={styles.rowSub}>No sessions returned. Refresh to check your sign-ins.</Text>
+          ) : null}
+        </NativeCard>
+
+        <Pressable
+          accessibilityRole="button"
+          disabled={mutation.pending}
+          onPress={logout}
+          style={[styles.logoutBtn, mutation.pending && styles.disabled]}
+        >
+          <Text style={styles.logoutText}>
+            {demo ? "Reload sample workspace" : "Sign out of this phone"}
+          </Text>
+        </Pressable>
+      </ScrollView>
     </SafeAreaView>
   );
 }
 
-const sessionKey = (row: SessionOut) => row.session_id;
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: colors.ground },
-  content: { padding: 20, gap: 14 },
-  header: { gap: 14 },
-  title: { color: colors.night, fontSize: 28, fontWeight: "700" },
-  name: { color: colors.ink, fontSize: 18, fontWeight: "600", marginVertical: 6 },
-  detail: { color: colors.muted, fontSize: 13, lineHeight: 21, marginVertical: 4 },
+  safe: { flex: 1, backgroundColor: brand.cream },
+  stickyHeader: {
+    height: 48,
+    paddingHorizontal: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    backgroundColor: brand.paper,
+    borderBottomWidth: 1,
+    borderBottomColor: brand.line,
+  },
+  headerSpacer: { width: 32 },
+  stickyTitle: { color: brand.navy, fontSize: 17, fontWeight: "700" },
+  refreshBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: brand.line,
+    backgroundColor: brand.cream,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  content: { padding: 12, gap: 10, paddingBottom: 24 },
+  profileTop: { flexDirection: "row", alignItems: "center", gap: 12 },
+  avatarWrap: { position: "relative" },
+  avatar: {
+    width: 54,
+    height: 54,
+    borderRadius: 14,
+    backgroundColor: brand.navySoft,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  avatarText: { color: brand.navy, fontSize: 18, fontWeight: "800" },
+  verifiedDot: {
+    position: "absolute",
+    right: -3,
+    bottom: -3,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: brand.live,
+    borderWidth: 2,
+    borderColor: brand.paper,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  verifiedCheck: { color: brand.paper, fontSize: 10, fontWeight: "800" },
+  profileMeta: { flex: 1, gap: 3 },
+  profileName: { color: brand.navy, fontSize: 17, fontWeight: "700" },
+  pillRow: { flexDirection: "row", flexWrap: "wrap", gap: 6, marginTop: 2 },
+  metaPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 8,
+    backgroundColor: brand.cream,
+  },
+  metaPillText: { color: brand.navy, fontSize: 11, fontWeight: "600" },
+  rolePill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 8,
+    backgroundColor: brand.navySoft,
+  },
+  rolePillText: { color: brand.navy, fontSize: 11, fontWeight: "700" },
+  profileFoot: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    paddingTop: 8,
+    marginTop: 4,
+    borderTopWidth: 1,
+    borderTopColor: brand.line,
+  },
+  sectionHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: 4,
+    paddingHorizontal: 2,
+  },
+  sectionTitle: {
+    color: brand.muted,
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 0.6,
+  },
+  sectionBadge: { color: brand.muted, fontSize: 11, fontWeight: "600" },
+  sectionBadgeLive: { color: brand.live },
+  infoRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingVertical: 4,
+  },
+  sessionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingVertical: 6,
+  },
+  rowDivider: {
+    marginTop: 6,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: brand.line,
+  },
+  iconCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  iconGlyph: { fontSize: 13, fontWeight: "800" },
+  sessionBody: { flex: 1, gap: 2 },
+  sessionTitleRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+  rowTitle: { color: brand.navy, fontSize: 14, fontWeight: "700", flexShrink: 1 },
+  rowSub: { color: brand.muted, fontSize: 12 },
+  currentPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 8,
+    backgroundColor: brand.liveSoft,
+  },
+  currentPillText: { color: brand.live, fontSize: 10, fontWeight: "700" },
+  signOutChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: brand.line,
+    backgroundColor: brand.paper,
+  },
+  signOutChipText: { color: brand.navy, fontSize: 12, fontWeight: "600" },
+  signOutAllWrap: {
+    marginTop: 8,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: brand.line,
+  },
+  signOutAllBtn: {
+    minHeight: 38,
+    borderRadius: 10,
+    backgroundColor: brand.dangerSoft,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  signOutAllText: { color: brand.danger, fontSize: 12, fontWeight: "700" },
+  memberships: { gap: 8 },
+  logoutBtn: {
+    minHeight: 42,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: brand.line,
+    backgroundColor: brand.paper,
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: 4,
+  },
+  logoutText: { color: brand.navy, fontSize: 13, fontWeight: "700" },
+  disabled: { opacity: 0.5 },
 });

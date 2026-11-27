@@ -137,11 +137,11 @@ test("the PIN pad takes four digits and deletes the last", () => {
   assert.equal(pressPinKey("", "delete"), "");
 });
 
-test("a new code can be sent 30 seconds after the last one", () => {
+test("a new code can be sent 60 seconds after the last one", () => {
   assert.equal(resendSecondsLeft(null, 5_000), 0);
-  assert.equal(resendSecondsLeft(1_000, 1_000), 30);
-  assert.equal(resendSecondsLeft(1_000, 30_500), 1);
-  assert.equal(resendSecondsLeft(1_000, 31_000), 0);
+  assert.equal(resendSecondsLeft(1_000, 1_000), 60);
+  assert.equal(resendSecondsLeft(1_000, 60_500), 1);
+  assert.equal(resendSecondsLeft(1_000, 61_000), 0);
 });
 
 test("a PIN lockout says how long it lasts", () => {
@@ -159,7 +159,7 @@ test("a PIN reset says how many other sessions were signed out", () => {
   assert.match(pinUpdatedText(3), /other phones and browsers were signed out \(3\)/);
 });
 
-test("the owner app opens on Home, Fleet, Alerts and Account, with Fleet taking a status", () => {
+test("the owner app opens on Home, Fleet, Alerts, Reports and Account, with Fleet taking a status", () => {
   const routes = source("apps/mobile/owner/src/navigation/routes.ts");
   assert.match(routes, /FLEET_STATUSES = \["live", "stopped", "offline", "unknown"\]/);
   assert.match(routes, /Fleet: \{ status\?: FleetStatus \} \| undefined;/);
@@ -168,7 +168,7 @@ test("the owner app opens on Home, Fleet, Alerts and Account, with Fleet taking 
   }
   const navigator = source("apps/mobile/owner/src/navigation/index.tsx");
   const tabs = [...navigator.matchAll(/<Tab\.Screen name="(\w+)"/g)].map((match) => match[1]);
-  assert.deepEqual(tabs, ["Home", "Fleet", "Alerts", "Account"]);
+  assert.deepEqual(tabs, ["Home", "Fleet", "Alerts", "Reports", "Account"]);
 });
 
 function sourcesUnder(...dirs) {

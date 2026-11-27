@@ -1,8 +1,8 @@
-import { brand, brandFonts } from "@rada/design-tokens";
-import { NativeCard, NativeLabel } from "@rada/ui-native";
+import { brand } from "@rada/design-tokens";
+import { NativeCard, NativeSectionHeader, NativeToggle } from "@rada/ui-native";
 import { useNavigation } from "@react-navigation/native";
 import { useCallback, useEffect, useState } from "react";
-import { Modal, Pressable, StyleSheet, Switch, Text, View } from "react-native";
+import { Modal, StyleSheet, Text, View } from "react-native";
 
 import { glance, type GlanceSupport } from "../auth/biometric";
 import { PinEntry } from "../auth/pin-entry";
@@ -50,84 +50,69 @@ export function SecuritySection() {
     navigation.navigate("ChangePin");
   };
 
+  if (session.demo) {
+    return null;
+  }
+
   return (
-    <NativeCard>
-      <NativeLabel>Security</NativeLabel>
-      {session.demo ? null : (
+    <View style={styles.section}>
+      <NativeSectionHeader title="Security" />
+      <NativeCard>
         <View style={styles.row}>
           <View style={styles.text}>
             <Text style={styles.title}>{support?.label ?? "Face ID or fingerprint"}</Text>
             <Text style={styles.detail}>
               {support?.available === false
-                ? "Set up a face or fingerprint in the phone's settings first."
-                : "Sign in with a glance. Your PIN always works too."}
+                ? "Turn on in phone settings."
+                : "PIN always works too."}
             </Text>
           </View>
-          <Switch
+          <NativeToggle
             accessibilityLabel={`Sign in with ${support?.label ?? "face or fingerprint"}`}
             value={on}
             disabled={!support?.available}
             onValueChange={(next) => void toggle(next)}
-            trackColor={{ true: brand.orange, false: brand.line }}
-            thumbColor={brand.paper}
           />
         </View>
-      )}
-      <Pressable
-        accessibilityRole="button"
-        onPress={() => navigation.navigate("ChangePin")}
-        style={({ pressed }) => [styles.row, pressed && styles.pressed]}
-      >
-        <View style={styles.text}>
-          <Text style={styles.title}>Change PIN</Text>
-          <Text style={styles.detail}>Confirmed with an email code</Text>
-        </View>
-        <Text style={styles.chevron}>›</Text>
-      </Pressable>
-      <Modal visible={asking} animationType="slide" onRequestClose={() => setAsking(false)}>
-        <AuthFrame>
-          <PinEntry
-            session={session}
-            email={email}
-            onSignedIn={(pin) => void confirmed(pin)}
-            onForgot={toChangePin}
-            onNoPin={toChangePin}
-            onChangeEmail={() => setAsking(false)}
-          />
-          <LinkButton label="Cancel" onPress={() => setAsking(false)} />
-        </AuthFrame>
-      </Modal>
-    </NativeCard>
+        <Modal visible={asking} animationType="slide" onRequestClose={() => setAsking(false)}>
+          <AuthFrame>
+            <PinEntry
+              session={session}
+              email={email}
+              onSignedIn={(pin) => void confirmed(pin)}
+              onForgot={toChangePin}
+              onNoPin={toChangePin}
+              onChangeEmail={() => setAsking(false)}
+            />
+            <LinkButton label="Cancel" onPress={() => setAsking(false)} />
+          </AuthFrame>
+        </Modal>
+      </NativeCard>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  section: {
+    gap: 8,
+  },
   row: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    paddingVertical: 10,
+    paddingVertical: 4,
   },
   text: {
     flex: 1,
     gap: 2,
   },
   title: {
-    fontFamily: brandFonts.heading,
-    fontSize: 16,
+    fontSize: 14,
+    fontWeight: "700",
     color: brand.navy,
   },
   detail: {
-    fontFamily: brandFonts.text,
-    fontSize: 14,
+    fontSize: 12,
     color: brand.muted,
-  },
-  chevron: {
-    fontFamily: brandFonts.heading,
-    fontSize: 24,
-    color: brand.navy,
-  },
-  pressed: {
-    opacity: 0.7,
   },
 });
