@@ -13,7 +13,7 @@ language plpgsql volatile
 security definer set search_path = pg_catalog, identity
 as $$
 begin
-    if identity.actor_kind(p_actor) not in ('owner_user', 'technician') then
+    if not (identity.actor_kind(p_actor) is not null and identity.holds_kind(p_actor, array['owner_user', 'technician'])) then
         raise exception 'only owner users and technicians change phones' using errcode = 'RD403', hint = 'not_mobile_user';
     end if;
     if exists (select 1 from identity.users u where u.id = p_actor and u.cooling_until > now()) then

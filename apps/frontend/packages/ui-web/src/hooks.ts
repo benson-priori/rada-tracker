@@ -204,7 +204,7 @@ export function readableError(error: unknown): {
   return error instanceof ApiError
     ? {
         message: error.message,
-        reference: error.requestId,
+        reference: error.reference,
       }
     : {
         message: "The request could not be completed. Please try again.",

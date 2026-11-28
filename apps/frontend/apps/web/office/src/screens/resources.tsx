@@ -1,5 +1,6 @@
 "use client";
 
+import { can } from "@rada/access";
 import { auditActionLabel, auditActorLabel, auditDetails, auditTenantLabel } from "@rada/audit";
 import type { FleetOut, ListParams, Me, TrackerOut, UserOut } from "@rada/contracts";
 import { accountKindLabel, formatDate, formatMoney, formatTime } from "@rada/format";
@@ -78,8 +79,10 @@ export function Overview({ services }: { services: OfficeServices }) {
             customers.data.items.map((customer) => (
               <article className="alert-row" key={customer.id}>
                 <div>
-                  <h3>{customer.name}</h3>
-                  <p>{fleetKindLabel(customer.kind)}</p>
+                  <h3>{customer.owner_name ?? "Owner not set"}</h3>
+                  <p>
+                    {customer.name} · {fleetKindLabel(customer.kind)}
+                  </p>
                   <StatusPill status={customer.status} />
                 </div>
               </article>
@@ -126,7 +129,7 @@ export function Customers({ services, actor }: { services: OfficeServices; actor
   const [onboarding, setOnboarding] = useState(false);
   const [status, setStatus] = useState("");
   const [revision, setRevision] = useState(0);
-  const canEdit = actor.permissions.includes("customers_edit");
+  const canEdit = can(actor, "customers_edit");
   const load = useCallback(
     (params: ListParams, signal: AbortSignal) => {
       void revision;
@@ -172,14 +175,23 @@ export function Customers({ services, actor }: { services: OfficeServices; actor
         }
         columns={[
           {
-            key: "name",
+            key: "owner_name",
             label: "Customer",
+            // One person can own several fleets, so the owner's name alone names three identical buttons and tells
+            // nobody which fleet they are opening. The name read aloud carries the fleet as well; the name on
+            // screen stays the person, which is what the office looks for.
             cell: (row) => (
-              <button type="button" className="text-button" onClick={() => setSelected(row)}>
-                {row.name}
+              <button
+                type="button"
+                className="text-button"
+                aria-label={`${row.owner_name ?? "Owner not set"}, ${row.name}`}
+                onClick={() => setSelected(row)}
+              >
+                {row.owner_name ?? "Owner not set"}
               </button>
             ),
           },
+          { key: "name", label: "Fleet", cell: (row) => row.name },
           { key: "kind", label: "Business type", cell: (row) => fleetKindLabel(row.kind) },
           { key: "status", label: "Status", cell: (row) => <StatusPill status={row.status} /> },
           { key: "created", label: "Joined", cell: (row) => formatDate(row.created_at) },
@@ -190,7 +202,7 @@ export function Customers({ services, actor }: { services: OfficeServices; actor
           customer={selected}
           services={services}
           canEdit={canEdit}
-          canSetNoise={actor.permissions.includes("platform_settings")}
+          canSetNoise={can(actor, "platform_settings")}
           onClose={closed}
         />
       ) : null}
@@ -250,7 +262,7 @@ export function Packages({ services }: { services: OfficeServices }) {
 }
 
 export function Devices({ services, actor }: { services: OfficeServices; actor: Me }) {
-  const canEdit = actor.permissions.includes("inventory_edit");
+  const canEdit = can(actor, "inventory_edit");
   const [selected, setSelected] = useState<TrackerOut | null>(null);
   const [adding, setAdding] = useState(false);
   const [revision, setRevision] = useState(0);
@@ -459,14 +471,8 @@ export function Technicians({ services, actor }: { services: OfficeServices; act
         title="The people in the field."
         description="Technician identities, their account status and the replacement phones waiting for your approval."
       />
-      <PhoneApprovalsPanel
-        services={services}
-        canApprove={actor.permissions.includes("technicians_edit")}
-      />
-      <PhoneAutoApprovalsPanel
-        services={services}
-        canApprove={actor.permissions.includes("technicians_edit")}
-      />
+      <PhoneApprovalsPanel services={services} canApprove={can(actor, "technicians_edit")} />
+      <PhoneAutoApprovalsPanel services={services} canApprove={can(actor, "technicians_edit")} />
       <UserDirectory title="Technician accounts" load={load} />
     </>
   );
@@ -475,7 +481,7 @@ export function Technicians({ services, actor }: { services: OfficeServices; act
 export function Staff({ services, actor }: { services: OfficeServices; actor: Me }) {
   const [adding, setAdding] = useState(false);
   const [revision, setRevision] = useState(0);
-  const canManage = actor.permissions.includes("staff_manage");
+  const canManage = can(actor, "staff_manage");
   const load = useCallback(
     (params: ListParams, signal: AbortSignal) => {
       void revision;

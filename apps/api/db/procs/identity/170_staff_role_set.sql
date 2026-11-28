@@ -23,21 +23,26 @@ begin
     if p_role not in ('super', 'ops', 'finance', 'support') then
         raise exception 'role must be super, ops, finance or support' using errcode = 'RD400', hint = 'role_invalid';
     end if;
-    select u.staff_role, u.status into v_old, v_status from identity.users u where u.id = p_user and u.kind = 'staff' for update;
+    select r.role, u.status into v_old, v_status from identity.users u
+    join identity.user_roles r on r.user_id = u.id and r.kind = 'staff' where u.id = p_user for update of u;
     if not found then
         raise exception 'unknown staff user' using errcode = 'RD404', hint = 'user_unknown';
     end if;
     if p_role = 'super' and v_old <> 'super'
-       and (select count(*) from identity.users u where u.kind = 'staff' and u.staff_role = 'super' and u.status = 'active'
+       and (select count(*) from identity.users u join identity.user_roles r on r.user_id = u.id and r.kind = 'staff' and r.role = 'super'
+            where u.status = 'active'
             and u.id <> p_user) >= 2 then
         raise exception 'at most two super admins' using errcode = 'RD409', hint = 'super_admin_cap';
     end if;
     if v_old = 'super' and p_role <> 'super' and v_status = 'active'
-       and not exists (select 1 from identity.users u where u.kind = 'staff' and u.staff_role = 'super' and u.status = 'active'
+       and not exists (select 1 from identity.users u join identity.user_roles r on r.user_id = u.id and r.kind = 'staff' and r.role = 'super'
+            where u.status = 'active'
                        and u.id <> p_user) then
         raise exception 'the last active super admin' using errcode = 'RD409', hint = 'last_super';
     end if;
-    update identity.users u set staff_role = p_role, updated_at = now() where u.id = p_user
+    update identity.user_roles r set role = p_role where r.user_id = p_user and r.kind = 'staff';
+    update identity.users u set staff_role = case when u.kind = 'staff' then p_role else u.staff_role end, updated_at = now()
+    where u.id = p_user
     returning u.trusted_from into v_trusted;
     perform audit.record(p_actor, null, 'identity.staff_role_set', jsonb_build_object('user_id', p_user, 'role', p_role, 'was', v_old));
     if p_role is distinct from v_old then

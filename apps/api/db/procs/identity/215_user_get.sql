@@ -2,7 +2,7 @@
 -- Callers: rada_api.
 -- Parameters: p_actor, p_user.
 -- Raises: RD403 actor_unknown, actor_disabled, permission_denied; RD404 user_unknown.
--- Invariants: never a hash, secret or counter. A read of another user writes one users.viewed audit row after the
+-- Invariants: roles lists every kind the user holds; never a hash, secret or counter. A read of another user writes one users.viewed audit row after the
 -- read, so staff looking up a person leave a trace; a user reading itself and a refused call write none.
 create or replace function identity.user_get(p_actor uuid, p_user uuid)
 returns identity.user_t

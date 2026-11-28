@@ -7,7 +7,9 @@ import { pinGateway } from "./gateway";
 import { PIN_LENGTH, pressPinKey } from "./rules";
 import { Body, Heading, LinkButton, Notice, PinPad, Problem } from "./ui";
 
-/** The PIN pad: every PIN, typed or read back by a face or fingerprint, is checked by the server. */
+const FINGERPRINT = "fingerprint";
+
+/** The PIN pad: every PIN, typed or read back by the fingerprint reader, is checked by the server. */
 export function PinEntry({
   session,
   email,
@@ -30,18 +32,9 @@ export function PinEntry({
   const [voided, setVoided] = useState(false);
   const running = useRef(false);
   const autoPrompted = useRef(false);
-  useEffect(() => {
-    let live = true;
-    void Promise.all([glance.isOn(), glance.support()]).then(([on, support]) => {
-      if (live && on && support.available) {
-        setGlanceLabel(support.label);
-      }
-    });
-
-    return () => {
-      live = false;
-    };
-  }, []);
+  /** The owner's own screens appear as soon as the server has checked the PIN. Installing the new session, re-reading
+   *  the account and closing the session this one replaces carry on behind them, so an unlock costs one round trip
+   *  instead of four and each screen shows its own loading state while its data arrives. */
   const check = useCallback(
     async (value: string, viaGlance: boolean) => {
       if (running.current) {
@@ -51,8 +44,12 @@ export function PinEntry({
       setBusy(true);
       setError(null);
       try {
-        await session.signInWithDevice((device, http) => pinGateway.verify(http, device, value));
-        onSignedIn(value, viaGlance);
+        await session.signInWithDevice(async (device, http) => {
+          const pair = await pinGateway.verify(http, device, value);
+          onSignedIn(value, viaGlance);
+
+          return pair;
+        });
       } catch (caught) {
         if (caught instanceof ApiError && caught.code === "pin_not_set") {
           onNoPin();
@@ -81,12 +78,26 @@ export function PinEntry({
       setVoided(true);
     }
   }, [check]);
+  /** The reader is asked for straight away, in the same turn as the check that it can be used, so the prompt is not
+   *  waiting on a render. */
   useEffect(() => {
-    if (glanceLabel && !autoPrompted.current) {
-      autoPrompted.current = true;
-      void readGlance();
+    if (autoPrompted.current) {
+      return;
     }
-  }, [glanceLabel, readGlance]);
+    autoPrompted.current = true;
+    let live = true;
+    void (async () => {
+      const [on, available] = await Promise.all([glance.isOn(), glance.available()]);
+      if (live && on && available) {
+        setGlanceLabel(FINGERPRINT);
+        await readGlance();
+      }
+    })();
+
+    return () => {
+      live = false;
+    };
+  }, [readGlance]);
   const onKey = (key: string) => {
     if (key === "glance") {
       void readGlance();
@@ -102,13 +113,13 @@ export function PinEntry({
 
   return (
     <>
-      <Heading>Welcome back</Heading>
+      <Heading>Welcome</Heading>
       <Body>{email ? `Enter your Rada PIN for ${email}.` : "Enter your Rada PIN."}</Body>
       <PinPad value={pin} onKey={onKey} glanceLabel={glanceLabel} disabled={busy} />
       {voided ? (
         <Notice>
-          The faces or fingerprints on this phone changed, so sign-in with a glance was turned off.
-          Enter your PIN and we will offer to turn it back on.
+          The fingerprints on this phone changed, so sign-in with a glance was turned off. Enter
+          your PIN and we will offer to turn it back on.
         </Notice>
       ) : null}
       <Problem error={error} />

@@ -3,6 +3,7 @@ delta 1 (lock keyed on the email string) and delta 13 (no email for unknown addr
 
 import pytest
 
+from rada.identity import policy
 from rada.identity.errors import TooManyAttempts, Unauthenticated
 from tests.identity.conftest import EMAIL, IP, OTHER_EMAIL, UA, otp_code, sign_in
 
@@ -93,12 +94,14 @@ async def test_email_failure_never_raises_and_is_idempotent(identity, store, ema
     assert len(email.sent) == 1
 
 
-async def test_staff_cannot_sign_in_with_otp(identity, email, store, staff):
-    r = await identity.otp_send(store.users[staff].email, IP)
-    assert r.outcome == "unknown_email" and r.send is None
-    assert email.sent == []
-    with pytest.raises(Unauthenticated):
-        await identity.otp_verify(store.users[staff].email, "123456", "web", ip=IP, user_agent=UA)
+async def test_staff_kind_user_signs_in_with_email_otp_but_without_staff_rights(identity, email, store, staff):
+    """A staff-kind person may also own a fleet, so the email code must reach them. The code proves the inbox and
+    not the authenticator, so the session it opens carries none of their office rights."""
+    pair = await sign_in(identity, email, email=store.users[staff].email)
+    actor = await identity.actor_for(pair.access_token, None)
+    assert actor is not None and actor.user_id == staff
+    assert not actor.can("customers_view")
+    assert not actor.permissions & policy.STAFF_PERMISSIONS
 
 
 async def test_mobile_sign_in_requires_registered_device(identity, email, clock, owner):

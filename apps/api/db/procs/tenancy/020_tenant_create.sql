@@ -11,13 +11,12 @@ language plpgsql volatile
 security definer set search_path = pg_catalog, tenancy
 as $$
 declare
-    v_kind text;
     v_id uuid;
 begin
-    v_kind := identity.actor_kind(p_actor);
-    if v_kind = 'staff' then
+    perform identity.actor_kind(p_actor);
+    if identity.staff_role_of(p_actor) is not null then
         perform identity.assert_staff(p_actor, 'customers_edit');
-    elsif v_kind = 'owner_user' and p_owner = p_actor then
+    elsif identity.holds_kind(p_actor, array['owner_user']) and p_owner = p_actor then
         perform set_config('app.bypass_rls', 'on', true);
         perform set_config('app.tenant_id', '', true);
     else
@@ -29,7 +28,7 @@ begin
     if p_name is null or length(btrim(p_name)) not between 1 and 120 then
         raise exception 'name must be 1..120 chars' using errcode = 'RD400', hint = 'name_invalid';
     end if;
-    if not exists (select 1 from identity.users u where u.id = p_owner and u.kind = 'owner_user' and u.status = 'active') then
+    if not exists (select 1 from identity.users u where u.id = p_owner and identity.holds_kind(u.id, array['owner_user']) and u.status = 'active') then
         raise exception 'owner must be an active owner user' using errcode = 'RD404', hint = 'user_unknown';
     end if;
     insert into tenancy.tenants(kind, name) values (p_kind, btrim(p_name)) returning id into v_id;

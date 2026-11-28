@@ -98,8 +98,18 @@ begin
 end $$;
 
 -- telemetry.legacy_day_counts: legacy and native positions of one device per UTC day, for the import's report.
+-- Callers: rada_api (radactl legacy report, through rada.ops.legacy_pg), which unions these days with the days the
+-- archive files hold, to name both the days a file has rows for and Rada does not and the days Rada holds legacy
+-- rows for and the files do not. That second half is why the read is not bounded to a date range: a range given by
+-- the caller can only be the span of the files it is auditing, and inside that span the audit cannot see the rows
+-- it exists to find. It is bounded instead by reading no heap at all.
 -- Parameters: p_actor, p_imei.
 -- Raises: RD400 imei_invalid.
+-- Invariants: every UTC day the device has a fix for appears exactly once, oldest first; legacy + native is the
+-- day's whole count, so native is taken as the difference rather than counted. The day's total comes from
+-- positions_dedupe and its legacy share from positions_legacy_first, both of which lead with (imei, time): source
+-- is in neither index, and counting it directly meant a heap fetch per fix and a sort of every fix of the device's
+-- history, which was 100,956 blocks, 2,740 of them temp, and 1.8 s at 265,000 fixes, growing with every import.
 create or replace function telemetry.legacy_day_counts(p_actor uuid, p_imei text)
 returns table(day date, legacy integer, native integer)
 language plpgsql volatile
@@ -109,11 +119,19 @@ begin
     perform telemetry.legacy_seam(p_actor, p_imei);
     perform set_config('app.bypass_rls', 'on', true);
     return query
-        select (p.time at time zone 'UTC')::date,
-               (count(*) filter (where p.source = 'legacy'))::integer,
-               (count(*) filter (where p.source = 'native'))::integer
-        from telemetry.positions p
-        where p.imei = p_imei
-        group by 1
-        order by 1;
+        with total as (
+            select (p.time at time zone 'UTC')::date as day, count(*)::integer as fixes
+            from telemetry.positions p
+            where p.imei = p_imei
+            group by 1
+        ), legacy as (
+            select (p.time at time zone 'UTC')::date as day, count(*)::integer as fixes
+            from telemetry.positions p
+            where p.imei = p_imei and p.source = 'legacy'
+            group by 1
+        )
+        select t.day, coalesce(l.fixes, 0), t.fixes - coalesce(l.fixes, 0)
+        from total t
+        left join legacy l on l.day = t.day
+        order by t.day;
 end $$;

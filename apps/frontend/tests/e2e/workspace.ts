@@ -65,6 +65,7 @@ export class Workspace {
         body = {
           user_id: fixtures.actors[this.kind].user_id,
           kind: this.kind === "office" ? "staff" : "owner_user",
+          kinds: fixtures.actors[this.kind].kinds,
           name: "James Kamau",
           phone: "+254712345678",
           email: this.kind === "office" ? "office@example.invalid" : "james.kamau@example.invalid",
@@ -222,12 +223,19 @@ export class Workspace {
           name: string;
           owner_user_id: string;
         };
+        const holder = [...this.owners, ...fixtures.data.ownerUsers].find(
+          (row) => row.id === input.owner_user_id,
+        );
+        if (!holder) {
+          throw new Error("Missing owner user fixture");
+        }
         const fleet = {
           id: "00000000-0000-4000-8000-000000000011",
           kind: input.kind,
           name: input.name,
           status: "active",
           owner_user_id: input.owner_user_id,
+          owner_name: holder.name,
           created_at: "2026-10-30T08:00:00Z",
         };
         this.fleets.push(fleet);

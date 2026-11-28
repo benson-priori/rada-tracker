@@ -1,3 +1,4 @@
+import { can } from "@rada/access";
 import { isOperationAvailable, type Me } from "@rada/contracts";
 import { brand, brandFonts } from "@rada/design-tokens";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
@@ -22,13 +23,12 @@ const Tab = createBottomTabNavigator<TabParams>();
 const Stack = createNativeStackNavigator<RootParams>();
 
 export function ownerAccess(actor: Me | null, demo: boolean) {
-  const permissions = actor?.permissions ?? [];
-  const fleet = permissions.includes("fleet_view");
+  const fleet = can(actor, "fleet_view");
 
   return {
     fleet,
     alerts: fleet && (demo || isOperationAvailable("alerts")),
-    money: permissions.includes("payments_view") && (demo || isOperationAvailable("hesabu")),
+    money: can(actor, "payments_view") && (demo || isOperationAvailable("hesabu")),
   };
 }
 

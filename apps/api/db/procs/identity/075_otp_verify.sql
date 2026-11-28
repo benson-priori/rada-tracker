@@ -34,7 +34,7 @@ begin
         v_state.locked_until := null;
     end if;
     select * into v_user from identity.users u
-    where u.phone = p_phone and u.status = 'active' and u.kind in ('owner_user', 'technician');
+    where u.phone = p_phone and u.status = 'active' and identity.holds_kind(u.id, array['owner_user', 'technician']);
     if v_state.code_hash is null or v_user.id is null then
         v_outcome := 'unknown';
     elsif now() > v_state.expires_at then

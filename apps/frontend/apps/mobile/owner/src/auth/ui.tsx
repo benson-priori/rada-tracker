@@ -3,6 +3,7 @@ import { brand, brandFonts, MIN_INPUT_FONT_SIZE } from "@rada/design-tokens";
 import type { ReactNode } from "react";
 import {
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -13,6 +14,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { FingerprintIcon } from "./icons";
 import { codeFromInput, PIN_LENGTH, signInErrorText } from "./rules";
 
 export function AuthFrame({ children }: { children: ReactNode }) {
@@ -193,9 +195,13 @@ export function PinPad({
               onPress={() => onKey(key)}
               style={({ pressed }) => [styles.key, pressed && styles.keyPressed]}
             >
-              <Text style={key.length === 1 ? styles.keyDigit : styles.keyWord}>
-                {key === "glance" ? glanceLabel : key === "delete" ? "Delete" : key}
-              </Text>
+              {key === "glance" ? (
+                <FingerprintIcon size={30} />
+              ) : (
+                <Text style={key === "delete" ? styles.keyGlyph : styles.keyDigit}>
+                  {key === "delete" ? "✕" : key}
+                </Text>
+              )}
             </Pressable>
           ),
         )}
@@ -215,7 +221,7 @@ export function Problem({ error }: { error: unknown }) {
         ? (signInErrorText(error.code, error.retryAfter) ?? error.message)
         : "That did not work. Check your connection and try again.";
   const reference =
-    error instanceof ApiError && error.requestId ? `\nReference: ${error.requestId}` : "";
+    error instanceof ApiError && error.reference ? `\nReference: ${error.reference}` : "";
 
   return (
     <Text accessibilityRole="alert" style={styles.problem}>
@@ -233,14 +239,59 @@ export function Notice({ children }: { children: ReactNode }) {
   );
 }
 
-export const authStyles = StyleSheet.create({
-  sheet: {
-    backgroundColor: brand.paper,
-    borderRadius: 20,
-    padding: 24,
-    gap: 16,
-  },
-});
+/** A sheet that slides up from the bottom, as the reports export sheet does. */
+export function AuthSheet({
+  visible,
+  onDismiss,
+  children,
+}: {
+  visible: boolean;
+  onDismiss: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Modal transparent visible={visible} animationType="slide" onRequestClose={onDismiss}>
+      <View style={styles.scrim}>
+        <View style={styles.sheet}>{children}</View>
+      </View>
+    </Modal>
+  );
+}
+
+export function SheetMark({ children }: { children: ReactNode }) {
+  return <View style={styles.mark}>{children}</View>;
+}
+
+export function SheetChoice({
+  cancelLabel,
+  confirmLabel,
+  onCancel,
+  onConfirm,
+}: {
+  cancelLabel: string;
+  confirmLabel: string;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <View style={styles.choice}>
+      <Pressable
+        accessibilityRole="button"
+        onPress={onCancel}
+        style={({ pressed }) => [styles.cancel, pressed && styles.pressed]}
+      >
+        <Text style={styles.cancelText}>{cancelLabel}</Text>
+      </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        onPress={onConfirm}
+        style={({ pressed }) => [styles.confirm, pressed && styles.pressed]}
+      >
+        <Text style={styles.confirmText}>{confirmLabel}</Text>
+      </Pressable>
+    </View>
+  );
+}
 
 const styles = StyleSheet.create({
   safe: {
@@ -365,11 +416,59 @@ const styles = StyleSheet.create({
     fontSize: 28,
     color: brand.navy,
   },
-  keyWord: {
+  keyGlyph: {
     fontFamily: brandFonts.heading,
-    fontSize: 14,
+    fontSize: 24,
     color: brand.navy,
-    textAlign: "center",
+  },
+  scrim: {
+    flex: 1,
+    justifyContent: "flex-end",
+    backgroundColor: "rgba(3, 14, 84, 0.45)",
+  },
+  sheet: {
+    backgroundColor: brand.paper,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    padding: 18,
+    paddingBottom: 28,
+    gap: 12,
+  },
+  mark: {
+    alignItems: "center",
+    paddingVertical: 6,
+  },
+  choice: {
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 4,
+  },
+  cancel: {
+    flex: 1,
+    minHeight: 54,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: brand.line,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  cancelText: {
+    fontFamily: brandFonts.heading,
+    fontSize: 17,
+    color: brand.navy,
+  },
+  confirm: {
+    flex: 1,
+    minHeight: 54,
+    borderRadius: 14,
+    backgroundColor: brand.orange,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  confirmText: {
+    fontFamily: brandFonts.heading,
+    fontSize: 17,
+    color: brand.navy,
   },
   problem: {
     fontFamily: brandFonts.text,

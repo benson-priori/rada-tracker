@@ -3,15 +3,14 @@
 -- Callers: procedures only.
 -- Parameters: p_actor, p_perm.
 -- Raises: nothing.
--- Invariants: read-only.
+-- Invariants: read-only; staff is the staff kind in identity.user_roles of an active user.
 create or replace function identity.staff_has(p_actor uuid, p_perm text)
 returns boolean
 language sql stable
 security definer set search_path = pg_catalog, identity
 as $$
     select exists (
-        select 1 from identity.users u
-        join identity.permission_matrix pm on pm.kind = 'staff' and pm.role = u.staff_role
-        where u.id = p_actor and u.kind = 'staff' and u.status = 'active' and pm.perm = p_perm
+        select 1 from identity.permission_matrix pm
+        where pm.kind = 'staff' and pm.role = identity.staff_role_of(p_actor) and pm.perm = p_perm
     )
 $$;

@@ -9,6 +9,7 @@ import {
   MembershipOutSchema,
   MembersOutSchema,
   operationPath,
+  VehicleMembersInSchema,
 } from "@rada/contracts";
 import { z } from "zod";
 
@@ -34,6 +35,15 @@ export function createMembersGateway(http: ApiTransport) {
         {
           method: "PUT",
           body: MemberSetInSchema.parse({ role, vehicle_scope: vehicleScope }),
+        },
+      ),
+    setVehicleMembers: (vehicleId: string, userIds: readonly string[]) =>
+      http.request(
+        operationPath("vehicleMembersSet", { vehicleId: z.string().uuid().parse(vehicleId) }),
+        z.undefined(),
+        {
+          method: "PUT",
+          body: VehicleMembersInSchema.parse({ user_ids: [...userIds] }),
         },
       ),
     removeMember: (userId: string) =>

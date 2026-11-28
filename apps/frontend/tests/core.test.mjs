@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
 import test from "node:test";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 const load = (name) => import(pathToFileURL(`${process.env.RADA_CORE_BUILD}/${name}.mjs`).href);
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const source = (file) => fs.readFileSync(path.join(root, file), "utf8");
 const { ApiClient, ApiError } = await load("client");
 const { SessionManager } = await load("session");
 const { accountKindLabel, formatMoney, operatingDay, parseMoney, paymentTargetLabel, tripStatus } =
@@ -140,6 +144,140 @@ test("API errors preserve the nested code, support reference and retry hint", as
       error.requestId === "reference123" &&
       error.retryAfter === 30,
   );
+});
+test("a refusal the person can put right shows no reference, though telemetry keeps the request id", async () => {
+  for (const [status, code] of [
+    [400, "invalid"],
+    [401, "invalid_code"],
+    [403, "permission_denied"],
+    [404, "not_found"],
+    [409, "stale_version"],
+    [422, "invalid"],
+    [429, "too_many_attempts"],
+  ]) {
+    const http = new ApiClient({
+      baseUrl,
+      fetchImpl: async () =>
+        json(
+          {
+            error: {
+              code,
+              status,
+              request_id: "reference123",
+            },
+          },
+          status,
+        ),
+    });
+    await assert.rejects(
+      http.request("/me", identity),
+      (error) => error.requestId === "reference123" && error.reference === null,
+      `${status} ${code}`,
+    );
+  }
+});
+test("a broken server and an unreadable answer both show the reference support can look up", async () => {
+  const broken = new ApiClient({
+    baseUrl,
+    fetchImpl: async () =>
+      json(
+        {
+          error: {
+            code: "internal",
+            status: 500,
+            request_id: "reference123",
+          },
+        },
+        500,
+      ),
+  });
+  await assert.rejects(
+    broken.request("/me", identity),
+    (error) => error.status === 500 && error.reference === "reference123",
+  );
+  const unreadable = new ApiClient({
+    baseUrl,
+    fetchImpl: async () =>
+      new Response("{", {
+        headers: {
+          "content-type": "application/json",
+          "x-request-id": "reference123",
+        },
+      }),
+  });
+  await assert.rejects(
+    unreadable.request("/me", identity),
+    (error) =>
+      error.status === 502 &&
+      error.outcome === "invalid_response" &&
+      error.reference === "reference123",
+  );
+  assert.equal(
+    new ApiError(502, "response_too_large", "reference123", "invalid_response").reference,
+    "reference123",
+  );
+});
+test("an unconfirmed write shows its reference, because the server broke part way through", async () => {
+  const http = new ApiClient({
+    baseUrl,
+    fetchImpl: async () =>
+      json(
+        {
+          error: {
+            code: "internal",
+            status: 503,
+            request_id: "reference123",
+          },
+        },
+        503,
+      ),
+  });
+  await assert.rejects(
+    http.request("/me/pin", identity, {
+      method: "POST",
+      body: {},
+    }),
+    (error) => error.outcome === "unknown" && error.reference === "reference123",
+  );
+});
+test("a call that never reached Rada has no reference to show", async () => {
+  const http = new ApiClient({
+    baseUrl,
+    timeoutMs: 10,
+    fetchImpl: waitingFetch,
+  });
+  await assert.rejects(
+    http.request("/me", identity),
+    (error) =>
+      error.code === "request_timeout" && error.requestId === null && error.reference === null,
+  );
+});
+test("every error surface a person reads asks the client for the reference, never the request id", () => {
+  const surfaces = [
+    "packages/ui-web/src",
+    "packages/ui-native/src",
+    "apps/web/office/src",
+    "apps/web/owner/src",
+    "apps/mobile/owner/src",
+  ].flatMap((directory) =>
+    fs
+      .readdirSync(path.join(root, directory), {
+        recursive: true,
+      })
+      .filter((name) => /\.tsx?$/.test(name))
+      .map((name) => path.join(directory, name)),
+  );
+  assert.ok(surfaces.length > 60, "the web and shared error surfaces were not found");
+  for (const file of surfaces) {
+    assert.doesNotMatch(
+      source(file),
+      /\brequestId\b/,
+      `${file} reads the request id; a person is shown error.reference instead`,
+    );
+  }
+  assert.match(source("packages/ui-web/src/hooks.ts"), /reference: error\.reference,/);
+  assert.match(source("packages/ui-native/src/auth.tsx"), /error\.reference \? `\\nReference: /);
+  assert.match(source("apps/mobile/owner/src/auth/ui.tsx"), /error\.reference \? `\\nReference: /);
 });
 test("a refused field keeps the rule the API named, and a malformed field entry is dropped", async () => {
   const http = new ApiClient({

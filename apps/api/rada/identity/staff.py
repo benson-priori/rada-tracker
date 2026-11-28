@@ -115,7 +115,7 @@ class Staff:
         if user_id is None:
             raise Unauthenticated(code="invalid_credentials")
         contact = await self.store.user_contact(user_id)
-        if contact is None or not contact.email or contact.status != "active" or contact.kind != "staff":
+        if contact is None or not contact.email or contact.status != "active" or "staff" not in contact.kinds:
             raise Unauthenticated(code="invalid_credentials")
         target = contact.email.strip().lower()
         now = self.clock.now()

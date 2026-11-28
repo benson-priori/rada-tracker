@@ -10,6 +10,7 @@ ACTOR = uuid4()
 TENANT = uuid4()
 USER = uuid4()
 TRANSFER = uuid4()
+VEHICLE = uuid4()
 WITH_IDENTITY = {
     "tenancy.support_grant_create",
     "tenancy.support_grant_end",
@@ -36,6 +37,8 @@ async def test_every_call_is_on_the_contract_and_every_other_tenancy_procedure_i
     await s.member_set_role(ACTOR, TENANT, USER, "manager", ["KDA 123A"])
     await s.member_set_role(ACTOR, TENANT, USER, "viewer")
     await s.member_remove(ACTOR, TENANT, USER)
+    await s.vehicle_members_set(ACTOR, TENANT, VEHICLE, [USER])
+    await s.vehicle_members_set(ACTOR, TENANT, VEHICLE, [])
     await s.ownership_transfer_start(ACTOR, TENANT, USER)
     await s.ownership_transfer_start_by_phone(ACTOR, TENANT, "+254700000000")
     await s.ownership_transfer_accept(USER, TRANSFER)

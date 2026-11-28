@@ -1,5 +1,6 @@
 "use client";
 
+import { can } from "@rada/access";
 import { ApiError } from "@rada/api-client";
 import {
   isOperationAvailable,
@@ -35,6 +36,7 @@ import type { OwnerServices } from "../services";
 import { NoiseRuns } from "./noise";
 import { InviteMember, MemberActions, RevokeInvite } from "./team-actions";
 import { AddVehicle, EditVehicle, TrackerLink, VehicleStatusChange } from "./vehicle-actions";
+import { VehicleMembersPanel } from "./vehicle-members";
 
 export function FleetScreen({
   services,
@@ -45,7 +47,7 @@ export function FleetScreen({
   actor: Me;
   demo?: boolean;
 }) {
-  const canEdit = actor.permissions.includes("vehicles_edit");
+  const canEdit = can(actor, "vehicles_edit");
   const canAdd = canEdit && (demo || isOperationAvailable("vehicleCreate"));
   const canTrack = canEdit && (demo || isOperationAvailable("vehicleTrackerLink"));
   const canRename = canEdit && (demo || isOperationAvailable("vehicleUpdate"));
@@ -541,7 +543,13 @@ function TripCheckpoints({
   );
 }
 
-export function TeamScreen({ services }: { services: OwnerServices }) {
+export function TeamScreen({
+  services,
+  demo = false,
+}: {
+  services: OwnerServices;
+  demo?: boolean;
+}) {
   const [inviting, setInviting] = useState(false);
   const [revision, setRevision] = useState(0);
   const invites = useResource(
@@ -604,7 +612,9 @@ export function TeamScreen({ services }: { services: OwnerServices }) {
             cell: (row) =>
               row.vehicle_scope === null
                 ? "All permitted vehicles"
-                : `${row.vehicle_scope.length} selected vehicles`,
+                : row.vehicle_scope.length
+                  ? `${row.vehicle_scope.length} selected vehicles`
+                  : "No vehicles",
           },
           {
             key: "since",
@@ -618,6 +628,9 @@ export function TeamScreen({ services }: { services: OwnerServices }) {
           },
         ]}
       />
+      {demo || isOperationAvailable("vehicleMembersSet") ? (
+        <VehicleMembersPanel services={services} revision={revision} onSaved={changed} />
+      ) : null}
       <Panel>
         <div className="panel-heading">
           <div>

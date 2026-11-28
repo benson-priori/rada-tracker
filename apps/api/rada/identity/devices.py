@@ -59,7 +59,7 @@ class Devices:
         self.store = store
 
     async def register(self, actor: Actor, name: str, platform: str) -> DeviceRegistration:
-        if actor.kind not in ("owner_user", "technician"):
+        if not (actor.has_kind("owner_user") or actor.has_kind("technician")):
             raise Forbidden(code="not_mobile_user")
         device_id, secret = uuid4(), new_token("ds")
         status = await self.store.pin_device_register(

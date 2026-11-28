@@ -18,7 +18,8 @@ declare
     v_id uuid;
     v_trusted timestamptz;
 begin
-    if identity.actor_kind(p_actor) <> 'staff' then
+    perform identity.actor_kind(p_actor);
+    if identity.staff_role_of(p_actor) is null then
         raise exception 'staff only' using errcode = 'RD403', hint = 'not_staff';
     end if;
     v_perm := case p_kind when 'owner_user' then 'customers_edit' when 'technician' then 'technicians_edit'
@@ -49,13 +50,16 @@ begin
     end if;
     if p_kind = 'staff' and p_role = 'super' then
         perform pg_advisory_xact_lock(hashtext('identity:super_cap'));
-        if (select count(*) from identity.users u where u.kind = 'staff' and u.staff_role = 'super' and u.status = 'active') >= 2 then
+        if (select count(*) from identity.users u join identity.user_roles r on r.user_id = u.id and r.kind = 'staff' and r.role = 'super'
+            where u.status = 'active') >= 2 then
             raise exception 'at most two super admins' using errcode = 'RD409', hint = 'super_admin_cap';
         end if;
     end if;
     insert into identity.users(kind, phone, email, name, staff_role)
     values (p_kind, p_phone, p_email, btrim(p_name), p_role)
     returning id, trusted_from into v_id, v_trusted;
+    insert into identity.user_roles(user_id, kind, role) values (v_id, p_kind, p_role)
+    on conflict (user_id, kind) do update set role = excluded.role;
     perform audit.record(p_actor, null, 'identity.user_created', jsonb_build_object('user_id', v_id, 'kind', p_kind, 'role', p_role));
     if p_kind = 'staff' then
         perform core.security_alert('staff_trust_reset', 'medium', v_id::text, jsonb_build_object(

@@ -1,7 +1,7 @@
 -- The legacy history import (0045): the old listener's records written as legacy positions before the seam, a
 -- tracker link moved back or added closed over that history, the live engine's cursor raised past it, and the
 -- bounded replay's trips kept out of expected takings and payment alerts. Only a super with legacy_import runs it.
-select plan(81);
+select plan(84);
 
 select tap.mk_tenant('Legacy A') as a \gset
 select tap.mk_tenant('Legacy B') as b \gset
@@ -311,5 +311,79 @@ set role rada_worker;
 select is((select row(no_payment, low_payment, target_missing, waiting)::text from alerts.job_trip_payment_alerts()),
           '(0,0,0,1)', 'only the live trip is judged for a payment alert, never the history one');
 reset role;
+
+-- fleet.legacy_backdate_link reads the first legacy fix and the seam as two separate minima, so each one stops at
+-- the first row of its source instead of reading every fix the device ever sent. One aggregate with filters over
+-- both sources cannot stop, and scanned the whole history on every call.
+select tap.luhn_imei('35400239565100') as dplan \gset
+select tap.mk_device(:'dplan', :'a', 'assigned', 'KDL 301L');
+insert into telemetry.positions(imei, time, tenant_id, lat, lon, io, io_hash, source)
+select :'dplan', now() - interval '20 days' + (g * interval '1 second'), :'a', -1.3, 36.8, '{}', md5(g::text)::uuid,
+       case when g <= 1500 then 'legacy' else 'native' end
+from generate_series(1, 3000) g;
+analyze telemetry.positions;
+select tap.explain_text(format($q$select (select min(p.time) from telemetry.positions p
+                                         where p.imei = %L and p.source = 'legacy'),
+                                        (select min(p.time) from telemetry.positions p
+                                         where p.imei = %L and p.source = 'native')$q$,
+                               :'dplan', :'dplan')) as seam_plan \gset
+select ok(:'seam_plan' like '%Limit%' and :'seam_plan' like '%Index Scan%' and :'seam_plan' not like '%Seq Scan%'
+          and :'seam_plan' not like '%Aggregate%',
+          'the first legacy fix and the seam each stop at one row on the (imei, time) index: '
+          || replace(:'seam_plan', chr(10), ' | '));
+
+
+-- telemetry.legacy_day_counts takes each day's total from positions_dedupe and its legacy share from
+-- positions_legacy_first, both of which lead with (imei, time), and subtracts for native. source is in neither
+-- index, so counting it directly fetched every fix of the device's history from the heap and sorted them.
+select tap.luhn_imei('35400239565200') as dcount \gset
+select tap.mk_device(:'dcount', :'a', 'assigned', 'KDL 302L');
+insert into telemetry.positions(imei, time, tenant_id, lat, lon, io, io_hash, source)
+select :'dcount', now() - interval '30 days' + (g * interval '7 minutes'), :'a', -1.3, 36.8, '{}',
+       md5('c' || g::text)::uuid,
+       case when g <= 2000 then 'legacy' else 'native' end
+from generate_series(1, 4000) g;
+analyze telemetry.positions;
+-- Both of the scan methods that read the heap are ruled out for this check, because the fixture's rows were
+-- written by this very transaction: no page holding them can be all-visible yet, so the planner costs an
+-- index-only scan as though every row needed a heap fetch and takes a bitmap heap scan instead. What the guard
+-- proves is that the two indexes carry every column the counts ask for, which is what keeps the read off the
+-- heap once the pages are visible. The legacy index is named after the partition it sits on - a partition
+-- inherits the parent's index under a name Postgres picks - so the default partition's copy is what the plan
+-- names here.
+set local enable_seqscan = off;
+set local enable_bitmapscan = off;
+select tap.explain_text(format($q$with total as (
+                                      select (p.time at time zone 'UTC')::date as day, count(*)::integer as fixes
+                                      from telemetry.positions p where p.imei = %L group by 1
+                                  ), legacy as (
+                                      select (p.time at time zone 'UTC')::date as day, count(*)::integer as fixes
+                                      from telemetry.positions p where p.imei = %L and p.source = 'legacy' group by 1
+                                  )
+                                  select t.day, coalesce(l.fixes, 0), t.fixes - coalesce(l.fixes, 0)
+                                  from total t left join legacy l on l.day = t.day order by t.day$q$,
+                               :'dcount', :'dcount')) as count_plan \gset
+reset enable_seqscan;
+reset enable_bitmapscan;
+select ok(:'count_plan' like '%Index Only Scan%' and :'count_plan' like '%legacy_first%'
+          and :'count_plan' not like '%Heap%' and :'count_plan' not like '%Seq Scan%',
+          'the day counts are answered from the indexes alone, no column fetched from the heap: '
+          || replace(:'count_plan', chr(10), ' | '));
+
+-- And the first legacy fix of a device that never had an import stops at the partial index instead of walking the
+-- device's whole native history to find nothing, which is the error path of fleet.legacy_backdate_link.
+select tap.luhn_imei('35400239565300') as dnone \gset
+select tap.mk_device(:'dnone', :'a', 'assigned', 'KDL 303L');
+insert into telemetry.positions(imei, time, tenant_id, lat, lon, io, io_hash, source)
+select :'dnone', now() - interval '10 days' + (g * interval '1 second'), :'a', -1.3, 36.8, '{}',
+       md5('n' || g::text)::uuid, 'native'
+from generate_series(1, 4000) g;
+analyze telemetry.positions;
+select tap.explain_text(format($q$select min(p.time) from telemetry.positions p
+                                  where p.imei = %L and p.source = 'legacy'$q$, :'dnone')) as none_plan \gset
+select ok(:'none_plan' like '%legacy_first%' and :'none_plan' like '%Limit%'
+          and :'none_plan' not like '%Seq Scan%',
+          'a device with no import answers from_before_first_legacy off the partial index: '
+          || replace(:'none_plan', chr(10), ' | '));
 
 select * from finish();

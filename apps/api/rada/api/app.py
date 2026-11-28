@@ -35,8 +35,10 @@ from rada.api.routers import (
     staff_install,
     staff_noise,
     staff_phones,
+    staff_vehicles,
     team,
     trips,
+    vehicle_members,
     zones,
 )
 from rada.api.security.app import install_security
@@ -150,6 +152,7 @@ def create_app(
     app.include_router(ownership.router)
     app.include_router(reports.router)
     app.include_router(fleet.router)
+    app.include_router(vehicle_members.router)
     app.include_router(zones.router)
     app.include_router(noise.router)
     app.include_router(devices.router)
@@ -164,6 +167,7 @@ def create_app(
     app.include_router(staff_install.router)
     app.include_router(staff_phones.router)
     app.include_router(staff_deletions.router)
+    app.include_router(staff_vehicles.router)
     app.include_router(deletion.router)
     if "daraja" in s.payment_sources:
         app.include_router(_daraja_webhooks(s, db, clock, closers))

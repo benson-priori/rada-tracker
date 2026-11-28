@@ -68,3 +68,9 @@ do $$ begin
         approved_at timestamptz
     );
 exception when duplicate_object then null; end $$;
+do $$ begin
+    alter type identity.user_t add attribute roles text[];
+exception when duplicate_column then null; end $$;
+do $$ begin
+    alter type identity.actor_t add attribute roles text[];
+exception when duplicate_column then null; end $$;

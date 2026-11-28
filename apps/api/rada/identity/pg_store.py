@@ -6,6 +6,7 @@ from rada.core.db import Db
 from rada.core.records import from_row, from_rows
 from rada.identity.actor import Membership
 from rada.identity.deletion import DeletionDecision, DeletionOpened, DeletionRequest, QueuedDeletion
+from rada.identity.roles import kinds_from
 from rada.identity.store import (
     PENDING_PAGE,
     AutoApproval,
@@ -38,6 +39,10 @@ from rada.identity.store import (
     SupportGrant,
     TotpRecord,
 )
+
+
+def _permission_names(rows) -> list[str]:
+    return [r[0] for r in rows if r[0]]
 
 
 def _memberships(raw) -> tuple[Membership, ...]:
@@ -103,6 +108,7 @@ class PgIdentityStore:
         row = await self.db.call_one("identity.session_get_actor", token_hash)
         if row is None or row["user_id"] is None:
             return None
+        permissions = await self.db.call("identity.user_permissions", row["user_id"])
         return SessionActor(
             user_id=row["user_id"],
             kind=row["kind"],
@@ -113,6 +119,8 @@ class PgIdentityStore:
             stepped_up_until=row["stepped_up_until"],
             cooling_until=row["cooling_until"],
             device_id=row["device_id"],
+            kinds=kinds_from(row.get("roles"), row["kind"]),
+            permissions=frozenset(_permission_names(permissions)),
         )
 
     async def session_refresh(
@@ -356,7 +364,7 @@ class PgIdentityStore:
         row = await self.db.call_one("identity.user_contact", user_id)
         if row is None or row["kind"] is None:
             return None
-        return Contact(row["phone"], row["email"], row["kind"], row["status"])
+        return Contact(row["phone"], row["email"], row["kind"], row["status"], kinds_from(row["roles"], row["kind"]))
 
     async def user_profile(self, user_id: UUID) -> Profile:
         """The user as shown to itself: `identity.user_get` read as that user."""
@@ -371,6 +379,7 @@ class PgIdentityStore:
             bool(row["has_totp"]),
             row["cooling_until"],
             row["created_at"],
+            kinds_from(row["roles"], row["kind"]),
         )
 
     async def phone_change_begin(

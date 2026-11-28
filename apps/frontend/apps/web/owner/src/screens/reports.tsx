@@ -1,5 +1,6 @@
 "use client";
 
+import { can } from "@rada/access";
 import type { Me } from "@rada/contracts";
 import { formatDistance, formatMoney, operatingDay } from "@rada/format";
 import { reportEndDate } from "@rada/reports";
@@ -150,7 +151,7 @@ export default function Reports({
         />
       </Panel>
       <VehicleReport key={`vehicles:${to}:${days}`} services={services} to={to} days={days} />
-      {!resource.loading && !resource.error && !demo && actor.permissions.includes("export") ? (
+      {!resource.loading && !resource.error && !demo && can(actor, "export") ? (
         <TripExport key={`export:${to}:${days}`} reports={services.reports} to={to} days={days} />
       ) : null}
     </>

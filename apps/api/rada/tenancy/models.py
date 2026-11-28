@@ -11,12 +11,17 @@ TransferStatus = Literal["started", "accepted", "confirmed", "completed", "cance
 
 @dataclass(frozen=True, slots=True)
 class Tenant:
+    """`name` is the fleet's own name, which for a sacco is its number; `owner_name` is the person who owns it, read
+    through the active owner membership. All three owner fields are None for a fleet with no active owner."""
+
     id: UUID
     kind: TenantKind
     name: str
     status: TenantStatus
-    owner_user_id: UUID
+    owner_user_id: UUID | None
     created_at: datetime
+    owner_name: str | None = None
+    owner_phone: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -132,7 +132,12 @@ class Invites:
     async def accept(self, actor: Actor, token: str) -> Membership:
         """The signed-in invitee joins. Every refusal is `invite_not_found`; the reason is logged, never answered."""
         await self._limit(f"invite_accept_user:{actor.user_id}", HOUR, ACCEPT_PER_USER_PER_HOUR)
-        if actor.kind != "owner_user" or not isinstance(token, str) or not TOKEN.fullmatch(token):
+        if (
+            not actor.has_kind("owner_user")
+            or actor.kind in ("support_grant", "super_admin")
+            or not isinstance(token, str)
+            or not TOKEN.fullmatch(token)
+        ):
             log.warning("invite_accept_refused reason=malformed user=%s", actor.user_id)
             raise NotFound("", REFUSED)
         try:

@@ -15,6 +15,7 @@ async def me(actor: Actor = Depends(current_actor)) -> MeOut:
     return MeOut(
         user_id=actor.user_id,
         kind=actor.kind,
+        kinds=list(actor.kinds),
         role=actor.role,
         tenant_id=actor.tenant_id,
         memberships=[

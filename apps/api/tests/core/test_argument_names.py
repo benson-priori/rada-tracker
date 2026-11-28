@@ -26,7 +26,7 @@ from rada.devices.admin import DeviceAdmin
 from rada.devices.jobs import DeviceJobs
 from rada.devices.pg_store import PgDeviceStore
 from rada.fleet.lookups import FleetLookups
-from rada.fleet.models import LearnedPlaceFilter, Till, VehicleFilter
+from rada.fleet.models import LearnedPlaceFilter, StaffVehicleFilter, Till, VehicleFilter
 from rada.fleet.store import FleetStore
 from rada.identity.jobs import IdentityJobs
 from rada.identity.pg_store import PgInviteStore
@@ -51,6 +51,7 @@ EXAMPLES = {
     AlertFilter: AlertFilter(status="open"),
     Claimed: Claimed(7, uuid4(), uuid4(), "sms", "alert.no_payment", {}, 0, None, "ntf:7", "+254712345678", 9),
     VehicleFilter: VehicleFilter(q="kda"),
+    StaffVehicleFilter: StaffVehicleFilter(status="active", q="kda", limit=50, offset=0),
     LearnedPlaceFilter: LearnedPlaceFilter(status="candidate", kind="turn", min_visits=2, limit=50),
     Till: Till("5123456"),
     RequestFilter: RequestFilter(status="new"),

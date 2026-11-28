@@ -44,6 +44,7 @@ STAFF_PERMISSIONS = frozenset(
         "legacy_import",
         "stage_catalogue",
         "engine_thresholds",
+        "vehicle_reassign",
     }
 )
 
@@ -116,6 +117,7 @@ STEP_UP = frozenset(
         "password_change",
         "platform_settings",
         "engine_thresholds",
+        "vehicle_reassign",
     }
 )
 

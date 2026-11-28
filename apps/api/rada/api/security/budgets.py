@@ -38,6 +38,7 @@ class Budgets:
             "technician": settings.api_daily_budget_technician,
             "staff": settings.api_daily_budget_staff,
             "support_grant": settings.api_daily_budget_support_grant,
+            "super_admin": settings.api_daily_budget_staff,
         }
 
     def limit_for(self, actor: Actor) -> int:

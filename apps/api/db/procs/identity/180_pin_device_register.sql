@@ -16,13 +16,12 @@ language plpgsql volatile
 security definer set search_path = pg_catalog, identity
 as $$
 declare
-    v_kind text;
     v_status text := 'active';
     v_until timestamptz;
     v_locked uuid[];
 begin
-    v_kind := identity.actor_kind(p_actor);
-    if v_kind not in ('owner_user', 'technician') then
+    perform identity.actor_kind(p_actor);
+    if not identity.holds_kind(p_actor, array['owner_user', 'technician']) then
         raise exception 'only owner users and technicians register devices' using errcode = 'RD403', hint = 'not_mobile_user';
     end if;
     if not identity.hash_ok(p_secret_hash) then
@@ -38,7 +37,7 @@ begin
         raise exception 'device id already registered' using errcode = 'RD409', hint = 'device_exists';
     end if;
     perform pg_advisory_xact_lock(hashtext('devices:' || p_actor::text));
-    if v_kind = 'technician'
+    if identity.holds_kind(p_actor, array['technician'])
        and exists (select 1 from identity.devices d where d.user_id = p_actor and d.status = 'active') then
         select a.until into v_until from identity.phone_auto_approvals a where a.user_id = p_actor and a.until > now();
         if v_until is null then

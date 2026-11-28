@@ -1,5 +1,6 @@
 "use client";
 
+import { can } from "@rada/access";
 import { ApiError } from "@rada/api-client";
 import type { Me, UserOut } from "@rada/contracts";
 import type { StaffRole } from "@rada/identity";
@@ -102,7 +103,7 @@ export function StaffActions({
   const disabled = staff.status === "disabled";
   const commands = services.userCommands;
 
-  if (!actor.permissions.includes("staff_manage")) {
+  if (!can(actor, "staff_manage")) {
     return null;
   }
 

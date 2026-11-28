@@ -73,6 +73,33 @@ class _User:
     password_only: bool = False
     name: str | None = None
     created_at: datetime | None = None
+    roles: list[tuple[str, str | None]] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        if (self.kind, self.role) not in self.roles:
+            self.roles.insert(0, (self.kind, self.role))
+
+    @property
+    def kinds(self) -> tuple[str, ...]:
+        return tuple(dict.fromkeys(kind for kind, _ in self.roles))
+
+    def set_role(self, role: str | None, kind: str | None = None) -> None:
+        """Re-grants the role of `kind` (the primary kind when omitted), keeping the legacy scalar in step."""
+        kind = kind or self.kind
+        self.roles = [(k, role if k == kind else r) for k, r in self.roles]
+        if kind == self.kind:
+            self.role = role
+
+    def role_in(self, kind: str) -> str | None:
+        return next((role for k, role in self.roles if k == kind), None)
+
+    def permissions(self) -> frozenset[str]:
+        """The union across every role; an owner's rights live in its memberships, not here."""
+        granted: set[str] = set()
+        for kind, role in self.roles:
+            if kind != "owner_user" and role is not None:
+                granted |= policy.permissions_for(kind, role)
+        return frozenset(granted)
 
 
 @dataclass
@@ -177,7 +204,9 @@ class MemoryIdentityStore:
         totp_secret_enc: bytes | None = None,
         user_id: UUID | None = None,
         name: str | None = None,
+        also: list[tuple[str, str | None]] | None = None,
     ) -> UUID:
+        """`also` lists further (kind, role) pairs the user holds beyond `kind` and `role`."""
         uid = user_id or uuid4()
         self.users[uid] = _User(
             user_id=uid,
@@ -190,6 +219,7 @@ class MemoryIdentityStore:
             memberships=[Membership(t, r, s) for t, r, s in (memberships or [])],
             password_hash=password_hash,
             totp_secret_enc=totp_secret_enc,
+            roles=[(kind, role), *(also or [])],
         )
         return uid
 
@@ -198,18 +228,18 @@ class MemoryIdentityStore:
 
     def user_by_email(self, email: str) -> _User | None:
         return next(
-            (u for u in self.users.values() if u.email == email.lower() and u.kind == "staff" and u.status == "active"),
+            (
+                u
+                for u in self.users.values()
+                if u.email == email.lower() and "staff" in u.kinds and u.status == "active"
+            ),
             None,
         )
 
     def otp_user_by_email(self, email: str) -> _User | None:
         clean = email.strip().lower()
         return next(
-            (
-                u
-                for u in self.users.values()
-                if u.email == clean and u.kind in ("owner_user", "technician") and u.status == "active"
-            ),
+            (u for u in self.users.values() if u.email == clean and u.status == "active"),
             None,
         )
 
@@ -419,6 +449,8 @@ class MemoryIdentityStore:
             stepped_up_until=stepped,
             cooling_until=user.cooling_until,
             device_id=s.device_id,
+            kinds=user.kinds,
+            permissions=user.permissions(),
         )
 
     async def session_refresh(
@@ -463,7 +495,7 @@ class MemoryIdentityStore:
 
     def _is_staff_manager(self, actor: UUID) -> bool:
         u = self.users.get(actor)
-        return u is not None and u.kind == "staff" and "staff_manage" in policy.permissions_for("staff", u.role)
+        return u is not None and "staff_manage" in u.permissions()
 
     async def session_revoke(self, actor: UUID, session_id: UUID) -> bool:
         s = self.sessions.get(session_id)
@@ -629,7 +661,7 @@ class MemoryIdentityStore:
 
     async def staff_password_only(self, user_id: UUID) -> bool:
         u = self.users.get(user_id)
-        return bool(u and u.kind == "staff" and u.status == "active" and u.password_hash and u.password_only)
+        return bool(u and "staff" in u.kinds and u.status == "active" and u.password_hash and u.password_only)
 
     async def staff_totp_get(self, user_id: UUID) -> TotpRecord | None:
         u = self.users.get(user_id)
@@ -670,10 +702,11 @@ class MemoryIdentityStore:
             raise Forbidden(code="permission_denied")
         if role not in policy.STAFF_ROLES:
             raise Conflict(code="role_unknown")
-        supers = sum(1 for u in self.users.values() if u.kind == "staff" and u.role == "super" and u.user_id != user_id)
+        supers = sum(1 for u in self.users.values() if u.role_in("staff") == "super" and u.user_id != user_id)
         if role == "super" and not policy.can_add_super_admin(supers):
             raise Conflict(code="super_admin_cap")
-        self.users[user_id].role = role
+        target = self.users[user_id]
+        target.set_role(role, "staff")
         self._record(actor, "identity.staff_role_set", {"user_id": str(user_id), "role": role})
 
     async def pin_device_register(
@@ -686,10 +719,10 @@ class MemoryIdentityStore:
         platform: str,
     ) -> str:
         u = self.users[actor]
-        if u.kind == "staff":
+        if "owner_user" not in u.kinds and "technician" not in u.kinds:
             raise Forbidden(code="not_mobile_user")
         status = "active"
-        if u.kind == "technician" and any(d.user_id == actor and d.status == "active" for d in self.devices.values()):
+        if "technician" in u.kinds and any(d.user_id == actor and d.status == "active" for d in self.devices.values()):
             status = "pending"
         now = self.now()
         self.devices[device_id] = _Device(
@@ -769,7 +802,7 @@ class MemoryIdentityStore:
 
     def _staff_with(self, actor: UUID, permission: str) -> bool:
         a = self.users.get(actor)
-        return a is not None and a.kind == "staff" and permission in policy.permissions_for("staff", a.role)
+        return a is not None and permission in a.permissions()
 
     async def pin_devices_list(self, actor: UUID, user_id: UUID | None = None) -> list[MobileDevice]:
         user = user_id or actor
@@ -789,7 +822,9 @@ class MemoryIdentityStore:
             (
                 (d, self.users[d.user_id])
                 for d in self.devices.values()
-                if d.status == "pending" and self.users[d.user_id].kind == "technician" and user_id in (None, d.user_id)
+                if d.status == "pending"
+                and "technician" in self.users[d.user_id].kinds
+                and user_id in (None, d.user_id)
             ),
             key=lambda pair: (pair[0].created_at, str(pair[0].device_id)),
         )
@@ -806,7 +841,7 @@ class MemoryIdentityStore:
         if until <= now:
             raise Invalid(code="until_invalid")
         u = self.users.get(user_id)
-        if u is None or u.kind != "technician":
+        if u is None or "technician" not in u.kinds:
             raise NotFound(code="technician_unknown")
         if u.status != "active":
             raise Conflict(code="user_disabled")
@@ -885,7 +920,7 @@ class MemoryIdentityStore:
 
     async def support_grant_active(self, staff: UUID, tenant_id: UUID) -> SupportGrant | None:
         u = self.users.get(staff)
-        if u is None or u.kind != "staff" or "fleet_view_granted" not in policy.permissions_for("staff", u.role):
+        if u is None or "fleet_view_granted" not in u.permissions():
             raise Forbidden(code="permission_denied")
         g = self.support_grants.get(tenant_id)
         return g if g and g.until > self.now() else None
@@ -895,7 +930,7 @@ class MemoryIdentityStore:
 
     async def user_contact(self, user_id: UUID) -> Contact | None:
         u = self.users.get(user_id)
-        return Contact(u.phone, u.email, u.kind, u.status) if u else None
+        return Contact(u.phone, u.email, u.kind, u.status, u.kinds) if u else None
 
     async def user_profile(self, user_id: UUID) -> Profile:
         u = self._user(user_id)
@@ -909,13 +944,14 @@ class MemoryIdentityStore:
             u.totp_secret_enc is not None,
             u.cooling_until,
             u.created_at or self.now(),
+            u.kinds,
         )
 
     async def phone_change_begin(
         self, actor: UUID, new_phone: str, code_hash: str, ttl_seconds: int
     ) -> PhoneChangeBeginOutcome:
         u = self._user(actor)
-        if u.kind not in ("owner_user", "technician"):
+        if "owner_user" not in u.kinds and "technician" not in u.kinds:
             raise Forbidden(code="not_mobile_user")
         if u.cooling_until and self.now() < u.cooling_until:
             raise Forbidden(code="cooling_period")

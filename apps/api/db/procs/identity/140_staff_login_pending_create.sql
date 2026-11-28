@@ -15,7 +15,7 @@ begin
     if p_expires_at is null or p_expires_at <= now() or p_expires_at > now() + interval '1 hour' then
         raise exception 'expiry must be within the next hour' using errcode = 'RD400', hint = 'lifetime_invalid';
     end if;
-    if not exists (select 1 from identity.users u where u.id = p_user and u.kind = 'staff' and u.status = 'active') then
+    if not exists (select 1 from identity.users u where u.id = p_user and identity.holds_kind(u.id, array['staff']) and u.status = 'active') then
         raise exception 'unknown staff user' using errcode = 'RD404', hint = 'user_unknown';
     end if;
     delete from identity.staff_logins_pending p where p.user_id = p_user and p.expires_at <= now();

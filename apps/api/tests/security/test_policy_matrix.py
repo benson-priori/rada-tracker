@@ -51,6 +51,7 @@ S = {
     "legacy_import": "super",
     "stage_catalogue": "super ops",
     "engine_thresholds": "super",
+    "vehicle_reassign": "super",
 }
 
 TECH = {"jobs_mine": "in_house contractor", "jobs_execute": "in_house contractor"}
@@ -120,6 +121,7 @@ def test_step_up_and_cooling_sets():
         "password_change",
         "platform_settings",
         "engine_thresholds",
+        "vehicle_reassign",
     }
     assert money_people_access == policy.STEP_UP
 
@@ -304,6 +306,6 @@ async def test_the_database_seed_matches_policy_exactly(api_db):
         raise
     seeded = {(r["kind"], r["role"], r["permission"]) for r in rows}
     mine = set(policy.seed_rows())
-    assert len(seeded) == 93, f"expected 93 seeded cells, got {len(seeded)}"
+    assert len(seeded) == 94, f"expected 94 seeded cells, got {len(seeded)}"
     assert sorted(mine - seeded) == [], "cells the application grants but the database does not seed"
     assert sorted(seeded - mine) == [], "cells the database seeds but the application does not grant"

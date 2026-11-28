@@ -19,6 +19,7 @@ def _profile_out(p: Profile) -> ProfileOut:
     return ProfileOut(
         user_id=p.user_id,
         kind=p.kind,
+        kinds=list(p.kinds),
         name=p.name,
         phone=p.phone,
         email=p.email,

@@ -4,27 +4,27 @@ import { useNavigation } from "@react-navigation/native";
 import { useCallback, useEffect, useState } from "react";
 import { Modal, StyleSheet, Text, View } from "react-native";
 
-import { glance, type GlanceSupport } from "../auth/biometric";
+import { glance } from "../auth/biometric";
 import { PinEntry } from "../auth/pin-entry";
 import { AuthFrame, LinkButton } from "../auth/ui";
 import { useOwnerSession } from "../context";
 
-/** Face or fingerprint on and off, and Change PIN through an email code. Turning it on asks for the PIN first, which
+/** Fingerprint unlock on and off, and Change PIN through an email code. Turning it on asks for the PIN first, which
  *  the server checks, so only the owner's real PIN is ever stored. */
 export function SecuritySection() {
   const session = useOwnerSession();
   const navigation = useNavigation();
-  const [support, setSupport] = useState<GlanceSupport | null>(null);
+  const [available, setAvailable] = useState<boolean | null>(null);
   const [on, setOn] = useState(false);
   const [asking, setAsking] = useState(false);
   const [email, setEmail] = useState<string | null>(null);
   const refresh = useCallback(async () => {
-    const [available, enabled, device] = await Promise.all([
-      glance.support(),
+    const [canUse, enabled, device] = await Promise.all([
+      glance.available(),
       glance.isOn(),
       session.device(),
     ]);
-    setSupport(available);
+    setAvailable(canUse);
     setOn(enabled);
     setEmail(device?.email ?? null);
   }, [session]);
@@ -60,17 +60,15 @@ export function SecuritySection() {
       <NativeCard>
         <View style={styles.row}>
           <View style={styles.text}>
-            <Text style={styles.title}>{support?.label ?? "Face ID or fingerprint"}</Text>
+            <Text style={styles.title}>Fingerprint unlock</Text>
             <Text style={styles.detail}>
-              {support?.available === false
-                ? "Turn on in phone settings."
-                : "PIN always works too."}
+              {available === false ? "Turn on in phone settings." : "PIN always works too."}
             </Text>
           </View>
           <NativeToggle
-            accessibilityLabel={`Sign in with ${support?.label ?? "face or fingerprint"}`}
+            accessibilityLabel="Sign in with your fingerprint"
             value={on}
-            disabled={!support?.available}
+            disabled={!available}
             onValueChange={(next) => void toggle(next)}
           />
         </View>

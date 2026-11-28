@@ -1,3 +1,4 @@
+import { can } from "@rada/access";
 import { brand, brandFonts } from "@rada/design-tokens";
 import { statusLabel, unknownReason } from "@rada/fleet";
 import { dayLines } from "@rada/trips";
@@ -62,7 +63,7 @@ export function VehicleScreen() {
   const zones = useMemo(() => zoneMarks(layers.data), [layers.data]);
   const idle = vehicle ? idleFlag(vehicle, alerts.data?.items ?? []) : null;
   const plate = vehicle?.plate ?? figures?.plate ?? trips.data?.items[0]?.plate ?? "Vehicle";
-  const money = Boolean(session.actor?.permissions.includes("payments_view"));
+  const money = can(session.actor, "payments_view");
   const canOpenMoney = useCanOpenMoney();
   const reload = () => {
     status.reload();

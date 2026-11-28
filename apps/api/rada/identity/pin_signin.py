@@ -7,6 +7,7 @@ from rada.core.errors import Conflict, Forbidden, Invalid, NotFound
 from rada.identity.actor import Actor
 from rada.identity.devices import Devices
 from rada.identity.errors import PhoneRefused, TooManyAttempts, Unauthenticated
+from rada.identity.masking import mask_email
 from rada.identity.otp import Otp
 from rada.identity.pins import hash_pin, pin_problem, verify_pin
 from rada.identity.ports import Clock
@@ -22,6 +23,13 @@ class PinReset:
     pair: TokenPair
     others_signed_out: int
     """Sessions ended that were not on this phone: the user's other phones and the web."""
+
+
+@dataclass(frozen=True, slots=True)
+class PinStatus:
+    is_set: bool
+    code_email: str | None
+    """Where a code to change the PIN would go, masked, or None for a user with no email address."""
 
 
 class Pins:
@@ -48,8 +56,13 @@ class Pins:
         self.max_wrong = max_wrong
         self.lock_seconds = lock_seconds
 
-    async def is_set(self, actor: Actor) -> bool:
-        return await self.store.pin_status(actor.user_id)
+    async def status(self, actor: Actor) -> PinStatus:
+        """Whether the user has a PIN and, masked, the address a code to change it would go to. The address is
+        masked here rather than on the phone, so the one the API hands back for that screen is already the one the
+        owner may see."""
+        is_set = await self.store.pin_status(actor.user_id)
+        email = (await self.store.user_profile(actor.user_id)).email
+        return PinStatus(is_set, None if email is None else mask_email(email))
 
     async def set_first(self, actor: Actor, pin: str) -> None:
         if actor.device_id is None:
@@ -94,8 +107,6 @@ class Pins:
         if token_kind(device_secret) != "ds":
             raise Unauthenticated(code="invalid_device")
         verified = await self.otp.verify(email, code, ip, user_agent)
-        if verified.kind == "staff":
-            raise Unauthenticated(code="invalid_code")
         await self.devices.admit(verified.user_id, device_id, device_secret)
         try:
             others = await self.store.pin_reset(

@@ -29,8 +29,8 @@ and may change; SQLSTATE and hint are the contract. A hint appears here before a
 | `actor_disabled` | RD403 | same | user status is not `active` |
 | `not_staff` | RD403 | `identity.assert_staff` | actor kind is not `staff` |
 | `permission_denied` | RD403 | `identity.assert_staff`, `tenancy.assert_member` | role lacks the permission |
-| `not_a_member` | RD403 | `tenancy.assert_member` | no active membership in the tenant |
-| `tenant_inactive` | RD403 | `tenancy.assert_member`, `devices.assign_to_fleet` | tenant status is not `active` |
+| `not_a_member` | RD403 | `tenancy.assert_member` | no active membership in the tenant, and neither an active support grant nor a staff super role opens it (an unknown tenant id too) |
+| `tenant_inactive` | RD403 | `tenancy.assert_member`, `devices.assign_to_fleet`, `fleet.vehicle_reassign` | tenant status is not `active` |
 | `imei_invalid` | RD400 | `devices.add_to_stock`, `devices.attest_sim`, `telemetry.ingest_batch` | not 15 digits |
 | `imei_check_digit` | RD400 | `devices.add_to_stock` | Luhn check digit wrong |
 | `iccid_invalid` | RD400 | `devices.add_to_stock`, `devices.attest_sim`, `devices.correct_records` | not 18 to 22 digits |
@@ -55,7 +55,7 @@ and may change; SQLSTATE and hint are the contract. A hint appears here before a
 | `command_in_flight` | RD409 | `devices.mark_command_sent` | another command for the IMEI is already `sent` |
 | `command_not_found` | RD404 | `devices.cancel_command`, `devices.get_command`, `install.job_identify_get` | no such command, or the actor may not see it |
 | `response_too_long` | RD400 | `devices.mark_command_answered` | response longer than 65536 chars |
-| `filter_invalid` | RD400 | `devices.list_devices`, `alerts.list_for_tenant`, `fleet.learned_places_list`, `audit.list_all` | unknown filter key or bad value type; for `alerts.list_for_tenant` also an unparseable value, half a cursor or a limit outside 1 to 500; for `fleet.learned_places_list` also a status, kind, `min_visits` or limit outside its values; for `audit.list_all` an action outside `^[a-z0-9_.]{1,64}$` or a limit outside 1 to 500 |
+| `filter_invalid` | RD400 | `devices.list_devices`, `alerts.list_for_tenant`, `fleet.learned_places_list`, `audit.list_all`, `fleet.staff_vehicles_list`, `fleet.staff_vehicles_count` | unknown filter key or bad value type; for `alerts.list_for_tenant` also an unparseable value, half a cursor or a limit outside 1 to 500; for `fleet.learned_places_list` also a status, kind, `min_visits` or limit outside its values; for `audit.list_all` an action outside `^[a-z0-9_.]{1,64}$` or a limit outside 1 to 500 |
 | `profile_invalid` | RD400 | `devices.set_profile` | params not an object of digit keys and string values |
 | `records_invalid` | RD400 | `telemetry.ingest_batch` | `p_records` not an array of well-typed objects |
 | `batch_too_large` | RD400 | `telemetry.ingest_batch` | more than 1000 records |
@@ -80,6 +80,9 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 | `lifetime_invalid` | RD400 | `identity.session_create`, `stepup_grant`, `staff_login_pending_create`, the code issuers | an expiry in the past, an idle timeout outside 60 s to 90 days, or a code ttl outside 1 minute to 1 hour |
 | `kind_invalid` | RD400 | `identity.session_create`, `identity.user_create`, `tenancy.tenant_create`, `fleet.learned_place_observe` | unknown session kind, user kind or tenant kind, or a kind that does not fit the user; a learned place that is not a `turn` or a `stop` |
 | `role_invalid` | RD400 | `identity.user_create`, `identity.staff_role_set`, `tenancy.member_set_role`, `tenancy.invite_create` | role unknown for the kind, or a role nobody may be given directly (`owner`) |
+| `same_user` | RD400 | `identity.user_merge` | the two rows to merge are the same row, or one of them is null |
+| `email_not_held` | RD400 | `identity.user_merge` | the address asked for belongs to neither of the two rows, so a merge cannot set it |
+| `phone_not_held` | RD400 | `identity.user_merge` | the number asked for belongs to neither of the two rows, so a merge cannot set it |
 | `vehicle_scope_empty` | RD400 | `tenancy.member_set_role`, `tenancy.invite_create` | a vehicle scope with no plate in it; null means every vehicle |
 | `status_invalid` | RD400 | `identity.user_set_status`, `tenancy.tenant_set_status` | status outside the table's vocabulary |
 | `name_invalid` | RD400 | `identity.user_create`, `identity.pin_device_register`, `tenancy.tenant_create`, `tenancy.customer_update`, `fleet.learned_place_observe`, `fleet.learned_place_rename`, `fleet.learned_place_promote` | empty after trimming or over the column limit; a learned place's name over 80 characters, with a control, line-break or bidi character or a phone number, a blank rename, or promoting an unnamed place |
@@ -103,13 +106,14 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 | `invite_phone_mismatch` | RD403 | `tenancy.invite_accept` | the invite was sent to another number than the actor's |
 | `user_unknown` | RD404 | `identity.*` user and credential procedures, `tenancy.tenant_create`, `tenancy.ownership_transfer_start`, `tenancy.ownership_transfer_start_by_phone` | no such user, not active, or not of the kind the procedure needs |
 | `session_unknown` | RD404 | `identity.stepup_grant`, `identity.stepup_code_issue` | the session does not exist, is revoked or is past its absolute lifetime. `identity.stepup_code_verify` does **not** raise it: a session that died between issuing a code and verifying it answers the outcome `expired` |
-| `tenant_not_found` | RD404 | `tenancy.tenant_get`, `tenancy.tenant_set_status`, `tenancy.customer_update`, `alerts.raise_alert`, `alerts.notify_members`, `alerts.notification_enqueue`, `alerts.tenant_cap_set`, `devices.assign_to_fleet`, `fleet.zone_set_auto_publish`, `fleet.zone_routes_auto_publish`, `trips.engine_version_set`, `trips.noise_visibility_detail`, `trips.noise_visibility_fleet_set` | no such tenant (staff and machine paths); the two automatic zone publishes also refuse a tenant that is not active, so a tenant suspended after the worker listed it gets no new set |
+| `tenant_not_found` | RD404 | `tenancy.tenant_get`, `tenancy.tenant_set_status`, `tenancy.customer_update`, `alerts.raise_alert`, `alerts.notify_members`, `alerts.notification_enqueue`, `alerts.tenant_cap_set`, `devices.assign_to_fleet`, `fleet.vehicle_reassign`, `fleet.zone_set_auto_publish`, `fleet.zone_routes_auto_publish`, `trips.engine_version_set`, `trips.noise_visibility_detail`, `trips.noise_visibility_fleet_set` | no such tenant (staff and machine paths); the two automatic zone publishes also refuse a tenant that is not active, so a tenant suspended after the worker listed it gets no new set |
 | `member_not_found` | RD404 | `tenancy.member_set_role` | no active membership for that user in the tenant |
 | `invite_not_found` | RD404 | `tenancy.invite_accept`, `tenancy.invite_revoke` | unknown, expired, revoked or already used token |
 | `grant_not_found` | RD404 | `tenancy.support_view_record` | no active support grant with that id |
 | `transfer_not_found` | RD404 | `tenancy.ownership_transfer_*` | unknown transfer, or one the actor is not a party to (`accept` needs the target, `cancel` either party or staff `customers_edit`); the two are indistinguishable so a transfer id cannot be probed |
 | `phone_in_use` | RD409 | `identity.user_create`, `identity.staff_phone_set`, `tenancy.invite_create`, `tenancy.ownership_transfer_start_by_phone` | the number belongs to another user (or to a staff or technician user) |
 | `email_in_use` | RD409 | `identity.user_create`, `tenancy.customer_update` | the address belongs to another user |
+| `role_held` | RD409 | `identity.user_role_grant` | the user already holds that kind, so there is nothing to grant |
 | `super_admin_cap` | RD409 | `identity.user_create`, `identity.staff_role_set`, `identity.user_set_status` | a third active super admin would exist (created, promoted or enabled again) |
 | `last_super` | RD409 | `identity.user_set_status`, `identity.staff_role_set` | disabling or demoting the target would leave no active super admin |
 | `self_disable` | RD409 | `identity.user_set_status` | a staff actor tried to disable itself |
@@ -128,6 +132,8 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 | `sole_owner` | RD409 | `identity.deletion_request_complete` | the person still owns a tenant with other active members; transfer the ownership or remove the members first |
 | `token_invalid` | RD400 | `identity.push_token_set` | the token is null or not an Expo push token |
 | `not_mobile_session` | RD403 | `identity.push_token_set`, `identity.push_token_clear` | the session is not an unrevoked, unexpired mobile session of the actor on one of their active devices |
+| `users_required` | RD400 | `tenancy.vehicle_members_set` | the members a vehicle belongs to were not given; an empty list means none |
+| `member_unknown` | RD400 | `tenancy.vehicle_members_set` | an id named is not an active member of this tenant |
 
 ## Hints: fleet
 
@@ -162,6 +168,8 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 | `point_invalid` | RD400 | `fleet.learned_place_observe` | a point off the earth (NaN included) or outside its cell by more than a micro-degree, or an end more than 5 minutes ahead of the database's clock |
 | `place_not_found` | RD404 | `fleet.learned_place_rename`, `fleet.learned_place_dismiss`, `fleet.learned_place_promote` | unknown learned place, one of another tenant, or an actor with a vehicle scope |
 | `place_promoted` | RD409 | `fleet.learned_place_dismiss` | the place was promoted and its zone exists |
+| `same_tenant` | RD400 | `fleet.vehicle_reassign` | the vehicle is already in the destination fleet |
+| `trip_live` | RD409 | `fleet.vehicle_reassign` | the vehicle has a live trip; close it first |
 
 ## Hints: install
 
@@ -197,7 +205,7 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 | `checks_incomplete` | RD409 | `install.job_activate` | power, ignition, gps or sim has no `pass`; the message names the missing ones |
 | `checks_unproven` | RD409 | `install.job_activate` | a recorded `pass` that telemetry does not prove (`install.check_evidence`), such as one stored before the rule, or a unit quarantined since; the message names each kind and its reason |
 | `photos_missing` | RD409 | `install.job_activate` | a `before` and an `after` photo are required |
-| `reason_invalid` | RD400 | `install.job_return`, `install.job_cancel`, `billing.receipt_verify`, `devices.correct_records`, `identity.deletion_request_decline` | reason empty or over 200 characters |
+| `reason_invalid` | RD400 | `install.job_return`, `install.job_cancel`, `billing.receipt_verify`, `devices.correct_records`, `identity.deletion_request_decline`, `fleet.vehicle_reassign` | reason empty or over 200 characters |
 
 ## Hints: trips
 

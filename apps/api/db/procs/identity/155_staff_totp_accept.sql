@@ -12,7 +12,7 @@ as $$
 declare
     v_last bigint;
 begin
-    select u.totp_last_counter into v_last from identity.users u where u.id = p_user and u.kind = 'staff' for update;
+    select u.totp_last_counter into v_last from identity.users u where u.id = p_user and identity.holds_kind(u.id, array['staff']) for update;
     if not found then
         raise exception 'unknown staff user' using errcode = 'RD404', hint = 'user_unknown';
     end if;

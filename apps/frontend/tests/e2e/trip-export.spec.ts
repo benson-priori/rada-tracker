@@ -115,7 +115,10 @@ test("a refused export shows its reference and no download; recovery remains acc
     }),
   );
   await page.getByRole("button", { name: "Prepare trip CSV", exact: true }).click();
-  await expect(page.getByText("Reference: export-denied", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("You do not have permission to do that.", { exact: false }),
+  ).toBeVisible();
+  await expect(page.getByText("Reference:", { exact: false })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Download CSV", exact: true })).toHaveCount(0);
   await page.route("**/api/rada/reports/trips.csv?**", (route) =>
     route.fulfill({ contentType: "text/csv", body: exportFixture.csv }),

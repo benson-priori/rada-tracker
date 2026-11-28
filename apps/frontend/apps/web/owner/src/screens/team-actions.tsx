@@ -1,6 +1,7 @@
 "use client";
 
 import { InviteInSchema, type InviteOut, type MemberOut } from "@rada/contracts";
+import { seesNoVehicle } from "@rada/tenancy";
 import { Button, Notice } from "@rada/ui-web";
 import { ErrorNotice, Modal, useMutation } from "@rada/ui-web/client";
 import { type FormEvent, type ReactNode, useMemo, useState } from "react";
@@ -212,9 +213,16 @@ export function MemberActions({
   return (
     <>
       <div className="form-actions">
-        <Button className="ghost" onClick={() => setOpen("role")}>
-          Change role
-        </Button>
+        {seesNoVehicle(member) ? (
+          <span className="muted">
+            {name} sees no vehicle. Tick a vehicle under &quot;Vehicle access by vehicle&quot;
+            before changing their role.
+          </span>
+        ) : (
+          <Button className="ghost" onClick={() => setOpen("role")}>
+            Change role
+          </Button>
+        )}
         <Button className="ghost" onClick={() => setOpen("remove")}>
           Remove
         </Button>

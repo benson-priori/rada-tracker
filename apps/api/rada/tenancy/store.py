@@ -50,6 +50,11 @@ class TenancyStore:
         """`vehicle_scope` None means every vehicle; an empty list is refused. The owner changes only by transfer."""
         await self.db.call_value("tenancy.member_set_role", actor, tenant, user, role, vehicle_scope)
 
+    async def vehicle_members_set(self, actor: UUID, tenant: UUID, vehicle: UUID, users: list[UUID]) -> None:
+        """Which members one vehicle belongs to, from the vehicle's side. An empty list scopes it to nobody; members
+        who see every vehicle (no scope of their own) are left that way, named or not."""
+        await self.db.call_value("tenancy.vehicle_members_set", actor, tenant, vehicle, users)
+
     async def member_remove(self, actor: UUID, tenant: UUID, user: UUID) -> bool:
         """False when the user was not a member (a retry). A user left with no fleet is signed out everywhere."""
         return bool(await self.db.call_value("tenancy.member_remove", actor, tenant, user))

@@ -366,7 +366,8 @@ export const FleetOutSchema = z.object({
   id: z.guid(),
   kind: z.enum(["sacco", "group", "owner"]),
   name: z.string(),
-  owner_user_id: z.guid(),
+  owner_name: z.string().nullable(),
+  owner_user_id: z.guid().nullable(),
   status: z.enum(["active", "suspended", "closed"]),
 });
 export type FleetOut = z.infer<typeof FleetOutSchema>;
@@ -630,6 +631,7 @@ export const MeOutSchema = z.object({
   cooling_until: z.iso.datetime({ offset: true }).nullable(),
   device_id: z.guid().nullable(),
   kind: z.string(),
+  kinds: z.array(z.string()),
   memberships: z.array(MembershipOutSchema),
   permissions: z.array(z.string()),
   role: z.string().nullable(),
@@ -859,6 +861,7 @@ export const PinSetInSchema = z.strictObject({
 export type PinSetIn = z.infer<typeof PinSetInSchema>;
 
 export const PinStatusOutSchema = z.object({
+  code_email: z.string().nullable(),
   set: z.boolean(),
 });
 export type PinStatusOut = z.infer<typeof PinStatusOutSchema>;
@@ -906,6 +909,7 @@ export const ProfileOutSchema = z.object({
   has_password: z.boolean(),
   has_totp: z.boolean(),
   kind: z.string(),
+  kinds: z.array(z.string()),
   name: z.string().nullable(),
   phone: z.string().nullable(),
   user_id: z.guid(),
@@ -1039,6 +1043,28 @@ export const StaffTotpInSchema = z.strictObject({
   login_token: z.string().max(2000).regex(new RegExp("^rada_lt_[A-Za-z0-9_-]{43}$")),
 });
 export type StaffTotpIn = z.infer<typeof StaffTotpInSchema>;
+
+export const StaffVehicleOutSchema = z.object({
+  created_at: z.iso.datetime({ offset: true }),
+  current_imei: z.string().nullable(),
+  device_since: z.iso.datetime({ offset: true }).nullable(),
+  id: z.guid(),
+  model: z.string().nullable(),
+  payment_target_kind: z.enum(["till", "paybill"]).nullable(),
+  payment_target_ref: z.string().nullable(),
+  plate: z.string(),
+  seats: z.int().nullable(),
+  status: z.enum(["active", "sold", "retired"]),
+  tenant_id: z.guid(),
+  tenant_name: z.string(),
+});
+export type StaffVehicleOut = z.infer<typeof StaffVehicleOutSchema>;
+
+export const StaffVehiclesOutSchema = z.object({
+  items: z.array(StaffVehicleOutSchema),
+  total: z.int(),
+});
+export type StaffVehiclesOut = z.infer<typeof StaffVehiclesOutSchema>;
 
 export const StepUpInSchema = z.strictObject({
   code: z.string().max(2000).regex(new RegExp("^\\d{6}$")).nullable().optional(),
@@ -1289,6 +1315,7 @@ export const UserOutSchema = z.object({
   has_totp: z.boolean(),
   id: z.guid(),
   kind: z.enum(["owner_user", "technician", "staff"]),
+  kinds: z.array(z.enum(["owner_user", "technician", "staff"])),
   name: z.string().nullable(),
   phone: z.string().nullable(),
   role: z.string().nullable(),
@@ -1333,6 +1360,11 @@ export const VehicleDaysOutSchema = z.object({
 });
 export type VehicleDaysOut = z.infer<typeof VehicleDaysOutSchema>;
 
+export const VehicleMembersInSchema = z.strictObject({
+  user_ids: z.array(z.guid()).max(500),
+});
+export type VehicleMembersIn = z.infer<typeof VehicleMembersInSchema>;
+
 export const VehicleOutSchema = z.object({
   created_at: z.iso.datetime({ offset: true }),
   current_imei: z.string().nullable(),
@@ -1346,6 +1378,20 @@ export const VehicleOutSchema = z.object({
   status: z.enum(["active", "sold", "retired"]),
 });
 export type VehicleOut = z.infer<typeof VehicleOutSchema>;
+
+export const VehicleReassignInSchema = z.strictObject({
+  reason: z.string().min(1).max(200),
+  to_tenant: z.guid(),
+});
+export type VehicleReassignIn = z.infer<typeof VehicleReassignInSchema>;
+
+export const VehicleReassignedOutSchema = z.object({
+  current_imei: z.string().nullable(),
+  plate: z.string(),
+  tenant_id: z.guid(),
+  vehicle_id: z.guid(),
+});
+export type VehicleReassignedOut = z.infer<typeof VehicleReassignedOutSchema>;
 
 export const VehicleStatusInSchema = z.strictObject({
   status: z.enum(["active", "sold", "retired"]),
@@ -1584,6 +1630,12 @@ export const apiQueries = {
     kind: z.enum(["owner_user", "technician", "staff"]).optional(),
     status: z.enum(["active", "disabled"]).optional(),
     q: z.string().regex(new RegExp("^[^\\x00-\\x1f\\x7f]{1,120}$")).optional(),
+    limit: z.coerce.number().int().min(1).max(500).optional(),
+    offset: z.coerce.number().int().min(0).max(999999999).optional(),
+  }),
+  staff_vehicles_list_staff_vehicles_get: z.strictObject({
+    q: z.string().regex(new RegExp("^[^\\x00-\\x1f\\x7f]{1,60}$")).optional(),
+    status: z.enum(["active", "sold", "retired"]).optional(),
     limit: z.coerce.number().int().min(1).max(500).optional(),
     offset: z.coerce.number().int().min(0).max(999999999).optional(),
   }),
@@ -1941,6 +1993,21 @@ export const apiRoutes = [
     "body": "VehicleUpdateIn",
     "responses": {
       "200": "VehicleOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "vehicle_members_set_fleet_vehicles__vehicle_id__members_put",
+    "method": "PUT",
+    "path": "/fleet/vehicles/{vehicle_id}/members",
+    "pathParams": [
+      "vehicle_id"
+    ],
+    "query": [],
+    "body": "VehicleMembersIn",
+    "responses": {
+      "204": null,
       "400": "ErrorEnvelope",
       "default": "ErrorEnvelope"
     }
@@ -3509,6 +3576,39 @@ export const apiRoutes = [
     "body": "UserStatusIn",
     "responses": {
       "204": null,
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "staff_vehicles_list_staff_vehicles_get",
+    "method": "GET",
+    "path": "/staff/vehicles",
+    "pathParams": [],
+    "query": [
+      "q",
+      "status",
+      "limit",
+      "offset"
+    ],
+    "body": null,
+    "responses": {
+      "200": "StaffVehiclesOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "vehicle_reassign_staff_vehicles__vehicle_id__reassign_post",
+    "method": "POST",
+    "path": "/staff/vehicles/{vehicle_id}/reassign",
+    "pathParams": [
+      "vehicle_id"
+    ],
+    "query": [],
+    "body": "VehicleReassignIn",
+    "responses": {
+      "200": "VehicleReassignedOut",
       "400": "ErrorEnvelope",
       "default": "ErrorEnvelope"
     }

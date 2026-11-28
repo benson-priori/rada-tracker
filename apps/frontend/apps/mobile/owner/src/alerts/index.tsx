@@ -1,3 +1,4 @@
+import { can } from "@rada/access";
 import { createAlertCommands, createAlertPreferences } from "@rada/alerts";
 import { ApiError } from "@rada/api-client";
 import type { AlertOut, ListParams } from "@rada/contracts";
@@ -54,7 +55,7 @@ const AlertItem = memo(function AlertItem({
       <AlertRow alert={alert} onPress={target ? () => open(target) : null} />
       <NativeError error={mutation.error} />
       {requiresReview ? <NativeButton label="Reload alerts" onPress={onSaved} /> : null}
-      {session.actor?.permissions.includes("alerts_manage") && alert.status === "open" ? (
+      {can(session.actor, "alerts_manage") && alert.status === "open" ? (
         <View style={styles.ackRow}>
           <Pressable
             accessibilityRole="button"

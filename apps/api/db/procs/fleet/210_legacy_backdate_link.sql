@@ -18,6 +18,10 @@
 -- trips.engine_work_list serves), and while any trip already starts
 -- inside the span (trips_exist). The commissioned date only moves earlier. The vehicle row and its engine state are
 -- locked, so two back-dates of one vehicle and a live engine batch serialize.
+-- The first legacy fix and the seam are read as two separate minima, each of which walks the device's fixes from the
+-- oldest on positions_dedupe's (imei, time) prefix and stops at the first row of the source it is after, rather than
+-- as one aggregate with filters, which can stop at nothing and so read every fix the device had ever sent: the check
+-- that a link starts inside the imported history grew with the history, and by now took seconds.
 -- Returns the link's id. Audited.
 create or replace function fleet.legacy_backdate_link(p_actor uuid, p_vehicle uuid, p_imei text, p_from timestamptz,
                                                       p_to timestamptz, p_commissioned_at timestamptz)
@@ -63,9 +67,9 @@ begin
         raise exception 'the device is retired' using errcode = 'RD409', hint = 'device_retired';
     end if;
 
-    select min(p.time) filter (where p.source = 'legacy'), min(p.time) filter (where p.source = 'native')
-      into v_first, v_seam
-    from telemetry.positions p where p.imei = p_imei;
+    select (select min(p.time) from telemetry.positions p where p.imei = p_imei and p.source = 'legacy'),
+           (select min(p.time) from telemetry.positions p where p.imei = p_imei and p.source = 'native')
+      into v_first, v_seam;
     if v_first is null or p_from < v_first then
         raise exception 'the link may not start before the first legacy record'
             using errcode = 'RD400', hint = 'from_before_first_legacy';

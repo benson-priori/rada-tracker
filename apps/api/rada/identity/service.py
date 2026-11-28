@@ -1,4 +1,5 @@
 import logging
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
@@ -8,14 +9,14 @@ from rada.adapters.sms.wording import Wordings
 from rada.adapters.totp import Rfc6238Verifier
 from rada.core.errors import Forbidden, Invalid
 from rada.core.settings import Settings
+from rada.identity import policy
 from rada.identity.actor import Actor
 from rada.identity.deletion import AccountDeletion
 from rada.identity.devices import DeviceRegistration, Devices
-from rada.identity.errors import Unauthenticated
 from rada.identity.otp import Otp, OtpSendResult
 from rada.identity.phone_change import PhoneChange, PhoneChangeStarted
 from rada.identity.phones import normalise_phone
-from rada.identity.pin_signin import PinReset, Pins
+from rada.identity.pin_signin import PinReset, Pins, PinStatus
 from rada.identity.ports import BreachedPasswordChecker, Clock, EmailSender, SmsSender, TotpVerifier
 from rada.identity.secretbox import SecretBox
 from rada.identity.sessions import Sessions, TokenPair
@@ -25,6 +26,8 @@ from rada.identity.store import IdentityStore, Profile, SessionActor, SessionInf
 from rada.identity.support import Support
 
 Client = Literal["web", "mobile"]
+
+SUPPORT_VIEW = "fleet_view_granted"
 
 log = logging.getLogger("rada.identity.service")
 
@@ -156,8 +159,6 @@ class Identity:
         trusted: bool = False,
     ) -> TokenPair:
         verified = await self.otp.verify(email, code, ip, user_agent)
-        if verified.kind == "staff":
-            raise Unauthenticated(code="invalid_code")
         if client == "mobile":
             await self.devices.admit(verified.user_id, device_id, device_secret)
             return await self.sessions.create(
@@ -186,13 +187,14 @@ class Identity:
         if row is None:
             return None
         tenant_id = self._parse_tenant(tenant_header)
-        if row.kind == "staff":
-            return await self._staff_actor(row, tenant_id, route)
-        if row.kind == "technician":
-            if tenant_id is not None:
-                raise Forbidden(code="tenant_forbidden")
-            return self._base(row, kind="technician", role=row.role)
-        return self._tenant_actor(row, tenant_id)
+        base = self._base(row)
+        if tenant_id is None:
+            return self._without_tenant(base, row)
+        if base.membership_in(tenant_id) is not None:
+            return base.for_tenant(tenant_id)
+        if SUPPORT_VIEW not in base.permissions:
+            raise Forbidden(code="tenant_forbidden")
+        return await self._support_actor(base, tenant_id, route)
 
     @staticmethod
     def _parse_tenant(header: str | None) -> UUID | None:
@@ -204,35 +206,43 @@ class Identity:
             raise Invalid(code="tenant_header_invalid") from e
 
     @staticmethod
-    def _base(row: SessionActor, **overrides) -> Actor:
-        fields = {
-            "user_id": row.user_id,
-            "kind": row.kind,
-            "session_id": row.session_id,
-            "memberships": row.memberships,
-            "stepped_up_until": row.stepped_up_until,
-            "cooling_until": row.cooling_until,
-            "device_id": row.device_id,
-        }
-        fields.update(overrides)
-        return Actor(**fields)
+    def _granted(row: SessionActor) -> frozenset[str]:
+        """The account-wide permissions this session may use. Staff rights ride only on a staff session, which is
+        the one kind the password-and-authenticator sign-in creates. One person may now hold the staff role and a
+        fleet at once, so the same account can sign in by email code for the owner or fundi app; that code proves
+        the inbox, not the second factor, so such a session carries the person's fleet rights and none of their
+        staff rights. Without this, an inbox alone would open the office panel."""
+        granted = row.permissions - policy.TENANT_PERMISSIONS
+        return granted if row.session_kind == "staff" else granted - policy.STAFF_PERMISSIONS
 
-    def _tenant_actor(self, row: SessionActor, tenant_id: UUID | None) -> Actor:
-        base = self._base(row, kind="owner_user")
-        if tenant_id is None:
-            if len(row.memberships) == 1:
-                return base.for_tenant(row.memberships[0].tenant_id)
-            return base
-        return base.for_tenant(tenant_id)
+    @classmethod
+    def _base(cls, row: SessionActor) -> Actor:
+        return Actor(
+            user_id=row.user_id,
+            kind=row.kind,
+            session_id=row.session_id,
+            role=row.role,
+            memberships=row.memberships,
+            stepped_up_until=row.stepped_up_until,
+            cooling_until=row.cooling_until,
+            device_id=row.device_id,
+            kinds=row.kinds,
+            granted=cls._granted(row),
+        )
 
-    async def _staff_actor(self, row: SessionActor, tenant_id: UUID | None, route: str | None) -> Actor:
-        if tenant_id is None:
-            return self._base(row, kind="staff", role=row.role)
-        grant = await self.support.active_for(row.user_id, tenant_id)
+    @staticmethod
+    def _without_tenant(base: Actor, row: SessionActor) -> Actor:
+        """A user whose only standing is one tenant is placed in it; one with rights of its own stays outside."""
+        if not base.granted and len(row.memberships) == 1:
+            return base.for_tenant(row.memberships[0].tenant_id)
+        return base
+
+    async def _support_actor(self, base: Actor, tenant_id: UUID, route: str | None) -> Actor:
+        grant = await self.support.active_for(base.user_id, tenant_id)
         if grant is None:
             raise Forbidden(code="tenant_forbidden")
-        await self.support.record_view(grant.grant_id, row.user_id, route or "")
-        return self._base(row, kind="support_grant", role=None, tenant_id=tenant_id, grant_id=grant.grant_id)
+        await self.support.record_view(grant.grant_id, base.user_id, route or "")
+        return replace(base, kind="support_grant", role=None, tenant_id=tenant_id, grant_id=grant.grant_id)
 
     async def step_up_send(self, actor: Actor) -> str | None:
         return await self.stepup.send_code(actor)
@@ -257,8 +267,8 @@ class Identity:
     async def pin_lockout(self, device_id: UUID, device_secret: str) -> int:
         return await self.devices.lockout(device_id, device_secret)
 
-    async def pin_status(self, actor: Actor) -> bool:
-        return await self.pins.is_set(actor)
+    async def pin_status(self, actor: Actor) -> PinStatus:
+        return await self.pins.status(actor)
 
     async def pin_set_first(self, actor: Actor, pin: str) -> None:
         await self.pins.set_first(actor, pin)

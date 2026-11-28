@@ -2,7 +2,9 @@
 -- Callers: rada_api.
 -- Parameters: p_token_hash.
 -- Raises: nothing (a malformed hash yields zero rows like an unknown one).
--- Invariants: zero rows unless the session is live (not revoked, within access, idle and absolute lifetimes) and
+-- Invariants: staff_role is the staff role from identity.user_roles when the user holds the staff kind, else the
+-- legacy value (the technician role for technicians); roles lists every kind held; kind stays the
+-- legacy primary kind; zero rows unless the session is live (not revoked, within access, idle and absolute lifetimes) and
 -- the user active; a hit bumps last_seen; memberships are read under bypass because the actor has no tenant yet;
 -- one index probe on sessions.token_hash.
 create or replace function identity.session_get_actor(p_token_hash text)
@@ -20,6 +22,7 @@ declare
     v_cooling timestamptz;
     v_until timestamptz;
     v_memberships jsonb;
+    v_roles text[];
 begin
     if not identity.hash_ok(p_token_hash) then
         return;
@@ -36,6 +39,8 @@ begin
     if v_sid is null then
         return;
     end if;
+    v_role := coalesce(identity.staff_role_of(v_uid), v_role);
+    select array(select ur.kind from identity.user_roles ur where ur.user_id = v_uid order by ur.kind) into v_roles;
     select g.until into v_until from identity.stepup_grants g where g.session_id = v_sid and g.until > now();
     select coalesce(jsonb_agg(jsonb_build_object('tenant_id', m.tenant_id, 'role', m.role,
                                                  'vehicle_scope', to_jsonb(m.vehicle_scope))
@@ -43,5 +48,5 @@ begin
     into v_memberships
     from tenancy.memberships m where m.user_id = v_uid and m.status = 'active';
     return next (v_uid, v_ukind, v_role, v_memberships, v_until is not null, v_sid, v_until, v_cooling, v_device,
-                 v_skind)::identity.actor_t;
+                 v_skind, v_roles)::identity.actor_t;
 end $$;

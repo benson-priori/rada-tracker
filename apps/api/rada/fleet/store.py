@@ -10,6 +10,8 @@ from rada.fleet.models import (
     LearnedPlaceFilter,
     Paybill,
     PaymentTarget,
+    StaffVehicle,
+    StaffVehicleFilter,
     Till,
     Vehicle,
     VehicleField,
@@ -58,6 +60,23 @@ class FleetStore:
 
     async def vehicle_set_status(self, actor: UUID, tenant: UUID, vehicle: UUID, status: VehicleStatus) -> None:
         await self.db.call_value("fleet.vehicle_set_status", actor, tenant, vehicle, status)
+
+    async def staff_vehicles_list(self, actor: UUID, filter: StaffVehicleFilter | None = None) -> list[StaffVehicle]:
+        """One page of every fleet's vehicles, for the office. Staff only, and gated on `vehicle_reassign` in the
+        database: it is the one vehicle read that crosses tenants."""
+        rows = await self.db.call("fleet.staff_vehicles_list", actor, jsonb(filter))
+        return from_rows(StaffVehicle, rows)
+
+    async def staff_vehicles_count(self, actor: UUID, filter: StaffVehicleFilter | None = None) -> int:
+        """How many vehicles the same filter reaches; its `limit` and `offset` make no difference."""
+        return await self.db.call_value("fleet.staff_vehicles_count", actor, jsonb(filter))
+
+    async def vehicle_reassign(self, actor: UUID, vehicle: UUID, to_tenant: UUID, reason: str) -> Vehicle:
+        """A staff move of one vehicle to another fleet, and the vehicle as it stands there. No tenant is passed in:
+        the vehicle names the fleet it is leaving. The database holds every rule - the permission, the destination's
+        existence and state, the live trip that blocks the move, and what travels with the vehicle."""
+        row = await self.db.call_one("fleet.vehicle_reassign", actor, vehicle, to_tenant, reason)
+        return from_row(Vehicle, row)
 
     async def vehicle_set_payment_target(
         self,

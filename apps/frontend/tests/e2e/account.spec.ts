@@ -148,7 +148,10 @@ test("account reads distinguish loading, errors and a returned empty list", asyn
     }),
   );
   await page.getByRole("button", { name: "Reload profile" }).click();
-  await expect(page.getByText("Reference: profile-refused", { exact: true })).toBeVisible();
+  await expect(
+    page.getByText("You do not have permission to do that.", { exact: false }),
+  ).toBeVisible();
+  await expect(page.getByText("Reference:", { exact: false })).toHaveCount(0);
 });
 
 test("an owner changes their phone after a texted step-up, and only a valid code to the new number confirms it", async ({
@@ -192,6 +195,7 @@ test("an owner changes their phone after a texted step-up, and only a valid code
         json: {
           user_id: fixtures.actors.owner.user_id,
           kind: "owner_user",
+          kinds: ["owner_user"],
           name: "James Kamau",
           phone: NEW_PHONE,
           email: null,

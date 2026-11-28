@@ -22,13 +22,13 @@ export function NewPin({
   const [second, setSecond] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [bioLabel, setBioLabel] = useState<string | null>(null);
+  const [canUseBio, setCanUseBio] = useState(false);
   const [useBio, setUseBio] = useState(true);
   useEffect(() => {
     let live = true;
-    void glance.support().then((support) => {
-      if (live && support.available) {
-        setBioLabel(support.label);
+    void glance.available().then((available) => {
+      if (live && available) {
+        setCanUseBio(true);
       }
     });
 
@@ -66,7 +66,7 @@ export function NewPin({
         setSecond("");
         setConfirming(false);
       } else {
-        onChosen(next, bioLabel !== null && useBio);
+        onChosen(next, canUseBio && useBio);
       }
     }
   };
@@ -85,11 +85,11 @@ export function NewPin({
         glanceLabel={null}
         disabled={busy}
       />
-      {bioLabel ? (
+      {canUseBio ? (
         <View style={styles.bioRow}>
-          <Text style={styles.bioText}>{`Also unlock with ${bioLabel.toLowerCase()}`}</Text>
+          <Text style={styles.bioText}>Also unlock with your fingerprint</Text>
           <NativeToggle
-            accessibilityLabel={`Also unlock with ${bioLabel}`}
+            accessibilityLabel="Also unlock with your fingerprint"
             value={useBio}
             disabled={busy}
             onValueChange={setUseBio}

@@ -1,5 +1,6 @@
 "use client";
 
+import { can } from "@rada/access";
 import type { ListParams, Me, VehicleOut } from "@rada/contracts";
 import { formatDistance, formatTime } from "@rada/format";
 import {
@@ -81,7 +82,7 @@ export function NoiseRuns({
             <KindChoices
               items={items}
               services={services}
-              canEdit={actor.permissions.includes("zones_edit")}
+              canEdit={can(actor, "zones_edit")}
               onSaved={setSaved}
             />
           ) : null}

@@ -11,7 +11,7 @@ import MapView, {
   type Region,
 } from "react-native-maps";
 
-import { fitRegion, type LatLon } from "./map-region";
+import { fitRegion, type LatLon, type MapRegion } from "./map-region";
 
 export interface MapPin extends LatLon {
   key: string;
@@ -37,14 +37,50 @@ const ZONE_STROKE = "rgba(3, 14, 84, 0.45)";
 const ZONE_FILL = "rgba(3, 14, 84, 0.06)";
 const CHECKPOINT = "rgba(3, 14, 84, 0.7)";
 const ZONE_LABEL_MAX_DELTA = 0.08;
+const DEGREE_M = 111_320;
 
-const CLEAN_MAP_STYLE: MapStyleElement[] = [
+// Google writes its own names over the map, and on a fleet map every one of them is in the way: at the span a
+// whole fleet needs, station, landmark and estate names pile on top of each other and on top of Rada's markers.
+// Only the geometry and the town names earn their place, so the labels that are not those come off. The preview
+// card is wider still and is read at a glance, so it loses road names too.
+const QUIET_LABELS: MapStyleElement[] = [
   { featureType: "poi", elementType: "labels", stylers: [{ visibility: "off" }] },
   { featureType: "poi.business", stylers: [{ visibility: "off" }] },
-  { featureType: "transit", elementType: "labels.icon", stylers: [{ visibility: "off" }] },
+  { featureType: "transit", stylers: [{ visibility: "off" }] },
+  { featureType: "landscape.man_made", elementType: "labels", stylers: [{ visibility: "off" }] },
+  { featureType: "administrative.land_parcel", stylers: [{ visibility: "off" }] },
+  {
+    featureType: "administrative.neighborhood",
+    elementType: "labels",
+    stylers: [{ visibility: "off" }],
+  },
+  { featureType: "water", elementType: "labels", stylers: [{ visibility: "off" }] },
+];
+const CLEAN_MAP_STYLE: MapStyleElement[] = [
+  ...QUIET_LABELS,
+  { featureType: "road", elementType: "labels.icon", stylers: [{ visibility: "off" }] },
+];
+const PREVIEW_MAP_STYLE: MapStyleElement[] = [
+  ...QUIET_LABELS,
+  { featureType: "road", elementType: "labels", stylers: [{ visibility: "off" }] },
 ];
 
 const at = (point: LatLon) => ({ latitude: point.lat, longitude: point.lon });
+
+/** Whether two regions show the same thing: a move or a zoom under a twentieth of the span is not worth an animation. */
+function sameView(was: MapRegion | null, next: MapRegion): boolean {
+  if (!was) {
+    return false;
+  }
+  const slack = Math.max(next.latitudeDelta, next.longitudeDelta) / 20;
+
+  return (
+    Math.abs(was.latitude - next.latitude) < slack &&
+    Math.abs(was.longitude - next.longitude) < slack &&
+    Math.abs(was.latitudeDelta - next.latitudeDelta) < slack &&
+    Math.abs(was.longitudeDelta - next.longitudeDelta) < slack
+  );
+}
 
 /**
  * Google's map on both platforms, drawing only what Rada's server gives: the buses' last positions, the fleet's
@@ -87,9 +123,14 @@ export function NativeMap({
     [focus, pins, line, zones, minSpan],
   );
   const mapRef = useRef<MapView | null>(null);
+  const shown = useRef<MapRegion | null>(null);
   const [regionDelta, setRegionDelta] = useState<number>(region?.latitudeDelta ?? 1);
   useEffect(() => {
-    if (region) {
+    // Every refresh builds a new region object even when the buses have barely moved, and animating to it redraws
+    // the map and its labels each time. Only a move worth seeing is followed, so a map that is already right stays
+    // still instead of swimming on every poll.
+    if (region && !sameView(shown.current, region)) {
+      shown.current = region;
       setRegionDelta(region.latitudeDelta);
       mapRef.current?.animateToRegion(region, 250);
     }
@@ -105,6 +146,10 @@ export function NativeMap({
 
   const googleMaps = googleMapsKeyed();
   const showZoneNames = interactive && regionDelta <= ZONE_LABEL_MAX_DELTA;
+  // A fleet can have a couple of hundred zones. Drawn at the span a whole fleet needs, most are a smudge a pixel
+  // or two across, so they cost a shape each and give the eye nothing: only a circle wide enough to be read as a
+  // circle is worth drawing, and only one that is drawn is worth naming.
+  const inView = zones.filter((zone) => (2 * zone.radiusM) / DEGREE_M >= regionDelta / 50);
   const hasTargets = pins.length > 0 || (line?.points.length ?? 0) > 0 || Boolean(focus);
 
   return (
@@ -112,7 +157,7 @@ export function NativeMap({
       key={!interactive && Platform.OS === "android" ? (hasTargets ? "targets" : "zones") : "map"}
       ref={mapRef}
       provider={googleMaps || Platform.OS === "android" ? PROVIDER_GOOGLE : undefined}
-      customMapStyle={CLEAN_MAP_STYLE}
+      customMapStyle={interactive ? CLEAN_MAP_STYLE : PREVIEW_MAP_STYLE}
       style={[styles.map, style]}
       initialRegion={region}
       onRegionChangeComplete={(next: Region) => setRegionDelta(next.latitudeDelta)}
@@ -127,7 +172,7 @@ export function NativeMap({
       showsBuildings={false}
       showsTraffic={false}
     >
-      {zones.map((zone) => (
+      {inView.map((zone) => (
         <Circle
           key={zone.key}
           center={at(zone)}
@@ -138,7 +183,7 @@ export function NativeMap({
         />
       ))}
       {showZoneNames
-        ? zones
+        ? inView
             .filter((zone) => zone.main)
             .map((zone) => (
               <Marker

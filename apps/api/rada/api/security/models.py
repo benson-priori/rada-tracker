@@ -150,6 +150,7 @@ class PhoneChangeOut(ResponseModel):
 class ProfileOut(ResponseModel):
     user_id: UUID
     kind: str
+    kinds: list[str]
     name: str | None
     phone: str | None
     email: str | None
@@ -176,6 +177,10 @@ class PinResetOut(TokenPairOut):
 
 class PinStatusOut(ResponseModel):
     set: bool
+    code_email: str | None
+    """The address a code to change the PIN goes to, masked as `al***@example.com`, or null for a user with no
+    email address. The masking happens on the way out, so the whole address never reaches the phone for the screen
+    that shows it back."""
 
 
 class PendingLoginOut(ResponseModel):
@@ -246,6 +251,7 @@ class MembershipOut(ResponseModel):
 class MeOut(ResponseModel):
     user_id: UUID
     kind: str
+    kinds: list[str]
     role: str | None
     tenant_id: UUID | None
     memberships: list[MembershipOut]

@@ -13,6 +13,6 @@ as $$
 begin
     return (select count(*)::integer
             from identity.users u
-            where u.kind = 'staff' and u.id is distinct from p_except
+            where identity.holds_kind(u.id, array['staff']) and u.id is distinct from p_except
               and identity.staff_trusted(u.id, p_permission));
 end $$;

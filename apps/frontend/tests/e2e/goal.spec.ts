@@ -74,7 +74,9 @@ test("office onboards a fleet and assigns it a tracker; its owner links it, publ
   await onboarding.getByRole("button", { name: "Create fleet", exact: true }).click();
   await expect(onboarding.getByText("Onboarding complete.")).toBeVisible();
   await onboarding.getByRole("button", { name: "Done", exact: true }).click();
-  await expect(page.getByRole("button", { name: FLEET, exact: true })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: `Wanjiru Kamau, ${FLEET}`, exact: true }),
+  ).toBeVisible();
 
   await nav(page, "Devices").click();
   await page.getByRole("button", { name: "Add tracker", exact: true }).click();

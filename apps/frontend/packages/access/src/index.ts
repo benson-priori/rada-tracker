@@ -1,3 +1,5 @@
+import type { ActorKind } from "@rada/contracts";
+
 /** Display-only permission helpers. Every request is still authorized by the API. */
 export const OWNER_NAV: ReadonlyArray<{
   label: string;
@@ -67,6 +69,11 @@ export const OFFICE_NAV: ReadonlyArray<{
     permission: "customers_view",
   },
   {
+    label: "Vehicles",
+    href: "/vehicles",
+    permission: "vehicle_reassign",
+  },
+  {
     label: "Packages",
     href: "/packages",
     permission: "packages_view",
@@ -119,6 +126,43 @@ export const OFFICE_NAV: ReadonlyArray<{
   { label: "Account", href: "/account", permission: null },
 ];
 
+type Permitted = { readonly permissions: readonly string[] } | null | undefined;
+type Kinded =
+  | {
+      readonly kind: ActorKind;
+      readonly kinds?: readonly ActorKind[];
+    }
+  | null
+  | undefined;
+
 export function hasPermission(permissions: readonly string[], permission: string): boolean {
   return permissions.includes(permission);
+}
+
+/** Absent actor or absent permission denies. A null permission means any signed-in actor. */
+export function can(actor: Permitted, permission: string | null | undefined): boolean {
+  if (!permission) {
+    return Boolean(actor);
+  }
+
+  return Boolean(actor) && hasPermission(actor?.permissions ?? [], permission);
+}
+
+/** Presentation only: hides staff actions reserved for a super admin. The API refuses them again. */
+export function isSuperAdmin(actor: { readonly role: string | null } | null | undefined): boolean {
+  return actor?.role === "super";
+}
+
+/** Every kind the actor holds; falls back to the scalar kind while an older API omits the list. */
+export function actorKinds(actor: Kinded): readonly ActorKind[] {
+  if (!actor) {
+    return [];
+  }
+
+  return actor.kinds && actor.kinds.length > 0 ? actor.kinds : [actor.kind];
+}
+
+/** For a genuine choice of app surface only; use `can` for authorization. */
+export function holdsKind(actor: Kinded, kind: ActorKind): boolean {
+  return actorKinds(actor).includes(kind);
 }

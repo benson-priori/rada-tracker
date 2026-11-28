@@ -1,3 +1,4 @@
+import { holdsKind } from "@rada/access";
 import { ApiClient, ApiError, type ApiTransport, AuthApi, SessionManager } from "@rada/api-client";
 import {
   type DeviceCredentials,
@@ -187,7 +188,7 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
       if (revision !== actorRevision.current) {
         return;
       }
-      if (me.kind !== (kind === "owner" ? "owner_user" : "technician")) {
+      if (!holdsKind(me, kind === "owner" ? "owner_user" : "technician")) {
         throw new ApiError(403, "wrong_app");
       }
       if (!demo) {
@@ -275,7 +276,7 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
       }
       await runtime.manager.accept(pair);
       const me = await runtime.http.request("/me", MeSchema);
-      if (me.kind !== expectedKind || me.device_id !== existing.device_id) {
+      if (!holdsKind(me, expectedKind) || me.device_id !== existing.device_id) {
         setLocked(true);
         await runtime.manager.revokeCurrent();
         setLocked(false);
@@ -317,7 +318,7 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
       try {
         await runtime.manager.lock();
         const bootstrapActor = await bootstrapHttp.request("/me", MeSchema);
-        if (bootstrapActor.kind !== expectedKind) {
+        if (!holdsKind(bootstrapActor, expectedKind)) {
           await runtime.manager.revokeCurrent();
           throw new ApiError(403, "wrong_app");
         }

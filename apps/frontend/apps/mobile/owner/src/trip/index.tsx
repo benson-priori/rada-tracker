@@ -1,3 +1,4 @@
+import { can } from "@rada/access";
 import { brand } from "@rada/design-tokens";
 import { formatTime } from "@rada/format";
 import { partialReasons, trackView, tripRow } from "@rada/trips";
@@ -58,7 +59,7 @@ export function TripScreen() {
     ],
     [view, row],
   );
-  const money = Boolean(session.actor?.permissions.includes("payments_view"));
+  const money = can(session.actor, "payments_view");
   const reasons = detail.data?.status === "short" ? partialReasons(detail.data) : [];
 
   return (

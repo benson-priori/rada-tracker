@@ -1,29 +1,28 @@
-import { brand } from "@rada/design-tokens";
 import { useEffect, useState } from "react";
-import { Modal, StyleSheet, View } from "react-native";
 
-import { glance, type GlanceSupport } from "./biometric";
+import { glance } from "./biometric";
+import { FingerprintIcon } from "./icons";
 import type { SignedIn } from "./sign-in";
-import { authStyles, Body, Heading, LinkButton, PrimaryButton, Problem } from "./ui";
+import { AuthSheet, Body, Heading, PrimaryButton, Problem, SheetChoice, SheetMark } from "./ui";
 
-/** After a PIN sign-in: says what changed, keeps a stored PIN current, and offers a face or fingerprint once. */
+/** After a PIN sign-in: says what changed, keeps a stored PIN current, and asks once to use the fingerprint. */
 export function AfterSignIn({ result, onClose }: { result: SignedIn; onClose: () => void }) {
-  const [offer, setOffer] = useState<GlanceSupport | null>(null);
+  const [offer, setOffer] = useState(false);
   const [checked, setChecked] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
     void (async () => {
-      const [offered, on, support] = await Promise.all([
+      const [offered, on, available] = await Promise.all([
         glance.wasOffered(),
         glance.isOn(),
-        glance.support(),
+        glance.available(),
       ]);
       if (on && result.notice) {
         await glance.turnOn(result.pin).catch(() => glance.turnOff());
       }
       if (live) {
-        setOffer(!result.viaGlance && !offered && !on && support.available ? support : null);
+        setOffer(!result.viaGlance && !offered && !on && available);
         setChecked(true);
       }
     })().catch(() => setChecked(true));
@@ -51,37 +50,31 @@ export function AfterSignIn({ result, onClose }: { result: SignedIn; onClose: ()
   };
 
   return (
-    <Modal
-      transparent
-      visible={checked && Boolean(offer || result.notice)}
-      animationType="slide"
-      onRequestClose={() => void notNow()}
+    <AuthSheet
+      visible={checked && (offer || Boolean(result.notice))}
+      onDismiss={() => void notNow()}
     >
-      <View style={styles.scrim}>
-        <View style={authStyles.sheet}>
-          {result.notice ? <Body>{result.notice}</Body> : null}
-          {offer ? (
-            <>
-              <Heading>Sign in with a glance</Heading>
-              <Body>{`Use ${offer.label} instead of typing your PIN. Your PIN still works, and you can turn this off in Account.`}</Body>
-              <Problem error={problem} />
-              <PrimaryButton label="Turn on" onPress={() => void turnOn()} />
-              <LinkButton label="Not now" onPress={() => void notNow()} />
-            </>
-          ) : (
-            <PrimaryButton label="Done" onPress={onClose} />
-          )}
-        </View>
-      </View>
-    </Modal>
+      {result.notice ? <Body>{result.notice}</Body> : null}
+      {offer ? (
+        <>
+          <SheetMark>
+            <FingerprintIcon size={64} />
+          </SheetMark>
+          <Heading>Allow use of biometrics</Heading>
+          <Body>
+            Allow Rada to use your saved biometrics to unlock the app in your next session.
+          </Body>
+          <Problem error={problem} />
+          <SheetChoice
+            cancelLabel="Cancel"
+            confirmLabel="Confirm"
+            onCancel={() => void notNow()}
+            onConfirm={() => void turnOn()}
+          />
+        </>
+      ) : (
+        <PrimaryButton label="Done" onPress={onClose} />
+      )}
+    </AuthSheet>
   );
 }
-
-const styles = StyleSheet.create({
-  scrim: {
-    flex: 1,
-    justifyContent: "flex-end",
-    padding: 12,
-    backgroundColor: `${brand.navy}99`,
-  },
-});

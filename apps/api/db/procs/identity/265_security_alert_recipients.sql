@@ -12,8 +12,8 @@ language sql stable
 security definer set search_path = pg_catalog, identity
 as $$
     select u.id, u.phone
-    from identity.users u
-    where u.kind = 'staff' and u.status = 'active'
-      and case when p_users is null then u.staff_role = 'super' else u.id = any(p_users) end
+    from identity.users u join identity.user_roles r on r.user_id = u.id and r.kind = 'staff'
+    where u.status = 'active'
+      and case when p_users is null then r.role = 'super' else u.id = any(p_users) end
     order by u.id
 $$;

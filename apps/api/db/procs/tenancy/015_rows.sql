@@ -3,16 +3,20 @@
 -- Callers: procedures only.
 -- Parameters: the id.
 -- Raises: nothing (null composite when the row is not visible).
--- Invariants: read-only.
+-- Invariants: read-only. owner_user_id, owner_name and owner_phone are null when the tenant has no active owner
+-- membership (a tenant inserted directly, never through tenant_create); the tenant still yields its row. The phone is
+-- never masked here; the API hides it from a viewer who may not see it.
 create or replace function tenancy.tenant_row(p_tenant uuid)
 returns tenancy.tenant_t
 language sql stable
 security definer set search_path = pg_catalog, tenancy
 as $$
     select (t.id, t.kind, t.name, t.status,
-            (select m.user_id from tenancy.memberships m where m.tenant_id = t.id and m.role = 'owner' and m.status = 'active'),
-            t.created_at)::tenancy.tenant_t
-    from tenancy.tenants t where t.id = p_tenant
+            o.user_id, t.created_at, ou.name, ou.phone)::tenancy.tenant_t
+    from tenancy.tenants t
+    left join tenancy.memberships o on o.tenant_id = t.id and o.role = 'owner' and o.status = 'active'
+    left join identity.users ou on ou.id = o.user_id
+    where t.id = p_tenant
 $$;
 
 -- transfer_row also carries the display fields: whether an open transfer has passed its expiry, the tenant name,

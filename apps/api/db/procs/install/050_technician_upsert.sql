@@ -23,7 +23,7 @@ declare
 begin
     perform identity.assert_staff(p_actor, 'technicians_edit');
     if not exists (select 1 from identity.users u
-                   where u.id = p_user and u.kind = 'technician' and u.status = 'active') then
+                   where u.id = p_user and identity.holds_kind(u.id, array['technician']) and u.status = 'active') then
         raise exception 'not an active technician user' using errcode = 'RD404', hint = 'user_unknown';
     end if;
     if p_employer is null or length(btrim(p_employer)) not between 1 and 60 then

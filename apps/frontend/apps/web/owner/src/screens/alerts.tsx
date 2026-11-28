@@ -1,5 +1,6 @@
 "use client";
 
+import { can } from "@rada/access";
 import { ApiError } from "@rada/api-client";
 import type { AlertOut, ListParams, Me } from "@rada/contracts";
 import { formatTime } from "@rada/format";
@@ -122,7 +123,7 @@ export default function Alerts({ services, actor }: { services: OwnerServices; a
             label: "Status",
             cell: (row) => <StatusPill status={row.status} />,
           },
-          ...(actor.permissions.includes("alerts_manage")
+          ...(can(actor, "alerts_manage")
             ? [
                 {
                   key: "action",

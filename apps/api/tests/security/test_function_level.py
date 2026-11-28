@@ -50,7 +50,7 @@ async def test_staff_matrix_on_sample_routes(client, world):
     staff = await staff_login(client, world)
     assert (await client.get("/office/devices", headers=bearer(staff))).status_code == 200
     assert (await client.post("/office/devices/354002395635202/stock", headers=bearer(staff))).status_code == 200
-    world.store.users[world.staff].role = "support"
+    world.store.users[world.staff].set_role("support")
     r = await client.post("/office/devices/354002395635202/stock", headers=bearer(staff))
     assert r.status_code == 403
     assert (await client.get("/office/devices", headers=bearer(staff))).status_code == 200

@@ -123,7 +123,9 @@ export default function App() {
             >
               <OwnerNavigator />
             </NavigationContainer>
-            {session.loading ? <NativeLoading overlay /> : null}
+            {/* Re-reading the account never covers the screens. They already hold what the person came for, each
+                shows its own loading line, and session.loading turns true on every return from the background, so
+                an overlay here put "Opening your workspace…" in front of a working app seconds at a time. */}
             {pinSet === false ? <PinGate session={session} onSet={pinChosen} /> : null}
             {after && !lock.locked && pinSet ? (
               <AfterSignIn result={after} onClose={closeAfter} />
