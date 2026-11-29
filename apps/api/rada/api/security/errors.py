@@ -1,4 +1,5 @@
 import logging
+import re
 import uuid
 
 from fastapi import FastAPI, Request
@@ -6,9 +7,11 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from rada.core.errors import RadaError
+from rada.core.errors import CODE_GRAMMAR, RadaError
 
 log = logging.getLogger("rada.api.security")
+
+SQLSTATE = re.compile(r"[0-9A-Z]{5}")
 
 HTTP_CODES = {
     400: "invalid",
@@ -38,6 +41,28 @@ def request_id_of(request: Request) -> str:
         rid = uuid.uuid4().hex
         request.state.request_id = rid
     return rid
+
+
+def request_fields(request: Request) -> str:
+    """Where a failure happened, for the log: the verb and the route's template, never the path as requested, which
+    can carry an id or a callback's secret. A request no route matched has no template and says so."""
+    route = getattr(request.scope.get("route"), "path", None)
+    return f"method={request.method} route={route or '-'}"
+
+
+def _word(value: object, grammar: re.Pattern[str]) -> str:
+    return value if isinstance(value, str) and grammar.fullmatch(value) else "-"
+
+
+def cause_fields(err: RadaError) -> str:
+    """What failed underneath, as words that cannot carry data: the type of the error this one was raised from, the
+    SQLSTATE and the stage a data-layer failure recorded. A value outside its grammar is dropped, never logged, and
+    never the message, which can carry payload data, a phone number or a key."""
+    cause = type(err.__cause__).__name__ if err.__cause__ is not None else "-"
+    return (
+        f"cause={cause} sqlstate={_word(err.detail.get('sqlstate'), SQLSTATE)}"
+        f" stage={_word(err.detail.get('stage'), CODE_GRAMMAR)}"
+    )
 
 
 def envelope(
@@ -70,7 +95,14 @@ def install_error_handlers(app: FastAPI) -> None:
             # client and a load balancer need the retry signal; everything else becomes a flat 500. A transaction
             # conflict (`db_busy`) was rolled back and usually succeeds at once, so it asks for a 1 s retry; a
             # database that is down gets 30 s, so clients do not hammer it while it recovers.
-            log.error("request_id=%s code=%s status=%s", request_id_of(request), err.code, status)
+            log.error(
+                "request_id=%s code=%s status=%s %s %s",
+                request_id_of(request),
+                err.code,
+                status,
+                request_fields(request),
+                cause_fields(err),
+            )
             if status == 503:
                 retry = RETRY_AFTER_BY_CODE_S.get(err.code, RETRY_AFTER_503_S)
                 return envelope(503, "unavailable", request_id_of(request), headers={"Retry-After": str(retry)})
@@ -90,7 +122,7 @@ def install_error_handlers(app: FastAPI) -> None:
         status = err.status_code
         code = HTTP_CODES.get(status, "http_error" if status < 500 else "internal")
         if status >= 500:
-            log.error("request_id=%s http=%s", request_id_of(request), status)
+            log.error("request_id=%s http=%s %s", request_id_of(request), status, request_fields(request))
             status, code = 500, "internal"
         headers = {k: v for k, v in (err.headers or {}).items() if k.lower() in ("allow", "retry-after")}
         headers.update(_auth_headers(status))
@@ -98,5 +130,7 @@ def install_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(Exception)
     async def unhandled(request: Request, err: Exception):
-        log.exception("request_id=%s unhandled %s", request_id_of(request), type(err).__name__)
+        log.exception(
+            "request_id=%s unhandled %s %s", request_id_of(request), type(err).__name__, request_fields(request)
+        )
         return envelope(500, "internal", request_id_of(request))

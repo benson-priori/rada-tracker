@@ -22,6 +22,13 @@ def command_timeout_s(statement_timeout_ms: int | None) -> float:
     return statement_timeout_ms / 1000 + COMMAND_MARGIN_S
 
 
+def _unavailable(e: BaseException, stage: str) -> DbUnavailable:
+    """Which half of a call failed, so a log can tell a pool with no free connection (`acquire`) from a statement or
+    a network that went quiet mid-call (`query`): both surface as the same `TimeoutError` a few seconds in. The
+    stage is a fixed word and the cause is its type name, so the error still carries nothing from the failure."""
+    return DbUnavailable(type(e).__name__, detail={"stage": stage})
+
+
 class Db:
     def __init__(self, pool: asyncpg.Pool, acquire_timeout_s: float = ACQUIRE_TIMEOUT_S):
         self.pool = pool
@@ -75,14 +82,14 @@ class Db:
         except asyncpg.PostgresError as e:
             raise error_from_pg(e) from e
         except (asyncpg.InterfaceError, OSError, TimeoutError) as e:
-            raise DbUnavailable(type(e).__name__) from e
+            raise _unavailable(e, "acquire") from e
         try:
             return await getattr(con, how)(sql, *args)
         except asyncpg.PostgresError as e:
             raise error_from_pg(e) from e
         except (asyncpg.InterfaceError, OSError, TimeoutError) as e:
             con.terminate()
-            raise DbUnavailable(type(e).__name__) from e
+            raise _unavailable(e, "query") from e
         finally:
             await self.pool.release(con)
 

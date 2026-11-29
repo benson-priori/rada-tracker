@@ -247,8 +247,47 @@ async def test_a_member_may_ask_for_deletion_three_times_an_hour():
     assert (await limiter.check("deletion_request", {"user": "u-2", "ip": "1.2.3.4"})).allowed
 
 
+async def test_a_push_token_loop_spends_its_own_budget_and_leaves_the_api_budget_alone():
+    clock = FakeClock()
+    limiter = RateLimiter(MemoryRateLimitStore(clock), Escalator(clock))
+    who = {"user": "u-1", "ip": "1.2.3.4"}
+    for _ in range(20):
+        assert (await limiter.check("push_token", who)).allowed
+    refused = await limiter.check("push_token", who)
+    assert not refused.allowed and refused.retry_after > 0
+    assert (await limiter.check("api", who)).allowed
+    assert (await limiter.check("push_token", {"user": "u-2", "ip": "5.6.7.8"})).allowed
+    clock.advance(seconds=601)
+    assert (await limiter.check("push_token", who)).allowed
+
+
 async def test_disabled_limiter_allows_everything():
     clock = FakeClock()
     limiter = RateLimiter(MemoryRateLimitStore(clock), Escalator(clock), enabled=False)
     for _ in range(50):
         assert (await limiter.check("otp_send", {"phone": "+254700000000", "ip": "1.2.3.4"})).allowed
+
+
+async def test_a_refusal_by_the_limiter_is_not_counted_as_a_failure():
+    clock = FakeClock()
+    esc = Escalator(clock)
+    for _ in range(500):
+        await esc.record("ip:10.9.9.9", 429, "PUT /me/push-token")
+    assert esc.level("ip:10.9.9.9") == "normal"
+
+
+async def test_a_block_that_has_ended_is_not_renewed_by_the_failures_that_earned_it():
+    clock = FakeClock()
+    esc = Escalator(clock)
+    key = "ip:10.9.9.10"
+    for _ in range(200):
+        await esc.record(key, 401, "POST /auth/pin/verify")
+    assert esc.level(key) == "blocked" and esc.blocked_for(key) > 0
+    clock.advance(seconds=850)
+    for _ in range(200):
+        await esc.record(key, 401, "POST /auth/pin/verify")
+    assert esc.level(key) == "blocked"
+    clock.advance(seconds=51)
+    assert esc.level(key) == "normal" and esc.blocked_for(key) == 0
+    limiter = RateLimiter(MemoryRateLimitStore(clock), esc)
+    assert (await limiter.check("api", {"ip": "10.9.9.10"})).allowed

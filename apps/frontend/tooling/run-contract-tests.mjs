@@ -136,6 +136,7 @@ for (const entry of [
   "packages/api-client/src/client.ts",
   "apps/mobile/owner/src/map/routes.ts",
   "apps/mobile/owner/src/map/layers.ts",
+  "apps/mobile/owner/src/map/empty-note.ts",
   "packages/design-tokens/src/index.ts",
   "apps/mobile/owner/src/fleet/empty.ts",
   "apps/mobile/owner/src/alerts/copy.ts",

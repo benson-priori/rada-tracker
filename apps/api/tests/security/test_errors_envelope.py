@@ -1,8 +1,12 @@
 """Error envelope and security headers. Enforces REVIEW R1.5, R2.2, R8.3 and threat-model deltas 11, 12."""
 
+import logging
+
+import asyncpg
+import pytest
 from fastapi import APIRouter
 
-from rada.core.errors import RadaError
+from rada.core.errors import DbUnavailable, RadaError, error_from_pg
 from tests.security.conftest import bearer, otp_login
 
 
@@ -144,3 +148,45 @@ async def test_a_transaction_conflict_asks_for_a_one_second_retry_and_hides_its_
     assert r.status_code == 503 and r.headers["retry-after"] == "1"
     assert r.json()["error"]["code"] == "unavailable"
     assert "db_busy" not in r.text and "40P01" not in r.text and "deadlock" not in r.text
+
+
+@pytest.mark.parametrize(
+    ("cause", "build", "fields"),
+    [
+        (
+            TimeoutError("password=hunter2 host=10.0.0.5"),
+            lambda e: DbUnavailable(type(e).__name__, detail={"stage": "acquire"}),
+            "cause=TimeoutError sqlstate=- stage=acquire",
+        ),
+        (
+            asyncpg.exceptions.QueryCanceledError("canceling statement due to statement timeout, password=hunter2"),
+            error_from_pg,
+            "cause=QueryCanceledError sqlstate=57014 stage=-",
+        ),
+        (None, lambda _: DbUnavailable("no cause"), "cause=- sqlstate=- stage=-"),
+    ],
+)
+async def test_a_503_is_logged_with_where_and_why_and_nothing_from_the_request_or_the_failure(
+    world, client, caplog, cause, build, fields
+):
+    """The log line is the only place the precise failure lives, so it names the verb, the route's template and the
+    cause, and leaves out the path as requested (a callback's path is a secret), the message and the host."""
+    router = APIRouter()
+
+    @router.get("/live/{secret}")
+    async def fail(secret: str):
+        if cause is None:
+            raise build(None)
+        try:
+            raise cause
+        except Exception as e:
+            raise build(e) from e
+
+    world.app.include_router(router)
+    with caplog.at_level(logging.ERROR, logger="rada.api.security"):
+        r = await client.get("/live/s3cr3t-value")
+    assert r.status_code == 503
+    [line] = [rec.getMessage() for rec in caplog.records if rec.name == "rada.api.security"]
+    request_id = r.json()["error"]["request_id"]
+    assert line == f"request_id={request_id} code=db_unavailable status=503 method=GET route=/live/{{secret}} {fields}"
+    assert "s3cr3t-value" not in line and "hunter2" not in line and "10.0.0.5" not in line

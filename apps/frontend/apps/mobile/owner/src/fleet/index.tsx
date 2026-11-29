@@ -13,6 +13,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { today, useOperationQuery, useTrackingServices } from "../map/data";
+import { emptyNote } from "../map/empty-note";
 import { useOpen } from "../map/open";
 import { look, Note, ScreenHeader, VehicleRow } from "../map/parts";
 import { vehicleTarget } from "../map/routes";
@@ -107,11 +108,11 @@ export function FleetScreen() {
         ListHeaderComponent={<NativeError error={status.error} />}
         ListEmptyComponent={
           <Note>
-            {status.loading
-              ? "Loading vehicles…"
-              : status.missing
-                ? "Vehicle status is not available yet."
-                : fleetEmptyText(filter, query, items.length)}
+            {emptyNote(status, {
+              loading: "Loading vehicles…",
+              missing: "Vehicle status is not available yet.",
+              empty: fleetEmptyText(filter, query, items.length),
+            })}
           </Note>
         }
       />
