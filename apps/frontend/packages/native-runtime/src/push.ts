@@ -208,10 +208,11 @@ export function useNativePush(registration: PushRegistration, account: string | 
     // The listener also fires when asking Expo for the token, so it acts only on a device token it has not seen.
     let lastDevice: string | null = null;
     const subscription = Notifications.addPushTokenListener((token) => {
-      if (token.data === lastDevice) {
+      const device = z.string().safeParse(token.data);
+      if (!device.success || device.data === lastDevice) {
         return;
       }
-      lastDevice = token.data;
+      lastDevice = device.data;
       void registration.resume(false).catch(() => undefined);
     });
 
