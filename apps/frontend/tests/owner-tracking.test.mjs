@@ -17,6 +17,7 @@ const layers = await load("apps/mobile/owner/src/map/layers.ts");
 const { statusColors } = await load("packages/design-tokens/src/index.ts");
 const alerts = await load("features/alerts/src/index.ts");
 const { fleetEmptyText } = await load("apps/mobile/owner/src/fleet/empty.ts");
+const { emptyNote, NOT_LOADED_TEXT } = await load("apps/mobile/owner/src/map/empty-note.ts");
 const copy = await load("apps/mobile/owner/src/alerts/copy.ts");
 const flags = await load("apps/mobile/owner/src/vehicle/flags.ts");
 
@@ -114,6 +115,24 @@ test("a pin opens its vehicle, and the map fits every real point with a margin",
   assert.ok(Math.abs(region.longitude - 36.85) < 1e-9);
   assert.ok(region.latitudeDelta > 0.1 && region.longitudeDelta > 0.1);
   assert.equal(fitRegion([{ lat: -1.3, lon: 36.8 }]).latitudeDelta, 0.01);
+});
+
+test("a failed read is never worded as an empty list", () => {
+  const words = {
+    loading: "Loading vehicles…",
+    missing: "Vehicle status is not available yet.",
+    empty: fleetEmptyText("all", "", 0),
+  };
+  const read = (state) => ({ loading: false, missing: false, error: null, ...state });
+  assert.equal(emptyNote(read({ loading: true }), words), words.loading);
+  assert.equal(emptyNote(read({ missing: true }), words), words.missing);
+  assert.equal(emptyNote(read(), words), "No vehicles in your fleet yet.");
+  for (const error of [new Error("503"), { status: 503 }, "unavailable", undefined]) {
+    const note = emptyNote(read({ error }), words);
+    assert.equal(note, NOT_LOADED_TEXT);
+    assert.ok(!/no vehicles/i.test(note));
+  }
+  assert.equal(emptyNote(read({ missing: true }), { loading: "L", empty: "E" }), "E");
 });
 
 test("statuses read in the owner's words, with unknown as Status not shared", () => {

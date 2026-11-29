@@ -62,6 +62,9 @@ CLASSES: dict[str, tuple[Rule, ...]] = {
     ),
     "deletion_decline": (Rule("deletion_decline_user", 30, 3600, "user"), Rule("deletion_decline_ip", 60, 3600, "ip")),
     "api": (Rule("api_ip", 600, 60, "ip"), Rule("api_user", 300, 60, "user"), Rule("api_tenant", 3000, 60, "tenant")),
+    # An app sends its push token when it signs in and when the token changes, a handful of times a day. Its own small
+    # budget keeps a client bug from spending the `api` budget that every screen draws on. Open on a store failure.
+    "push_token": (Rule("push_token_user", 20, 600, "user"), Rule("push_token_ip", 60, 600, "ip")),
 }
 FAIL_CLOSED = frozenset(
     {
@@ -161,7 +164,15 @@ class Escalator:
             s = self.signals[key] = _Signals(deque(), {})
         else:
             self.signals.move_to_end(key)
-        cutoff = self.clock.now() - timedelta(seconds=ESCALATION_WINDOW)
+        now = self.clock.now()
+        if s.blocked_until is not None and now >= s.blocked_until:
+            # A block that has run its course starts a clean slate. Without this the failures that earned the block
+            # are still inside the window when it ends, so the key is blocked again at once with nothing left to
+            # wait for (`Retry-After: 1`) and a client that keeps retrying is never let back in.
+            s.blocked_until = None
+            s.failures.clear()
+            s.templates.clear()
+        cutoff = now - timedelta(seconds=ESCALATION_WINDOW)
         while s.failures and s.failures[0] <= cutoff:
             s.failures.popleft()
         s.templates = {t: at for t, at in s.templates.items() if at > cutoff}
@@ -171,7 +182,9 @@ class Escalator:
         s = self._get(key)
         now = self.clock.now()
         s.templates[template] = now
-        if status in (401, 403, 404, 429):
+        if status in (401, 403, 404):
+            # A 429 is this limiter's own refusal, not evidence of probing. Counting it made every retry of a refused
+            # client a new failure, so a phone that was merely rate limited escalated itself to a 15 minute block.
             s.failures.append(now)
         level = self._level(s)
         if level == "blocked" and s.blocked_until is None:

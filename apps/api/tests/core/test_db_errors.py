@@ -53,6 +53,7 @@ async def test_an_unreachable_database_is_a_503_not_a_bare_exception(error):
         await Db(FailingPool(error)).call("telemetry.positions_since", "x", None, 1)
     assert e.value.http_status == 503 and e.value.code == "db_unavailable"
     assert "refused" not in str(e.value) and "127.0.0.1" not in str(e.value)
+    assert e.value.detail == {"stage": "acquire"} and e.value.__cause__ is error
 
 
 async def test_an_exhausted_pool_fails_fast_instead_of_queueing_for_ever(db_ready):

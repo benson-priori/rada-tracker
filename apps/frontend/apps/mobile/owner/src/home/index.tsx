@@ -8,6 +8,7 @@ import { useCallback, useMemo } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { today, useCanOpenMoney, useOperationQuery, useTrackingServices } from "../map/data";
+import { emptyNote } from "../map/empty-note";
 import { pinLine, vehiclePins, zoneMarks } from "../map/layers";
 import { useOpen } from "../map/open";
 import {
@@ -148,13 +149,11 @@ export function HomeScreen() {
             pins={pins}
             zones={zones}
             interactive={false}
-            emptyText={
-              status.loading
-                ? "Loading the map…"
-                : status.missing
-                  ? "The live map is not available yet."
-                  : "No vehicle has reported a position yet."
-            }
+            emptyText={emptyNote(status, {
+              loading: "Loading the map…",
+              missing: "The live map is not available yet.",
+              empty: "No vehicle has reported a position yet.",
+            })}
             style={styles.map}
           />
           <Pressable
@@ -238,11 +237,11 @@ export function HomeScreen() {
             </>
           ) : (
             <Note>
-              {summary.loading
-                ? "Loading today's figures…"
-                : summary.missing
-                  ? "Today's figures are not available yet."
-                  : "No trip data yet"}
+              {emptyNote(summary, {
+                loading: "Loading today's figures…",
+                missing: "Today's figures are not available yet.",
+                empty: "No trip data yet",
+              })}
             </Note>
           )}
           <NativeError error={summary.error} />
@@ -272,7 +271,9 @@ export function HomeScreen() {
               />
             ))
           ) : (
-            <Note>{trips.loading ? "Loading trips…" : "No trip data yet"}</Note>
+            <Note>
+              {emptyNote(trips, { loading: "Loading trips…", empty: "No trip data yet" })}
+            </Note>
           )}
           <NativeError error={trips.error} />
         </Card>

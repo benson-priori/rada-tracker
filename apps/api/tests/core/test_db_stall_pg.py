@@ -69,9 +69,10 @@ async def test_a_silent_network_fails_the_call_soon_after_the_role_limit_and_the
 
         r.silent = True
         started = time.monotonic()
-        with pytest.raises(DbUnavailable):
+        with pytest.raises(DbUnavailable) as stalled:
             await asyncio.wait_for(db.call("identity.list_role_permissions"), 15)
         assert time.monotonic() - started < 4
+        assert stalled.value.detail == {"stage": "query"}
 
         r.silent = False
         assert await asyncio.wait_for(db.call_value("core.operating_day", datetime.now(UTC)), 15)

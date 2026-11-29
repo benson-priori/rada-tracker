@@ -251,7 +251,7 @@ async def register_device(body: DeviceRegisterIn, request: Request, actor: Actor
     return DeviceOut(device_id=reg.device_id, device_secret=reg.device_secret, status=reg.status)
 
 
-@router.put("/me/push-token", status_code=204, dependencies=[Depends(rate_limited("api"))])
+@router.put("/me/push-token", status_code=204, dependencies=[Depends(rate_limited("push_token"))])
 async def push_token_set(body: PushTokenIn, request: Request, actor: Actor = Depends(current_actor)) -> Response:
     """The app sends its Expo token on every start; only from the caller's own mobile session on an active device,
     which the session names, so no device id is taken from the body. 403 `not_mobile_session` otherwise."""

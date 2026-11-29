@@ -11,6 +11,7 @@ import { z } from "zod";
 
 import { useOwnerSession } from "../context";
 import { today, useCanOpenMoney, useOperationQuery, useTrackingServices } from "../map/data";
+import { emptyNote } from "../map/empty-note";
 import { pinLine, vehiclePins, zoneMarks } from "../map/layers";
 import { useOpen } from "../map/open";
 import { Card, Flag, look, Note, Section, StatGrid, StatusDot, TripRow } from "../map/parts";
@@ -116,11 +117,11 @@ export function VehicleScreen() {
           </>
         ) : (
           <Note>
-            {summary.loading
-              ? "Loading today's figures…"
-              : summary.missing
-                ? "Today's figures are not available yet."
-                : "No trip data yet"}
+            {emptyNote(summary, {
+              loading: "Loading today's figures…",
+              missing: "Today's figures are not available yet.",
+              empty: "No trip data yet",
+            })}
           </Note>
         )}
         <NativeError error={summary.error} />
@@ -133,13 +134,11 @@ export function VehicleScreen() {
           pins={pins}
           zones={zones}
           minSpan={0.012}
-          emptyText={
-            status.loading
-              ? "Loading the map…"
-              : status.missing
-                ? "The live map is not available yet."
-                : "Not on the map: no position reported."
-          }
+          emptyText={emptyNote(status, {
+            loading: "Loading the map…",
+            missing: "The live map is not available yet.",
+            empty: "Not on the map: no position reported.",
+          })}
           style={styles.map}
         />
         {vehicle ? <Text style={look.text}>{pinLine(vehicle)}</Text> : null}
@@ -167,7 +166,7 @@ export function VehicleScreen() {
             />
           ))
         ) : (
-          <Note>{trips.loading ? "Loading trips…" : "No trip data yet"}</Note>
+          <Note>{emptyNote(trips, { loading: "Loading trips…", empty: "No trip data yet" })}</Note>
         )}
         {trips.data?.next_cursor ? (
           <Note>Showing the latest {DAY_TRIPS} trips of the day.</Note>

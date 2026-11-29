@@ -25,7 +25,7 @@ export interface PushRegistration {
   status(): Promise<PushStatus>;
   enable(): Promise<PushStatus>;
   disable(): Promise<void>;
-  resume(): Promise<void>;
+  resume(force?: boolean): Promise<void>;
   release(): Promise<void>;
 }
 
@@ -76,15 +76,31 @@ export function pushRegistration(
       ? SecureStore.setItemAsync(key, "on", storageOptions)
       : SecureStore.deleteItemAsync(key, storageOptions);
   const granted = async () => (await Notifications.getPermissionsAsync()).granted;
-  const send = async () => {
-    if (!projectId) {
-      throw new Error("Push is not configured for this build");
+  // The token last accepted by the API, and the send in progress. Asking Expo for a token can itself make the push
+  // token listener fire, which asked again: one phone sent over 1,200 PUTs in two minutes and was rate limited out of
+  // the whole app. So a send never overlaps another, and one that would repeat what the API already holds is skipped.
+  let lastSent: string | null = null;
+  let sending: Promise<void> | null = null;
+  const transmit = async () => {
+    const token = await Notifications.getExpoPushTokenAsync({ projectId: projectId as string });
+    if (token.data === lastSent) {
+      return;
     }
-    const token = await Notifications.getExpoPushTokenAsync({ projectId });
     await http.request(operationPath("pushTokenSet"), noContent, {
       method: "PUT",
       body: PushTokenInSchema.parse({ token: token.data }),
     });
+    lastSent = token.data;
+  };
+  const send = (): Promise<void> => {
+    if (!projectId) {
+      return Promise.reject(new Error("Push is not configured for this build"));
+    }
+    sending ??= transmit().finally(() => {
+      sending = null;
+    });
+
+    return sending;
   };
   const clear = (request: { signal?: AbortSignal } = {}) =>
     http.request(operationPath("pushTokenClear"), noContent, { ...request, method: "DELETE" });
@@ -128,9 +144,13 @@ export function pushRegistration(
         return;
       }
       await clear();
+      lastSent = null;
       await remember(false);
     },
-    async resume() {
+    async resume(force = true) {
+      if (force) {
+        lastSent = null;
+      }
       if (support === "ready" && (await optedIn()) && (await granted())) {
         await send();
       }
@@ -139,6 +159,7 @@ export function pushRegistration(
       if (support !== "ready" || !(await optedIn())) {
         return;
       }
+      lastSent = null;
       await remember(false);
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), RELEASE_DEADLINE_MS);
@@ -184,7 +205,16 @@ export function useNativePush(registration: PushRegistration, account: string | 
       () => undefined,
     );
     void resume();
-    const subscription = Notifications.addPushTokenListener(() => void resume());
+    // The listener also fires when asking Expo for the token, so it acts only on a device token it has not seen.
+    let lastDevice: string | null = null;
+    const subscription = Notifications.addPushTokenListener((token) => {
+      const device = z.string().safeParse(token.data);
+      if (!device.success || device.data === lastDevice) {
+        return;
+      }
+      lastDevice = device.data;
+      void registration.resume(false).catch(() => undefined);
+    });
 
     return () => {
       live = false;
