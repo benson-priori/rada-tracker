@@ -1,4 +1,11 @@
-from rada.core.errors import RadaError, RateLimited
+from rada.core.errors import Forbidden, RadaError, RateLimited
+
+
+class StaffOnlyAccount(Forbidden):
+    """An account that holds only the staff kind, at the owner or technician app. Told only after the code is right
+    and spent, so it says nothing to someone who does not hold the email; staff sign in on the office site."""
+
+    code = "staff_account"
 
 
 class Unauthenticated(RadaError):

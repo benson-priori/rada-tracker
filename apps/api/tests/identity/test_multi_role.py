@@ -8,6 +8,7 @@ import pytest
 from rada.core.errors import Forbidden
 from rada.identity import passwords, policy
 from rada.identity.actor import Actor
+from rada.identity.errors import StaffOnlyAccount
 from rada.identity.secretbox import SecretBox
 from tests.identity.conftest import (
     EMAIL as OWNER_EMAIL,
@@ -109,8 +110,14 @@ async def test_the_same_person_gets_their_staff_rights_on_a_staff_session(identi
     assert policy.STAFF_ROLES["support"] <= actor.permissions
 
 
-async def test_a_staff_kind_user_may_register_a_phone_only_with_a_mobile_role(identity, store, staff):
-    pair = await sign_in(identity, None, email=STAFF_EMAIL)
+async def test_a_staff_only_account_is_refused_an_email_code_session(identity, staff):
+    with pytest.raises(StaffOnlyAccount):
+        await sign_in(identity, None, email=STAFF_EMAIL)
+
+
+async def test_a_staff_kind_user_may_register_a_phone_only_with_a_mobile_role(identity, email, staff):
+    pending = await identity.staff_login(STAFF_EMAIL, STAFF_PASSWORD, ip=IP, user_agent=UA)
+    pair = await identity.staff_totp(pending.login_token, otp_code(email), ip=IP, user_agent=UA)
     actor = await identity.actor_for(pair.access_token, None)
     with pytest.raises(Forbidden) as e:
         await identity.register_device(actor, "Tecno Spark", "android")

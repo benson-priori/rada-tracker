@@ -14,6 +14,7 @@ StepUpVerifyOutcome = Literal["ok", "wrong", "expired", "locked"]
 StaffOtpOutcome = Literal["ok", "wrong", "invalid", "locked"]
 PhoneChangeBeginOutcome = Literal["sent", "limited", "phone_in_use"]
 PhoneChangeOutcome = Literal["ok", "wrong", "expired", "locked", "phone_in_use"]
+APP_KINDS = frozenset({"owner_user", "technician"})
 SessionKind = Literal["web", "mobile", "staff"]
 PinTryOutcome = Literal["check", "invalid_device", "phone_pending", "phone_locked", "no_pin", "locked"]
 
@@ -146,6 +147,11 @@ class Contact:
     kind: str
     status: str
     kinds: tuple[str, ...] = ()
+
+    def uses_the_apps(self) -> bool:
+        """Whether the account may open a web or mobile session: it holds the owner or technician kind, as
+        identity.session_create requires. A staff-only account signs in on the office site."""
+        return not APP_KINDS.isdisjoint(self.kinds or (self.kind,))
 
 
 @dataclass(frozen=True, slots=True)

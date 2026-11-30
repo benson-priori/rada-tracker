@@ -3,6 +3,8 @@
 import logging
 from uuid import UUID, uuid4
 
+import pytest
+
 from rada.identity.service import on_screen_emails
 from tests.security.conftest import (
     MEMBER_EMAIL,
@@ -92,6 +94,30 @@ async def test_wrong_code_401_and_lock_429_with_retry_after_uniform_for_unknown_
         r = await client.post("/auth/otp/verify", json={"email": email, "code": "000000"})
         assert r.status_code == 429 and r.json()["error"]["code"] == "too_many_attempts"
         assert r.headers["retry-after"] == "1800"
+
+
+@pytest.mark.parametrize("app", ["web", "mobile"])
+async def test_a_staff_only_account_hears_it_is_staff_only_after_a_right_code(client, world, app):
+    assert (await client.post("/auth/otp/send", json={"email": STAFF_EMAIL})).status_code == 202
+    code = email_code(world)
+    wrong = "111111" if code == "000000" else "000000"
+    r = await client.post("/auth/otp/verify", json={"email": STAFF_EMAIL, "code": wrong, "client": app})
+    assert r.status_code == 401 and r.json()["error"]["code"] == "invalid_code"
+    r = await client.post("/auth/otp/verify", json={"email": STAFF_EMAIL, "code": code, "client": app})
+    assert r.status_code == 403 and r.json()["error"]["code"] == "staff_account"
+    assert not [s for s in world.store.sessions.values() if s.user_id == world.staff]
+
+
+async def test_a_staff_account_that_also_owns_signs_in_to_the_owner_app(client, world):
+    world.store.seed_user(
+        "staff",
+        email="both@rada.example",
+        role="ops",
+        also=[("owner_user", None)],
+        memberships=[(world.t1, "member", None)],
+    )
+    tokens = await otp_login(client, world, email="both@rada.example")
+    assert tokens["kind"] == "web"
 
 
 async def test_missing_malformed_and_revoked_tokens_are_uniform_401(client, world):
