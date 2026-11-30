@@ -128,6 +128,10 @@ test("an uncertain revoke cannot repeat until a successful authoritative reload"
 test("account reads distinguish loading, errors and a returned empty list", async ({ page }) => {
   const app = new Workspace(page);
   await app.open("/account");
+  const refresh = page.getByRole("button", { name: "Refresh sessions", exact: true });
+  // The held route below must catch the refresh only: holding the page's first read would leave it waiting out the
+  // client's deadline and its one repeat.
+  await expect(refresh).toBeEnabled();
   let complete: (() => void) | undefined;
   const pending = new Promise<void>((resolve) => {
     complete = resolve;
@@ -136,7 +140,7 @@ test("account reads distinguish loading, errors and a returned empty list", asyn
     await pending;
     await route.fulfill({ json: { items: [] } });
   });
-  await page.getByRole("button", { name: "Refresh sessions", exact: true }).click();
+  await refresh.click();
   await expect(page.getByRole("status", { name: "Loading sessions" })).toBeVisible();
   await expect(page.getByText("No sessions returned", { exact: true })).toHaveCount(0);
   complete?.();
