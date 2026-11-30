@@ -13,6 +13,7 @@ from rada.identity import policy
 from rada.identity.actor import Actor
 from rada.identity.deletion import AccountDeletion
 from rada.identity.devices import DeviceRegistration, Devices
+from rada.identity.errors import StaffOnlyAccount
 from rada.identity.otp import Otp, OtpSendResult
 from rada.identity.phone_change import PhoneChange, PhoneChangeStarted
 from rada.identity.phones import normalise_phone
@@ -159,6 +160,9 @@ class Identity:
         trusted: bool = False,
     ) -> TokenPair:
         verified = await self.otp.verify(email, code, ip, user_agent)
+        contact = await self.store.user_contact(verified.user_id)
+        if contact is not None and not contact.uses_the_apps():
+            raise StaffOnlyAccount()
         if client == "mobile":
             await self.devices.admit(verified.user_id, device_id, device_secret)
             return await self.sessions.create(

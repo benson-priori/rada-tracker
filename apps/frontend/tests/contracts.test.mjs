@@ -912,6 +912,15 @@ test("a phone still waiting is kept and says so; a locked or unknown one is forg
   }
 });
 
+test("a staff-only account at the owner app is sent to the office site, not told to check its code", async () => {
+  const { ApiError } = await load("packages/api-client/src/index.ts");
+  const staff = new ApiError(403, "staff_account", "req-1");
+  assert.match(staff.message, /Rada staff account/);
+  assert.match(staff.message, /office site/);
+  assert.doesNotMatch(staff.message, /Check your entries|permission/);
+  assert.equal(forgetsDevice(staff), false);
+});
+
 test("office phone auto-approve checks the technician id and the date before transport", async () => {
   const calls = [];
   const user = "00000000-0000-4000-8000-000000000903";

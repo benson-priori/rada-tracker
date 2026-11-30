@@ -11,6 +11,7 @@ from rada.identity import policy
 from rada.identity.actor import Membership
 from rada.identity.ports import Clock
 from rada.identity.store import (
+    APP_KINDS,
     AUTO_APPROVALS_SHOWN,
     PENDING_PAGE,
     AutoApproval,
@@ -388,6 +389,9 @@ class MemoryIdentityStore:
         now = self.now()
         if user_id not in self.users:
             raise NotFound(code="user_unknown")
+        held = self.users[user_id].kinds
+        if "staff" not in held if kind == "staff" else APP_KINDS.isdisjoint(held):
+            raise Invalid(code="kind_invalid")
         if kind == "mobile":
             device = self.devices.get(device_id) if device_id else None
             if device is None or device.user_id != user_id or device.status != "active":

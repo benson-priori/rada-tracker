@@ -94,12 +94,13 @@ async def test_email_failure_never_raises_and_is_idempotent(identity, store, ema
     assert len(email.sent) == 1
 
 
-async def test_staff_kind_user_signs_in_with_email_otp_but_without_staff_rights(identity, email, store, staff):
+async def test_staff_kind_user_signs_in_with_email_otp_but_without_staff_rights(identity, email, store):
     """A staff-kind person may also own a fleet, so the email code must reach them. The code proves the inbox and
     not the authenticator, so the session it opens carries none of their office rights."""
-    pair = await sign_in(identity, email, email=store.users[staff].email)
+    both = store.seed_user("staff", email="both@rada.example", role="ops", also=[("owner_user", None)])
+    pair = await sign_in(identity, email, email="both@rada.example")
     actor = await identity.actor_for(pair.access_token, None)
-    assert actor is not None and actor.user_id == staff
+    assert actor is not None and actor.user_id == both
     assert not actor.can("customers_view")
     assert not actor.permissions & policy.STAFF_PERMISSIONS
 

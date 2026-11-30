@@ -88,8 +88,9 @@ async def otp_verify(body: OtpVerifyIn, request: Request) -> TokenPairOut:
     also proves the phone with its device id and secret. An unknown phone, another person's phone or a wrong secret
     answers `401 invalid_device`. To the phone's own user holding its own secret, a phone still waiting for the
     office answers `401 phone_pending`, and a locked one (declined by the office, retired when another phone was
-    approved, or a PIN lockout) `401 phone_locked`, so the app can keep the first and forget the second. A correct
-    code is spent even when the phone is refused."""
+    approved, or a PIN lockout) `401 phone_locked`, so the app can keep the first and forget the second. An account
+    that holds only the staff kind answers `403 staff_account`, since staff sign in on the office site. A correct
+    code is spent even when the phone or the account is refused."""
     rt = runtime(request)
     await rt.limiter.enforce("otp_verify", {"email": body.email}, dimensions=frozenset({"email"}))
     async with _spending_code(rt, body.email):
