@@ -15,6 +15,7 @@ import { emptyNote } from "../map/empty-note";
 import { pinLine, vehiclePins, zoneMarks } from "../map/layers";
 import { useOpen } from "../map/open";
 import { Card, Flag, look, Note, Section, StatGrid, StatusDot, TripRow } from "../map/parts";
+import { WATCHED_MAP_REFRESH_MS } from "../map/refresh";
 import { fullMapTarget, moneyTarget, tripTarget } from "../map/routes";
 import { idleFlag, idleQuery, TRACKER_SILENT_TEXT } from "./flags";
 
@@ -31,6 +32,7 @@ export function VehicleScreen() {
   const status = useOperationQuery(
     "liveStatus",
     useCallback((signal: AbortSignal) => services.live.status(signal), [services]),
+    { refreshEveryMs: WATCHED_MAP_REFRESH_MS },
   );
   const layers = useOperationQuery(
     "liveLayers",

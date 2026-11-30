@@ -13,6 +13,7 @@ import { brand, brandFonts } from "@rada/design-tokens";
 import { useOperationQuery, useTrackingServices } from "./data";
 import { checkpoints, focusOn, vehiclePins, zoneMarks } from "./layers";
 import { useOpen } from "./open";
+import { WATCHED_MAP_REFRESH_MS } from "./refresh";
 import { vehicleTarget } from "./routes";
 
 /**
@@ -26,6 +27,7 @@ export function FullMapScreen() {
   const status = useOperationQuery(
     "liveStatus",
     useCallback((signal: AbortSignal) => services.live.status(signal), [services]),
+    { refreshEveryMs: WATCHED_MAP_REFRESH_MS },
   );
   const layers = useOperationQuery(
     "liveLayers",

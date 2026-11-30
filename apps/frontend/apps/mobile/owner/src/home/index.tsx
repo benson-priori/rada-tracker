@@ -23,6 +23,7 @@ import {
   TripRow,
   VehicleRow,
 } from "../map/parts";
+import { GLANCE_MAP_REFRESH_MS } from "../map/refresh";
 import {
   alertsTarget,
   alertTarget,
@@ -52,6 +53,7 @@ export function HomeScreen() {
   const status = useOperationQuery(
     "liveStatus",
     useCallback((signal: AbortSignal) => services.live.status(signal), [services]),
+    { refreshEveryMs: GLANCE_MAP_REFRESH_MS },
   );
   const layers = useOperationQuery(
     "liveLayers",

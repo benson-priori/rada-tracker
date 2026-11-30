@@ -80,6 +80,8 @@ const SIGN_IN_ERRORS: Readonly<Record<string, string>> = {
   phone_locked: "This phone can no longer sign in. Sign in again with a code sent by email.",
   invalid_device: "This phone is not registered. Sign in again with a code sent by email.",
   rate_limited: "Too many tries. Wait a moment, then try again.",
+  network_unavailable: "No answer from Rada. Check your connection and try again.",
+  request_timeout: "Rada is taking too long to answer. Check your connection and try again.",
 };
 
 const WAITS: Readonly<Record<string, (wait: string) => string>> = {

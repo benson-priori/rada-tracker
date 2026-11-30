@@ -28,6 +28,7 @@ const modules = {
   tokens: "packages/design-tokens/src/index.ts",
   ownerAuthRules: "apps/mobile/owner/src/auth/rules.ts",
   ownerKeptNavigation: "apps/mobile/owner/src/navigation/kept-state.ts",
+  nativeRestore: "packages/native-runtime/src/restore.ts",
 };
 for (const [name, source] of Object.entries(modules)) {
   let code = stripTypeScriptTypes(fs.readFileSync(path.join(root, source), "utf8"), {

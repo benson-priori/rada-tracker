@@ -152,7 +152,7 @@ const {
   zoneFeatures,
   zoneRing,
 } = await load("packages/ui-web/src/map-data.ts");
-const { POLL_MAX_MS, pollDelay, pollRetryable } = await load("packages/ui-web/src/polling.ts");
+const { POLL_MAX_MS, pollDelay, pollRetryable } = await load("packages/api-client/src/polling.ts");
 const { createUiRecorder } = await load("packages/observability/src/index.ts");
 const root = process.env.RADA_SOURCE_ROOT;
 const evidence = JSON.parse(

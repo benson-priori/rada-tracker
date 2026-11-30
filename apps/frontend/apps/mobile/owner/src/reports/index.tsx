@@ -4,6 +4,7 @@ import { formatDate, formatDistance, formatMoney } from "@rada/format";
 import { useNativeQuery } from "@rada/native-runtime";
 import { createReportsGateway } from "@rada/reports";
 import { DownloadIcon, NativeError, RefreshIcon } from "@rada/ui-native";
+import { useIsFocused } from "@react-navigation/native";
 import { File, Paths } from "expo-file-system";
 import * as Print from "expo-print";
 import * as Sharing from "expo-sharing";
@@ -164,6 +165,7 @@ export function ReportsScreen() {
   const fetchDays = isRange ? daysBetween(effectiveFrom, effectiveTo) : 7;
   const fetchTo = isRange ? effectiveTo : undefined;
 
+  const focused = useIsFocused();
   const query = useNativeQuery<Page<FleetDayOut>>(
     useCallback(
       (signal: AbortSignal) =>
@@ -173,6 +175,7 @@ export function ReportsScreen() {
         ),
       [gateway, fetchDays, fetchTo],
     ),
+    { paused: !focused },
   );
 
   const allDays = useMemo<readonly FleetDayOut[]>(() => {

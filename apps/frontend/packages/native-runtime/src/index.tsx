@@ -14,12 +14,13 @@ import {
 } from "@rada/contracts";
 import { createDemoTransport, demoActor } from "@rada/demo-data";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AppState, Platform } from "react-native";
+import { Platform } from "react-native";
 import { z } from "zod";
 
 import { type NetworkTrust, pinnedFetch, readPinPolicy, useNetworkTrust } from "./pinning";
 import { type NativePush, pushRegistration, useNativePush } from "./push";
-import { canRestoreNativeSession, forgetsDevice } from "./restore";
+import { FRESH_FOR_MS, useReturnFromBackground } from "./query";
+import { canRestoreNativeSession, endsSession, forgetsDevice, keepsSignedIn } from "./restore";
 import { deviceVault, nativeVault } from "./vault";
 
 export * from "./app-lock";
@@ -59,8 +60,9 @@ export interface NativeSession {
    *  ends that bootstrap session and must run once the caller is done with it. */
   enrolDevice: (email: string, code: string) => Promise<DeviceEnrolment>;
   /** Opens a mobile session from a pair the API gives this phone for its own credentials, such as a PIN check,
-   *  and ends the session it replaces. */
-  signInWithDevice: (obtain: ObtainMobileSession) => Promise<void>;
+   *  and ends the session it replaces. `onInstalled` runs as soon as the new session is the one requests use, before
+   *  the account is re-read, so a caller can show its screens without them reading with the session being replaced. */
+  signInWithDevice: (obtain: ObtainMobileSession, onInstalled?: () => void) => Promise<void>;
 }
 
 export interface DeviceEnrolment {
@@ -78,6 +80,7 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
   const apiUrl = z.string().optional().parse(process.env.EXPO_PUBLIC_API_BASE_URL);
   const demo = __DEV__ && !apiUrl;
   const selectedTenant = useRef<string | null>(null);
+  const sessionEnded = useRef<() => void>(() => undefined);
   const runtime = useMemo(() => {
     const vault = nativeVault(`rada.${kind}`);
     const devices = deviceVault(`rada.${kind}`);
@@ -121,7 +124,7 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
           : {};
       },
     );
-    const http: ApiTransport = demo
+    const api: ApiTransport = demo
       ? createDemoTransport(kind === "owner" ? "owner" : "technician")
       : new ApiClient({
           baseUrl: apiUrl ?? "https://example.invalid",
@@ -136,6 +139,18 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
               : {}),
           }),
         });
+    // What the screens use. A refusal that means the session has ended (its renewal was lost on a bad signal, or it
+    // was signed out elsewhere) re-reads the session, which sends the person to the PIN pad instead of leaving every
+    // screen on "session expired" until the app is next reopened.
+    const http: ApiTransport = {
+      request: (path, decoder, request) =>
+        api.request(path, decoder, request).catch((caught: unknown) => {
+          if (endsSession(caught)) {
+            sessionEnded.current();
+          }
+          throw caught;
+        }),
+    };
 
     return {
       vault,
@@ -143,6 +158,7 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
       authHttp,
       auth: new AuthApi(authHttp),
       manager,
+      api,
       http,
       pins,
       push: pushRegistration(`rada.${kind}`, http, demo),
@@ -156,15 +172,44 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
   const [error, setError] = useState<unknown>(null);
   const [locked, setLocked] = useState(false);
   const actorRevision = useRef(0);
+  const reloading = useRef(0);
   const push = useNativePush(runtime.push, actor?.user_id ?? null);
+  const expectedKind = kind === "owner" ? "owner_user" : "technician";
+  /** An owner on no fleet yet acts for their first one, which takes a second read of the account. */
+  const inTenant = useCallback(
+    async (me: Me): Promise<Me> => {
+      if (demo || kind !== "owner" || me.tenant_id || !me.memberships[0]) {
+        return me;
+      }
+      selectedTenant.current = me.memberships[0].tenant_id;
+
+      return runtime.api.request("/me", MeSchema);
+    },
+    [runtime, demo, kind],
+  );
+  /** Whether a usable session is still stored: a lost renewal clears it, and then a kept account is a ghost. */
+  const stillStored = useCallback(async (): Promise<boolean> => {
+    if (demo) {
+      return true;
+    }
+    try {
+      const [stored, device] = await Promise.all([runtime.manager.read(), runtime.devices.read()]);
+
+      return stored !== null && canRestoreNativeSession(stored, device);
+    } catch {
+      return false;
+    }
+  }, [runtime, demo]);
   const reload = useCallback(async () => {
     const revision = ++actorRevision.current;
+    const current = () => revision === actorRevision.current;
+    reloading.current += 1;
     setLoading(true);
     setError(null);
     try {
       if (!demo) {
         const stored = await runtime.manager.read();
-        if (revision !== actorRevision.current) {
+        if (!current()) {
           return;
         }
         if (!stored) {
@@ -173,7 +218,7 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
           return;
         }
         const device = await runtime.devices.read();
-        if (revision !== actorRevision.current) {
+        if (!current()) {
           return;
         }
         if (!canRestoreNativeSession(stored, device)) {
@@ -184,16 +229,16 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
           return;
         }
       }
-      let me = await runtime.http.request("/me", MeSchema);
-      if (revision !== actorRevision.current) {
+      let me = await runtime.api.request("/me", MeSchema);
+      if (!current()) {
         return;
       }
-      if (!holdsKind(me, kind === "owner" ? "owner_user" : "technician")) {
+      if (!holdsKind(me, expectedKind)) {
         throw new ApiError(403, "wrong_app");
       }
       if (!demo) {
         const device = await runtime.devices.read();
-        if (revision !== actorRevision.current) {
+        if (!current()) {
           return;
         }
         if (!device || me.device_id !== device.device_id) {
@@ -202,27 +247,34 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
           throw new ApiError(403, "device_mismatch");
         }
       }
-      if (!demo && kind === "owner" && !me.tenant_id && me.memberships[0]) {
-        selectedTenant.current = me.memberships[0].tenant_id;
-        me = await runtime.http.request("/me", MeSchema);
-      }
-      if (revision === actorRevision.current) {
+      me = await inTenant(me);
+      if (current()) {
         setActor(me);
       }
     } catch (caught) {
-      if (revision === actorRevision.current) {
-        if (caught instanceof ApiError && caught.status === 403) {
-          selectedTenant.current = null;
-        }
-        setActor(null);
-        setError(caught);
+      if (!current()) {
+        return;
       }
+      if (caught instanceof ApiError && caught.status === 403) {
+        selectedTenant.current = null;
+      }
+      // A re-read that got no answer keeps the person where they were. Signing them out here is what sent owners
+      // back to the PIN pad, with every screen gone, each time the app came back on a weak signal.
+      const kept = keepsSignedIn(caught) && (await stillStored());
+      if (!current()) {
+        return;
+      }
+      if (!kept) {
+        setActor(null);
+      }
+      setError(caught);
     } finally {
-      if (revision === actorRevision.current) {
+      reloading.current -= 1;
+      if (current()) {
         setLoading(false);
       }
     }
-  }, [runtime, demo, kind]);
+  }, [runtime, demo, expectedKind, inTenant, stillStored]);
   const selectTenant = useCallback(
     async (tenantId: string) => {
       if (kind !== "owner" || !actor?.memberships.some((item) => item.tenant_id === tenantId)) {
@@ -237,29 +289,42 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
   useEffect(() => {
     void reload();
   }, [reload]);
+  const signedIn = actor !== null;
   useEffect(() => {
-    if (!actor) {
-      return;
-    }
-    const listener = AppState.addEventListener("change", (state) => {
-      if (state !== "active") {
-        setLoading(true);
-      } else {
-        void reload();
-      }
-    });
-
-    return () => listener.remove();
-  }, [actor, reload]);
+    // Re-read only while signed in and not already re-reading, so a burst of refused calls costs one re-read.
+    sessionEnded.current =
+      signedIn && !demo
+        ? () => {
+            if (reloading.current === 0) {
+              void reload();
+            }
+          }
+        : () => undefined;
+  }, [signedIn, demo, reload]);
+  // The account is re-read when the app returns from the background, not from iOS's `inactive` (a Face ID prompt, the
+  // notification shade), and not after a glance shorter than `FRESH_FOR_MS`: each re-read is charged to the daily
+  // API budget, and while it runs nothing is covered or signed out.
+  useReturnFromBackground(
+    useCallback(
+      (awayMs: number) => {
+        if (signedIn && awayMs >= FRESH_FOR_MS) {
+          void reload();
+        }
+      },
+      [signedIn, reload],
+    ),
+  );
   const sendCode = useCallback(
     async (email: string) => {
       await runtime.auth.sendOtp(EmailAddress.parse(email));
     },
     [runtime],
   );
-  const expectedKind = kind === "owner" ? "owner_user" : "technician";
+  /** PIN or code checked, the new session is installed and the account read once, then the old session is closed in
+   *  the background. It used to read the account twice and wait for the close: four or five round trips on a slow
+   *  line between the right PIN and the owner's own screens. */
   const signInWithDevice = useCallback(
-    async (obtain: ObtainMobileSession) => {
+    async (obtain: ObtainMobileSession, onInstalled?: () => void) => {
       const existing = await runtime.devices.read();
       if (!existing) {
         throw new ApiError(403, "device_mismatch");
@@ -274,28 +339,40 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
       if (pair.kind !== "mobile") {
         throw new ApiError(502, "invalid_response");
       }
-      await runtime.manager.accept(pair);
-      const me = await runtime.http.request("/me", MeSchema);
-      if (!holdsKind(me, expectedKind) || me.device_id !== existing.device_id) {
-        setLocked(true);
-        await runtime.manager.revokeCurrent();
+      // A re-read still in flight was reading the session being replaced; what it finds no longer counts.
+      const revision = ++actorRevision.current;
+      try {
+        await runtime.manager.accept(pair);
         setLocked(false);
-        throw new ApiError(403, "wrong_app");
+        onInstalled?.();
+        let me = await runtime.api.request("/me", MeSchema);
+        if (!holdsKind(me, expectedKind) || me.device_id !== existing.device_id) {
+          setLocked(true);
+          await runtime.manager.revokeCurrent();
+          setLocked(false);
+          throw new ApiError(403, "wrong_app");
+        }
+        me = await inTenant(me);
+        await runtime.devices.write({
+          ...existing,
+          status: "active",
+        });
+        if (previous && previous.pair.session_id !== pair.session_id) {
+          void runtime.api
+            .request(`/sessions/${previous.pair.session_id}`, z.undefined(), { method: "DELETE" })
+            .catch(() => undefined);
+        }
+        if (revision === actorRevision.current) {
+          setActor(me);
+          setError(null);
+        }
+      } finally {
+        if (revision === actorRevision.current) {
+          setLoading(false);
+        }
       }
-      await runtime.devices.write({
-        ...existing,
-        status: "active",
-      });
-      if (previous && previous.pair.session_id !== pair.session_id) {
-        await runtime.http
-          .request(`/sessions/${previous.pair.session_id}`, z.undefined(), { method: "DELETE" })
-          .catch(() => undefined);
-      }
-      setError(null);
-      setLocked(false);
-      await reload();
     },
-    [runtime, reload, expectedKind],
+    [runtime, expectedKind, inTenant],
   );
   const enrolDevice = useCallback(
     async (email: string, code: string): Promise<DeviceEnrolment> => {
@@ -398,6 +475,8 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
   );
   const device = useCallback(() => runtime.devices.read(), [runtime]);
   const logout = useCallback(async () => {
+    // Signing out refuses the calls still in flight; none of them may start a re-read that signs the person back in.
+    sessionEnded.current = () => undefined;
     actorRevision.current += 1;
     setActor(null);
     setError(null);

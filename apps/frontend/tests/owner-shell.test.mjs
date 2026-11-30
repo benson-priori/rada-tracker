@@ -321,3 +321,40 @@ test("an owner with no PIN yet is asked to set one, not to change it", () => {
   assert.match(reset, /firstPin \? "Set your PIN" : "Change your PIN"/);
   assert.match(reset, /pinUpdatedText\(others, firstPin\)/);
 });
+
+test("a re-read that gets no answer keeps the owner signed in, and only a real return re-reads", () => {
+  const runtime = source("packages/native-runtime/src/index.tsx");
+  assert.match(runtime, /const kept = keepsSignedIn\(caught\) && \(await stillStored\(\)\);/);
+  assert.match(runtime, /if \(!kept\) \{\s*setActor\(null\);\s*\}/);
+  assert.match(runtime, /if \(signedIn && awayMs >= FRESH_FOR_MS\) \{\s*void reload\(\);/);
+  assert.doesNotMatch(runtime, /AppState/);
+  const query = source("packages/native-runtime/src/query.ts");
+  assert.match(query, /if \(state === "background"\) \{\s*leftAt \?\?= Date\.now\(\);/);
+  assert.match(query, /data: fresh \? null : previous\.data,/);
+});
+
+test("the screens open on the new session, and the old one is closed without waiting", () => {
+  const entry = source("apps/mobile/owner/src/auth/pin-entry.tsx");
+  assert.match(
+    entry,
+    /session\.signInWithDevice\(\s*\(device, http\) => pinGateway\.verify\(http, device, value\),\s*\(\) => onSignedIn\(value, viaGlance\),\s*\);/,
+  );
+  const runtime = source("packages/native-runtime/src/index.tsx");
+  const signIn = runtime.slice(
+    runtime.indexOf("const signInWithDevice"),
+    runtime.indexOf("const enrolDevice"),
+  );
+  assert.ok(signIn.indexOf("manager.accept(pair)") < signIn.indexOf("onInstalled?.()"));
+  assert.equal(signIn.match(/request\("\/me", MeSchema\)/g)?.length, 1);
+  assert.match(
+    signIn,
+    /void runtime\.api\s*\.request\(`\/sessions\/\$\{previous\.pair\.session_id\}`/,
+  );
+  assert.doesNotMatch(signIn, /await reload\(\)/);
+});
+
+test("a tab out of sight waits to refresh until it is opened", () => {
+  const data = source("apps/mobile/owner/src/map/data.ts");
+  assert.match(data, /\{ paused: !focused[,\s}]/);
+  assert.match(source("apps/mobile/owner/src/reports/index.tsx"), /\{ paused: !focused \}/);
+});
