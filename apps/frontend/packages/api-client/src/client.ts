@@ -7,6 +7,15 @@ export { OTP_RESEND_COOLDOWN_SECONDS, resendSecondsRemaining } from "./server-cl
 
 export const MAX_CSV_BYTES = 8_388_608;
 
+/**
+ * Waits before each repeat of a read that failed in transit. A GET changes nothing, so a phone on a weak signal tries
+ * again instead of showing an error for a dropped packet or a gateway that was restarting. A refusal (4xx, 429
+ * included) and a server fault (500) are answers, never repeated; a write is never repeated either, because its
+ * outcome is unknown once it has left the phone.
+ */
+export const READ_RETRY_DELAYS_MS: readonly number[] = [400, 1_200];
+const RETRIED_STATUSES = new Set([502, 503, 504]);
+
 export type FailureOutcome = "rejected" | "unavailable" | "unknown" | "invalid_response";
 
 export class ApiError extends Error {
@@ -63,8 +72,31 @@ export class ApiClient implements ApiTransport {
   }
   async request<T>(path: string, decoder: Decoder<T>, request: ApiRequest = {}): Promise<T> {
     const method = request.method ?? "GET";
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        return await this.send(path, decoder, request, method);
+      } catch (error) {
+        const delay = method === "GET" ? retryDelay(error, attempt) : null;
+        if (delay === null || request.signal?.aborted) {
+          throw error;
+        }
+        await pause(delay, request.signal);
+        if (request.signal?.aborted) {
+          throw cancelled();
+        }
+      }
+    }
+  }
+
+  private async send<T>(
+    path: string,
+    decoder: Decoder<T>,
+    request: ApiRequest,
+    method: NonNullable<ApiRequest["method"]>,
+  ): Promise<T> {
     const controller = new AbortController();
     let timedOut = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const cancel = () => controller.abort();
     request.signal?.addEventListener("abort", cancel, {
       once: true,
@@ -72,12 +104,14 @@ export class ApiClient implements ApiTransport {
     if (request.signal?.aborted) {
       controller.abort();
     }
-    const timer = setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-    }, this.timeoutMs);
     try {
+      // The deadline covers the exchange with Rada, not the headers: renewing an expired session is a request of its
+      // own with its own deadline, and counting it here left a slow renewal only seconds for the call it served.
       const headers = new Headers(await this.options.getHeaders?.());
+      timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, this.timeoutMs);
       headers.set("Accept", request.responseType === "csv" ? "text/csv" : "application/json");
       for (const [name, value] of Object.entries(request.headers ?? {})) {
         headers.set(name, value);
@@ -125,11 +159,21 @@ export class ApiClient implements ApiTransport {
 
         return decode(decoder, undefined, requestId);
       }
-      const payload = await readPayload(
-        response,
-        requestId,
-        response.ok ? request.responseType : "json",
-      );
+      let payload: unknown;
+      try {
+        payload = await readPayload(
+          response,
+          requestId,
+          response.ok ? request.responseType : "json",
+        );
+      } catch (caught) {
+        if (response.ok || !(caught instanceof ApiError) || caught.code === "response_too_large") {
+          throw caught;
+        }
+        // A refusal whose body is not Rada's JSON, such as the proxy's page while the API restarts, is still that
+        // status: a 502 from the gateway is an outage to wait out, not an answer Rada could not read.
+        payload = undefined;
+      }
       if (!response.ok) {
         const error = parseErrorEnvelope(payload)?.error;
         const retry = Number(response.headers.get("retry-after"));
@@ -158,9 +202,7 @@ export class ApiClient implements ApiTransport {
         throw error;
       }
       if (request.signal?.aborted) {
-        throw Object.assign(new Error("Request cancelled"), {
-          name: "AbortError",
-        });
+        throw cancelled();
       }
       throw new ApiError(
         timedOut ? 504 : 503,
@@ -174,6 +216,43 @@ export class ApiClient implements ApiTransport {
       request.signal?.removeEventListener("abort", cancel);
     }
   }
+}
+
+/** How long to wait before repeating a read after `error` on attempt `attempt` (0 for the first), or null to stop.
+ *  A deadline that ran out is repeated once only, so a dead link costs two deadlines, not three. */
+export function retryDelay(error: unknown, attempt: number): number | null {
+  if (!(error instanceof ApiError) || attempt >= READ_RETRY_DELAYS_MS.length) {
+    return null;
+  }
+  if (error.code === "request_timeout") {
+    return attempt === 0 ? (READ_RETRY_DELAYS_MS[0] ?? null) : null;
+  }
+  const transit =
+    error.code === "network_unavailable" ||
+    (RETRIED_STATUSES.has(error.status) && error.outcome !== "invalid_response");
+  if (!transit || (error.retryAfter !== null && error.retryAfter > 2)) {
+    return null;
+  }
+
+  return READ_RETRY_DELAYS_MS[attempt] ?? null;
+}
+
+function cancelled(): Error {
+  return Object.assign(new Error("Request cancelled"), {
+    name: "AbortError",
+  });
+}
+
+function pause(ms: number, signal: AbortSignal | undefined): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal?.addEventListener("abort", done, { once: true });
+  });
 }
 
 function decode<T>(decoder: Decoder<T>, payload: unknown, requestId: string | null): T {
@@ -321,6 +400,9 @@ function errorMessage(status: number, code: string, outcome: FailureOutcome): st
   }
   if (outcome === "unknown") {
     return "The result could not be confirmed. Reload the latest state before trying again.";
+  }
+  if (code === "budget_exhausted") {
+    return "This account has used today's allowance of requests to Rada. It renews at the start of the next operating day.";
   }
   if (code === "feature_off") {
     return "Your current service package does not include this feature.";

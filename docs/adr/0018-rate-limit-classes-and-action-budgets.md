@@ -46,7 +46,10 @@ actions.
    operating day: owner user 2000, technician 1000, staff 5000, support grant 500 (settings
    `RADA_API_DAILY_BUDGET_*`). At 80 percent an alert is emitted once per day; at 100 percent the API answers
    429 `budget_exhausted` until the next operating day. Staff with `staff_manage` can raise a budget for one
-   day through a later admin route.
+   day through a later admin route. Amended 2026-11-30: reads a screen repeats on a timer go to a named
+   pool instead, counted per user apart from that user's own budget. The `live` pool covers the `/live` routes
+   (10,000 a day, `RADA_API_DAILY_BUDGET_LIVE_READS`), so a map left open can no longer lock its owner out of
+   sign-in and every other screen. The pool keeps its own cap, 80 percent alert and 429.
 7. **Failure mode.** When the store is unavailable, auth classes fail closed (429) and the `api` class fails
    open with an alert, so an outage cannot open the OTP endpoint to a flood but also cannot take the product
    down for honest users.

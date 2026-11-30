@@ -7,7 +7,7 @@ from uuid import UUID
 
 from fastapi import Depends, Request
 
-from rada.api.security.budgets import Budgets
+from rada.api.security.budgets import Budgets, known_pool
 from rada.api.security.client_sig import IP_HEADER, SIG_HEADER, SignatureRefused, canonical, signed_address
 from rada.api.security.ratelimit import PRINCIPAL_DIMENSIONS, REQUEST_DIMENSIONS, RateLimiter
 from rada.core.errors import Forbidden, NotFound, StepUpRequired
@@ -112,7 +112,7 @@ async def current_actor(request: Request) -> Actor:
         values["device"] = str(actor.device_id)
     rate_class = getattr(request.state, "rate_class", "api")
     await rt.limiter.enforce(rate_class, values, dimensions=PRINCIPAL_DIMENSIONS)
-    await rt.budgets.charge(actor)
+    await rt.budgets.charge(actor, getattr(request.state, "budget_pool", None))
     return actor
 
 
@@ -163,4 +163,16 @@ def rate_limited(class_name: str):
         await rt.limiter.enforce(class_name, {"ip": client_ip(request, rt.settings)}, dimensions=REQUEST_DIMENSIONS)
 
     dependency.__name__ = f"rate_limited_{class_name}"
+    return dependency
+
+
+def daily_pool(name: str):
+    """Charges the route's reads to the named daily pool instead of the actor's own allowance. List it before any
+    dependency that resolves `current_actor`, which charges on first use."""
+    known_pool(name)
+
+    async def dependency(request: Request) -> None:
+        request.state.budget_pool = name
+
+    dependency.__name__ = f"daily_pool_{name}"
     return dependency

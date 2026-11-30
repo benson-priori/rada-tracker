@@ -1,6 +1,7 @@
 """A fleet's live map, from inside the fleet (`X-Rada-Tenant` picks which): where each active vehicle is now, the
 trips under way, and the map style to draw them on. Membership and the vehicle scope are decided by the procedures,
-so a scoped member's map holds only their plates."""
+so a scoped member's map holds only their plates. Maps refresh on a timer, so these reads are charged to the "live"
+daily pool rather than the member's own allowance: a map left open never locks them out of sign-in or other screens."""
 
 from uuid import UUID
 
@@ -8,7 +9,7 @@ from fastapi import APIRouter, Depends
 
 from rada.api.models_live import FleetStatusOut, LiveTripOut, LiveTripsOut, MapOut, PositionOut, PositionsOut
 from rada.api.models_zones import MapLayersOut, MapRouteOut, ZoneOut
-from rada.api.security.deps import current_actor, rate_limited, requires, tenant_scope
+from rada.api.security.deps import current_actor, daily_pool, rate_limited, requires, tenant_scope
 from rada.api.services import Services, services
 from rada.fleet.status import fleet_status
 from rada.identity.actor import Actor
@@ -16,7 +17,7 @@ from rada.identity.actor import Actor
 router = APIRouter(
     prefix="/live",
     tags=["live"],
-    dependencies=[Depends(rate_limited("api")), Depends(requires("fleet_view"))],
+    dependencies=[Depends(rate_limited("api")), Depends(daily_pool("live")), Depends(requires("fleet_view"))],
 )
 
 

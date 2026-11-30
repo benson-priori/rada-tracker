@@ -20,6 +20,13 @@ const { fleetEmptyText } = await load("apps/mobile/owner/src/fleet/empty.ts");
 const { emptyNote, NOT_LOADED_TEXT } = await load("apps/mobile/owner/src/map/empty-note.ts");
 const copy = await load("apps/mobile/owner/src/alerts/copy.ts");
 const flags = await load("apps/mobile/owner/src/vehicle/flags.ts");
+const { ApiError } = await load("packages/api-client/src/client.ts");
+const { pollDelayAfter } = await load("packages/api-client/src/polling.ts");
+const { LiveRefresh } = await load("packages/native-runtime/src/refresh.ts");
+const { GLANCE_MAP_REFRESH_MS, WATCHED_MAP_REFRESH_MS } = await load(
+  "apps/mobile/owner/src/map/refresh.ts",
+);
+const source = (file) => fs.readFileSync(path.join(process.env.RADA_SOURCE_ROOT, file), "utf8");
 
 const examples = contracts.ownerTrackExamples;
 const status = contracts.FleetStatusSchema.parse(examples.fleetStatus);
@@ -331,4 +338,217 @@ test("Full map opened for one bus centres on it, and Money opens only where navi
   assert.equal(routes.canOpenMoney(["payments_view"], false, false), false);
   assert.equal(routes.canOpenMoney(["payments_view"], false, true), true);
   assert.equal(routes.canOpenMoney(["fleet_view"], true, true), false);
+});
+
+function fakeTimers() {
+  let now = 0;
+  let next = 1;
+  const pending = new Map();
+
+  return {
+    timers: {
+      now: () => now,
+      random: () => 1,
+      setTimeout: (run, ms) => {
+        pending.set(next, { at: now + ms, run });
+
+        return next++;
+      },
+      clearTimeout: (id) => pending.delete(id),
+    },
+    pending: () => pending.size,
+    advance(ms) {
+      const until = now + ms;
+      for (;;) {
+        const [due] = [...pending.entries()]
+          .filter(([, timer]) => timer.at <= until)
+          .sort((a, b) => a[1].at - b[1].at);
+        if (!due) {
+          break;
+        }
+        pending.delete(due[0]);
+        now = due[1].at;
+        due[1].run();
+      }
+      now = until;
+    },
+  };
+}
+
+/** A screen whose re-read starts as soon as it is asked for, as `useNativeQuery` does; the test settles each read. */
+function watchedMap(intervalMs = 20_000) {
+  const clock = fakeTimers();
+  const reads = [];
+  const refresh = new LiveRefresh(
+    intervalMs,
+    () => {
+      reads.push(clock.timers.now());
+      refresh.started();
+    },
+    clock.timers,
+  );
+  refresh.watch(true);
+  refresh.started();
+  refresh.succeeded();
+
+  return { clock, reads, refresh };
+}
+
+const outage = new ApiError(503, "network_unavailable", null, "unavailable");
+
+test("the live map reads again every interval while in sight, and never while hidden or in the background", () => {
+  const { clock, reads, refresh } = watchedMap();
+  clock.advance(20_000);
+  assert.deepEqual(reads, [20_000]);
+  refresh.succeeded();
+  clock.advance(20_000);
+  assert.deepEqual(reads, [20_000, 40_000]);
+  refresh.succeeded();
+  refresh.watch(false);
+  assert.equal(clock.pending(), 0);
+  clock.advance(600_000);
+  assert.equal(reads.length, 2);
+  refresh.watch(true);
+  clock.advance(0);
+  assert.equal(reads.length, 3, "back in sight long after a read was due, it reads at once");
+  refresh.succeeded();
+  clock.advance(5_000);
+  refresh.watch(false);
+  refresh.watch(true);
+  clock.advance(0);
+  assert.equal(reads.length, 3, "a glance away does not read early");
+  clock.advance(15_000);
+  assert.equal(reads.length, 4);
+  refresh.stop();
+  assert.equal(clock.pending(), 0);
+});
+
+test("a read the owner starts moves the next refresh back, and none starts while a read is out", () => {
+  const { clock, reads, refresh } = watchedMap();
+  clock.advance(15_000);
+  refresh.started();
+  clock.advance(60_000);
+  assert.deepEqual(reads, [], "a pull to refresh still out holds the schedule");
+  refresh.succeeded();
+  clock.advance(19_999);
+  assert.deepEqual(reads, []);
+  clock.advance(1);
+  assert.deepEqual(reads, [95_000]);
+});
+
+test("a failed refresh keeps the map trying, further apart each time, and a refusal stops it until a read works", () => {
+  const { clock, reads, refresh } = watchedMap();
+  clock.advance(20_000);
+  refresh.failed(outage);
+  clock.advance(39_999);
+  assert.equal(reads.length, 1);
+  clock.advance(1);
+  assert.equal(reads.length, 2);
+  refresh.failed(outage);
+  clock.advance(79_999);
+  assert.equal(reads.length, 2);
+  clock.advance(1);
+  assert.equal(reads.length, 3);
+  refresh.succeeded();
+  clock.advance(20_000);
+  assert.equal(reads.length, 4, "one good read brings the interval back");
+  refresh.failed(new ApiError(403, "permission_denied"));
+  clock.advance(86_400_000);
+  assert.equal(reads.length, 4);
+  refresh.started();
+  refresh.succeeded();
+  clock.advance(20_000);
+  assert.equal(reads.length, 5);
+});
+
+test("a refused refresh waits out the wait the server names, including the daily allowance", () => {
+  assert.equal(pollDelayAfter(outage, 20_000, 1, 1), 40_000);
+  assert.equal(pollDelayAfter(outage, 20_000, 9, 1), 300_000);
+  assert.equal(
+    pollDelayAfter(new ApiError(429, "rate_limited", null, "rejected", 90), 20_000, 1, 1),
+    90_000,
+  );
+  assert.equal(
+    pollDelayAfter(new ApiError(429, "rate_limited", null, "rejected", 1), 20_000, 1, 1),
+    40_000,
+  );
+  assert.equal(pollDelayAfter(new ApiError(401, "unauthenticated"), 20_000, 1, 1), null);
+  assert.equal(pollDelayAfter(new ApiError(403, "feature_off"), 20_000, 1, 1), null);
+  assert.equal(pollDelayAfter(new Error("dropped"), 20_000, 1, 1), 40_000);
+  const untilTomorrow = 6 * 3_600;
+  const { clock, reads, refresh } = watchedMap();
+  clock.advance(20_000);
+  refresh.failed(new ApiError(429, "budget_exhausted", null, "rejected", untilTomorrow));
+  clock.advance(untilTomorrow * 1_000 - 1);
+  assert.equal(reads.length, 1, "no call is spent while the allowance is used up");
+  clock.advance(1);
+  assert.equal(reads.length, 2);
+});
+
+test("watching a map for a working day stays well inside the live maps' daily pool", () => {
+  const budget = Number(
+    /api_daily_budget_live_reads: int = (\d+)/.exec(source("../api/rada/core/settings.py"))?.[1],
+  );
+  assert.ok(budget > 0, "the live maps' daily pool is read from the API settings");
+  assert.match(
+    source("../api/rada/api/routers/live.py"),
+    /Depends\(daily_pool\("live"\)\), Depends\(requires\(/,
+    "the API charges live map reads to that pool, not the owner's own allowance",
+  );
+  for (const cadence of [WATCHED_MAP_REFRESH_MS, GLANCE_MAP_REFRESH_MS]) {
+    assert.ok(cadence >= 15_000 && cadence <= 30_000, String(cadence));
+  }
+  assert.ok(GLANCE_MAP_REFRESH_MS >= WATCHED_MAP_REFRESH_MS);
+  const eightHours = (8 * 3_600_000) / WATCHED_MAP_REFRESH_MS;
+  assert.ok(eightHours <= budget * 0.75, `${eightHours} of ${budget}`);
+});
+
+test("a refresh moves each bus's own pin, and the map follows only until the owner moves it", () => {
+  const moved = status.items.map((item) =>
+    item.position
+      ? { ...item, position: { ...item.position, lat: item.position.lat + 0.003 } }
+      : item,
+  );
+  const before = layers.vehiclePins(status.items);
+  const after = layers.vehiclePins(moved);
+  assert.deepEqual(
+    after.map((pin) => pin.key),
+    before.map((pin) => pin.key),
+  );
+  assert.ok(after.every((pin, index) => pin.lat !== before[index].lat));
+  const map = source("packages/ui-native/src/map.tsx");
+  assert.match(map, /<Marker\s+key=\{pin\.key\}/);
+  assert.match(map, /!movedByHand\.current && !sameView\(shown\.current, region\)/);
+  assert.match(map, /details\?\.isGesture[\s\S]{0,80}movedByHand\.current = true/);
+});
+
+test("only the full map, the vehicle map and Home's map refresh, quietly, and only their live positions", () => {
+  const screens = {
+    "apps/mobile/owner/src/map/index.tsx": "WATCHED_MAP_REFRESH_MS",
+    "apps/mobile/owner/src/vehicle/index.tsx": "WATCHED_MAP_REFRESH_MS",
+    "apps/mobile/owner/src/home/index.tsx": "GLANCE_MAP_REFRESH_MS",
+  };
+  for (const [file, cadence] of Object.entries(screens)) {
+    const calls = source(file).match(/useOperationQuery\([^;]*?\n {2}\);/g) ?? [];
+    const refreshed = calls.filter((call) => call.includes("refreshEveryMs"));
+    assert.equal(refreshed.length, 1, file);
+    assert.match(refreshed[0], /"liveStatus"/);
+    assert.match(refreshed[0], new RegExp(`\\{ refreshEveryMs: ${cadence} \\}`));
+  }
+  const owner = path.join(process.env.RADA_SOURCE_ROOT, "apps/mobile/owner/src");
+  const polling = fs
+    .readdirSync(owner, { recursive: true })
+    .filter((file) => /\.tsx?$/.test(file))
+    .filter((file) => /refreshEveryMs:/.test(fs.readFileSync(path.join(owner, file), "utf8")))
+    .map((file) => file.split(path.sep).join("/"))
+    .sort();
+  assert.deepEqual(polling, [
+    "home/index.tsx",
+    "map/data.ts",
+    "map/index.tsx",
+    "vehicle/index.tsx",
+  ]);
+  const query = source("packages/native-runtime/src/query.ts");
+  assert.match(query, /if \(!silent\) \{\s*setState/);
+  assert.match(query, /refresh\?\.watch\(!paused && front\)/);
 });

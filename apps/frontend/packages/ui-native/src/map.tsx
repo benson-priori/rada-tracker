@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Platform, type StyleProp, StyleSheet, Text, View, type ViewStyle } from "react-native";
 import MapView, {
   Circle,
+  type Details,
   type MapStyleElement,
   Marker,
   Polyline,
@@ -124,12 +125,14 @@ export function NativeMap({
   );
   const mapRef = useRef<MapView | null>(null);
   const shown = useRef<MapRegion | null>(null);
+  const movedByHand = useRef(false);
   const [regionDelta, setRegionDelta] = useState<number>(region?.latitudeDelta ?? 1);
   useEffect(() => {
     // Every refresh builds a new region object even when the buses have barely moved, and animating to it redraws
     // the map and its labels each time. Only a move worth seeing is followed, so a map that is already right stays
-    // still instead of swimming on every poll.
-    if (region && !sameView(shown.current, region)) {
+    // still instead of swimming on every poll. Once the person pans or zooms, the view is theirs: the pins keep
+    // moving, but the map no longer jumps back to fit them.
+    if (region && !movedByHand.current && !sameView(shown.current, region)) {
       shown.current = region;
       setRegionDelta(region.latitudeDelta);
       mapRef.current?.animateToRegion(region, 250);
@@ -160,7 +163,13 @@ export function NativeMap({
       customMapStyle={interactive ? CLEAN_MAP_STYLE : PREVIEW_MAP_STYLE}
       style={[styles.map, style]}
       initialRegion={region}
-      onRegionChangeComplete={(next: Region) => setRegionDelta(next.latitudeDelta)}
+      onRegionChangeComplete={(next: Region, details?: Details) => {
+        // Google's map says which moves were the person's; Apple's does not, so there it keeps following.
+        if (details?.isGesture) {
+          movedByHand.current = true;
+        }
+        setRegionDelta(next.latitudeDelta);
+      }}
       accessibilityLabel={label}
       liteMode={!interactive && Platform.OS === "android"}
       scrollEnabled={interactive}

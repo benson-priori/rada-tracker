@@ -175,6 +175,7 @@ class Settings(BaseSettings):
     api_daily_budget_technician: int = 1000
     api_daily_budget_staff: int = 5000
     api_daily_budget_support_grant: int = 500
+    api_daily_budget_live_reads: int = 10000
     api_host: Literal["127.0.0.1", "::1", "localhost"] = "127.0.0.1"
     api_port: int = Field(default=8000, ge=1, le=65535)
     api_db_pool_max: int = Field(default=10, ge=2, le=32)

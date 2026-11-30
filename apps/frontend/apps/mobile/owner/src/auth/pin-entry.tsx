@@ -32,9 +32,11 @@ export function PinEntry({
   const [voided, setVoided] = useState(false);
   const running = useRef(false);
   const autoPrompted = useRef(false);
-  /** The owner's own screens appear as soon as the server has checked the PIN. Installing the new session, re-reading
-   *  the account and closing the session this one replaces carry on behind them, so an unlock costs one round trip
-   *  instead of four and each screen shows its own loading state while its data arrives. */
+  /** The owner's own screens appear as soon as the server has checked the PIN and the new session is stored on the
+   *  phone. Re-reading the account and closing the session this one replaces carry on behind them, so an unlock costs
+   *  one round trip and each screen shows its own loading state while its data arrives. The screens wait for the new
+   *  session, not just the PIN check: shown any sooner, they read with the session being closed and came up with
+   *  "Your session has expired". */
   const check = useCallback(
     async (value: string, viaGlance: boolean) => {
       if (running.current) {
@@ -44,12 +46,10 @@ export function PinEntry({
       setBusy(true);
       setError(null);
       try {
-        await session.signInWithDevice(async (device, http) => {
-          const pair = await pinGateway.verify(http, device, value);
-          onSignedIn(value, viaGlance);
-
-          return pair;
-        });
+        await session.signInWithDevice(
+          (device, http) => pinGateway.verify(http, device, value),
+          () => onSignedIn(value, viaGlance),
+        );
       } catch (caught) {
         if (caught instanceof ApiError && caught.code === "pin_not_set") {
           onNoPin();

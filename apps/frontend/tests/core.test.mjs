@@ -7,7 +7,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const load = (name) => import(pathToFileURL(`${process.env.RADA_CORE_BUILD}/${name}.mjs`).href);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const source = (file) => fs.readFileSync(path.join(root, file), "utf8");
-const { ApiClient, ApiError } = await load("client");
+const { ApiClient, ApiError, READ_RETRY_DELAYS_MS, retryDelay } = await load("client");
+const { endsSession, forgetsDevice, keepsSignedIn } = await load("nativeRestore");
 const { SessionManager } = await load("session");
 const { accountKindLabel, formatMoney, operatingDay, parseMoney, paymentTargetLabel, tripStatus } =
   await load("format");
@@ -532,6 +533,168 @@ test("write deadlines never retry and never report confirmed failure", async () 
     (error) => error.outcome === "unknown",
   );
   assert.equal(calls, 1);
+});
+test("a read dropped in transit is tried again, and a write dropped in transit is sent once", async () => {
+  let reads = 0;
+  const flaky = new ApiClient({
+    baseUrl,
+    fetchImpl: async () => {
+      reads += 1;
+      if (reads === 1) {
+        throw new TypeError("Network request failed");
+      }
+
+      return json({ ok: true });
+    },
+  });
+  assert.deepEqual(await flaky.request("/me", identity), { ok: true });
+  assert.equal(reads, 2);
+  let writes = 0;
+  const dropped = new ApiClient({
+    baseUrl,
+    fetchImpl: async () => {
+      writes += 1;
+      throw new TypeError("Network request failed");
+    },
+  });
+  await assert.rejects(
+    dropped.request("/auth/pin/verify", identity, { method: "POST", body: {} }),
+    (error) => error.code === "network_unavailable" && error.outcome === "unknown",
+  );
+  assert.equal(writes, 1);
+});
+test("a gateway page while the API restarts is waited out; a refusal or a server fault is not", async () => {
+  let calls = 0;
+  const restarting = new ApiClient({
+    baseUrl,
+    fetchImpl: async () => {
+      calls += 1;
+
+      return calls < 3
+        ? new Response("<html>502 Bad Gateway</html>", {
+            status: 502,
+            headers: { "content-type": "text/html" },
+          })
+        : json({ ok: true });
+    },
+  });
+  assert.deepEqual(await restarting.request("/trips", identity), { ok: true });
+  assert.equal(calls, 3);
+  for (const [status, code] of [
+    [429, "rate_limited"],
+    [429, "budget_exhausted"],
+    [500, "internal"],
+    [401, "unauthenticated"],
+  ]) {
+    let sent = 0;
+    const refused = new ApiClient({
+      baseUrl,
+      fetchImpl: async () => {
+        sent += 1;
+
+        return json({ error: { code, status, request_id: "reference123" } }, status);
+      },
+    });
+    await assert.rejects(refused.request("/trips", identity), (error) => error.code === code);
+    assert.equal(sent, 1, `${status} ${code} was repeated`);
+  }
+  const down = new ApiClient({
+    baseUrl,
+    fetchImpl: async () =>
+      new Response("<html>502 Bad Gateway</html>", {
+        status: 502,
+        headers: { "content-type": "text/html" },
+      }),
+  });
+  await assert.rejects(
+    down.request("/trips", identity),
+    (error) => error.status === 502 && error.outcome === "rejected" && error.code === "http_error",
+  );
+});
+test("a stalled read gets one more deadline, never a third", async () => {
+  let calls = 0;
+  const http = new ApiClient({
+    baseUrl,
+    timeoutMs: 10,
+    fetchImpl: (...args) => {
+      calls += 1;
+
+      return waitingFetch(...args);
+    },
+  });
+  await assert.rejects(http.request("/me", identity), (error) => error.code === "request_timeout");
+  assert.equal(calls, 2);
+});
+test("the deadline starts once the headers are ready, so a slow session renewal does not eat it", async () => {
+  const http = new ApiClient({
+    baseUrl,
+    timeoutMs: 20,
+    getHeaders: () => new Promise((resolve) => setTimeout(() => resolve({}), 60)),
+    fetchImpl: async () => json({ ok: true }),
+  });
+  assert.deepEqual(await http.request("/me", identity), { ok: true });
+});
+test("cancelling while a read waits to try again stops it", async () => {
+  const controller = new AbortController();
+  let calls = 0;
+  const http = new ApiClient({
+    baseUrl,
+    fetchImpl: async () => {
+      calls += 1;
+      setTimeout(() => controller.abort(), 5);
+      throw new TypeError("Network request failed");
+    },
+  });
+  await assert.rejects(http.request("/me", identity, { signal: controller.signal }), {
+    name: "AbortError",
+  });
+  assert.equal(calls, 1);
+});
+test("a read is repeated at most twice, a timeout once, and never after a refusal", () => {
+  const outage = new ApiError(503, "network_unavailable", null, "unavailable");
+  const stalled = new ApiError(504, "request_timeout", null, "unavailable");
+  assert.equal(READ_RETRY_DELAYS_MS.length, 2);
+  assert.equal(retryDelay(outage, 0), READ_RETRY_DELAYS_MS[0]);
+  assert.equal(retryDelay(outage, 1), READ_RETRY_DELAYS_MS[1]);
+  assert.equal(retryDelay(outage, 2), null);
+  assert.equal(retryDelay(stalled, 0), READ_RETRY_DELAYS_MS[0]);
+  assert.equal(retryDelay(stalled, 1), null);
+  assert.equal(retryDelay(new ApiError(503, "http_error", null, "rejected", 60), 0), null);
+  assert.equal(
+    retryDelay(new ApiError(502, "invalid_response", null, "invalid_response"), 0),
+    null,
+  );
+  assert.equal(retryDelay(new ApiError(429, "rate_limited"), 0), null);
+  assert.equal(retryDelay(new Error("not an API failure"), 0), null);
+});
+test("a re-read with no answer keeps the owner signed in; a refusal does not", () => {
+  for (const kept of [
+    new ApiError(503, "network_unavailable", null, "unavailable"),
+    new ApiError(504, "request_timeout", null, "unavailable"),
+    new ApiError(503, "network_unavailable", null, "unknown"),
+    new ApiError(502, "http_error"),
+    new ApiError(429, "budget_exhausted"),
+  ]) {
+    assert.equal(keepsSignedIn(kept), true, kept.code);
+  }
+  for (const ended of [
+    new ApiError(401, "unauthenticated"),
+    new ApiError(403, "wrong_app"),
+    new ApiError(403, "device_mismatch"),
+    new Error("storage"),
+  ]) {
+    assert.equal(keepsSignedIn(ended), false, ended.message);
+  }
+  assert.equal(endsSession(new ApiError(401, "unauthenticated")), true);
+  assert.equal(endsSession(new ApiError(401, "session_storage_failed")), true);
+  assert.equal(endsSession(new ApiError(401, "session_changed")), false);
+  assert.equal(endsSession(new ApiError(401, "logout_pending")), false);
+  assert.equal(endsSession(new ApiError(403, "permission_denied")), false);
+  assert.equal(endsSession(new ApiError(503, "network_unavailable", null, "unavailable")), false);
+  assert.equal(forgetsDevice(new ApiError(503, "network_unavailable", null, "unknown")), false);
+});
+test("the daily allowance refusal says when access returns", () => {
+  assert.match(new ApiError(429, "budget_exhausted").message, /next operating day/);
 });
 test("caller cancellation stays distinct from a service outage", async () => {
   const controller = new AbortController();

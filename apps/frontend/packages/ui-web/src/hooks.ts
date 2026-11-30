@@ -1,9 +1,7 @@
 "use client";
 
-import { ApiError } from "@rada/api-client";
+import { ApiError, pollDelay, pollRetryable } from "@rada/api-client";
 import { useCallback, useEffect, useRef, useState } from "react";
-
-import { pollDelay, pollRetryable } from "./polling";
 
 export function useResource<T>(load: (signal: AbortSignal) => Promise<T>) {
   const [version, setVersion] = useState(0);
