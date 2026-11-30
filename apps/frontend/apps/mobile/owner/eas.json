@@ -9,7 +9,8 @@
       "distribution": "internal",
       "android": {
         "buildType": "apk"
-      }
+      },
+      "channel": "development"
     },
     "preview": {
       "distribution": "internal",
@@ -20,7 +21,8 @@
         "EXPO_PUBLIC_API_BASE_URL": "https://api.radatrack.veripay.ke",
         "EXPO_PUBLIC_API_PINS": "sCkq5UWXjg+7mKu9lMhhYF5bGLsy7VI/UNW3tccdR7w=,diGVwiVYbubAI3RW4hB9xU8e/CH2GnkuvVFZE8zmgzI=,C5+lpZ7tcVwmwQIMcRtPbsQtWLABXhQzejna0wHFr8M=",
         "EXPO_PUBLIC_API_PIN_EXPIRY": "2027-11-30"
-      }
+      },
+      "channel": "preview"
     },
     "production": {
       "autoIncrement": true,
@@ -32,7 +34,8 @@
         "EXPO_PUBLIC_API_BASE_URL": "https://api.radatrack.veripay.ke",
         "EXPO_PUBLIC_API_PINS": "sCkq5UWXjg+7mKu9lMhhYF5bGLsy7VI/UNW3tccdR7w=,diGVwiVYbubAI3RW4hB9xU8e/CH2GnkuvVFZE8zmgzI=,C5+lpZ7tcVwmwQIMcRtPbsQtWLABXhQzejna0wHFr8M=",
         "EXPO_PUBLIC_API_PIN_EXPIRY": "2027-11-30"
-      }
+      },
+      "channel": "production"
     }
   },
   "submit": {
