@@ -509,7 +509,7 @@ export class GoalWorld {
     if (path === "/fleet/noise-runs/visibility") {
       return {
         json: {
-          items: ["loop", "garage", "car_wash", "fuel"].map((kind) => ({
+          items: ["loop", "garage", "car_wash", "fuel", "positioning"].map((kind) => ({
             kind,
             shown: false,
             owner: null,

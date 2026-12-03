@@ -71,8 +71,9 @@ export function NoiseRuns({
             <div>
               <h3>Other movements</h3>
               <p>
-                Stage loops and garage, car wash and fuel visits are never trips. They are not in
-                trip counts, pay or report totals. You only choose whether to see them here.
+                Stage loops, yard moves and garage, car wash and fuel visits are never trips. They
+                are not in trip counts, pay or report totals. You only choose whether to see them
+                here.
               </p>
             </div>
           </div>

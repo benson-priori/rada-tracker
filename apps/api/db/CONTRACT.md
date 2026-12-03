@@ -1218,8 +1218,8 @@ called by `radactl trips engine`: moves one tenant and returns the version now i
 
 ### Runs that are not trips, and who sees them (0062)
 
-Noise runs (`loop`, `garage`, `car_wash`, `fuel`) are never trips and are never paid, judged or learned from. They
-are recorded in `trips.excursions` and hidden by default. Visibility resolves owner, then fleet, then platform, then
+Noise runs (`loop`, `garage`, `car_wash`, `fuel`, and since 0080 `positioning`) are never trips and are never paid,
+judged or learned from. They are recorded in `trips.excursions` and hidden by default. Visibility resolves owner, then fleet, then platform, then
 hidden, in `trips.noise_shown` alone, and is display only. All granted to `rada_api`; `p_changes` is one or more
 kinds as `{"<kind>": <boolean>}`, and null clears a layer where a layer can be cleared.
 
@@ -1609,8 +1609,9 @@ checkpoint not passed, or counts that disagree are RD400 `trips_invalid`.
 **Excursions (0056), the same in `trips.history_apply` and `trips.rerun_apply`:** `p_excursions` is an array of at
 most 100 objects (500 for the other two) `{"zone": <the terminus left, 1..60 characters>, "exited_at": <time>,
 "returned_at": <time after exited_at, or null for one that never came back>, "distance_m": <whole metres, 0 or
-more>, "kind": <loop, garage, car_wash or fuel; absent means loop>, "loops": <1..500; absent means 1>}`: a vehicle
-that left a terminus and came back, or was lost, before it confirmed a trip. Kept in
+more>, "kind": <loop, garage, car_wash, fuel or positioning; absent means loop>, "loops": <1..500; absent means
+1>}`: a vehicle that left a terminus and came back, or was lost, before it confirmed a trip. A `positioning` run
+(0080) left a terminus and parked within `park_radius_m` of it; its `returned_at` is when it parked. Kept in
 `trips.excursions`, upserted on `(vehicle_id, exited_at)`, so a re-sent batch rewrites the same ones; one call may not
 name one exit time twice. Malformed is RD400 `excursions_invalid`. Version 1 sends none; the default `[]` keeps
 callers that do not pass it working. The keys are read by `trips.excursions_apply` (not granted), which every writer
@@ -1826,6 +1827,10 @@ Since 0078 also `arrive_min_stay_s` int 0..300 and `arrive_stay_m` numeric 10..1
 only once the vehicle's fixes in the zone stay within `arrive_stay_m` of the latest for `arrive_min_stay_s`, and a
 vehicle that leaves without such a stay passed through. 0 arrives on entry, as before; every version, version 1
 included, carries 0 and 50, so the stay is off until a new version sets it.
+Since 0080 also `park_radius_m` numeric 0..10000, read by engine version 3 alone: a run that outlives
+`timeout_fallback_s` while the vehicle stands parked ended when it stopped; if it never went farther than
+`park_radius_m` from the terminus it left, it was a move to where the vehicle parks, a `positioning` noise run, not a
+trip. 0 is off, and every version carries 0, so nothing changes until a new version sets it.
 
 ## Role `rada_api`: trips
 

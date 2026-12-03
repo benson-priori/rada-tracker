@@ -165,6 +165,13 @@ export const THRESHOLD_SPECS: readonly ThresholdSpec[] = [
     "whole",
   ),
   spec(
+    "Yard moves",
+    "park_radius_m",
+    "Farthest a vehicle can park from the stage it left and still be a yard move, not a trip; 0 is off",
+    "m",
+    "decimal",
+  ),
+  spec(
     "Usual trip",
     "norm_band_hours",
     "Hours the day is split at for the usual trip",

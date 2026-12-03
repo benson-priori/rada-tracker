@@ -18,7 +18,7 @@ from tests.api.world import BOOTSTRAP, fleet, invalid, member, refused, staff, s
 VISIBILITY = "/fleet/noise-runs/visibility"
 RUNS = "/fleet/noise-runs"
 OFFICE = "/staff/noise-visibility"
-KINDS = ("loop", "garage", "car_wash", "fuel")
+KINDS = ("loop", "garage", "car_wash", "fuel", "positioning")
 DAY = "2026-11-04"
 AT = datetime(2026, 11, 4, 6, tzinfo=UTC)
 
@@ -122,7 +122,7 @@ async def test_a_kind_the_engine_does_not_record_is_refused_here(world):
     owner, tenant = await fleet(world)
     world.act_as(member(owner, tenant, "owner"))
     invalid(
-        await world.client.put(VISIBILITY, json={"kind": "positioning", "shown": True}),
+        await world.client.put(VISIBILITY, json={"kind": "shopping", "shown": True}),
         "body.kind",
         "literal_error",
     )

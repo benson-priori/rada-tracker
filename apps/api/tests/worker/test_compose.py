@@ -96,10 +96,13 @@ THRESHOLDS = {
     "stop_min_s": 20,
     "checkpoint_radius_m": 100,
     "checkpoint_ratio_completed": 0.8,
+    "loop_max_m": 1500,
+    "loop_merge_s": 900,
     "arrive_min_stay_s": 0,
     "arrive_stay_m": 50,
+    "park_radius_m": 0,
 }
-"""The starting thresholds migrations 0054 and 0078 seed."""
+"""The starting thresholds migrations 0054, 0062, 0078 and 0080 seed."""
 
 
 def engine_db(io: str | None = None) -> RecordingDb:

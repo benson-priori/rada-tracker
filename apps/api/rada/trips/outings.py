@@ -30,10 +30,10 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from math import inf
-from typing import Any
+from typing import Any, ClassVar
 
 from rada.trips.engine import Batch
-from rada.trips.events import NoiseKind
+from rada.trips.events import CloseReason, NoiseKind
 from rada.trips.machine import (
     LOOP_MAX_M,
     LOOP_MERGE_S,
@@ -64,12 +64,16 @@ SERVICE_DWELL_S = 120.0
 
 @dataclass(frozen=True, slots=True)
 class NoiseConfig(MachineConfig):
-    """Version 2's thresholds and the three of its own. `loop_max_m` shadows the zero every `MachineConfig` carries,
+    """Version 2's thresholds and the four of its own. `loop_max_m` shadows the zero every `MachineConfig` carries,
     so the staff panel can tune the loop radius for a tenant on version 3."""
+
+    seeded: ClassVar[frozenset[str]] = frozenset({"service_dwell_s"})
 
     loop_max_m: float = LOOP_MAX_M
     loop_merge_s: float = LOOP_MERGE_S
     service_dwell_s: float = SERVICE_DWELL_S
+    park_radius_m: float = 0.0
+    """How far from its terminus a run may have gone and still be a yard move when it times out parked; 0 is off."""
 
 
 class OutingMachine(TripMachine):
@@ -225,6 +229,20 @@ class OutingMachine(TripMachine):
             return Arrival(zone, excursion=self._excursion_record(change.time, NoiseKind.LOOP.value))
         return super()._arrival(change, zone, zones)
 
+    def _time_out(self, p: Position) -> None:
+        """A run that outlives the fallback while the vehicle stands parked ended when it stopped, not when the
+        fallback noticed. One that never went beyond `park_radius_m` from its terminus was a yard move, noise; a longer
+        one is a trip that ended at the park. A vehicle still moving times out as on version 2."""
+        since, trip = self.still_since, self._trip
+        if self.noise.park_radius_m <= 0 or since is None or since <= trip.started_at:
+            super()._time_out(p)
+            return
+        if trip.start_zone and trip.far.m <= self.noise.park_radius_m:
+            self._excursion(since, NoiseKind.POSITIONING.value)
+        else:
+            self._close(CloseReason.TIMEOUT, since, None, p.can_odometer_m, (p.lat, p.lon))
+        self.state = State.UNKNOWN
+
     def _record_excursion(self, record: dict[str, Any]) -> None:
         held, kind = self.held, record["kind"]
         if self.service_out and held is not None and held["kind"] == self.service_out:
@@ -236,7 +254,7 @@ class OutingMachine(TripMachine):
             self._extend(held, record)
         else:
             self._flush()
-            if kind == NoiseKind.LOOP.value and record["returned_at"] is None:
+            if kind == NoiseKind.POSITIONING.value or (kind == NoiseKind.LOOP.value and record["returned_at"] is None):
                 self.excursions.append(record)
                 self.merging = False
                 return

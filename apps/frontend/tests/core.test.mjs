@@ -1530,6 +1530,15 @@ test("a noise run reads in plain words, and one still out has no length yet", ()
   );
   assert.equal(noiseRunLine({ kind: "fuel", loops: 0, started_at: from, ended_at: null }), "Fuel");
   assert.equal(noiseKindLabel("garage"), "Garage");
+  assert.equal(
+    noiseRunLine({
+      kind: "positioning",
+      loops: 1,
+      started_at: from,
+      ended_at: "2026-11-05T10:12:00+03:00",
+    }),
+    "Yard move, 12 min",
+  );
 });
 
 test("the usual trip is the band of the trip's own departure hour in Nairobi, apart from the other bands", () => {

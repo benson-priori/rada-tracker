@@ -24,7 +24,8 @@ create function pg_temp.shown(p_actor uuid, p_tenant uuid) returns text language
 $$;
 
 select is(pg_temp.shown(:'owner_a', :'a'),
-          'loop=false/platform garage=false/platform car_wash=false/platform fuel=false/platform',
+          'loop=false/platform garage=false/platform car_wash=false/platform fuel=false/platform'
+          ' positioning=false/platform',
           'the seed hides every kind for every fleet, in the order the screens list them');
 select is((select count(*)::integer from trips.noise_visibility where scope <> 'platform'), 0,
           'the migrations give no fleet and no owner a value of their own');
@@ -32,7 +33,8 @@ select is((select count(*)::integer from trips.noise_visibility where scope <> '
 select lives_ok($$delete from trips.noise_visibility where scope = 'platform' and kind = 'fuel'$$,
                 'with no row at any layer');
 select is(pg_temp.shown(:'owner_a', :'a'),
-          'loop=false/platform garage=false/platform car_wash=false/platform fuel=false/seed',
+          'loop=false/platform garage=false/platform car_wash=false/platform fuel=false/seed'
+          ' positioning=false/platform',
           'a kind nobody has decided is hidden, and says so');
 select lives_ok($$insert into trips.noise_visibility(scope, tenant_id, kind, visible)
                   values ('platform', null, 'fuel', false)$$, 'the platform row is put back');
@@ -42,10 +44,12 @@ select is(trips.noise_visibility_platform_set(:'ops', '{"loop": true, "garage": 
 select is(trips.noise_visibility_platform_set(:'ops', '{"loop": true}'), 0,
           'and setting one to what it already is writes nothing');
 select is(pg_temp.shown(:'owner_a', :'a'),
-          'loop=true/platform garage=true/platform car_wash=false/platform fuel=false/platform',
+          'loop=true/platform garage=true/platform car_wash=false/platform fuel=false/platform'
+          ' positioning=false/platform',
           'so every fleet without a value of its own now shows them');
 select is(pg_temp.shown(:'owner_b', :'b'),
-          'loop=true/platform garage=true/platform car_wash=false/platform fuel=false/platform',
+          'loop=true/platform garage=true/platform car_wash=false/platform fuel=false/platform'
+          ' positioning=false/platform',
           'including another fleet, because this layer is the platform''s');
 select tap.throws_hint(format($$select trips.noise_visibility_platform_set(%L, '{"loop": null}')$$, :'ops'),
                        'RD400', 'visibility_invalid', 'a platform default is never cleared, it always has a value');
@@ -59,10 +63,12 @@ select tap.throws_hint(format($$select trips.noise_visibility_platform_set(%L, '
 select is(trips.noise_visibility_fleet_set(:'sup', :'a', '{"loop": false}'), 1,
           'a staff sets one fleet''s value');
 select is(pg_temp.shown(:'owner_a', :'a'),
-          'loop=false/fleet garage=true/platform car_wash=false/platform fuel=false/platform',
+          'loop=false/fleet garage=true/platform car_wash=false/platform fuel=false/platform'
+          ' positioning=false/platform',
           'which beats the platform default for that fleet alone');
 select is(pg_temp.shown(:'owner_b', :'b'),
-          'loop=true/platform garage=true/platform car_wash=false/platform fuel=false/platform',
+          'loop=true/platform garage=true/platform car_wash=false/platform fuel=false/platform'
+          ' positioning=false/platform',
           'and leaves every other fleet on the platform default');
 select tap.throws_hint(format($$select trips.noise_visibility_fleet_set(%L, %L, '{"loop": false}')$$,
                               :'sup', gen_random_uuid()),
@@ -71,12 +77,12 @@ select tap.throws_hint(format($$select trips.noise_visibility_fleet_set(%L, %L, 
 select is(trips.noise_visibility_set(:'owner_a', :'a', '{"loop": true, "car_wash": true}'), 2,
           'the owner overrides two kinds for their own fleet');
 select is(pg_temp.shown(:'owner_a', :'a'),
-          'loop=true/owner garage=true/platform car_wash=true/owner fuel=false/platform',
+          'loop=true/owner garage=true/platform car_wash=true/owner fuel=false/platform positioning=false/platform',
           'and the owner''s choice wins over the staff''s per-fleet value and the platform default');
 select is(trips.noise_visibility_set(:'owner_a', :'a', '{"loop": null}'), 1,
           'clearing an override is one row');
 select is(pg_temp.shown(:'owner_a', :'a'),
-          'loop=false/fleet garage=true/platform car_wash=true/owner fuel=false/platform',
+          'loop=false/fleet garage=true/platform car_wash=true/owner fuel=false/platform positioning=false/platform',
           'and hands that kind back to the layer below');
 select tap.throws_hint(format($$select trips.noise_visibility_set(%L, %L, '{"loop": true}')$$, :'scoped_a', :'a'),
                        'RD403', 'permission_denied',
@@ -90,13 +96,14 @@ select is((select string_agg(format('%s=%s/%s/%s/%s', d.kind, d.platform_shown::
                                     d.owner_shown::text, d.shown::text), ' ' order by d.ord)
            from trips.noise_visibility_detail(:'sup', :'a')
                 with ordinality d(kind, platform_shown, fleet_shown, owner_shown, shown, ord)),
-          'loop=true/false//false garage=true///true car_wash=false//true/true fuel=false///false',
+          'loop=true/false//false garage=true///true car_wash=false//true/true fuel=false///false'
+          ' positioning=false///false',
           'the office panel reads the three layers apart and what is in force');
 select is((select string_agg(format('%s=%s/%s/%s/%s', d.kind, d.platform_shown::text, d.fleet_shown::text,
                                     d.owner_shown::text, d.shown::text), ' ' order by d.ord)
            from trips.noise_visibility_detail(:'sup')
                 with ordinality d(kind, platform_shown, fleet_shown, owner_shown, shown, ord)),
-          'loop=true///true garage=true///true car_wash=false///false fuel=false///false',
+          'loop=true///true garage=true///true car_wash=false///false fuel=false///false positioning=false///false',
           'and the platform layer alone when no fleet is named');
 select tap.throws_hint(format($$select * from trips.noise_visibility_detail(%L, %L)$$, :'sup', gen_random_uuid()),
                        'RD404', 'tenant_not_found', 'a detail read names a fleet that exists');

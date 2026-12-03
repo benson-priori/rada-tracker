@@ -1,10 +1,10 @@
 """Noise runs: movements the engine recognised that are not trips, and which kinds of them a fleet shows.
 
-A stage loop, a garage visit, a car wash or a fuel stop is recorded like any other movement and then left out of
-everything that counts: no trip, no pay, no judgement, no input to route learning. The office sets
-a platform default per kind and a value per fleet, and the owner overrides it for their own fleet; the owner's value
-wins, then the fleet's, then the platform's, and a kind nothing has set is hidden. Showing a kind changes only what
-a screen lists."""
+A stage loop, a garage visit, a car wash, a fuel stop or a move to where the vehicle parks is recorded like any
+other movement and then left out of everything that counts: no trip, no pay, no judgement, no input to route
+learning. The office sets a platform default per kind and a value per fleet, and the owner overrides it for their own
+fleet; the owner's value wins, then the fleet's, then the platform's, and a kind nothing has set is hidden. Showing a
+kind changes only what a screen lists."""
 
 import json
 from dataclasses import dataclass
@@ -14,8 +14,8 @@ from uuid import UUID
 from rada.core.db import Db
 from rada.core.records import from_rows
 
-NOISE_KINDS = ("loop", "garage", "car_wash", "fuel")
-"""The four kinds the engine records, in the order every screen lists them."""
+NOISE_KINDS = ("loop", "garage", "car_wash", "fuel", "positioning")
+"""The five kinds the engine records, in the order every screen lists them."""
 
 
 @dataclass(frozen=True, slots=True)

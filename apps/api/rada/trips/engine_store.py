@@ -8,6 +8,7 @@ from rada.core.records import from_row, from_row_or_none, from_rows
 from rada.trips.engine import Batch
 from rada.trips.machine import MachineConfig
 from rada.trips.models import Applied, EngineBehind, EngineState, EngineWork, LearningTrip, Refreshed
+from rada.trips.outings import NoiseConfig
 
 
 class EngineStore:
@@ -41,8 +42,9 @@ class EngineStore:
         return from_row(Applied, row)
 
     async def thresholds(self) -> MachineConfig:
-        """The state machine's thresholds in force. Read once per pass, so a staff change applies from the next."""
-        return MachineConfig.from_thresholds(await self.db.call_one("trips.thresholds_active"))
+        """The state machine's thresholds in force, version 3's own among them. Read once per pass, so a staff change
+        applies from the next."""
+        return NoiseConfig.from_thresholds(await self.db.call_one("trips.thresholds_active"))
 
     async def engine_version(self, tenant: UUID) -> int:
         """Which engine builds this tenant's trips. A tenant nobody has switched is on version 2, so a deploy changes

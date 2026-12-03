@@ -2,7 +2,8 @@
 -- the stored one and a call without them still works, a malformed one is refused as excursions_invalid before the
 -- table's checks would name a constraint, and a tenant reads only its own. Since 0062 each one also carries what kind
 -- of noise run it was and how many loops it made, with the engine version 2 meaning (a loop, once) as the default.
-select plan(31);
+-- Since 0080 a positioning run, a move to where the vehicle parks, is one of the kinds.
+select plan(33);
 
 select tap.mk_tenant('A') as a \gset
 select tap.mk_tenant('B') as b \gset
@@ -97,10 +98,18 @@ select is((select trips_written from trips.engine_apply(:'v1', '{}', pg_temp.at(
 select is((select row(kind, loops)::text from trips.excursions
            where vehicle_id = :'v1' and exited_at = pg_temp.at('30 minutes')),
           row('loop', 1)::text, 'so an excursion without them is one loop, which is what version 2 recorded');
+select is((select trips_written from trips.engine_apply(:'v1', '{}', pg_temp.at('4 hours 20 minutes'), 1, 3, '[]',
+                   '[]', jsonb_build_array(pg_temp.x('2 hours', '2 hours 20 minutes', 2600, 'Bravo')
+                                           || '{"kind": "positioning"}'))),
+          0, 'engine version 3 sends a positioning run, a move to where the vehicle parks');
+select is((select row(kind, returned_at, distance_m)::text from trips.excursions
+           where vehicle_id = :'v1' and exited_at = pg_temp.at('2 hours')),
+          row('positioning', pg_temp.at('2 hours 20 minutes'), 2600)::text,
+          'and it is stored as that kind, ending where the vehicle parked');
 
 select tap.throws_hint(pg_temp.refused_x(jsonb_build_array(pg_temp.x('10 minutes', '20 minutes', 100)
                                                            || '{"kind": "shopping"}')),
-                       'RD400', 'excursions_invalid', 'a kind is one of the four');
+                       'RD400', 'excursions_invalid', 'a kind is one of the five');
 select tap.throws_hint(pg_temp.refused_x(jsonb_build_array(pg_temp.x('10 minutes', '20 minutes', 100)
                                                            || '{"loops": 0}')),
                        'RD400', 'excursions_invalid', 'a run made at least one loop');

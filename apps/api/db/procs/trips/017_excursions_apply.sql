@@ -4,7 +4,8 @@
 -- Parameters: p_vehicle, p_tenant (the vehicle's), p_engine_version, p_excursions (an array of at most p_max objects
 -- {zone: the terminus left, 1..60 characters; exited_at; returned_at: after exited_at, or null for one that never
 -- came back; distance_m: a whole number of metres, 0 or more; kind: what kind of noise the run was, one of loop,
--- garage, car_wash and fuel, absent means loop; loops: how many loops it made, 1..500, absent means 1}), p_max.
+-- garage, car_wash, fuel and positioning, absent means loop; loops: how many loops it made, 1..500, absent means
+-- 1}), p_max.
 -- Raises: RD400 excursions_invalid (not an array, too many, an object of the wrong shape, an unknown kind, or two
 -- with one exit time).
 -- Invariants: upserted on (vehicle_id, exited_at), so a re-sent or rebuilt excursion replaces the stored one; the row
@@ -28,10 +29,10 @@ begin
                      or jsonb_typeof(x -> 'exited_at') is distinct from 'string'
                      or jsonb_typeof(x -> 'returned_at') not in ('string', 'null')
                      or jsonb_typeof(x -> 'distance_m') is distinct from 'number'
-                     or (x ? 'kind' and (x ->> 'kind') not in ('loop', 'garage', 'car_wash', 'fuel'))
+                     or (x ? 'kind' and (x ->> 'kind') not in ('loop', 'garage', 'car_wash', 'fuel', 'positioning'))
                      or (x ? 'loops' and jsonb_typeof(x -> 'loops') is distinct from 'number')) then
         raise exception 'excursions is an array of at most % objects with a zone, an exit, a distance, '
-                        'a kind of loop, garage, car_wash or fuel and a loop count', p_max
+                        'a kind of loop, garage, car_wash, fuel or positioning and a loop count', p_max
             using errcode = 'RD400', hint = 'excursions_invalid';
     end if;
     begin

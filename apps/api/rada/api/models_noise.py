@@ -1,9 +1,9 @@
 """Shapes of the noise-run routes: which kinds of run a fleet shows, and the runs themselves.
 
-A noise run is a movement that is not a trip (a stage loop, a garage, car wash or fuel visit). It is never counted,
-paid, judged or learned from; whether a fleet shows it is a display choice and nothing more, so no trip, pay or
-report total reads any of this. Requests forbid unknown fields and name no fleet: the fleet comes from the session,
-through `X-Rada-Tenant`, and the kind from a closed list."""
+A noise run is a movement that is not a trip (a stage loop, a garage, car wash or fuel visit, a move to the yard).
+It is never counted, paid, judged or learned from; whether a fleet shows it is a display choice and nothing more, so
+no trip, pay or report total reads any of this. Requests forbid unknown fields and name no fleet: the fleet comes from
+the session, through `X-Rada-Tenant`, and the kind from a closed list."""
 
 from collections.abc import Sequence
 from datetime import datetime
@@ -30,7 +30,7 @@ class KindShownOut(ResponseModel):
 
 
 class VisibilityOut(ResponseModel):
-    """Every kind, always all four, in the order loop, garage, car_wash, fuel: what this fleet shows right now."""
+    """Every kind, always all five, in the order the screens list them: what this fleet shows right now."""
 
     items: Annotated[list[KindShownOut], Field(max_length=len(NOISE_KINDS))]
 

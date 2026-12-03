@@ -15,9 +15,9 @@ from uuid import UUID
 from rada.adapters.clock.port import Clock
 from rada.core.errors import RadaError, error_code
 from rada.trips import outings
+from rada.trips.engines import noise
 from rada.trips.machine import MachineConfig
 from rada.trips.norms import NormConfig, NormsSide, NormTrip, learn as learn_norms
-from rada.trips.outings import NoiseConfig
 from rada.trips.route_learning import WINDOW, Layout, LearningSide, gather, plan
 from rada.trips.runner import outage
 
@@ -230,10 +230,10 @@ class RouteLearningJob:
         """How far from a route's origin terminus this tenant's checkpoints must stay. A tenant on version 3 keeps
         them beyond the reach of its holding loops, so no loop can confirm a run. One on version 2 records no loops
         and clears nothing, so its published routes still fit and a deploy republishes none of them. Version 3's
-        radius is the engine's seed until the thresholds carry a column for it; nothing else of `config` differs."""
+        radius is the one its engine runs on."""
         if await self.store.engine_version(tenant) < outings.OUTING_VERSION:
-            return config.loop_max_m
-        return NoiseConfig().loop_max_m
+            return MachineConfig.loop_max_m
+        return noise(config).loop_max_m
 
 
 def _failed(e: Exception, fields: dict[str, str]) -> str:

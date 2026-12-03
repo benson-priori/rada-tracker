@@ -2627,7 +2627,8 @@
               "loop",
               "garage",
               "car_wash",
-              "fuel"
+              "fuel",
+              "positioning"
             ],
             "title": "Kind",
             "type": "string"
@@ -2676,7 +2677,8 @@
               "loop",
               "garage",
               "car_wash",
-              "fuel"
+              "fuel",
+              "positioning"
             ],
             "title": "Kind",
             "type": "string"
@@ -2725,7 +2727,7 @@
             "items": {
               "$ref": "#/components/schemas/LayerOut"
             },
-            "maxItems": 4,
+            "maxItems": 5,
             "title": "Items",
             "type": "array"
           }
@@ -3324,7 +3326,8 @@
               "loop",
               "garage",
               "car_wash",
-              "fuel"
+              "fuel",
+              "positioning"
             ],
             "title": "Kind",
             "type": "string"
@@ -4310,7 +4313,8 @@
               "loop",
               "garage",
               "car_wash",
-              "fuel"
+              "fuel",
+              "positioning"
             ],
             "title": "Kind",
             "type": "string"
@@ -6512,7 +6516,8 @@
                 "norm_band_hours",
                 "norm_min_trips",
                 "arrive_min_stay_s",
-                "arrive_stay_m"
+                "arrive_stay_m",
+                "park_radius_m"
               ]
             },
             "title": "Changes",
@@ -6686,6 +6691,10 @@
             ],
             "title": "Note"
           },
+          "park_radius_m": {
+            "title": "Park Radius M",
+            "type": "number"
+          },
           "stop_min_s": {
             "title": "Stop Min S",
             "type": "integer"
@@ -6732,6 +6741,7 @@
           "timeout_factor",
           "arrive_min_stay_s",
           "arrive_stay_m",
+          "park_radius_m",
           "note",
           "created_by",
           "created_at"
@@ -8604,7 +8614,8 @@
               "loop",
               "garage",
               "car_wash",
-              "fuel"
+              "fuel",
+              "positioning"
             ],
             "title": "Kind",
             "type": "string"
@@ -8630,13 +8641,13 @@
       },
       "VisibilityOut": {
         "additionalProperties": false,
-        "description": "Every kind, always all four, in the order loop, garage, car_wash, fuel: what this fleet shows right now.",
+        "description": "Every kind, always all five, in the order the screens list them: what this fleet shows right now.",
         "properties": {
           "items": {
             "items": {
               "$ref": "#/components/schemas/KindShownOut"
             },
-            "maxItems": 4,
+            "maxItems": 5,
             "title": "Items",
             "type": "array"
           }

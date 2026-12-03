@@ -18,14 +18,16 @@ from rada.api.models_noise import (
     VisibilityIn,
     VisibilityOut,
 )
+from rada.trips.events import NoiseKind as EngineNoiseKind
 from rada.trips.models import THRESHOLD_NAMES
 from rada.trips.noise import NOISE_KINDS, KindLayers, KindShown, NoiseRun
 
 AT = datetime(2026, 11, 4, 6, tzinfo=UTC)
 
 
-def test_a_screen_may_name_exactly_the_four_kinds_the_engine_records():
-    assert get_args(NoiseKind) == NOISE_KINDS == ("loop", "garage", "car_wash", "fuel")
+def test_a_screen_may_name_exactly_the_five_kinds_the_engine_records():
+    assert get_args(NoiseKind) == NOISE_KINDS == ("loop", "garage", "car_wash", "fuel", "positioning")
+    assert tuple(k.value for k in EngineNoiseKind) == NOISE_KINDS
 
 
 def test_the_resolved_answer_keeps_every_kind_in_one_order():
@@ -49,7 +51,7 @@ def test_a_fleet_sees_its_own_choice_and_never_which_office_layer_it_follows():
 def test_a_write_names_one_known_kind_and_nothing_else():
     assert VisibilityIn(kind="garage", shown=None).shown is None
     with pytest.raises(ValidationError):
-        VisibilityIn(kind="positioning", shown=True)
+        VisibilityIn(kind="shopping", shown=True)
     with pytest.raises(ValidationError):
         VisibilityIn(kind="loop", shown=True, tenant_id=str(uuid4()))
     with pytest.raises(ValidationError):

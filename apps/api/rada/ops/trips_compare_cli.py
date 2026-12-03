@@ -38,6 +38,7 @@ from rada.trips.zones import ZoneSet
 DAYS = 28
 ENGINES = (2, 3)
 STAY = ("arrive_min_stay_s", "arrive_stay_m")
+OWN = ("loop_max_m", "loop_merge_s", "park_radius_m")
 REFUSALS = {
     "days_invalid": f"--days is 1 to {MAX_DAYS}",
     "zones_unpublished": "that tenant has never published a zone set, so there is no geometry to replay against",
@@ -56,16 +57,15 @@ def configs(
     loop_merge_s: float | None,
     arrive_min_stay_s: float | None = None,
     arrive_stay_m: float | None = None,
+    park_radius_m: float | None = None,
 ) -> tuple[MachineConfig, NoiseConfig]:
     """The engine in force and the candidate on the same thresholds, so only the engine differs, and the stay when one
     is tried. A threshold engine 3 adds that the row does not carry yet keeps its seed, which is what the staff panel
     will start from."""
     base = MachineConfig.from_thresholds(row)
-    chosen = {name: float(row[name]) for name in ("loop_max_m", "loop_merge_s") if row.get(name) is not None}
-    if loop_max_m is not None:
-        chosen["loop_max_m"] = loop_max_m
-    if loop_merge_s is not None:
-        chosen["loop_merge_s"] = loop_merge_s
+    chosen = {name: float(row[name]) for name in OWN if row.get(name) is not None}
+    flags = zip(OWN, (loop_max_m, loop_merge_s, park_radius_m), strict=True)
+    chosen |= {name: v for name, v in flags if v is not None}
     tried = {n: v for n, v in zip(STAY, (arrive_min_stay_s, arrive_stay_m), strict=True) if v is not None}
     return base, replace(noise(replace(base, **tried)), **chosen)
 
@@ -111,9 +111,10 @@ async def run_compare(
     engine: int = 3,
     arrive_min_stay_s: float | None = None,
     arrive_stay_m: float | None = None,
+    park_radius_m: float | None = None,
 ) -> int:
     row = await db.call_one("trips.thresholds_active")
-    base, candidate = configs(dict(row), loop_max_m, loop_merge_s, arrive_min_stay_s, arrive_stay_m)
+    base, candidate = configs(dict(row), loop_max_m, loop_merge_s, arrive_min_stay_s, arrive_stay_m, park_radius_m)
     engines: tuple[TripEngine, TripEngine] = (V2(base), candidate_engine(engine, candidate))
     window = Window.ending(datetime.now(UTC), days)
     out.write(f"replaying {_days(days)} of this tenant in memory, a vehicle at a time; nothing is written.")
@@ -122,6 +123,11 @@ async def run_compare(
             f" Engine 3 calls a run back to where it started a holding loop when it never went further than "
             f"{candidate.loop_max_m:.0f} m out, and merges the next loop within {candidate.loop_merge_s / 60:.0f} min."
         )
+        if candidate.park_radius_m > 0:
+            out.write(
+                f" A run that times out parked ends when it stopped, and is a yard move, not a trip, when it never "
+                f"went further than {candidate.park_radius_m:.0f} m from its terminus."
+            )
     out.write(f" {_stay(candidate)}\n\n")
     out.flush()
     side = PgCompare(db)
@@ -171,6 +177,7 @@ def cmd_compare(args: argparse.Namespace) -> int:
             a.engine,
             a.arrive_min_stay_s,
             a.arrive_stay_m,
+            a.park_radius_m,
         )
 
     return run(connected, REFUSALS, worker=True)(args)
@@ -196,6 +203,9 @@ def add_compare_command(trps: argparse._SubParsersAction, handlers: dict) -> Non
     )
     cmp_.add_argument(
         "--arrive-stay-m", type=float, default=None, help="try how far the fixes of a stay may wander (metres)"
+    )
+    cmp_.add_argument(
+        "--park-radius-m", type=float, default=None, help="try how far a yard move may park from its terminus (metres)"
     )
     cmp_.add_argument(
         "--new-zones",

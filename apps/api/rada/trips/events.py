@@ -16,12 +16,14 @@ class CloseReason(StrEnum):
 
 class NoiseKind(StrEnum):
     """What an excursion was, so the owner's day can show it apart from trips. A noise run is never a trip, never
-    paid or judged, and never feeds route learning, whatever its kind."""
+    paid or judged, and never feeds route learning, whatever its kind. A positioning run is a short move from a
+    terminus to where the vehicle parks for the night, such as a yard."""
 
     LOOP = "loop"
     GARAGE = "garage"
     CAR_WASH = "car_wash"
     FUEL = "fuel"
+    POSITIONING = "positioning"
 
 
 class StateReset(StrEnum):

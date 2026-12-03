@@ -122,8 +122,10 @@ def fixed(engine: TripEngine) -> EngineChoice:
 
 
 def noise(config: MachineConfig) -> NoiseConfig:
-    """Version 3 on version 2's thresholds, with its own seeded: until the thresholds row carries `loop_max_m` and
-    the rest, a tenant switched to version 3 runs on the seeds in `outings`."""
+    """Version 3's thresholds: the row's own when `config` was read as version 3's, otherwise version 2's with
+    version 3's seeded."""
+    if isinstance(config, NoiseConfig):
+        return config
     return NoiseConfig(**{f.name: getattr(config, f.name) for f in fields(MachineConfig)})
 
 
