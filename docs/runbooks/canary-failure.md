@@ -4,7 +4,7 @@ Alert 16. The canary drives a synthetic tracker through the production listener 
 that each step completes inside the time budget. A canary failure means a customer-visible path is broken, usually
 before any customer has noticed.
 
-Two rules keep the canary from touching customers:
+Three rules keep the canary from touching customers:
 
 - **Its tracker is a test IMEI.** `RADA_CANARY_IMEI` must start with `00`, the GSMA reporting body kept for test
   IMEIs, which no Teltonika tracker carries. The listener accepts any tracker in inventory, fitted or not, so a real
@@ -15,6 +15,14 @@ Two rules keep the canary from touching customers:
   only harm is being booked as real: credited, receipted and texted. `payment_matched` runs only where
   `RADA_PAYMENT_SOURCES=fake` and `RADA_SMS_GATEWAY=fake`, and production refuses the fake payment source. The import
   contract "The canary has no code path to a payment or an SMS" keeps the payment and SMS adapters out of the module.
+- **Its trip step builds no trip.** `trip_closed` sends a short drive between two made-up termini (a stand, a run
+  east a little longer than `confirm_travel_m`, a stand longer than the arrival stay), reads the positions back with
+  the worker's role through `telemetry.positions_since`, and runs engines v2 and v3 on them inside the canary, on
+  `trips.thresholds_active`. It writes nothing but those positions: its database connection is read only
+  (`default_transaction_read_only`), and the engines get no database handle. The worker never reads them, because it builds trips only for fitted
+  vehicles (`trips.engine_work_list`), so no trip, alert, SMS or push can follow. The step proves the positions are
+  stored and readable as the worker reads them, and that the deployed engines close a plain run on the live
+  thresholds. That the worker's loop runs is for worker-heartbeat and `trips.job_engine_behind` to show.
 
 ## Symptoms
 
@@ -37,9 +45,10 @@ The step that failed names the subsystem:
 |---|---|---|
 | `connect` | the listener refused the handshake or nothing listens | `docs/runbooks/listener-down.md`; also check the canary IMEI is still in stock and not retired |
 | `positions` | the listener accepted but did not ACK: ingest is failing | `docs/runbooks/listener-down.md` section B |
-| `trip_closed` | the worker is behind or the trip engine changed behaviour | `docs/runbooks/worker-backlog.md` |
+| `trip_closed` | `drive positions not readable`: ingest dropped the drive, or the canary's tracker is quarantined | `docs/runbooks/listener-down.md` section B |
+| `trip_closed` | `engine vN made ...`: the deployed engine no longer closes a plain run on the thresholds in force | the last change to the trip thresholds (staff panel), else the last trips release; not `worker-backlog.md`, as the worker never reads the canary's positions |
 | `payment_matched` | the payment source or matcher is broken | `docs/runbooks/daraja-outage.md` |
-| `skipped` | that subsystem is not deployed yet, or (payment) never runs in production; not a failure | nothing |
+| `skipped` | (payment) not built yet, or never runs in production; not a failure | nothing |
 | time budget exhausted | everything works but too slowly | check ACK latency and database load |
 
 ## Fix

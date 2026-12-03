@@ -43,10 +43,15 @@ class Db:
         statement_timeout_ms: int | None = None,
         acquire_timeout_s: float = ACQUIRE_TIMEOUT_S,
         connect_timeout_s: float = CONNECT_TIMEOUT_S,
+        read_only: bool = False,
     ):
+        """`read_only` starts every transaction of the pool read only, security definer procs included, so a caller
+        that must change nothing cannot, whatever a proc it calls comes to do."""
         server_settings = {}
         if statement_timeout_ms is not None:
             server_settings["statement_timeout"] = str(statement_timeout_ms)
+        if read_only:
+            server_settings["default_transaction_read_only"] = "on"
         pool = await asyncpg.create_pool(
             dsn,
             min_size=min_size,
