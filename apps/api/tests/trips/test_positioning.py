@@ -9,12 +9,13 @@ from decimal import Decimal
 
 import pytest
 
+from rada.core.geo import distance_m
 from rada.trips.engines import V2, TripEngine
 from rada.trips.events import CloseReason, NoiseKind
 from rada.trips.machine import MachineConfig
-from rada.trips.outings import LOOP_MAX_M, LOOP_MERGE_S, SERVICE_DWELL_S, NoiseConfig
+from rada.trips.outings import LOOP_MAX_M, LOOP_MERGE_S, PARK_STAY_M, SERVICE_DWELL_S, NoiseConfig
 from rada.trips.positions import Position
-from rada.trips.trip import iso
+from rada.trips.trip import iso, parse_time
 from tests.trips.scenarios.cbd import Outcome, stage_zones, through, v3
 from tests.trips.tracks import Track
 
@@ -28,9 +29,19 @@ def parked_after(north_m: float, stand_s: float = TIMEOUT_S + 1800) -> Track:
 
 
 def stopped_at(track: Track) -> str:
-    """When the vehicle stood still at the end of its drive: the first fix after the last moving one."""
-    moving = [p for p in track.positions if p.speed > 0]
-    return iso(track.positions[track.positions.index(moving[-1]) + 1].time)
+    """When the vehicle reached where it ends: the first of the last fixes all within `PARK_STAY_M` of it."""
+    last, at = track.positions[-1], track.positions[-1].time
+    for p in reversed(track.positions):
+        if distance_m(p.lat, p.lon, last.lat, last.lon) > PARK_STAY_M:
+            break
+        at = p.time
+    return iso(at)
+
+
+def parked_near(at: str, track: Track) -> bool:
+    """Within the last `PARK_STAY_M` of the drive, which at 40 km/h is a few fixes, after `stopped_at`."""
+    gap = (parse_time(at) - parse_time(stopped_at(track))).total_seconds()
+    return 0 <= gap <= PARK_STAY_M / (40 / 3.6)
 
 
 def yard() -> TripEngine:
@@ -43,8 +54,18 @@ def test_a_short_move_to_where_the_vehicle_parks_is_a_yard_move_that_ends_when_i
     assert out.trips == [], "a yard move is never a trip"
     [run] = out.noise
     assert (run["kind"], run["zone"], run["loops"]) == (NoiseKind.POSITIONING.value, "CBD Stage", 1)
-    assert run["returned_at"] == stopped_at(track), "it ends when the vehicle stopped, not at the timeout"
+    assert parked_near(run["returned_at"], track), "it ends when the vehicle stopped, not at the timeout"
     assert 2700 <= run["distance_m"] <= 3000, "measured from where it left the stage zone"
+
+
+def test_a_speed_blip_while_parked_does_not_move_when_the_vehicle_parked():
+    track = parked_after(3000, stand_s=TIMEOUT_S - 1800)
+    track.at += timedelta(seconds=60)
+    track.emit(30)
+    track.dwell(3600, step_s=60)
+    [run] = through(yard(), track.positions, stage_zones()).noise
+    assert run["kind"] == NoiseKind.POSITIONING.value
+    assert parked_near(run["returned_at"], track), "only positions say when it parked, never one fix's speed"
 
 
 def test_a_long_run_home_that_times_out_parked_is_a_trip_that_ended_at_the_park():
@@ -53,7 +74,7 @@ def test_a_long_run_home_that_times_out_parked_is_a_trip_that_ended_at_the_park(
     assert out.noise == []
     [trip] = out.trips
     assert trip["reason"] == CloseReason.TIMEOUT.value
-    assert trip["ended_at"] == stopped_at(track), "the trip ended at the park, hours before the fallback"
+    assert parked_near(trip["ended_at"], track), "the trip ended at the park, hours before the fallback"
 
 
 def test_with_the_radius_at_0_a_parked_run_times_out_as_before():
@@ -114,3 +135,10 @@ def test_version_3_reads_its_own_settings_from_the_thresholds_row():
 def test_a_row_without_a_version_3_column_fails_loudly():
     with pytest.raises(KeyError):
         NoiseConfig.from_thresholds(ROW | {"loop_max_m": LOOP_MAX_M, "loop_merge_s": LOOP_MERGE_S})
+
+
+def test_with_yard_moves_off_the_stored_state_is_the_one_written_before_they_existed():
+    positions = parked_after(3000, stand_s=1200).positions
+    assert "park" not in v3().run(None, positions, stage_zones()).state
+    track = parked_after(3000, stand_s=1200)
+    assert parked_near(yard().run(None, track.positions, stage_zones()).state["park"][0], track)

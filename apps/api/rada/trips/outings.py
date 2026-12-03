@@ -32,6 +32,7 @@ from datetime import datetime, timedelta
 from math import inf
 from typing import Any, ClassVar
 
+from rada.core.geo import distance_m
 from rada.trips.engine import Batch
 from rada.trips.events import CloseReason, NoiseKind
 from rada.trips.machine import (
@@ -60,6 +61,10 @@ one holding none is written as `STATE_SCHEMA_BEFORE_STAY`, as version 2 does wit
 STATE_SCHEMA_BEFORE_STAY = 3
 SERVICE_DWELL_S = 120.0
 """The seed stay that tells a service visit from passing a service place."""
+PARK_STAY_M = 100.0
+"""How far the fixes of a parked vehicle may wander from where it stopped: a yard's GPS noise, not a move."""
+PARK_MIN_S = 600.0
+"""How long the fixes must have stood still for a run that times out to have parked rather than still be moving."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,6 +107,9 @@ class OutingMachine(TripMachine):
         """How it left that terminus, which the trip starts from if the run out of the place confirms."""
         self.waiting: tuple[str, datetime] | None = None
         """The service zone the candidate has been standing in, and since when."""
+        self.park: tuple[datetime, float, float] | None = None
+        """Since when, and where, the fixes have stayed within `PARK_STAY_M`, kept only while `park_radius_m` is on.
+        Positions decide it, never speed, so one fix with a speed blip does not move when the vehicle parked."""
 
     def observe(self, p: Position, zones: ZoneSet) -> None:
         before = self.fixes.last
@@ -116,15 +124,25 @@ class OutingMachine(TripMachine):
         self._flush()
 
     def to_state(self) -> dict[str, Any]:
-        return super().to_state() | {
-            "held": None if self.held is None else dict(self.held),
-            "held_until": None if self.held_until is None else iso(self.held_until),
-            "merging": self.merging,
-            "service_out": self.service_out,
-            "from_zone": _zone_state(self.from_zone),
-            "left": None if self.left is None else _change_state(self.left),
-            "waiting": None if self.waiting is None else [self.waiting[0], iso(self.waiting[1])],
-        }
+        return (
+            super().to_state()
+            | {
+                "held": None if self.held is None else dict(self.held),
+                "held_until": None if self.held_until is None else iso(self.held_until),
+                "merging": self.merging,
+                "service_out": self.service_out,
+                "from_zone": _zone_state(self.from_zone),
+                "left": None if self.left is None else _change_state(self.left),
+                "waiting": None if self.waiting is None else [self.waiting[0], iso(self.waiting[1])],
+            }
+            | self._park_state()
+        )
+
+    def _park_state(self) -> dict[str, Any]:
+        """Written only while yard moves are on, so a state with them off is the one written before they existed."""
+        if self.noise.park_radius_m <= 0:
+            return {}
+        return {"park": None if self.park is None else [iso(self.park[0]), self.park[1], self.park[2]]}
 
     def _restore(self, s: dict[str, Any]) -> None:
         super()._restore(s)
@@ -141,6 +159,15 @@ class OutingMachine(TripMachine):
         self.waiting = None if waiting is None else (str(waiting[0]), parse_time(waiting[1]))
         if (self.from_zone is None) != (self.left is None) or (self.service_out and self.from_zone is None):
             raise ValueError("service_invalid")
+        park = s.get("park")
+        self.park = None if park is None else (parse_time(park[0]), float(park[1]), float(park[2]))
+
+    def _track_stop(self, p: Position, moving: bool) -> None:
+        super()._track_stop(p, moving)
+        if self.noise.park_radius_m <= 0:
+            return
+        if self.park is None or distance_m(self.park[1], self.park[2], p.lat, p.lon) > PARK_STAY_M:
+            self.park = (p.time, p.lat, p.lon)
 
     def _settled(self, here: Zone | None, zones: ZoneSet) -> Zone | None:
         """A service place is not a zone a trip starts or ends at, so the tracker ignores one until the visit has been
@@ -231,10 +258,17 @@ class OutingMachine(TripMachine):
 
     def _time_out(self, p: Position) -> None:
         """A run that outlives the fallback while the vehicle stands parked ended when it stopped, not when the
-        fallback noticed. One that never went beyond `park_radius_m` from its terminus was a yard move, noise; a longer
-        one is a trip that ended at the park. A vehicle still moving times out as on version 2."""
-        since, trip = self.still_since, self._trip
-        if self.noise.park_radius_m <= 0 or since is None or since <= trip.started_at:
+        fallback noticed: parked is fixes within `PARK_STAY_M` of one place for `PARK_MIN_S` or more. One that never
+        went beyond `park_radius_m` from its terminus was a yard move, noise; a longer one is a trip that ended at the
+        park. A vehicle still moving times out as on version 2."""
+        trip = self._trip
+        since = None if self.park is None else self.park[0]
+        if (
+            self.noise.park_radius_m <= 0
+            or since is None
+            or since <= trip.started_at
+            or (p.time - since).total_seconds() < PARK_MIN_S
+        ):
             super()._time_out(p)
             return
         if trip.start_zone and trip.far.m <= self.noise.park_radius_m:
