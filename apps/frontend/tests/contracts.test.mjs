@@ -2385,3 +2385,275 @@ test("the vehicle member picker never narrows a member who sees every vehicle", 
     }),
   );
 });
+
+test("a fleet's stage suggestions check every id before transport and send only the zone, name and note", async () => {
+  const zone = "00000000-0000-4000-8000-000000000300";
+  const id = "00000000-0000-4000-8000-000000000a51";
+  const suggestion = {
+    id,
+    tenant_name: null,
+    zone_id: zone,
+    zone_name: "CBD",
+    lat: -1.286,
+    lon: 36.817,
+    name: "Koja",
+    note: null,
+    status: "open",
+    suggested_at: "2026-12-03T07:00:00Z",
+    suggested_by_name: "James Kamau",
+    decided_at: null,
+    decision_note: null,
+    stage_id: null,
+    stage_name: null,
+  };
+  const calls = [];
+  const owner = createOwnerServices({
+    async request(path, decoder, request) {
+      calls.push({ path, request });
+
+      return decoder.parse(
+        path.endsWith("/stage-candidates")
+          ? { items: [] }
+          : request.method
+            ? suggestion
+            : { items: [suggestion], total: 1 },
+      );
+    },
+  });
+  const listed = await owner.stageSuggestions.list({ limit: 25, offset: 25, status: "open" });
+  assert.deepEqual(listed, { items: [suggestion], next_cursor: null, total: 1 });
+  assert.deepEqual(calls.at(-1), {
+    path: "/fleet/stage-suggestions",
+    request: { query: { limit: 25, offset: 25, status: "open" } },
+  });
+  assert.deepEqual(await owner.stageSuggestions.candidates(zone), { items: [] });
+  assert.equal(calls.at(-1).path, `/fleet/zones/${zone}/stage-candidates`);
+  await owner.stageSuggestions.suggest(zone, "  Koja ", null);
+  assert.deepEqual(calls.at(-1), {
+    path: "/fleet/stage-suggestions",
+    request: { method: "POST", body: { zone_id: zone, name: "Koja", note: null } },
+  });
+  await owner.stageSuggestions.withdraw(id);
+  assert.deepEqual(calls.at(-1), {
+    path: `/fleet/stage-suggestions/${id}/withdraw`,
+    request: { method: "POST", body: {} },
+  });
+  const before = calls.length;
+  assert.throws(() => owner.stageSuggestions.candidates("../draft"));
+  assert.throws(() => owner.stageSuggestions.withdraw("not-a-uuid"));
+  assert.throws(() => owner.stageSuggestions.suggest(zone, "x".repeat(61), null));
+  assert.throws(() => owner.stageSuggestions.suggest("not-a-uuid", "Koja", null));
+  assert.equal(calls.length, before, "nothing invalid reaches the transport");
+  const suggest = contracts.operations.find((operation) => operation.key === "stageSuggest");
+  assert.throws(() =>
+    contracts.validateMutationBody(suggest, { zone_id: zone, name: "Koja", tenant_id: zone }),
+  );
+});
+
+test("the office's stage writes carry the version read, and a bad id, field or radius never leaves", async () => {
+  const stageId = "00000000-0000-4000-8000-000000000a01";
+  const stage = {
+    id: stageId,
+    name: "Kencom",
+    aliases: ["Kencom House"],
+    lat: -1.2858,
+    lon: 36.8253,
+    radius_m: 80,
+    source: "customer",
+    catalogue: null,
+    stop_id: null,
+    status: "active",
+    version: 3,
+    created_at: "2026-12-01T08:00:00Z",
+    updated_at: "2026-12-02T08:00:00Z",
+    updated_by_name: "Ops",
+  };
+  const calls = [];
+  const office = createOfficeServices({
+    async request(path, decoder, request) {
+      calls.push({ path, request });
+
+      return decoder.parse(
+        path === "/staff/stages" && !request.method ? { items: [stage], total: 1 } : stage,
+      );
+    },
+  });
+  const page = await office.stageNames.list({
+    limit: 25,
+    q: "ken",
+    status: "active",
+    near: { lat: -1.28, lon: 36.82 },
+    withinM: 300,
+  });
+  assert.equal(page.total, 1);
+  assert.deepEqual(calls.at(-1).request.query, {
+    limit: 25,
+    q: "ken",
+    status: "active",
+    near_lat: -1.28,
+    near_lon: 36.82,
+    within_m: 300,
+  });
+  const edit = {
+    version: 3,
+    name: "Kencom",
+    aliases: [],
+    lat: -1.2858,
+    lon: 36.8253,
+    radius_m: 90,
+    reason: "wider",
+  };
+  await office.stageNames.update(stageId, edit);
+  assert.deepEqual(calls.at(-1), {
+    path: `/staff/stages/${stageId}`,
+    request: { method: "PUT", body: edit },
+  });
+  await office.stageNames.setStatus(stageId, { version: 3, status: "retired", reason: "moved" });
+  assert.deepEqual(calls.at(-1).request.body, { version: 3, status: "retired", reason: "moved" });
+  const before = calls.length;
+  const unversioned = { ...edit };
+  delete unversioned.version;
+  assert.throws(() => office.stageNames.update(stageId, unversioned));
+  assert.throws(() => office.stageNames.update(stageId, { ...edit, radius_m: 900 }));
+  assert.throws(() => office.stageNames.update("../stages", edit));
+  assert.throws(() => office.stageNames.create({ ...unversioned, source: "owner" }));
+  assert.throws(() =>
+    office.stageNames.approve(stageId, { stage_id: null, name: "Koja", aliases: [], tenant: 1 }),
+  );
+  assert.throws(() =>
+    office.stageNames.setSettings({ candidates_within_m: 10, radius_default_m: 100 }),
+  );
+  assert.equal(calls.length, before, "nothing invalid reaches the transport");
+  for (const key of [
+    "stageSuggestions",
+    "stageSuggest",
+    "stageSuggestionWithdraw",
+    "stageCandidates",
+    "staffStageSuggestions",
+    "stageSuggestionApprove",
+    "stageSuggestionReject",
+    "stages",
+    "stageCreate",
+    "stage",
+    "stageUpdate",
+    "stageStatus",
+    "stageHistory",
+    "staffStageCandidates",
+    "stageSettings",
+    "stageSettingsSet",
+  ]) {
+    assert.ok(contracts.isOperationAvailable(key), key);
+  }
+});
+
+test("other names are kept as the API keeps them, and a stage form is judged before it is sent", async () => {
+  const { aliasesFrom, readStageForm, stageRefusal, suggestionStatusLabel, candidateLine } =
+    await load("features/fleet/src/index.ts");
+  assert.deepEqual(aliasesFrom(" Koja ,konja\n KOJA, , Moi  Avenue,Konja", "konja"), [
+    "Koja",
+    "Moi Avenue",
+  ]);
+  const form = {
+    name: "  Archives ",
+    aliases: "Archives Stage",
+    lat: "-1.2849",
+    lon: "36.8259",
+    radius: "",
+    reason: " conductors on Thika Road ",
+  };
+  assert.deepEqual(readStageForm(form, false), {
+    ok: true,
+    value: {
+      name: "Archives",
+      aliases: ["Archives Stage"],
+      lat: -1.2849,
+      lon: 36.8259,
+      radius_m: null,
+      reason: "conductors on Thika Road",
+    },
+  });
+  assert.equal(readStageForm(form, true).ok, false, "an edit states its radius");
+  for (const broken of [
+    { name: " " },
+    { lat: "91" },
+    { lon: "east" },
+    { lat: "0", lon: "0" },
+    { radius: "900" },
+    { radius: "12.5" },
+    { reason: "  " },
+    { aliases: Array.from({ length: 11 }, (_, index) => `Other ${index}`).join(",") },
+  ]) {
+    assert.equal(readStageForm({ ...form, ...broken }, false).ok, false, JSON.stringify(broken));
+  }
+  assert.match(stageRefusal("suggestion_open"), /Withdraw it/);
+  assert.match(stageRefusal("version_conflict"), /Refresh/);
+  assert.equal(stageRefusal("internal"), null);
+  assert.equal(stageRefusal(null), null);
+  assert.equal(suggestionStatusLabel("open"), "Waiting for Rada");
+  assert.equal(
+    candidateLine({
+      kind: "catalogue",
+      name: "Koja",
+      distance_m: 40,
+      covers: false,
+      stop_id: "0003KJA",
+      stage_id: null,
+      catalogue: "nairobi-2019",
+      aliases: [],
+      lat: 0,
+      lon: 0,
+    }),
+    "Koja, 40 m away (Digital Matatus 2019 stop 0003KJA)",
+  );
+});
+
+test("sample mode: a fleet suggests a name, staff approve it, and the fleet sees the decision", async () => {
+  const owner = createOwnerServices(createDemoTransport("owner"));
+  const zones = await owner.positions.zones();
+  const zone = zones.items.find((item) => item.name === "Westlands");
+  const made = await owner.stageSuggestions.suggest(zone.id, "Sarit", "inbound from Waiyaki Way");
+  assert.equal(made.status, "open");
+  await assert.rejects(owner.stageSuggestions.suggest(zone.id, "Sarit Centre", null), {
+    code: "suggestion_open",
+  });
+  const near = await owner.stageSuggestions.candidates(zones.items[0].id);
+  assert.ok(near.items.some((item) => item.name === "Kencom" && item.kind === "stage"));
+
+  const office = createOfficeServices(createDemoTransport("office"));
+  const queue = await office.stageNames.queue({});
+  assert.ok(queue.items.length > 0 && queue.items.every((item) => item.status === "open"));
+  const waiting = queue.items[0];
+  const approved = await office.stageNames.approve(waiting.id, {
+    stage_id: null,
+    name: waiting.name,
+    aliases: ["Konja"],
+    note: "confirmed by drivers",
+  });
+  assert.equal(approved.status, "approved");
+  const stage = await office.stageNames.get(approved.stage_id);
+  assert.equal(stage.source, "owner");
+  await assert.rejects(
+    office.stageNames.update(stage.id, {
+      version: stage.version + 1,
+      name: stage.name,
+      aliases: [],
+      lat: stage.lat,
+      lon: stage.lon,
+      radius_m: 90,
+      reason: "stale",
+    }),
+    { code: "version_conflict" },
+  );
+  const retired = await office.stageNames.setStatus(stage.id, {
+    version: stage.version,
+    status: "retired",
+    reason: "moved",
+  });
+  assert.equal(retired.version, stage.version + 1);
+  const history = await office.stageNames.history(stage.id);
+  assert.deepEqual(
+    history.items.map((item) => item.change),
+    ["retired", "approved"],
+  );
+  assert.equal((await office.stageNames.queue({ status: "approved" })).total, 1);
+});

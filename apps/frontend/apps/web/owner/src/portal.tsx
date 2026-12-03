@@ -57,6 +57,10 @@ const screens: Record<
     permission: "fleet_view",
     view: lazy(() => import("./screens/zones")),
   },
+  "stage-names": {
+    permission: "zones_edit",
+    view: lazy(() => import("./screens/stage-names")),
+  },
   team: {
     permission: "team_manage",
     view: lazy(() =>
@@ -121,6 +125,7 @@ export default function Portal({ section }: { section: string }) {
     alerts: "alerts",
     reports: "reports",
     zones: "zones",
+    "stage-names": "stageSuggestions",
     team: "members",
     account: "profile",
     invite: "inviteAccept",

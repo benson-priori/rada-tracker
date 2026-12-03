@@ -1066,6 +1066,162 @@ export const StaffVehiclesOutSchema = z.object({
 });
 export type StaffVehiclesOut = z.infer<typeof StaffVehiclesOutSchema>;
 
+export const StageApproveInSchema = z.strictObject({
+  aliases: z.array(z.string().min(1).max(60)).max(10),
+  name: z.string().min(1).max(60),
+  note: z.string().min(1).max(300).nullable().optional(),
+  radius_m: z.int().min(20).max(500).nullable().optional(),
+  stage_id: z.guid().nullable(),
+  version: z.int().min(1).nullable().optional(),
+});
+export type StageApproveIn = z.infer<typeof StageApproveInSchema>;
+
+export const StageCandidateOutSchema = z.object({
+  aliases: z.array(z.string()),
+  catalogue: z.string().nullable(),
+  covers: z.boolean(),
+  distance_m: z.int(),
+  kind: z.enum(["stage", "catalogue"]),
+  lat: z.number(),
+  lon: z.number(),
+  name: z.string(),
+  stage_id: z.guid().nullable(),
+  stop_id: z.string().nullable(),
+});
+export type StageCandidateOut = z.infer<typeof StageCandidateOutSchema>;
+
+export const StageCandidatesOutSchema = z.object({
+  items: z.array(StageCandidateOutSchema),
+});
+export type StageCandidatesOut = z.infer<typeof StageCandidatesOutSchema>;
+
+export const StageCreateInSchema = z.strictObject({
+  aliases: z.array(z.string().min(1).max(60)).max(10),
+  catalogue: z.string().max(2000).regex(new RegExp("^[a-z0-9-]{1,40}$")).nullable().optional(),
+  lat: z.number().min(-90).max(90),
+  lon: z.number().min(-180).max(180),
+  name: z.string().min(1).max(60),
+  radius_m: z.int().min(20).max(500).nullable().optional(),
+  reason: z.string().min(1).max(300),
+  source: z.enum(["customer", "catalogue"]),
+  stop_id: z.string().max(2000).regex(new RegExp("^[!-~]{1,40}$")).nullable().optional(),
+});
+export type StageCreateIn = z.infer<typeof StageCreateInSchema>;
+
+export const StageVersionOutSchema = z.object({
+  aliases: z.array(z.string()),
+  change: z.enum(["created", "edited", "approved", "retired", "restored"]),
+  changed_at: z.iso.datetime({ offset: true }),
+  changed_by_name: z.string().nullable(),
+  lat: z.number(),
+  lon: z.number(),
+  name: z.string(),
+  radius_m: z.int(),
+  reason: z.string().nullable(),
+  status: z.enum(["active", "retired"]),
+  tenant_name: z.string().nullable(),
+  version: z.int(),
+});
+export type StageVersionOut = z.infer<typeof StageVersionOutSchema>;
+
+export const StageHistoryOutSchema = z.object({
+  items: z.array(StageVersionOutSchema),
+});
+export type StageHistoryOut = z.infer<typeof StageHistoryOutSchema>;
+
+export const StageOutSchema = z.object({
+  aliases: z.array(z.string()),
+  catalogue: z.string().nullable(),
+  created_at: z.iso.datetime({ offset: true }),
+  id: z.guid(),
+  lat: z.number(),
+  lon: z.number(),
+  name: z.string(),
+  radius_m: z.int(),
+  source: z.enum(["customer", "owner", "catalogue"]),
+  status: z.enum(["active", "retired"]),
+  stop_id: z.string().nullable(),
+  updated_at: z.iso.datetime({ offset: true }),
+  updated_by_name: z.string().nullable(),
+  version: z.int(),
+});
+export type StageOut = z.infer<typeof StageOutSchema>;
+
+export const StageRejectInSchema = z.strictObject({
+  reason: z.string().min(1).max(300),
+});
+export type StageRejectIn = z.infer<typeof StageRejectInSchema>;
+
+export const StageSettingsInSchema = z.strictObject({
+  candidates_within_m: z.int().min(50).max(2000),
+  radius_default_m: z.int().min(20).max(500),
+});
+export type StageSettingsIn = z.infer<typeof StageSettingsInSchema>;
+
+export const StageSettingsOutSchema = z.object({
+  candidates_within_m: z.int(),
+  radius_default_m: z.int(),
+  updated_at: z.iso.datetime({ offset: true }),
+  updated_by_name: z.string().nullable(),
+});
+export type StageSettingsOut = z.infer<typeof StageSettingsOutSchema>;
+
+export const StageStatusInSchema = z.strictObject({
+  reason: z.string().min(1).max(300),
+  status: z.enum(["active", "retired"]),
+  version: z.int().min(1),
+});
+export type StageStatusIn = z.infer<typeof StageStatusInSchema>;
+
+export const StageSuggestInSchema = z.strictObject({
+  name: z.string().min(1).max(60),
+  note: z.string().min(1).max(300).nullable().optional(),
+  zone_id: z.guid(),
+});
+export type StageSuggestIn = z.infer<typeof StageSuggestInSchema>;
+
+export const StageSuggestionOutSchema = z.object({
+  decided_at: z.iso.datetime({ offset: true }).nullable(),
+  decision_note: z.string().nullable(),
+  id: z.guid(),
+  lat: z.number(),
+  lon: z.number(),
+  name: z.string(),
+  note: z.string().nullable(),
+  stage_id: z.guid().nullable(),
+  stage_name: z.string().nullable(),
+  status: z.enum(["open", "approved", "rejected", "withdrawn"]),
+  suggested_at: z.iso.datetime({ offset: true }),
+  suggested_by_name: z.string().nullable(),
+  tenant_name: z.string().nullable(),
+  zone_id: z.guid().nullable(),
+  zone_name: z.string(),
+});
+export type StageSuggestionOut = z.infer<typeof StageSuggestionOutSchema>;
+
+export const StageSuggestionsOutSchema = z.object({
+  items: z.array(StageSuggestionOutSchema),
+  total: z.int(),
+});
+export type StageSuggestionsOut = z.infer<typeof StageSuggestionsOutSchema>;
+
+export const StageUpdateInSchema = z.strictObject({
+  aliases: z.array(z.string().min(1).max(60)).max(10),
+  lat: z.number().min(-90).max(90),
+  lon: z.number().min(-180).max(180),
+  name: z.string().min(1).max(60),
+  radius_m: z.int().min(20).max(500),
+  reason: z.string().min(1).max(300),
+  version: z.int().min(1),
+});
+export type StageUpdateIn = z.infer<typeof StageUpdateInSchema>;
+
+export const StagesOutSchema = z.object({
+  items: z.array(StageOutSchema),
+  total: z.int(),
+});
+export type StagesOut = z.infer<typeof StagesOutSchema>;
+
 export const StepUpInSchema = z.strictObject({
   code: z.string().max(2000).regex(new RegExp("^\\d{6}$")).nullable().optional(),
   device_secret: z.string().max(2000).regex(new RegExp("^rada_ds_[A-Za-z0-9_-]{43}$")).nullable().optional(),
@@ -1521,6 +1677,11 @@ export const apiQueries = {
     day: z.iso.date(),
     vehicle_id: z.guid(),
   }),
+  stage_suggestions_list_fleet_stage_suggestions_get: z.strictObject({
+    status: z.enum(["open", "approved", "rejected", "withdrawn"]).optional(),
+    limit: z.coerce.number().int().min(1).max(200).optional(),
+    offset: z.coerce.number().int().min(0).max(999999999).optional(),
+  }),
   vehicles_list_fleet_vehicles_get: z.strictObject({
     status: z.enum(["active", "sold", "retired"]).optional(),
     q: z.string().regex(new RegExp("^[^\\x00-\\x1f\\x7f]{1,16}$")).optional(),
@@ -1622,6 +1783,28 @@ export const apiQueries = {
   wording_history_staff_sms_wordings__key__history_get: z.strictObject({
     before: z.coerce.number().int().min(1).max(2147483647).optional(),
     limit: z.coerce.number().int().min(1).max(100).optional(),
+  }),
+  staff_stage_candidates_staff_stage_candidates_get: z.strictObject({
+    lat: z.coerce.number().min(-90).max(90),
+    lon: z.coerce.number().min(-180).max(180),
+    within_m: z.coerce.number().int().min(50).max(5000).optional(),
+  }),
+  staff_stage_suggestions_list_staff_stage_suggestions_get: z.strictObject({
+    status: z.enum(["open", "approved", "rejected", "withdrawn"]).optional(),
+    limit: z.coerce.number().int().min(1).max(200).optional(),
+    offset: z.coerce.number().int().min(0).max(999999999).optional(),
+  }),
+  named_stages_list_staff_stages_get: z.strictObject({
+    status: z.enum(["active", "retired"]).optional(),
+    q: z.string().regex(new RegExp("^[^\\x00-\\x1f\\x7f]{1,60}$")).optional(),
+    near_lat: z.coerce.number().min(-90).max(90).optional(),
+    near_lon: z.coerce.number().min(-180).max(180).optional(),
+    within_m: z.coerce.number().int().min(50).max(5000).optional(),
+    limit: z.coerce.number().int().min(1).max(500).optional(),
+    offset: z.coerce.number().int().min(0).max(999999999).optional(),
+  }),
+  named_stage_history_staff_stages__stage_id__history_get: z.strictObject({
+    limit: z.coerce.number().int().min(1).max(200).optional(),
   }),
   pending_phones_staff_technician_phones_pending_get: z.strictObject({
     user_id: z.guid().optional(),
@@ -1936,6 +2119,51 @@ export const apiRoutes = [
     }
   },
   {
+    "operationId": "stage_suggestions_list_fleet_stage_suggestions_get",
+    "method": "GET",
+    "path": "/fleet/stage-suggestions",
+    "pathParams": [],
+    "query": [
+      "status",
+      "limit",
+      "offset"
+    ],
+    "body": null,
+    "responses": {
+      "200": "StageSuggestionsOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "stage_suggest_fleet_stage_suggestions_post",
+    "method": "POST",
+    "path": "/fleet/stage-suggestions",
+    "pathParams": [],
+    "query": [],
+    "body": "StageSuggestIn",
+    "responses": {
+      "201": "StageSuggestionOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "stage_suggestion_withdraw_fleet_stage_suggestions__suggestion_id__withdraw_post",
+    "method": "POST",
+    "path": "/fleet/stage-suggestions/{suggestion_id}/withdraw",
+    "pathParams": [
+      "suggestion_id"
+    ],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": "StageSuggestionOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
     "operationId": "vehicles_list_fleet_vehicles_get",
     "method": "GET",
     "path": "/fleet/vehicles",
@@ -2145,6 +2373,21 @@ export const apiRoutes = [
     "body": null,
     "responses": {
       "204": null,
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "stage_candidates_fleet_zones__zone_id__stage_candidates_get",
+    "method": "GET",
+    "path": "/fleet/zones/{zone_id}/stage-candidates",
+    "pathParams": [
+      "zone_id"
+    ],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": "StageCandidatesOut",
       "400": "ErrorEnvelope",
       "default": "ErrorEnvelope"
     }
@@ -3385,6 +3628,191 @@ export const apiRoutes = [
     "body": "RevertIn",
     "responses": {
       "200": "WordingOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "staff_stage_candidates_staff_stage_candidates_get",
+    "method": "GET",
+    "path": "/staff/stage-candidates",
+    "pathParams": [],
+    "query": [
+      "lat",
+      "lon",
+      "within_m"
+    ],
+    "body": null,
+    "responses": {
+      "200": "StageCandidatesOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "stage_name_settings_get_staff_stage_settings_get",
+    "method": "GET",
+    "path": "/staff/stage-settings",
+    "pathParams": [],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": "StageSettingsOut",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "stage_name_settings_set_staff_stage_settings_put",
+    "method": "PUT",
+    "path": "/staff/stage-settings",
+    "pathParams": [],
+    "query": [],
+    "body": "StageSettingsIn",
+    "responses": {
+      "200": "StageSettingsOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "staff_stage_suggestions_list_staff_stage_suggestions_get",
+    "method": "GET",
+    "path": "/staff/stage-suggestions",
+    "pathParams": [],
+    "query": [
+      "status",
+      "limit",
+      "offset"
+    ],
+    "body": null,
+    "responses": {
+      "200": "StageSuggestionsOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "stage_suggestion_approve_staff_stage_suggestions__suggestion_id__approve_post",
+    "method": "POST",
+    "path": "/staff/stage-suggestions/{suggestion_id}/approve",
+    "pathParams": [
+      "suggestion_id"
+    ],
+    "query": [],
+    "body": "StageApproveIn",
+    "responses": {
+      "200": "StageSuggestionOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "stage_suggestion_reject_staff_stage_suggestions__suggestion_id__reject_post",
+    "method": "POST",
+    "path": "/staff/stage-suggestions/{suggestion_id}/reject",
+    "pathParams": [
+      "suggestion_id"
+    ],
+    "query": [],
+    "body": "StageRejectIn",
+    "responses": {
+      "200": "StageSuggestionOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "named_stages_list_staff_stages_get",
+    "method": "GET",
+    "path": "/staff/stages",
+    "pathParams": [],
+    "query": [
+      "status",
+      "q",
+      "near_lat",
+      "near_lon",
+      "within_m",
+      "limit",
+      "offset"
+    ],
+    "body": null,
+    "responses": {
+      "200": "StagesOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "named_stage_create_staff_stages_post",
+    "method": "POST",
+    "path": "/staff/stages",
+    "pathParams": [],
+    "query": [],
+    "body": "StageCreateIn",
+    "responses": {
+      "201": "StageOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "named_stage_get_staff_stages__stage_id__get",
+    "method": "GET",
+    "path": "/staff/stages/{stage_id}",
+    "pathParams": [
+      "stage_id"
+    ],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": "StageOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "named_stage_update_staff_stages__stage_id__put",
+    "method": "PUT",
+    "path": "/staff/stages/{stage_id}",
+    "pathParams": [
+      "stage_id"
+    ],
+    "query": [],
+    "body": "StageUpdateIn",
+    "responses": {
+      "200": "StageOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "named_stage_history_staff_stages__stage_id__history_get",
+    "method": "GET",
+    "path": "/staff/stages/{stage_id}/history",
+    "pathParams": [
+      "stage_id"
+    ],
+    "query": [
+      "limit"
+    ],
+    "body": null,
+    "responses": {
+      "200": "StageHistoryOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "named_stage_set_status_staff_stages__stage_id__status_post",
+    "method": "POST",
+    "path": "/staff/stages/{stage_id}/status",
+    "pathParams": [
+      "stage_id"
+    ],
+    "query": [],
+    "body": "StageStatusIn",
+    "responses": {
+      "200": "StageOut",
       "400": "ErrorEnvelope",
       "default": "ErrorEnvelope"
     }
