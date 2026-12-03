@@ -21,6 +21,7 @@ from rada.adapters.errors import AdapterError
 from rada.core.settings import Settings
 from rada.devices.tls import TlsMisconfigured, tls_endpoint
 from rada.identity.service import otp_pepper, totp_box_optional
+from rada.ops.canary import imei_problem
 from rada.ops.drills import require_encrypted_upload
 from rada.worker.compose import check as worker_check
 
@@ -311,6 +312,8 @@ def value_faults(s: Settings, values: Mapping[str, str], units: list[str]) -> li
         require_encrypted_upload(s)
     except RuntimeError as e:
         faults.append(raised("RADA_BACKUP_AGE_RECIPIENT", e))
+    if s.canary_imei and (problem := imei_problem(s.canary_imei)):
+        faults.append(Fault("RADA_CANARY_IMEI", problem))
     if s.sentry_dsn and not (s.pii_hash_key and s.pii_hash_key.get_secret_value()):
         faults.append(Fault("RADA_PII_HASH_KEY", "is required when RADA_SENTRY_DSN is set; it keys the PII hashes"))
     if "rada-listener" in units:

@@ -8,8 +8,11 @@ from rada.devices import codec
 from rada.devices.listener import Limits, Listener
 from rada.devices.memory_store import MemoryDeviceStore
 from rada.ops import canary as c
+from tests.ops.conftest import REPO
 
-IMEI = "354002395635202"
+IMEI = "001000000000017"
+OTHER_TEST_IMEI = "004400000000016"
+REAL_TRACKER_IMEI = "354002395635202"
 
 
 def test_encode_avl_round_trips_through_the_parser():
@@ -49,7 +52,7 @@ def test_encode_avl_rejects_bad_input():
 
 @pytest.fixture
 async def listener():
-    store = MemoryDeviceStore(allowed={IMEI})
+    store = MemoryDeviceStore(allowed={IMEI, REAL_TRACKER_IMEI})
     lst = Listener(store, Limits(poll_seconds=0.05), "127.0.0.1", 0)
     await lst.start()
     try:
@@ -82,7 +85,7 @@ async def test_canary_fails_when_the_imei_is_not_in_stock(listener):
     lst, _ = listener
     s = Settings(healthchecks_ping_key=None)
     with pytest.raises(RuntimeError) as e:
-        await c.Canary(s, imei="111111111111111", host="127.0.0.1", port=lst.bound_port, budget=5).run()
+        await c.Canary(s, imei=OTHER_TEST_IMEI, host="127.0.0.1", port=lst.bound_port, budget=5).run()
     assert "handshake refused" in str(e.value) and "canary FAILED" in str(e.value)
 
 
@@ -93,9 +96,77 @@ async def test_canary_fails_when_nothing_listens():
     assert "connect=fail" in str(e.value)
 
 
-async def test_canary_refuses_to_run_without_an_imei():
-    with pytest.raises(RuntimeError):
+async def test_canary_without_an_imei_is_off_not_broken():
+    with pytest.raises(c.CanaryOff):
         await c.Canary(Settings(canary_imei=None, healthchecks_ping_key=None)).run()
+
+
+@pytest.mark.parametrize(
+    ("imei", "problem"),
+    [
+        (IMEI, None),
+        (OTHER_TEST_IMEI, None),
+        (REAL_TRACKER_IMEI, "must be a test IMEI (GSMA reporting body 00), never a real tracker's"),
+        ("001000000000018", "must be 15 digits with a valid check digit"),
+        ("00100000000001", "must be 15 digits with a valid check digit"),
+        ("00100000000001a", "must be 15 digits with a valid check digit"),
+    ],
+)
+def test_only_a_test_imei_may_be_the_canarys_tracker(imei, problem):
+    assert c.imei_problem(imei) == problem
+
+
+async def test_canary_refuses_a_real_trackers_imei_before_it_connects(listener):
+    lst, store = listener
+    s = Settings(healthchecks_ping_key=None, canary_imei=REAL_TRACKER_IMEI)
+    with pytest.raises(RuntimeError) as e:
+        await c.Canary(s, host="127.0.0.1", port=lst.bound_port, budget=5).run()
+    assert "test IMEI" in str(e.value) and not isinstance(e.value, c.CanaryOff)
+    assert store.positions == [] and REAL_TRACKER_IMEI not in lst.sessions
+
+
+@pytest.mark.parametrize(
+    ("changes", "refusal"),
+    [
+        ({"environment": "production"}, "never in production: a synthetic payment would be booked as real money"),
+        ({"payment_sources": ["daraja"]}, "runs only with RADA_PAYMENT_SOURCES=fake"),
+        ({"payment_sources": ["fake", "sms_forwarder"]}, "runs only with RADA_PAYMENT_SOURCES=fake"),
+        ({"payment_sources": ["none"]}, "runs only with RADA_PAYMENT_SOURCES=fake"),
+        (
+            {"sms_gateway": "africastalking"},
+            "runs only with RADA_SMS_GATEWAY=fake: a matched payment can text the payer",
+        ),
+        ({}, None),
+    ],
+)
+def test_the_synthetic_payment_runs_only_where_payments_and_sms_are_fakes(changes, refusal):
+    base = {"environment": "staging", "payment_sources": ["fake"], "sms_gateway": "fake"}
+    assert c.payment_refusal(Settings(**{**base, **changes})) == refusal
+
+
+async def test_in_production_the_payment_step_is_skipped_with_its_reason(listener):
+    lst, _ = listener
+    s = Settings(
+        healthchecks_ping_key=None,
+        canary_imei=IMEI,
+        environment="production",
+        payment_sources=["none"],
+        sms_gateway="africastalking",
+    )
+    result = await c.Canary(s, host="127.0.0.1", port=lst.bound_port, budget=10).run()
+    step = next(st for st in result.steps if st.name == "payment_matched")
+    assert result.ok and step.status == "skipped" and step.detail.startswith("never in production")
+
+
+def test_the_unit_skips_the_canary_while_it_is_off_and_the_timer_starts_that_unit():
+    unit = (REPO / "deploy/systemd/rada-canary.service").read_text("utf-8").splitlines()
+    condition = [line for line in unit if line.startswith("ExecCondition=")]
+    start = [line for line in unit if line.startswith("ExecStart=")]
+    assert condition == ["ExecCondition=/opt/rada/current/.venv/bin/radactl canary check"]
+    assert start == ["ExecStart=/opt/rada/current/.venv/bin/radactl canary run"]
+    assert unit.index(condition[0]) < unit.index(start[0])
+    timer = (REPO / "deploy/systemd/rada-canary.timer").read_text("utf-8").splitlines()
+    assert "Unit=rada-canary.service" in timer
 
 
 async def test_extra_steps_run_between_positions_and_the_product_steps(listener):

@@ -272,7 +272,7 @@ Alloy scrapes the three on loopback. The API also mounts `rada.ops.health.router
 .venv/Scripts/radactl ops readyz                     # readiness of the local database with each role
 .venv/Scripts/radactl ops backup --dir .local/backups
 .venv/Scripts/radactl ops restore-drill --dir .local/backups
-.venv/Scripts/radactl canary run --listener-port 5027
+.venv/Scripts/radactl canary run --port 5027   
 .venv/Scripts/radactl ops lock                       # regenerate requirements.lock (uv pip compile --universal --generate-hashes)
 ```
 
