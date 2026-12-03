@@ -521,7 +521,6 @@ function TripCheckpoints({
       </h4>
       {mapStyle.data ? (
         <LiveMap
-          styleUrl={mapStyle.data.style_url}
           label="Map of this trip's route checkpoints"
           zones={termini}
           checkpoints={checkpoints}

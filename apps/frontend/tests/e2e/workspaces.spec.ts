@@ -462,7 +462,7 @@ test("the overview draws the live map with trips on the road beside it", async (
   const app = new Workspace(page);
   const styles: string[] = [];
   page.on("request", (request) => {
-    if (request.url().startsWith(new URL(fixtures.liveMap.style_url).origin)) {
+    if (new URL(request.url()).pathname === "/api/map-style") {
       styles.push(request.url());
     }
   });
@@ -471,7 +471,7 @@ test("the overview draws the live map with trips on the road beside it", async (
   await expect(map).toBeVisible();
   await expect(map.locator("canvas")).toBeVisible();
   await expect(page.getByRole("list", { name: "Map key" })).toContainText("Unverified position");
-  expect(styles).toContain(fixtures.liveMap.style_url);
+  expect(styles).toHaveLength(1);
   const trips = page.locator(".live-trip-row");
   await expect(page.getByRole("heading", { name: "On the road now", exact: true })).toBeVisible();
   await expect(trips.filter({ hasText: "KDC 903L" })).toContainText("CBD → Westlands");
