@@ -381,6 +381,10 @@ legend {
   position: sticky;
   top: 0;
   height: 100dvh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #3b4953 transparent;
   padding: 28px 18px 18px;
   background: var(--rada-night);
   color: #bac4cb;
