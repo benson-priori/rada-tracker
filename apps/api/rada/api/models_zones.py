@@ -21,13 +21,13 @@ _UNSHOWABLE = frozenset(map(chr, [*range(0x20), 0x7F, *range(0x202A, 0x202F), *r
 """Control characters and bidi overrides: a name is shown on screens and in `zone_name`, so it must read as typed."""
 
 
-def _showable(name: str) -> str:
+def showable(name: str) -> str:
     if not _UNSHOWABLE.isdisjoint(name):
         raise ValueError("a zone name holds no control or bidi characters")
     return name
 
 
-ZoneName = Annotated[str, Field(min_length=1, max_length=60), AfterValidator(_showable)]
+ZoneName = Annotated[str, Field(min_length=1, max_length=60), AfterValidator(showable)]
 
 
 def draft_tag(draft: ZoneSet, zones: Sequence[Zone]) -> str:

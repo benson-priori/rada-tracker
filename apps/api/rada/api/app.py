@@ -35,7 +35,9 @@ from rada.api.routers import (
     staff_install,
     staff_noise,
     staff_phones,
+    staff_stages,
     staff_vehicles,
+    stage_names,
     team,
     trips,
     vehicle_members,
@@ -48,6 +50,7 @@ from rada.api.transfers import Transfers
 from rada.core.db import Db
 from rada.core.settings import Settings
 from rada.devices.admin import DeviceAdmin
+from rada.fleet.named_stages import NamedStagesStore
 from rada.fleet.store import FleetStore
 from rada.identity.audit import AuditLog
 from rada.identity.invites import Invites
@@ -129,6 +132,7 @@ def create_app(
         reports=report_store,
         export=TripsExport(report_store),
         fleet=FleetStore(db),
+        stages=NamedStagesStore(db),
         alerts=AlertsStore(db),
         devices=partial(DeviceAdmin, db),
         trips=TripsStore(db),
@@ -154,6 +158,7 @@ def create_app(
     app.include_router(fleet.router)
     app.include_router(vehicle_members.router)
     app.include_router(zones.router)
+    app.include_router(stage_names.router)
     app.include_router(noise.router)
     app.include_router(devices.router)
     app.include_router(alerts.router)
@@ -168,6 +173,7 @@ def create_app(
     app.include_router(staff_phones.router)
     app.include_router(staff_deletions.router)
     app.include_router(staff_vehicles.router)
+    app.include_router(staff_stages.router)
     app.include_router(deletion.router)
     if "daraja" in s.payment_sources:
         app.include_router(_daraja_webhooks(s, db, clock, closers))

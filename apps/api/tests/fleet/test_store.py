@@ -29,6 +29,16 @@ from rada.fleet.models import (
     Zone,
     ZoneSet,
 )
+from rada.fleet.named_stages import (
+    NamedStage,
+    NamedStagesStore,
+    StageCandidate,
+    StageFilter,
+    StageNameSettings,
+    StageSuggestion,
+    StageVersion,
+    SuggestionFilter,
+)
 from rada.fleet.store import FleetStore
 from rada.ops.legacy_pg import PgLegacy
 from rada.trips.autozones import PgAutoZones, plan
@@ -93,6 +103,31 @@ async def exercise_store(db: RecordingDb) -> None:
     await s.vehicle_reassign(ACTOR, VEHICLE, TENANT, "enrolled under the wrong sacco")
 
 
+async def exercise_named_stages(db: RecordingDb) -> None:
+    n, stage, suggestion = NamedStagesStore(db), uuid4(), uuid4()
+    await n.stage_candidates(ACTOR, TENANT, ZONE)
+    await n.stage_suggest(ACTOR, TENANT, ZONE, "Koja", None)
+    await n.stage_suggestion_withdraw(ACTOR, TENANT, suggestion)
+    await n.stage_suggestions_list(ACTOR, TENANT, SuggestionFilter(status="open", limit=25, offset=25))
+    await n.stage_suggestions_count(ACTOR, TENANT)
+    await n.staff_stage_suggestions_list(ACTOR)
+    await n.staff_stage_suggestions_count(ACTOR, SuggestionFilter(status="approved"))
+    await n.stage_suggestion_approve(ACTOR, suggestion, None, None, "Koja", ["Konja"], None, "drivers agree")
+    await n.stage_suggestion_approve(ACTOR, suggestion, stage, 3, "Kencom", ["Koja"], 90, None)
+    await n.stage_suggestion_reject(ACTOR, suggestion, "a misspelling")
+    await n.named_stage_create(ACTOR, "Archives", [], -1.2849, 36.8259, None, "customer", None, None, "conductors")
+    await n.named_stage_create(ACTOR, "Kencom", [], -1.2858, 36.8253, 80, "catalogue", "nairobi", "0001KNC", "seen")
+    await n.named_stage_update(ACTOR, stage, 1, "Archives", ["Archives Stage"], -1.2849, 36.8259, 120, "wider")
+    await n.named_stage_set_status(ACTOR, stage, 2, "retired", "moved")
+    await n.named_stages_list(ACTOR, StageFilter(status="active", q="arch", near=(-1.28, 36.82), within_m=300))
+    await n.named_stages_count(ACTOR)
+    await n.named_stage_get(ACTOR, stage)
+    await n.named_stage_history(ACTOR, stage, 20)
+    await n.staff_stage_candidates(ACTOR, -1.28, 36.82)
+    await n.stage_name_settings_get(ACTOR)
+    await n.stage_name_settings_set(ACTOR, 400, 100)
+
+
 async def exercise_lookups(db: RecordingDb) -> None:
     w = FleetLookups(db)
     await w.vehicle_for_imei(IMEI)
@@ -140,6 +175,7 @@ def granted(role: str, schema: str) -> set[str]:
 async def test_every_api_call_is_on_the_contract_and_every_api_procedure_is_wrapped():
     db = RecordingDb("rada_api")
     await exercise_store(db)
+    await exercise_named_stages(db)
     await PgLegacy(db, ACTOR).backdate_link(VEHICLE, IMEI, AT, AT + timedelta(days=4), None)
     await PgCatalogues(db, ACTOR).load(Catalogue.parse(doc(), "test"))
     await PgCatalogues(db, ACTOR).catalogues()
@@ -157,6 +193,7 @@ async def test_every_worker_call_is_on_the_contract_and_every_worker_procedure_i
     await side.sources(TENANT)
     await side.catalogue()
     await side.known(TENANT)
+    await side.passenger_names()
     await side.publish(TENANT, plan([evidence(day(0))], None, [], NOW))
     assert (await side.preview(TENANT, plan([evidence(day(0))], None, [], NOW))).changed is True
     assert {fn for fn, _ in db.calls} == granted("rada_worker", "fleet")
@@ -177,6 +214,12 @@ def test_models_match_the_composite_types():
     assert_matches_returns(StoredCatalogue, "fleet.stage_catalogues_list")
     assert_matches_returns(LearningTenant, "fleet.route_learning_tenants")
     assert_matches_returns(RoutesPublished, "fleet.zone_routes_auto_publish")
+    assert_matches_type(NamedStage, "fleet.named_stage_t")
+    assert_matches_type(StageSuggestion, "fleet.stage_suggestion_t")
+    assert_matches_returns(StageVersion, "fleet.named_stage_history")
+    assert_matches_returns(StageCandidate, "fleet.stage_candidates")
+    assert_matches_returns(StageCandidate, "fleet.staff_stage_candidates")
+    assert_matches_returns(StageNameSettings, "fleet.stage_name_settings_get")
 
 
 async def test_learned_routes_are_sent_as_json_numbers_and_a_non_finite_one_never_leaves():

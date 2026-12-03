@@ -29,6 +29,7 @@ from rada.core.geo import distance_m
 from rada.trips import route_match
 from rada.trips.dwell import Place, StillLog
 from rada.trips.naming import landmark, name_for
+from rada.trips.passenger_names import PassengerNames
 from rada.trips.positions import Position
 from rada.trips.route_match import Fit, Passages
 from rada.trips.stages import Catalogue
@@ -117,6 +118,8 @@ class Candidate:
     """The catalogue stop this place sits on, kept apart from `name` so a later naming pass can still prefer it."""
     day_s_per_visit: float = 0.0
     seldom: bool = False
+    passenger: str = ""
+    """The approved stage name whose radius holds this place: the name passengers use, ahead of the catalogue's."""
 
     @property
     def main(self) -> bool:
@@ -221,7 +224,7 @@ def named(zones: Sequence[Candidate], places: Mapping[str, GeoPlace], held: Mapp
     for a night spot to "Night parking N" (`_night_numbers`), and then to the coordinates. A zone must carry a name
     the database will accept, so the chain never ends empty.
     """
-    direct = [name_for(stage=z.stage or None, place=places.get(z.key)) for z in zones]
+    direct = [name_for(passenger=z.passenger or None, stage=z.stage or None, place=places.get(z.key)) for z in zones]
     near = [None if name else _nearest_named(zones, direct, i) for i, name in enumerate(direct)]
     nights = [z.key for i, z in enumerate(zones) if z.kind == "night" and not direct[i] and near[i] is None]
     numbers = _night_numbers(nights, {z.key for z in zones}, held)
@@ -303,7 +306,7 @@ async def _ask(zones: Sequence[Candidate], geocoder: Geocoder | None, timeout: f
     if geocoder is None:
         return out
     for z in zones:
-        if z.from_catalogue or z.kind == "night":
+        if z.from_catalogue or z.passenger or z.kind == "night":
             continue
         try:
             async with asyncio.timeout(timeout):
@@ -330,10 +333,17 @@ def _unique(names: list[str]) -> list[str]:
     return out
 
 
-def plan(evidence: Sequence[Evidence], catalogue: Catalogue | None, known: Sequence[Known], now: datetime) -> AutoPlan:
+def plan(
+    evidence: Sequence[Evidence],
+    catalogue: Catalogue | None,
+    known: Sequence[Known],
+    now: datetime,
+    names: PassengerNames | None = None,
+) -> AutoPlan:
     """The tenant's automatic zones from every vehicle's evidence, longest still first, at most 200. Places of
     different vehicles within 300 m are one zone; it is a terminus if any vehicle ends trips there and none parks
-    there at night. Zones the owner removed are left out; an automatic zone unseen for 60 days is retired."""
+    there at night. Zones the owner removed are left out; an automatic zone unseen for 60 days is retired. A zone
+    inside an approved stage takes the name passengers use (`names`)."""
     clusters: list[_Cluster] = []
     flagged = [(p, i in e.termini(catalogue), e.vehicle) for e in evidence for i, p in enumerate(e.places)]
     for p, main, vehicle in sorted(flagged, key=lambda f: -f[0].still_s):
@@ -361,7 +371,19 @@ def plan(evidence: Sequence[Evidence], catalogue: Catalogue | None, known: Seque
     }
     zones = named(
         tuple(
-            Candidate(key, stage, c.lat, c.lon, c.kind, c.still_s, len(c.vehicles), stage, c.day_s_per_visit, c.seldom)
+            Candidate(
+                key,
+                stage,
+                c.lat,
+                c.lon,
+                c.kind,
+                c.still_s,
+                len(c.vehicles),
+                stage,
+                c.day_s_per_visit,
+                c.seldom,
+                names.covering(c.lat, c.lon) if names else "",
+            )
             for key, (stage, c) in kept
         ),
         {},
@@ -377,6 +399,8 @@ class AutoZoneSide(Protocol):
     async def positions(self, imei: str, after: datetime, limit: int) -> list[Position]: ...
 
     async def catalogue(self) -> Catalogue | None: ...
+
+    async def passenger_names(self) -> PassengerNames: ...
 
     async def known(self, tenant: UUID) -> list[Known]: ...
 
@@ -443,6 +467,9 @@ class PgAutoZones:
         key = active[0]["key"]
         stops = await self.db.call("fleet.stage_stops_list", key)
         return Catalogue.from_rows(key, stops, await self.db.call("fleet.stage_routes_list", key))
+
+    async def passenger_names(self) -> PassengerNames:
+        return PassengerNames.from_rows(await self.db.call("fleet.named_stages_active"))
 
     async def known(self, tenant: UUID) -> list[Known]:
         rows = await self.db.call("fleet.auto_zones_list", tenant)

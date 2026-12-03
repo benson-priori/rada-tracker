@@ -19,6 +19,7 @@ from rada.trips.autozones import (
     resolve,
 )
 from rada.trips.dwell import Place, dwell_places
+from rada.trips.passenger_names import ApprovedStage, PassengerNames
 from rada.trips.positions import Position
 from rada.trips.route_match import Fit
 from rada.trips.stages import Catalogue
@@ -282,6 +283,40 @@ async def test_the_geocoder_names_a_place_the_catalogue_does_not_know():
     assert {z.key: z.name for z in p.zones}[cell_key(unknown)] == "Globe Roundabout"
 
 
+async def test_the_name_passengers_use_wins_over_the_catalogue_and_the_geocoder():
+    on_stop, unknown, elsewhere = day(0, 4000), day(40000, 900), day(9000, 300)
+    names = PassengerNames(
+        (
+            ApprovedStage("Konja", *offset(BASE, east_m=40), 100),
+            ApprovedStage("Archives", *offset(BASE, east_m=40020), 150),
+            ApprovedStage("Too far", *offset(BASE, east_m=9500), 100),
+        )
+    )
+    g = geocoded({unknown: GeoPlace("Globe Roundabout", "poi", "fake")})
+
+    p = await resolve(plan([evidence(on_stop, unknown, elsewhere)], CAT, [], NOW, names), g)
+
+    named = {z.key: z.name for z in p.zones}
+    assert named["stop:test:A"] == "Konja"
+    assert named[cell_key(unknown)] == "Archives"
+    assert named["stop:test:D"] == "Stage D"
+    assert {z.key: z.stage for z in p.zones}["stop:test:A"] == "Stage A"
+
+
+def test_a_place_inside_two_approved_stages_takes_the_nearer_centre_s_name():
+    names = PassengerNames(
+        (
+            ApprovedStage("Kencom", *offset(BASE, east_m=0), 500),
+            ApprovedStage("Ambassadeur", *offset(BASE, east_m=120), 100),
+        )
+    )
+
+    assert names.covering(*offset(BASE, east_m=100)) == "Ambassadeur"
+    assert names.covering(*offset(BASE, east_m=-300)) == "Kencom"
+    assert names.covering(*offset(BASE, east_m=900)) == ""
+    assert PassengerNames().covering(*BASE) == ""
+
+
 async def test_a_petrol_station_car_wash_or_garage_is_a_zone_of_that_kind_and_never_a_terminus():
     fuel, wash, garage = day(10000, 900), day(20000, 800), day(30000, 700)
     g = geocoded(
@@ -481,6 +516,7 @@ async def test_every_automatic_zone_call_is_on_the_workers_contract():
     await side.sources(uuid4())
     await side.positions("354000000000001", T0, 10)
     await side.catalogue()
+    await side.passenger_names()
     await side.known(uuid4())
     await side.publish(uuid4(), plan([evidence(day(0))], None, [], NOW))
 
@@ -490,6 +526,7 @@ async def test_every_automatic_zone_call_is_on_the_workers_contract():
         "fleet.stage_catalogues_list",
         "fleet.stage_stops_list",
         "fleet.stage_routes_list",
+        "fleet.named_stages_active",
         "fleet.auto_zones_list",
         "fleet.zone_set_auto_publish",
     ]

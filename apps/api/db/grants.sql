@@ -190,6 +190,28 @@ grant execute on function fleet.learned_place_rename(uuid, uuid, uuid, text) to 
 grant execute on function fleet.learned_place_dismiss(uuid, uuid, uuid) to rada_api;
 grant execute on function fleet.learned_place_promote(uuid, uuid, uuid, integer) to rada_api;
 
+-- rada_api, named stages: a fleet suggests the name passengers use for one of its places (zones_edit), and staff
+-- approve it, enter names collected from customers and keep the stages (stage_catalogue; settings platform_settings).
+grant execute on function fleet.stage_candidates(uuid, uuid, uuid) to rada_api;
+grant execute on function fleet.stage_suggest(uuid, uuid, uuid, text, text) to rada_api;
+grant execute on function fleet.stage_suggestion_withdraw(uuid, uuid, uuid) to rada_api;
+grant execute on function fleet.stage_suggestions_list(uuid, uuid, jsonb) to rada_api;
+grant execute on function fleet.stage_suggestions_count(uuid, uuid, jsonb) to rada_api;
+grant execute on function fleet.staff_stage_suggestions_list(uuid, jsonb) to rada_api;
+grant execute on function fleet.staff_stage_suggestions_count(uuid, jsonb) to rada_api;
+grant execute on function fleet.stage_suggestion_approve(uuid, uuid, uuid, integer, text, text[], integer, text) to rada_api;
+grant execute on function fleet.stage_suggestion_reject(uuid, uuid, text) to rada_api;
+grant execute on function fleet.named_stage_create(uuid, text, text[], double precision, double precision, integer, text, text, text, text) to rada_api;
+grant execute on function fleet.named_stage_update(uuid, uuid, integer, text, text[], double precision, double precision, integer, text) to rada_api;
+grant execute on function fleet.named_stage_set_status(uuid, uuid, integer, text, text) to rada_api;
+grant execute on function fleet.named_stages_list(uuid, jsonb) to rada_api;
+grant execute on function fleet.named_stages_count(uuid, jsonb) to rada_api;
+grant execute on function fleet.named_stage_get(uuid, uuid) to rada_api;
+grant execute on function fleet.named_stage_history(uuid, uuid, integer) to rada_api;
+grant execute on function fleet.staff_stage_candidates(uuid, double precision, double precision, integer) to rada_api;
+grant execute on function fleet.stage_name_settings_get(uuid) to rada_api;
+grant execute on function fleet.stage_name_settings_set(uuid, integer, integer) to rada_api;
+
 -- rada_api, install: requests, technicians, and the job workflow a technician runs in the field.
 grant execute on function install.request_create(uuid, uuid, text, text, text) to rada_api;
 grant execute on function install.requests_list(uuid, uuid, jsonb) to rada_api;
@@ -304,6 +326,7 @@ grant execute on function fleet.zone_set_auto_preview(uuid, jsonb, text[], jsonb
 grant execute on function fleet.stage_catalogues_list() to rada_worker;
 grant execute on function fleet.stage_stops_list(text) to rada_worker;
 grant execute on function fleet.stage_routes_list(text) to rada_worker;
+grant execute on function fleet.named_stages_active() to rada_worker;
 grant execute on function fleet.route_learning_tenants(uuid, integer) to rada_worker;
 grant execute on function fleet.zone_routes_auto_publish(uuid, integer, jsonb) to rada_worker;
 grant execute on function fleet.place_cache_get(text, integer, integer, integer) to rada_worker;
