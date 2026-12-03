@@ -7,7 +7,10 @@ from rada.core.settings import Settings
 from rada.devices import codec
 from rada.devices.listener import Limits, Listener
 from rada.devices.memory_store import MemoryDeviceStore
-from rada.ops import canary as c
+from rada.ops import canary as c, canary_trip as ct
+from rada.trips.outings import NoiseConfig
+from rada.trips.positions import Position
+from rada.trips.telemetry import to_position
 from tests.ops.conftest import REPO
 
 IMEI = "001000000000017"
@@ -50,6 +53,35 @@ def test_encode_avl_rejects_bad_input():
         c.encode_avl([wide])
 
 
+NOW = datetime(2026, 12, 3, 9, 0, 0, 250_000, tzinfo=UTC)
+
+
+class MemoryTrips:
+    """`PgTripSource`'s reads over what the listener stored in a `MemoryDeviceStore`."""
+
+    def __init__(self, store: MemoryDeviceStore, config: NoiseConfig | None = None):
+        self.store = store
+        self.config = config or NoiseConfig()
+        self.hang = False
+        self.closed = False
+
+    async def thresholds(self) -> NoiseConfig:
+        return self.config
+
+    async def positions(self, imei: str, first: datetime, last: datetime) -> list[Position]:
+        if self.hang:
+            await asyncio.Event().wait()
+        rows = [
+            to_position({**r, "seq": seq, "time": datetime.fromisoformat(r["time"]), "quarantined": False})
+            for seq, (who, r) in enumerate(self.store.positions, 1)
+            if who == imei
+        ]
+        return sorted((p for p in rows if first <= p.time <= last), key=lambda p: (p.time, p.seq))
+
+    async def close(self) -> None:
+        self.closed = True
+
+
 @pytest.fixture
 async def listener():
     store = MemoryDeviceStore(allowed={IMEI, REAL_TRACKER_IMEI})
@@ -61,24 +93,79 @@ async def listener():
         await lst.close()
 
 
-async def test_canary_passes_against_a_listener_and_skips_unbuilt_steps(listener):
+def canary(lst: Listener, trips: MemoryTrips, budget: float = 10, **settings) -> c.Canary:
+    s = Settings(**{"healthchecks_ping_key": None, "canary_imei": IMEI, **settings})
+    return c.Canary(s, host="127.0.0.1", port=lst.bound_port, budget=budget, trips=trips, clock=lambda: NOW)
+
+
+async def test_canary_closes_a_trip_on_what_the_listener_stored_and_skips_the_payment(listener):
     lst, store = listener
-    s = Settings(healthchecks_ping_key=None, canary_imei=IMEI)
-    result = await c.Canary(s, host="127.0.0.1", port=lst.bound_port, budget=10).run()
+    trips = MemoryTrips(store)
+    result = await canary(lst, trips).run()
     assert result.ok
     assert {st.name: st.status for st in result.steps} == {
         "connect": "ok",
         "positions": "ok",
-        "trip_closed": "skipped",
+        "trip_closed": "ok",
         "payment_matched": "skipped",
     }
-    assert len(store.positions) == 3 and store.positions[0][0] == IMEI
+    drive = ct.plan(NoiseConfig(), c.NAIROBI, NOW.replace(microsecond=0) - timedelta(seconds=1))
+    trip = next(st for st in result.steps if st.name == "trip_closed")
+    assert trip.detail == f"engines v2 and v3 closed CANARY-A to CANARY-B on {len(drive.records)} stored positions"
+    assert len(store.positions) == 3 + len(drive.records) and {imei for imei, _ in store.positions} == {IMEI}
     for _ in range(100):
         if IMEI not in lst.sessions:
             break
         await asyncio.sleep(0.02)
     assert IMEI not in lst.sessions, "the canary closes its connection"
+    assert not trips.closed, "a source the caller gave is the caller's to close"
     assert result.summary().startswith("canary ok")
+
+
+async def test_trip_closed_fails_when_the_drive_cannot_be_read_back(listener):
+    lst, store = listener
+    trips = MemoryTrips(MemoryDeviceStore(allowed={IMEI}))
+    with pytest.raises(RuntimeError) as e:
+        await canary(lst, trips).run()
+    assert "trip_closed=fail(RuntimeError: " in str(e.value) and "drive positions not readable" in str(e.value)
+
+
+async def test_trip_closed_fails_when_the_engines_no_longer_close_the_drive(listener, monkeypatch):
+    lst, store = listener
+
+    class Stuck:
+        version = 2
+
+        def run(self, state, positions, zones, cursor=None):
+            return ct.V2(NoiseConfig()).run(state, list(positions)[:4], zones, cursor)
+
+    monkeypatch.setattr(ct, "engines", lambda config: (Stuck(),))
+    with pytest.raises(RuntimeError) as e:
+        await canary(lst, MemoryTrips(store)).run()
+    assert "trip_closed=fail(RuntimeError: engine v2 made no trip (excursions: 0), not one done trip" in str(e.value)
+
+
+async def test_trip_closed_fails_when_the_read_back_outlasts_the_budget(listener):
+    lst, store = listener
+    trips = MemoryTrips(store)
+    trips.hang = True
+    with pytest.raises(RuntimeError) as e:
+        await canary(lst, trips, budget=1).run()
+    assert "trip_closed=fail(no answer in the" in str(e.value) and "canary FAILED" in str(e.value)
+
+
+async def test_the_canary_opens_the_worker_database_itself_and_closes_it(listener, monkeypatch):
+    lst, store = listener
+    trips = MemoryTrips(store)
+    seen = []
+
+    async def connect(s):
+        seen.append(s.db_worker_dsn)
+        return trips
+
+    monkeypatch.setattr(c.PgTripSource, "connect", connect)
+    result = await canary(lst, None).run()
+    assert result.ok and seen == [Settings().db_worker_dsn] and trips.closed
 
 
 async def test_canary_fails_when_the_imei_is_not_in_stock(listener):
@@ -145,15 +232,10 @@ def test_the_synthetic_payment_runs_only_where_payments_and_sms_are_fakes(change
 
 
 async def test_in_production_the_payment_step_is_skipped_with_its_reason(listener):
-    lst, _ = listener
-    s = Settings(
-        healthchecks_ping_key=None,
-        canary_imei=IMEI,
-        environment="production",
-        payment_sources=["none"],
-        sms_gateway="africastalking",
-    )
-    result = await c.Canary(s, host="127.0.0.1", port=lst.bound_port, budget=10).run()
+    lst, store = listener
+    result = await canary(
+        lst, MemoryTrips(store), environment="production", payment_sources=["none"], sms_gateway="africastalking"
+    ).run()
     step = next(st for st in result.steps if st.name == "payment_matched")
     assert result.ok and step.status == "skipped" and step.detail.startswith("never in production")
 
@@ -170,16 +252,14 @@ def test_the_unit_skips_the_canary_while_it_is_off_and_the_timer_starts_that_uni
 
 
 async def test_extra_steps_run_between_positions_and_the_product_steps(listener):
-    lst, _ = listener
+    lst, store = listener
     seen = []
 
     async def extra():
         seen.append("extra")
         return "did it"
 
-    can = c.Canary(
-        Settings(healthchecks_ping_key=None, canary_imei=IMEI), host="127.0.0.1", port=lst.bound_port, budget=10
-    )
+    can = canary(lst, MemoryTrips(store))
     can.add_step("extra", extra)
     result = await can.run()
     names = [st.name for st in result.steps]

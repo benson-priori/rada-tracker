@@ -8,7 +8,8 @@ from datetime import UTC, datetime, timedelta
 
 from rada.core.settings import Settings, settings
 from rada.devices import codec
-from rada.ops import health
+from rada.ops import canary_trip, health
+from rada.ops.canary_trip import PgTripSource, TripSource
 
 log = logging.getLogger("rada.ops.canary")
 NAIROBI = (-1.286389, 36.817223)
@@ -132,6 +133,8 @@ class Canary:
         port: int | None = None,
         budget: float | None = None,
         records: int = 3,
+        trips: TripSource | None = None,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ):
         s = s or settings()
         self.s = s
@@ -140,9 +143,12 @@ class Canary:
         self.port = port or s.canary_listener_port
         self.budget = budget or s.canary_budget_seconds
         self.records = records
+        self.clock = clock
         self.reader: asyncio.StreamReader | None = None
         self.writer: asyncio.StreamWriter | None = None
         self.extra_steps: dict[str, Step] = {}
+        self.trips = trips
+        self.owns_trips = False
 
     def add_step(self, name: str, step: Step) -> None:
         self.extra_steps[name] = step
@@ -176,9 +182,8 @@ class Canary:
                     except Skip as e:
                         result.steps.append(StepResult(name, "skipped", round(time.monotonic() - st, 3), str(e)))
                     except Exception as e:
-                        result.steps.append(
-                            StepResult(name, "fail", round(time.monotonic() - st, 3), f"{type(e).__name__}: {e}"[:200])
-                        )
+                        why = f"{type(e).__name__}: {e}" if str(e) else f"no answer in the {remaining:.1f}s left"
+                        result.steps.append(StepResult(name, "fail", round(time.monotonic() - st, 3), why[:200]))
                         result.ok = False
                         break
             finally:
@@ -199,27 +204,42 @@ class Canary:
         return f"{self.host}:{self.port}"
 
     async def positions(self) -> str:
-        now = datetime.now(UTC)
+        now = self.clock()
         recs = [
             synthetic_record(i, at=now.replace(microsecond=0) - timedelta(seconds=10 * (self.records - i)))
             for i in range(self.records)
         ]
-        self.writer.write(codec.frame(encode_avl(recs)))
-        await self.writer.drain()
-        ack = struct.unpack(">I", await self.reader.readexactly(4))[0]
-        if ack != len(recs):
-            raise RuntimeError(f"ACK count {ack} differs from {len(recs)} records sent")
-        return f"{ack} records acked"
+        return f"{await self._send(recs)} records acked"
 
     async def trip_closed(self) -> str:
-        raise Skip("trip engine not deployed yet")
+        """A drive between two made-up termini, read back as the worker reads it and closed by every engine on the
+        live thresholds (`canary_trip`); nothing but the positions is written, and no worker turns them into a trip,
+        because the canary's tracker is never fitted to a vehicle."""
+        if self.trips is None:
+            self.trips, self.owns_trips = await PgTripSource.connect(self.s), True
+        config = await self.trips.thresholds()
+        drive = canary_trip.plan(config, NAIROBI, self.clock().replace(microsecond=0) - timedelta(seconds=1))
+        await self._send(list(drive.records))
+        stored = await self.trips.positions(self.imei, drive.first, drive.last)
+        return canary_trip.judge(drive, stored, config)
 
     async def payment_matched(self) -> str:
         if refusal := payment_refusal(self.s):
             raise Skip(refusal)
         raise Skip("payment step not built yet")
 
+    async def _send(self, records: list[dict]) -> int:
+        self.writer.write(codec.frame(encode_avl(records)))
+        await self.writer.drain()
+        ack = struct.unpack(">I", await self.reader.readexactly(4))[0]
+        if ack != len(records):
+            raise RuntimeError(f"ACK count {ack} differs from {len(records)} records sent")
+        return ack
+
     async def close(self) -> None:
         if self.writer is not None:
             self.writer.close()
             self.writer = None
+        if self.owns_trips and self.trips is not None:
+            await self.trips.close()
+            self.trips, self.owns_trips = None, False

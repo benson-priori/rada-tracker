@@ -34,9 +34,10 @@ async def test_the_worker_builds_a_tenant_the_switch_leaves_alone_with_version_2
     assert (await per_tenant(unswitched, thresholds)(uuid4())).version == 2
 
 
-REPLAY_ONLY = {"ops/trips_compare_cli.py"}
-"""The compare tool runs version 3 beside version 2 in memory to make the diff report the switch is decided on. It
-reads no tenant switch because it changes none: it applies nothing, so it cannot put a tenant on version 3."""
+REPLAY_ONLY = {"ops/trips_compare_cli.py", "ops/canary_trip.py"}
+"""The compare tool runs version 3 beside version 2 in memory to make the diff report the switch is decided on, and
+the canary runs both on its own drive to show the deployed engines still close a trip. Neither reads a tenant switch
+because neither changes one: they apply nothing, so they cannot put a tenant on version 3."""
 
 
 def test_version_3_is_built_only_where_a_tenants_switch_is_read():
