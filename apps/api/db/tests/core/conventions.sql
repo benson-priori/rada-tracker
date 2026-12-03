@@ -152,6 +152,7 @@ select is(
        and prosrc not like '%unmatched_access(%'
        and prosrc not like '%visible_alert(%'
        and prosrc not like '%visible_learned_place(%'
+       and prosrc not like '%suggestable_zone(%'
        and prosrc not like '%visible_trip(%'
        and prosrc not like '%assert_billing_reader(%'
        and prosrc not like '%visible_invoice(%'

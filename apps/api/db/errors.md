@@ -51,11 +51,11 @@ and may change; SQLSTATE and hint are the contract. A hint appears here before a
 | `command_not_ascii` | RD400 | `devices.enqueue_command` | characters outside printable ASCII |
 | `command_not_allowed` | RD403 | `devices.enqueue_command` | tenant actor used a verb that is staff-only |
 | `param_not_allowed` | RD403 | `devices.enqueue_command` | a tenant's getparam named a parameter not on `devices.tenant_readable_params`, or no parameter |
-| `source_invalid` | RD400 | `devices.enqueue_command`, `payments.inbox_append` | `p_source` empty or longer than 32 chars; or a payment source outside `daraja_c2b`, `daraja_status`, `sms`, `manual` |
+| `source_invalid` | RD400 | `devices.enqueue_command`, `payments.inbox_append`, `fleet.named_stage_create` | `p_source` empty or longer than 32 chars; or a payment source outside `daraja_c2b`, `daraja_status`, `sms`, `manual` |
 | `command_in_flight` | RD409 | `devices.mark_command_sent` | another command for the IMEI is already `sent` |
 | `command_not_found` | RD404 | `devices.cancel_command`, `devices.get_command`, `install.job_identify_get` | no such command, or the actor may not see it |
 | `response_too_long` | RD400 | `devices.mark_command_answered` | response longer than 65536 chars |
-| `filter_invalid` | RD400 | `devices.list_devices`, `alerts.list_for_tenant`, `fleet.learned_places_list`, `audit.list_all`, `fleet.staff_vehicles_list`, `fleet.staff_vehicles_count` | unknown filter key or bad value type; for `alerts.list_for_tenant` also an unparseable value, half a cursor or a limit outside 1 to 500; for `fleet.learned_places_list` also a status, kind, `min_visits` or limit outside its values; for `audit.list_all` an action outside `^[a-z0-9_.]{1,64}$` or a limit outside 1 to 500 |
+| `filter_invalid` | RD400 | `devices.list_devices`, `alerts.list_for_tenant`, `fleet.learned_places_list`, `audit.list_all`, `fleet.staff_vehicles_list`, `fleet.staff_vehicles_count`, `fleet.named_stages_list`, `fleet.named_stages_count`, `fleet.named_stage_history`, `fleet.stage_suggestions_list`, `fleet.stage_suggestions_count`, `fleet.staff_stage_suggestions_list`, `fleet.staff_stage_suggestions_count` | unknown filter key or bad value type; for `alerts.list_for_tenant` also an unparseable value, half a cursor or a limit outside 1 to 500; for `fleet.learned_places_list` also a status, kind, `min_visits` or limit outside its values; for `audit.list_all` an action outside `^[a-z0-9_.]{1,64}$` or a limit outside 1 to 500 |
 | `profile_invalid` | RD400 | `devices.set_profile` | params not an object of digit keys and string values |
 | `records_invalid` | RD400 | `telemetry.ingest_batch` | `p_records` not an array of well-typed objects |
 | `batch_too_large` | RD400 | `telemetry.ingest_batch` | more than 1000 records |
@@ -84,8 +84,8 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 | `email_not_held` | RD400 | `identity.user_merge` | the address asked for belongs to neither of the two rows, so a merge cannot set it |
 | `phone_not_held` | RD400 | `identity.user_merge` | the number asked for belongs to neither of the two rows, so a merge cannot set it |
 | `vehicle_scope_empty` | RD400 | `tenancy.member_set_role`, `tenancy.invite_create` | a vehicle scope with no plate in it; null means every vehicle |
-| `status_invalid` | RD400 | `identity.user_set_status`, `tenancy.tenant_set_status` | status outside the table's vocabulary |
-| `name_invalid` | RD400 | `identity.user_create`, `identity.pin_device_register`, `tenancy.tenant_create`, `tenancy.customer_update`, `fleet.learned_place_observe`, `fleet.learned_place_rename`, `fleet.learned_place_promote` | empty after trimming or over the column limit; a learned place's name over 80 characters, with a control, line-break or bidi character or a phone number, a blank rename, or promoting an unnamed place |
+| `status_invalid` | RD400 | `identity.user_set_status`, `tenancy.tenant_set_status`, `fleet.named_stage_set_status` | status outside the table's vocabulary |
+| `name_invalid` | RD400 | `identity.user_create`, `identity.pin_device_register`, `tenancy.tenant_create`, `tenancy.customer_update`, `fleet.learned_place_observe`, `fleet.learned_place_rename`, `fleet.learned_place_promote`, `fleet.named_stage_create`, `fleet.named_stage_update`, `fleet.stage_suggest`, `fleet.stage_suggestion_approve` | empty after trimming or over the column limit; a learned place's name over 80 characters, with a control, line-break or bidi character or a phone number, a blank rename, or promoting an unnamed place |
 | `platform_invalid` | RD400 | `identity.pin_device_register` | platform not `android` or `ios` |
 | `self_transfer` | RD400 | `tenancy.ownership_transfer_start` | the target is the current owner |
 | `until_invalid` | RD400 | `tenancy.support_grant_create`, `identity.phone_auto_approve_set` | grant end not inside the next 24 hours; auto-approval end not in the future |
@@ -151,7 +151,7 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 | `cooling_period` | RD403 | `fleet.vehicle_set_payment_target`, `identity.phone_change_begin` | the actor changed phone or device less than 24 hours ago |
 | `device_in_use` | RD409 | `fleet.link_device` (so both link paths) | that device is on another vehicle |
 | `zone_invalid` | RD400 | `fleet.zone_upsert` | name, latitude, longitude or a radius outside 20 to 20000 m |
-| `zone_not_found` | RD404 | `fleet.zone_upsert` | no such zone in the tenant's draft |
+| `zone_not_found` | RD404 | `fleet.zone_upsert`, `fleet.stage_suggest`, `fleet.stage_candidates` | no such zone in the tenant's draft |
 | `zone_set_published` | RD409 | `fleet.zone_upsert`, `fleet.zone_delete` | that zone belongs to a published set, which is immutable |
 | `zone_set_empty` | RD409 | `fleet.zone_set_publish`, `fleet.zone_set_auto_publish` | there is no draft, or the draft holds no zones; for the automatic publish, nothing was learned and nothing was drawn |
 | `zone_set_too_large` | RD409 | `fleet.zone_set_publish`, `fleet.zone_upsert` | more than 200 zones in one set |
@@ -162,7 +162,7 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 | `zone_routes_invalid` | RD400 | `fleet.zone_routes_auto_publish` | over 100 routes; a route without a uuid origin and destination, a confidence 0..1, whole counts 0..1000000 or 2 to 8 `{lat, lon}` checkpoints; or ends that are not two different main zones of the version given |
 | `zones_invalid` | RD400 | `fleet.zone_set_auto_publish` | over 200 zones, a key outside `stop:<catalogue>:<stop id>` or `cell:<n>:<lat>:<lon>`, a repeated key, a name not 1..60, a point off the earth, a radius not 20..20000 m, a main that is not a boolean, over 1000 retired keys or one also in the zones, or a stop key naming no active stage of an active catalogue |
 | `night_invalid` | RD400 | `fleet.zone_set_auto_publish` | over 500 vehicles, a vehicle listed twice, over 5 spots for one, or a spot not {lat, lon, radius_m 20..2000} |
-| `place_invalid` | RD400 | `fleet.place_cache_put` | a provider or source outside `^[a-z][a-z0-9_]{0,31}$`, a cell size outside 1..1000000, a point off the earth (NaN included), a name over 80 characters or with a control, line-break or bidi character (null is refused; no name is `''`), an unknown kind, or a ttl outside 1..31536000 seconds |
+| `place_invalid` | RD400 | `fleet.place_cache_put`, `fleet.named_stage_create`, `fleet.named_stage_update`, `fleet.stage_suggestion_approve`, `fleet.staff_stage_candidates` | a provider or source outside `^[a-z][a-z0-9_]{0,31}$`, a cell size outside 1..1000000, a point off the earth (NaN included), a name over 80 characters or with a control, line-break or bidi character (null is refused; no name is `''`), an unknown kind, or a ttl outside 1..31536000 seconds |
 | `purge_invalid` | RD400 | `fleet.place_cache_purge` | no provider; neither or both of a whole cell and a name piece; a name piece under 3 or over 80 characters; a block outside 0..365 days; `p_apply` null |
 | `cell_invalid` | RD400 | `fleet.learned_place_observe` | a cell size outside 1..1000000, or cell indices of no point on earth at that size |
 | `point_invalid` | RD400 | `fleet.learned_place_observe` | a point off the earth (NaN included) or outside its cell by more than a micro-degree, or an end more than 5 minutes ahead of the database's clock |
@@ -170,6 +170,15 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 | `place_promoted` | RD409 | `fleet.learned_place_dismiss` | the place was promoted and its zone exists |
 | `same_tenant` | RD400 | `fleet.vehicle_reassign` | the vehicle is already in the destination fleet |
 | `trip_live` | RD409 | `fleet.vehicle_reassign` | the vehicle has a live trip; close it first |
+| `aliases_invalid` | RD400 | `fleet.named_stage_create`, `fleet.named_stage_update`, `fleet.stage_suggestion_approve` | more than 10 other names, or one that is blank, over 60 characters, holds a control or bidi character, or a phone number |
+| `stop_unknown` | RD400 | `fleet.named_stage_create` | a catalogue stop that does not exist, or only one of catalogue and stop id given |
+| `stage_exists` | RD409 | `fleet.named_stage_create`, `fleet.named_stage_update`, `fleet.named_stage_set_status`, `fleet.stage_suggestion_approve` | an active stage of the same name, ignoring case, already covers this place; edit that stage, or approve onto it |
+| `stage_not_found` | RD404 | `fleet.named_stage_update`, `fleet.named_stage_set_status`, `fleet.named_stage_get`, `fleet.named_stage_history`, `fleet.stage_suggestion_approve` | no such named stage |
+| `stage_retired` | RD409 | `fleet.named_stage_update`, `fleet.stage_suggestion_approve` | the stage is retired; restore it first |
+| `suggestion_open` | RD409 | `fleet.stage_suggest` | the fleet already has an open suggestion within 50 m of this zone, with another name or note; withdraw it first |
+| `suggestions_full` | RD409 | `fleet.stage_suggest` | the fleet has 50 open suggestions |
+| `suggestion_not_found` | RD404 | `fleet.stage_suggestion_withdraw`, `fleet.stage_suggestion_approve`, `fleet.stage_suggestion_reject` | no such suggestion, another fleet's, or an actor with a vehicle scope |
+| `suggestion_state` | RD409 | `fleet.stage_suggestion_withdraw`, `fleet.stage_suggestion_approve`, `fleet.stage_suggestion_reject` | the suggestion is already decided or withdrawn |
 
 ## Hints: install
 
@@ -257,7 +266,7 @@ not be allowed to confuse.
 | `cash_handin_version` | RD409 | `payments.cash_handin_set` | the hand-in changed since it was read: the stated version is not the stored one, or a hand-in exists where none was stated; read it again with `payments.cash_handin_get` |
 | `amount_invalid` | RD400 | `payments.cash_handin_set` | outside 0 to 10000000 cents |
 | `day_invalid` | RD400 | `payments.cash_handin_set`, `billing.mpesa_receipts_for_day`, `billing.statement_lines_for_day` | in the future, or more than 31 days ago; a day of Rada's M-Pesa money or of its paybill statement is today or up to 366 days ago |
-| `note_invalid` | RD400 | `payments.cash_handin_set`, `alerts.resolve` | a note over 200 characters |
+| `note_invalid` | RD400 | `payments.cash_handin_set`, `alerts.resolve`, `fleet.named_stage_create`, `fleet.named_stage_update`, `fleet.named_stage_set_status`, `fleet.stage_suggest`, `fleet.stage_suggestion_approve`, `fleet.stage_suggestion_reject` | a note over 200 characters |
 
 ## Hints: alerts
 
@@ -358,7 +367,7 @@ another notification already holds is not an error: the row is `sent` with no re
 | `retire_asked` | RD409 | `core.collection_shortcode_retire` | a retirement is already asked |
 | `retire_not_asked` | RD409 | `core.collection_shortcode_retire_approve` | no retirement is asked |
 | `same_approver` | RD403 | `billing.approval_decide`, `billing.movement_open`, `core.collection_shortcode_advertise_approve`, `core.collection_shortcode_retire_approve` | a colleague refused your request on <value>; a request is decided by someone else; the asker cannot decide the retirement |
-| `settings_invalid` | RD400 | `billing.settings_set` | a setting is out of bounds or null (see billing.settings_set) |
+| `settings_invalid` | RD400 | `billing.settings_set`, `fleet.stage_name_settings_set` | a setting is out of bounds or null (see billing.settings_set) |
 | `shortcode_advertised` | RD409 | `core.collection_shortcode_retire` | advertise another paybill before retiring this one |
 | `shortcode_immutable` | RD403 | `core.collection_shortcode_guard` | a collection shortcode is never deleted; a collection shortcode keeps its number, kind, label and history |
 | `shortcode_in_use` | RD409 | `core.collection_shortcode_add` | a vehicle has been paid through that shortcode |
@@ -373,7 +382,7 @@ another notification already holds is not an error: the row is `sent` with no re
 | `sort_order_invalid` | RD400 | `billing.package_upsert` | the display order is 1..999 |
 | `staff_untrusted` | RD403 | `billing.approval_decide`, `billing.movement_open`, `core.collection_shortcode_advertise_approve`, `core.collection_shortcode_retire`, `core.collection_shortcode_retire_approve`, `core.collection_shortcode_set_advertised`, `core.sms_wording_set` (a guarded key) | a staff account takes part in a two-person rule 72 hours after it is created or reset |
 | `time_invalid` | RD400 | `billing.collection_record` | the time is not in the future |
-| `version_conflict` | RD409 | `billing.approval_decide`, `billing.approval_rule_set`, `billing.approval_withdraw`, `billing.billing_from_set`, `billing.invoice_extend`, `billing.package_upsert`, `billing.receipt_lock`, `billing.receipt_verify`, `billing.settings_set`, `billing.subscription_change`, `billing.verify_mpesa_set`, `core.collection_shortcode_advertise_approve`, `core.collection_shortcode_retire`, `core.collection_shortcode_retire_approve`, `core.collection_shortcode_set_advertised` | the request changed since it was read; the rule changed since it was read; the account changed since it was read |
+| `version_conflict` | RD409 | `billing.approval_decide`, `billing.approval_rule_set`, `billing.approval_withdraw`, `billing.billing_from_set`, `billing.invoice_extend`, `billing.package_upsert`, `billing.receipt_lock`, `billing.receipt_verify`, `billing.settings_set`, `billing.subscription_change`, `billing.verify_mpesa_set`, `core.collection_shortcode_advertise_approve`, `core.collection_shortcode_retire`, `core.collection_shortcode_retire_approve`, `core.collection_shortcode_set_advertised`, `fleet.named_stage_update`, `fleet.named_stage_set_status`, `fleet.stage_suggestion_approve` | the request changed since it was read; the rule changed since it was read; the account changed since it was read |
 
 ## Hints: SMS wordings
 

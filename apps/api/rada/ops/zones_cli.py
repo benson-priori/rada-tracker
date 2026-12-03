@@ -133,7 +133,8 @@ async def built(
     if not evidence:
         out.write(f"tenant {tenant} has no active vehicle with a tracker linked; nothing to build\n")
         return None
-    plan = await az.resolve(az.plan(evidence, catalogue, await side.known(tenant), now), geocoder)
+    names = await side.passenger_names()
+    plan = await az.resolve(az.plan(evidence, catalogue, await side.known(tenant), now, names), geocoder)
     render_plan(tenant, catalogue, evidence, plan, out)
     return plan
 

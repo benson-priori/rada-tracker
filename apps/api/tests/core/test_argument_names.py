@@ -27,6 +27,7 @@ from rada.devices.jobs import DeviceJobs
 from rada.devices.pg_store import PgDeviceStore
 from rada.fleet.lookups import FleetLookups
 from rada.fleet.models import LearnedPlaceFilter, StaffVehicleFilter, Till, VehicleFilter
+from rada.fleet.named_stages import NamedStagesStore, StageFilter, SuggestionFilter
 from rada.fleet.store import FleetStore
 from rada.identity.jobs import IdentityJobs
 from rada.identity.pg_store import PgInviteStore
@@ -53,6 +54,8 @@ EXAMPLES = {
     VehicleFilter: VehicleFilter(q="kda"),
     StaffVehicleFilter: StaffVehicleFilter(status="active", q="kda", limit=50, offset=0),
     LearnedPlaceFilter: LearnedPlaceFilter(status="candidate", kind="turn", min_visits=2, limit=50),
+    StageFilter: StageFilter(status="active", q="konja", near=(-1.28, 36.82), within_m=400, limit=50, offset=0),
+    SuggestionFilter: SuggestionFilter(status="open", limit=50, offset=0),
     Till: Till("5123456"),
     RequestFilter: RequestFilter(status="new"),
     TenantFilter: TenantFilter(status="active"),
@@ -80,6 +83,7 @@ WRAPPERS = [
     (Notices, "rada_worker"),
     (AlertsJobs, "rada_worker"),
     (FleetStore, "rada_api"),
+    (NamedStagesStore, "rada_api"),
     (FleetLookups, "rada_worker"),
     (InstallStore, "rada_api"),
     (PaymentsStore, "rada_api"),

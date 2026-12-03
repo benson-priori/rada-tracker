@@ -111,7 +111,13 @@ begin
     update core.sms_wording_versions set updated_by = p_keep where updated_by = p_drop;
     update core.sms_wordings set updated_by = p_keep where updated_by = p_drop;
     update devices.commands set actor = p_keep where actor = p_drop;
+    update fleet.named_stage_versions set changed_by = p_keep where changed_by = p_drop;
+    update fleet.named_stages set created_by = p_keep where created_by = p_drop;
+    update fleet.named_stages set updated_by = p_keep where updated_by = p_drop;
     update fleet.stage_catalogues set updated_by = p_keep where updated_by = p_drop;
+    update fleet.stage_name_settings set updated_by = p_keep where updated_by = p_drop;
+    update fleet.stage_suggestions set decided_by = p_keep where decided_by = p_drop;
+    update fleet.stage_suggestions set suggested_by = p_keep where suggested_by = p_drop;
     update fleet.vehicle_devices set linked_by = p_keep where linked_by = p_drop;
     update fleet.vehicle_payment_targets set set_by = p_keep where set_by = p_drop;
     update fleet.zone_overrides set decided_by = p_keep where decided_by = p_drop;
