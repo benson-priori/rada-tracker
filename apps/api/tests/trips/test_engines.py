@@ -150,6 +150,19 @@ async def test_a_switched_tenant_runs_on_the_loop_and_park_settings_staff_set():
     assert (config.min_sats, config.loop_max_m, config.loop_merge_s, config.park_radius_m) == (7, 700, 600, 4000)
 
 
+@pytest.mark.parametrize("switched_to", [2, 3])
+async def test_either_engine_stamps_each_trip_with_the_thresholds_version_it_read(switched_to):
+    async def version(tenant):
+        return switched_to
+
+    async def thresholds():
+        return MachineConfig(version=5)
+
+    chosen = await per_tenant(version, thresholds)(TENANT_A)
+    assert chosen.version == switched_to
+    assert [t["threshold_version"] for t in chosen.run(None, a_run(), zones()).trips] == [5]
+
+
 @pytest.mark.parametrize(("engine", "version"), ENGINES)
 async def test_a_replayed_history_is_written_under_its_engines_version(engine, version):
     side = FakeHistory(a_run())

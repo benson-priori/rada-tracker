@@ -225,14 +225,25 @@ def test_the_active_thresholds_row_sets_every_setting_with_its_type():
         "arrive_stay_m": Decimal("50"),
     }
     config = MachineConfig.from_thresholds(row)
-    assert config == MachineConfig(3, 4, 900, 1500, 7200, 5, 2.5, 160, 250, 1200, 30, 150, 0.75, 45, 50)
+    assert config == MachineConfig(3, 4, 900, 1500, 7200, 5, 2.5, 160, 250, 1200, 30, 150, 0.75, 45, 50, 7)
     assert isinstance(config.max_hdop, float) and isinstance(config.zone_debounce_pings, int)
+    assert isinstance(config.version, int)
     assert isinstance(config.checkpoint_ratio_completed, float)
     assert MachineConfig.from_thresholds(row | {"max_hdop": None}).max_hdop is None
     fractions = MachineConfig.from_thresholds(row | {"confirm_travel_m": Decimal("1500.5"), "jump_min_m": 0.5})
     assert (fractions.confirm_travel_m, fractions.jump_min_m) == (1500.5, 0.5)
     with pytest.raises(KeyError):
         MachineConfig.from_thresholds({k: v for k, v in row.items() if k != "stop_min_s"})
+
+
+def test_every_trip_records_the_thresholds_version_it_was_closed_under():
+    config = MachineConfig(version=4)
+    batch = run(None, a_day().positions, zones(), config)
+    left_open, _ = cut(batch.state, config)
+    sent = batch.trips + left_open
+    assert [x["status"] for x in sent] == ["short", "done", "live", "short"]
+    assert [x["threshold_version"] for x in sent] == [4, 4, 4, 4]
+    assert {x["threshold_version"] for x in run(None, a_day().positions, zones()).trips} == {None}
 
 
 def fix(seq: int, seconds: float, east_m: float = 0.0, **kw) -> Position:
