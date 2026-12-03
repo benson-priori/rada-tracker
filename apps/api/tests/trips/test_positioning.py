@@ -126,11 +126,11 @@ ROW = {f.name: getattr(MachineConfig(), f.name) for f in fields(MachineConfig)}
 
 
 def test_version_3_reads_its_own_settings_from_the_thresholds_row():
-    row = ROW | {"loop_max_m": Decimal("700"), "loop_merge_s": 600, "park_radius_m": Decimal("4000")}
-    config = NoiseConfig.from_thresholds(row)
-    assert (config.loop_max_m, config.loop_merge_s, config.park_radius_m) == (700.0, 600.0, 4000.0)
-    assert config.service_dwell_s == SERVICE_DWELL_S, "a setting the row has no column for keeps its seed"
-    assert MachineConfig.from_thresholds(row) == MachineConfig(), "version 2 ignores version 3's columns"
+    own = {"loop_max_m": Decimal("700"), "loop_merge_s": 600, "park_radius_m": Decimal("4000"), "edge_m": Decimal(150)}
+    c = NoiseConfig.from_thresholds(ROW | own)
+    assert (c.loop_max_m, c.loop_merge_s, c.park_radius_m, c.edge_m) == (700.0, 600.0, 4000.0, 150.0)
+    assert c.service_dwell_s == SERVICE_DWELL_S, "a setting the row has no column for keeps its seed"
+    assert MachineConfig.from_thresholds(ROW | own) == MachineConfig(), "version 2 ignores version 3's columns"
 
 
 def test_a_row_without_a_version_3_column_fails_loudly():

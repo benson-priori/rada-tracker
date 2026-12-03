@@ -1726,10 +1726,12 @@ test("the engine thresholds read and write are staff-only, and a change may carr
   const one = { expected_version: 3, changes: { norm_min_trips: 5 }, note: "fewer trips" };
   const stay = { expected_version: 3, changes: { arrive_min_stay_s: 45, arrive_stay_m: 50 } };
   const park = { expected_version: 3, changes: { park_radius_m: 4000 } };
+  const edge = { expected_version: 3, changes: { edge_m: 150 } };
   assert.deepEqual(contracts.validateMutationBody(write, bands), bands);
   assert.deepEqual(contracts.validateMutationBody(write, one), one);
   assert.deepEqual(contracts.validateMutationBody(write, stay), stay);
   assert.deepEqual(contracts.validateMutationBody(write, park), park);
+  assert.deepEqual(contracts.validateMutationBody(write, edge), edge);
   assert.throws(() => contracts.validateMutationBody(write, { ...one, tenant_id: "x" }));
 });
 

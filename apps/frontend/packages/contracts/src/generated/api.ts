@@ -1258,6 +1258,7 @@ export const ThresholdsOutSchema = z.object({
   created_by: z.guid().nullable(),
   duration_high_factor: z.number(),
   duration_low_factor: z.number(),
+  edge_m: z.number(),
   first_checkpoint_window_s: z.int(),
   jump_kmh: z.number(),
   jump_min_m: z.number(),

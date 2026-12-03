@@ -6517,7 +6517,8 @@
                 "norm_min_trips",
                 "arrive_min_stay_s",
                 "arrive_stay_m",
-                "park_radius_m"
+                "park_radius_m",
+                "edge_m"
               ]
             },
             "title": "Changes",
@@ -6596,6 +6597,10 @@
           },
           "duration_low_factor": {
             "title": "Duration Low Factor",
+            "type": "number"
+          },
+          "edge_m": {
+            "title": "Edge M",
             "type": "number"
           },
           "first_checkpoint_window_s": {
@@ -6742,6 +6747,7 @@
           "arrive_min_stay_s",
           "arrive_stay_m",
           "park_radius_m",
+          "edge_m",
           "note",
           "created_by",
           "created_at"

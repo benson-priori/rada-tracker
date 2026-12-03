@@ -31,6 +31,7 @@ const SEED: Row = {
   arrive_min_stay_s: 0,
   arrive_stay_m: 50,
   park_radius_m: 0,
+  edge_m: 0,
   note: "starting values from the state-machine study",
   created_by: null,
   created_at: "2026-11-01T06:00:00Z",

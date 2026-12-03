@@ -101,6 +101,7 @@ THRESHOLDS = {
     "arrive_min_stay_s": 0,
     "arrive_stay_m": 50,
     "park_radius_m": 0,
+    "edge_m": 0,
 }
 """The starting thresholds migrations 0054, 0062, 0078 and 0080 seed."""
 

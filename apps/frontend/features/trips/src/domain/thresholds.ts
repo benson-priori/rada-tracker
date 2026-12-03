@@ -64,6 +64,13 @@ export const THRESHOLD_SPECS: readonly ThresholdSpec[] = [
     "decimal",
   ),
   spec(
+    "Leaving and reaching a stage",
+    "edge_m",
+    "Distance outside a terminus where a vehicle that stays, then turns back without entering, has arrived; needs the stay above, 0 is off",
+    "m",
+    "decimal",
+  ),
+  spec(
     "Stops",
     "stopped_below_kmh",
     "Below this speed the vehicle counts as stopped",

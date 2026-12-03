@@ -1,6 +1,6 @@
 -- The state machine's thresholds: one row per version, the newest in force, only a staff super changes them, a
 -- change against an old version is refused, and no version is ever edited.
-select plan(51);
+select plan(55);
 
 select tap.mk_user('staff', 'super') as sup \gset
 select tap.mk_user('staff', 'ops') as ops \gset
@@ -20,7 +20,7 @@ select is(array(select a.attname::text from pg_attribute a
                 'checkpoint_radius_m', 'checkpoint_ratio_completed', 'duration_low_factor', 'duration_high_factor',
                 'km_range_fraction', 'timeout_factor', 'note', 'created_by', 'created_at',
                 'loop_max_m', 'loop_merge_s', 'norm_band_hours', 'norm_min_trips', 'arrive_min_stay_s',
-                'arrive_stay_m', 'park_radius_m'],
+                'arrive_stay_m', 'park_radius_m', 'edge_m'],
           'the worker reads exactly the columns it was told');
 select is(row((trips.thresholds_active()).loop_max_m, (trips.thresholds_active()).loop_merge_s)::text,
           row(1500::numeric, 900)::text,
@@ -32,8 +32,9 @@ select is((select array_agg(row(version, arrive_min_stay_s, arrive_stay_m)::text
            from trips.engine_thresholds),
           array[row(1, 0, 50::numeric)::text],
           'and the arrival stay is off on every version: 0 s within 50 m, so 0078 changes no trip');
-select is((select array_agg(row(version, park_radius_m)::text order by version) from trips.engine_thresholds),
-          array[row(1, 0::numeric)::text], 'and yard moves are off on every version: 0 m, so 0080 changes no trip');
+select is((select array_agg(row(version, park_radius_m, edge_m)::text order by version) from trips.engine_thresholds),
+          array[row(1, 0::numeric, 0::numeric)::text],
+          'and yard moves and terminus edges are off on every version: 0 m, so 0080 changes no trip');
 
 select tap.throws_hint(format($$select * from trips.thresholds_set(%L, 1, '{"min_sats": 5}')$$, :'ops'),
                        'RD403', 'permission_denied', 'ops staff cannot set thresholds');
@@ -143,6 +144,15 @@ select is((trips.thresholds_active()).park_radius_m, 4000::numeric, 'and the par
 select tap.throws_hint(format($$select * from trips.thresholds_set(%L, 7, '{"park_radius_m": 10001}')$$, :'sup'),
                        'RD400', 'thresholds_invalid', 'a park radius is at most 10 km');
 select tap.throws_hint(format($$select * from trips.thresholds_set(%L, 7, '{"park_radius_m": -1}')$$, :'sup'),
+                       'RD400', 'thresholds_invalid', 'and never below 0, which is off');
+
+select is((select row(version, changed)::text
+           from trips.thresholds_set(:'sup', 7, '{"edge_m": 150}', 'a stand at the edge that turns back arrived')),
+          row(8, true)::text, 'a super turns terminus edges on with a new version');
+select is((trips.thresholds_active()).edge_m, 150::numeric, 'and the edge band is in force: 150 m');
+select tap.throws_hint(format($$select * from trips.thresholds_set(%L, 8, '{"edge_m": 301}')$$, :'sup'),
+                       'RD400', 'thresholds_invalid', 'an edge band is at most 300 m');
+select tap.throws_hint(format($$select * from trips.thresholds_set(%L, 8, '{"edge_m": -1}')$$, :'sup'),
                        'RD400', 'thresholds_invalid', 'and never below 0, which is off');
 
 select * from finish();

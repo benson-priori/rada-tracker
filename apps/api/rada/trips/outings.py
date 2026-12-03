@@ -72,10 +72,10 @@ PARK_MIN_S = 600.0
 
 @dataclass(frozen=True, slots=True)
 class NoiseConfig(MachineConfig):
-    """Version 2's thresholds and the four of its own. `loop_max_m` shadows the zero every `MachineConfig` carries,
+    """Version 2's thresholds and those of its own. `loop_max_m` shadows the zero every `MachineConfig` carries,
     so the staff panel can tune the loop radius for a tenant on version 3."""
 
-    seeded: ClassVar[frozenset[str]] = frozenset({"service_dwell_s", "edge_m"})
+    seeded: ClassVar[frozenset[str]] = frozenset({"service_dwell_s"})
 
     loop_max_m: float = LOOP_MAX_M
     loop_merge_s: float = LOOP_MERGE_S

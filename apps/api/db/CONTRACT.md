@@ -1831,6 +1831,10 @@ Since 0080 also `park_radius_m` numeric 0..10000, read by engine version 3 alone
 `timeout_fallback_s` while the vehicle stands parked ended when it stopped; if it never went farther than
 `park_radius_m` from the terminus it left, it was a move to where the vehicle parks, a `positioning` noise run, not a
 trip. 0 is off, and every version carries 0, so nothing changes until a new version sets it.
+Since 0080 also `edge_m` numeric 0..300, read by engine version 3 alone and only while `arrive_min_stay_s` is set: a
+trip that stands for the arrival stay within `edge_m` outside a terminus's circle, then leaves back towards where it
+started without entering, arrived at that terminus on reaching the edge, and the run on from there is judged as any
+departure. 0 is off, and every version carries 0.
 
 ## Role `rada_api`: trips
 
