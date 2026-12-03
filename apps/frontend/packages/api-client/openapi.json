@@ -5589,7 +5589,9 @@
                 "loop_max_m",
                 "loop_merge_s",
                 "norm_band_hours",
-                "norm_min_trips"
+                "norm_min_trips",
+                "arrive_min_stay_s",
+                "arrive_stay_m"
               ]
             },
             "title": "Changes",
@@ -5625,6 +5627,14 @@
       "ThresholdsOut": {
         "additionalProperties": false,
         "properties": {
+          "arrive_min_stay_s": {
+            "title": "Arrive Min Stay S",
+            "type": "integer"
+          },
+          "arrive_stay_m": {
+            "title": "Arrive Stay M",
+            "type": "number"
+          },
           "checkpoint_radius_m": {
             "title": "Checkpoint Radius M",
             "type": "integer"
@@ -5799,6 +5809,8 @@
           "duration_high_factor",
           "km_range_fraction",
           "timeout_factor",
+          "arrive_min_stay_s",
+          "arrive_stay_m",
           "note",
           "created_by",
           "created_at"

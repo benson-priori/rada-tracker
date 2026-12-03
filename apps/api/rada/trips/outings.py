@@ -38,6 +38,7 @@ from rada.trips.machine import (
     LOOP_MAX_M,
     LOOP_MERGE_S,
     MAX_CLOSES,
+    Arrival,
     Change,
     MachineConfig,
     State,
@@ -48,13 +49,15 @@ from rada.trips.machine import (
     _zone_state,
 )
 from rada.trips.positions import Position
-from rada.trips.trip import iso, parse_time
+from rada.trips.trip import Closed, iso, parse_time
 from rada.trips.zones import Zone, ZoneSet
 
 OUTING_VERSION = 3
-STATE_SCHEMA = 3
+STATE_SCHEMA = 5
 """Version 3 holds a noise run open across batches, so its state is its own: a tenant switched between engines starts
-fresh rather than reading a state the other version writes."""
+fresh rather than reading a state the other version writes. 5 is that state holding an arrival that waits on its stay;
+one holding none is written as `STATE_SCHEMA_BEFORE_STAY`, as version 2 does with its own."""
+STATE_SCHEMA_BEFORE_STAY = 3
 SERVICE_DWELL_S = 120.0
 """The seed stay that tells a service visit from passing a service place."""
 
@@ -73,7 +76,8 @@ class OutingMachine(TripMachine):
     """Version 2's machine, deciding noise where version 2 decided a trip. Everything it does not override - the fix
     filter, the debounce, the checkpoints, the arrival verdict - is version 2's, unchanged."""
 
-    schema = STATE_SCHEMA
+    schema = STATE_SCHEMA_BEFORE_STAY
+    stay_schema = STATE_SCHEMA
 
     def __init__(self, config: NoiseConfig, cursor: tuple[datetime, int] | None = None) -> None:
         super().__init__(config, cursor)
@@ -213,14 +217,13 @@ class OutingMachine(TripMachine):
             self._trip.began_at(left.time, held["distance_m"])
             self.exit, self.held = left, None
 
-    def _enter(self, change: Change, zone: Zone, zones: ZoneSet) -> None:
+    def _arrival(self, change: Change, zone: Zone, zones: ZoneSet) -> Arrival:
         """A return to the origin that never left its loop radius is a holding loop, however far round it drove and
         whatever checkpoint it passed. Anything else is version 2's close."""
         trip = self._trip
         if zone.name == trip.start_zone and trip.far.m <= self.noise.loop_max_m:
-            self._excursion(change.time, NoiseKind.LOOP.value)
-            return
-        super()._enter(change, zone, zones)
+            return Arrival(zone, excursion=self._excursion_record(change.time, NoiseKind.LOOP.value))
+        return super()._arrival(change, zone, zones)
 
     def _record_excursion(self, record: dict[str, Any]) -> None:
         held, kind = self.held, record["kind"]
@@ -254,10 +257,10 @@ class OutingMachine(TripMachine):
         )
         self.merging = False
 
-    def _close(self, *args: Any, **kwargs: Any) -> None:
+    def _record_close(self, closed: Closed | None) -> None:
         """A departure that turned out to be a trip ends the noise run it might have joined."""
         self._flush()
-        super()._close(*args, **kwargs)
+        super()._record_close(closed)
 
     def _drop_trip(self) -> None:
         super()._drop_trip()

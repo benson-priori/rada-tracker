@@ -159,7 +159,7 @@ def test_a_machine_stopped_at_any_ping_and_restored_from_its_state_ends_the_day_
 def test_a_version_1_state_starts_the_machine_fresh_and_says_why():
     batch = run({"schema": 1, "trip": None}, at_alpha().positions, zones())
     assert batch.reset == "unknown_schema"
-    assert batch.state["schema"] == engine.STATE_SCHEMA and batch.state["state"] == "at_terminus"
+    assert batch.state["schema"] == engine.STATE_SCHEMA_BEFORE_STAY and batch.state["state"] == "at_terminus"
 
 
 @pytest.mark.parametrize(
@@ -221,9 +221,11 @@ def test_the_active_thresholds_row_sets_every_setting_with_its_type():
         "stop_min_s": 30,
         "checkpoint_radius_m": 150,
         "checkpoint_ratio_completed": Decimal("0.75"),
+        "arrive_min_stay_s": 45,
+        "arrive_stay_m": Decimal("50"),
     }
     config = MachineConfig.from_thresholds(row)
-    assert config == MachineConfig(3, 4, 900, 1500, 7200, 5, 2.5, 160, 250, 1200, 30, 150, 0.75)
+    assert config == MachineConfig(3, 4, 900, 1500, 7200, 5, 2.5, 160, 250, 1200, 30, 150, 0.75, 45, 50)
     assert isinstance(config.max_hdop, float) and isinstance(config.zone_debounce_pings, int)
     assert isinstance(config.checkpoint_ratio_completed, float)
     assert MachineConfig.from_thresholds(row | {"max_hdop": None}).max_hdop is None

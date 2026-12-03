@@ -1693,6 +1693,16 @@ times in the engine's fixed-width UTC form (`2026-10-17T06:12:03.000000+00:00`).
 writing at that moment is skipped, not waited for. The engine may later resume and close a stale-closed trip
 (see `engine_apply`); consumers key on `trip_id`. It waits for the placing lock and holds it to commit, as the
 stamp does.
+Since 0078, a trip whose engine state holds an arrival waiting on its stay (`arrive_min_stay_s`) is not stale: it
+entered a terminus and fell silent there, as a tracker that sleeps on parking does, so it is closed as that arrival.
+The state's `pending.closed` is the engine's own close of it, `{trip, event}` in `engine_apply`'s trip and
+`trips.trip_closed` shapes, ended at the zone entry with the trip's distance, stops and top speed then; the job writes
+it through `engine_apply` with the stored state and no cursor, so the trip (`done` or `short`, reason `arrived`,
+`returned_to_origin` or `off_route_end`, `stale_close` false), its details and its one `trips.trip_closed` are exactly
+what the engine writes. When the tracker reports again the engine confirms the same arrival, which rewrites the trip
+unchanged and announces nothing twice. A vehicle whose engine state is being written is skipped like its trip. A
+pending close `engine_apply` refuses is logged as a warning and the trip is closed stale as before. Under engine 3 a
+pending return to the origin inside the loop radius has no close (it is a noise run) and is closed stale as before.
 
 ### `trips.job_engine_behind(p_behind_for interval default '30 minutes', p_limit integer default 100) returns table(raised integer, behind integer, cleared integer)`
 Tells staff when a vehicle's trip engine has fallen behind its positions, so a stall (a batch the database keeps
@@ -1810,6 +1820,10 @@ numeric (null: no HDOP check), `jump_kmh` numeric, `jump_min_m` numeric, `max_ga
 numeric, `km_range_fraction` numeric, `timeout_factor` numeric, `note`, `created_by`, `created_at`. Version 1 holds the
 study's starting values (2, 5, 600, 1000, 10800, 4, null, 180, 200, 1800, 20, 100, 0.80, 0.6, 2.0, 0.20, 2.0). Read it
 at the start of each batch and stamp nothing with it yet. Engine version 1 ignores it. Raises nothing.
+Since 0078 also `arrive_min_stay_s` int 0..300 and `arrive_stay_m` numeric 10..150: entering a terminus is an arrival
+only once the vehicle's fixes in the zone stay within `arrive_stay_m` of the latest for `arrive_min_stay_s`, and a
+vehicle that leaves without such a stay passed through. 0 arrives on entry, as before; every version, version 1
+included, carries 0 and 50, so the stay is off until a new version sets it.
 
 ## Role `rada_api`: trips
 
