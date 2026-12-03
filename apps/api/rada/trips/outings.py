@@ -32,7 +32,7 @@ from datetime import datetime, timedelta
 from math import inf
 from typing import Any, ClassVar
 
-from rada.core.geo import distance_m
+from rada.core.geo import Disc, distance_m
 from rada.trips.engine import Batch
 from rada.trips.events import CloseReason, NoiseKind
 from rada.trips.machine import (
@@ -43,9 +43,12 @@ from rada.trips.machine import (
     Change,
     MachineConfig,
     State,
+    Stay,
     TripMachine,
     _change,
     _change_state,
+    _position,
+    _position_state,
     _zone,
     _zone_state,
 )
@@ -72,13 +75,118 @@ class NoiseConfig(MachineConfig):
     """Version 2's thresholds and the four of its own. `loop_max_m` shadows the zero every `MachineConfig` carries,
     so the staff panel can tune the loop radius for a tenant on version 3."""
 
-    seeded: ClassVar[frozenset[str]] = frozenset({"service_dwell_s"})
+    seeded: ClassVar[frozenset[str]] = frozenset({"service_dwell_s", "edge_m"})
 
     loop_max_m: float = LOOP_MAX_M
     loop_merge_s: float = LOOP_MERGE_S
     service_dwell_s: float = SERVICE_DWELL_S
     park_radius_m: float = 0.0
     """How far from its terminus a run may have gone and still be a yard move when it times out parked; 0 is off."""
+    edge_m: float = 0.0
+    """How far outside a terminus's circle a vehicle may stand for the stay and turn back and still have arrived there;
+    0 is off. It asks a stand-still, so it acts only while `arrive_min_stay_s` is set."""
+
+
+@dataclass(slots=True)
+class PassedTerminus:
+    """The last terminus the open trip drove through without staying: the trip as it would have closed on entering it,
+    when the vehicle left it, how far the trip had gone by then, and the farthest the vehicle has been from it since."""
+
+    zone: Zone
+    closed: Closed
+    left_at: datetime
+    trip_m: float
+    far_m: float
+
+    @classmethod
+    def left(cls, zone: Zone, closed: Closed, change: Change, here: Position, trip_m: float) -> "PassedTerminus":
+        """Left at `change`, seen at `here` with the trip then `trip_m` long. The way from the change to `here` is the
+        run's, as a departure counts it from its change."""
+        back = distance_m(change.lat, change.lon, here.lat, here.lon)
+        return cls(zone, closed, change.time, trip_m - back, distance_m(zone.lat, zone.lon, change.lat, change.lon))
+
+    def see(self, p: Position) -> None:
+        self.far_m = max(self.far_m, distance_m(self.zone.lat, self.zone.lon, p.lat, p.lon))
+
+    def yard_move(self, parked_at: datetime, trip_m: float, radius_m: float) -> dict[str, Any] | None:
+        """The run from here to where the vehicle parked at `parked_at`, the trip then `trip_m` long, as a positioning
+        noise run: when it never went beyond `radius_m` from here and parked after leaving. None otherwise."""
+        if self.far_m > radius_m or parked_at <= self.left_at:
+            return None
+        return {
+            "zone": self.zone.name,
+            "exited_at": iso(self.left_at),
+            "returned_at": iso(parked_at),
+            "distance_m": round(trip_m - self.trip_m),
+            "kind": NoiseKind.POSITIONING.value,
+            "loops": 1,
+        }
+
+    def to_state(self) -> dict[str, Any]:
+        return {
+            "zone": _zone_state(self.zone),
+            "closed": {"trip": self.closed.trip, "event": self.closed.event},
+            "left_at": iso(self.left_at),
+            "trip_m": self.trip_m,
+            "far_m": self.far_m,
+        }
+
+    @classmethod
+    def from_state(cls, s: dict[str, Any]) -> "PassedTerminus":
+        zone, closed = _zone(s["zone"]), s["closed"]
+        if zone is None:
+            raise ValueError("passed_invalid")
+        return cls(
+            zone,
+            Closed(dict(closed["trip"]), dict(closed["event"])),
+            parse_time(s["left_at"]),
+            float(s["trip_m"]),
+            float(s["far_m"]),
+        )
+
+
+@dataclass(slots=True)
+class EdgeStand:
+    """The open trip just outside terminus `zone`'s circle, within `edge_m` of it, since `since`: its fixes there in
+    `stay`, the latest `last`. Once it has stood there for the stay, `closed` is the trip as it would close arriving at
+    `since`, and `at` is where it stood."""
+
+    zone: Zone
+    since: datetime
+    stay: Stay
+    last: Position
+    closed: Closed | None = None
+    at: tuple[float, float] | None = None
+
+    def turned_back(self, origin: tuple[float, float], p: Position) -> bool:
+        """Out of the band at `p`, nearer the trip's origin than where it stood: back the way it came."""
+        assert self.at is not None
+        return distance_m(*origin, p.lat, p.lon) < distance_m(*origin, *self.at)
+
+    def to_state(self) -> dict[str, Any]:
+        closed = self.closed
+        return {
+            "zone": _zone_state(self.zone),
+            "since": iso(self.since),
+            "stay": self.stay.to_state(),
+            "last": _position_state(self.last),
+            "closed": None if closed is None else {"trip": closed.trip, "event": closed.event},
+            "at": None if self.at is None else list(self.at),
+        }
+
+    @classmethod
+    def from_state(cls, s: dict[str, Any]) -> "EdgeStand":
+        zone, last, closed, at = _zone(s["zone"]), _position(s["last"]), s["closed"], s["at"]
+        if zone is None or last is None or (closed is None) != (at is None):
+            raise ValueError("edge_invalid")
+        return cls(
+            zone,
+            parse_time(s["since"]),
+            Stay.from_state(s["stay"]),
+            last,
+            None if closed is None else Closed(dict(closed["trip"]), dict(closed["event"])),
+            None if at is None else (float(at[0]), float(at[1])),
+        )
 
 
 class OutingMachine(TripMachine):
@@ -110,12 +218,22 @@ class OutingMachine(TripMachine):
         self.park: tuple[datetime, float, float] | None = None
         """Since when, and where, the fixes have stayed within `PARK_STAY_M`, kept only while `park_radius_m` is on.
         Positions decide it, never speed, so one fix with a speed blip does not move when the vehicle parked."""
+        self.passed: PassedTerminus | None = None
+        """The terminus the open trip last drove through without staying, kept only while `park_radius_m` is on: a run
+        that parks near it ends the trip there, and the drive on to the park is a yard move."""
+        self.edge: EdgeStand | None = None
+        """The open trip standing just outside a terminus's circle, kept only while `edge_m` is on."""
+        self.bands: tuple[ZoneSet, list[tuple[Zone, Disc]]] | None = None
+        """Each terminus of the zone set last seen with the band `edge_m` round its circle."""
 
     def observe(self, p: Position, zones: ZoneSet) -> None:
         before = self.fixes.last
         super().observe(p, zones)
         if self.fixes.last is not before:
             self._watch_service(p, zones)
+            if self.passed is not None:
+                self.passed.see(p)
+            self._watch_edge(p, zones)
         if self.held_until is not None and p.time > self.held_until and not self.merging:
             self._flush()
 
@@ -135,14 +253,19 @@ class OutingMachine(TripMachine):
                 "left": None if self.left is None else _change_state(self.left),
                 "waiting": None if self.waiting is None else [self.waiting[0], iso(self.waiting[1])],
             }
-            | self._park_state()
+            | self._optional_state()
         )
 
-    def _park_state(self) -> dict[str, Any]:
-        """Written only while yard moves are on, so a state with them off is the one written before they existed."""
-        if self.noise.park_radius_m <= 0:
-            return {}
-        return {"park": None if self.park is None else [iso(self.park[0]), self.park[1], self.park[2]]}
+    def _optional_state(self) -> dict[str, Any]:
+        """Each part written only while its rule is on, so a state with them off is the one written before they
+        existed."""
+        state: dict[str, Any] = {}
+        if self.noise.park_radius_m > 0:
+            state["park"] = None if self.park is None else [iso(self.park[0]), self.park[1], self.park[2]]
+            state["passed"] = None if self.passed is None else self.passed.to_state()
+        if self.noise.edge_m > 0:
+            state["edge"] = None if self.edge is None else self.edge.to_state()
+        return state
 
     def _restore(self, s: dict[str, Any]) -> None:
         super()._restore(s)
@@ -161,6 +284,14 @@ class OutingMachine(TripMachine):
             raise ValueError("service_invalid")
         park = s.get("park")
         self.park = None if park is None else (parse_time(park[0]), float(park[1]), float(park[2]))
+        passed = s.get("passed")
+        self.passed = None if passed is None else PassedTerminus.from_state(passed)
+        if self.passed is not None and self.state is not State.EN_ROUTE:
+            raise ValueError("passed_invalid")
+        edge = s.get("edge")
+        self.edge = None if edge is None else EdgeStand.from_state(edge)
+        if self.edge is not None and self.state is not State.EN_ROUTE:
+            raise ValueError("edge_invalid")
 
     def _track_stop(self, p: Position, moving: bool) -> None:
         super()._track_stop(p, moving)
@@ -189,6 +320,60 @@ class OutingMachine(TripMachine):
             self.waiting = (here.name, p.time)
         if (p.time - self.waiting[1]).total_seconds() >= self.noise.service_dwell_s:
             self._visit(here, p.time)
+
+    def _watch_edge(self, p: Position, zones: ZoneSet) -> None:
+        """A trip that stands just outside a terminus's circle for the stay, then leaves back the way it came without
+        entering, arrived there when it reached the edge: the vehicle used the edge as the terminus. Entering the
+        circle after is a queue, and the circle's own arrival takes it; carrying on away is passing traffic."""
+        c = self.config
+        if (
+            self.noise.edge_m <= 0
+            or c.arrive_min_stay_s <= 0
+            or self.state is not State.EN_ROUTE
+            or self.pending is not None
+        ):
+            return
+        edge, trip = self.edge, self._trip
+        if edge is not None and edge.closed is not None:
+            if distance_m(edge.zone.lat, edge.zone.lon, p.lat, p.lon) <= edge.zone.radius_m + self.noise.edge_m:
+                edge.last = p
+            elif edge.turned_back((trip.origin_lat, trip.origin_lon), p):
+                self._arrive_at_edge(edge, p, zones)
+            else:
+                self.edge = None
+            return
+        zone = self._edge_of(p, zones)
+        if zone is None or zone.name == trip.start_zone:
+            self.edge = None
+        elif edge is None or edge.zone != zone:
+            self.edge = EdgeStand(zone, p.time, Stay([(p.time, p.lat, p.lon)]), p)
+        else:
+            edge.last = p
+            if edge.stay.shown(p, c.arrive_stay_m, c.arrive_min_stay_s):
+                arrival = self._arrival(Change(zone, edge.since, p.can_odometer_m, p.lat, p.lon), zone, zones)
+                if arrival.closed is not None:
+                    edge.closed, edge.at = arrival.closed, (p.lat, p.lon)
+
+    def _edge_of(self, p: Position, zones: ZoneSet) -> Zone | None:
+        """The terminus whose circle `p` is just outside, within `edge_m` of it; the nearest edge when several."""
+        if self.bands is None or self.bands[0] is not zones:
+            band = self.noise.edge_m
+            termini = (z for z in zones.zones if zones.is_terminus(z.name) and not z.service)
+            self.bands = (zones, [(z, Disc.around(z.lat, z.lon, z.radius_m + band)) for z in termini])
+        best: tuple[float, Zone] | None = None
+        for zone, disc in self.bands[1]:
+            d = disc.reach(p.lat, p.lon)
+            if d is not None and d > zone.radius_m and (best is None or d - zone.radius_m < best[0]):
+                best = (d - zone.radius_m, zone)
+        return None if best is None else best[1]
+
+    def _arrive_at_edge(self, edge: EdgeStand, p: Position, zones: ZoneSet) -> None:
+        """The trip ends arriving at the edge, and the vehicle departs from that terminus where it last stood in the
+        band, so the run on from there is judged as any departure is."""
+        last = edge.last
+        self._record_close(edge.closed)
+        self._arrive_at(edge.zone)
+        self._leave(Change(None, last.time, last.can_odometer_m, last.lat, last.lon), p, zones)
 
     def _unproven(self, zones: ZoneSet) -> bool:
         """A departure no learned route vouches for. Where a route is learned from the origin only its checkpoint
@@ -256,25 +441,49 @@ class OutingMachine(TripMachine):
             return Arrival(zone, excursion=self._excursion_record(change.time, NoiseKind.LOOP.value))
         return super()._arrival(change, zone, zones)
 
+    def _pass(self, change: Change) -> None:
+        pending = self.pending
+        assert pending is not None
+        super()._pass(change)
+        here, closed = self.fixes.last, pending.arrival.closed
+        if self.noise.park_radius_m > 0 and here is not None:
+            zone, trip_m = pending.arrival.zone, self._trip.distance_m
+            self.passed = None if closed is None else PassedTerminus.left(zone, closed, change, here, trip_m)
+
+    def _reach(self, p: Position, change: Change, zone: Zone, zones: ZoneSet) -> None:
+        self.edge = None
+        super()._reach(p, change, zone, zones)
+
     def _time_out(self, p: Position) -> None:
         """A run that outlives the fallback while the vehicle stands parked ended when it stopped, not when the
         fallback noticed: parked is fixes within `PARK_STAY_M` of one place for `PARK_MIN_S` or more. One that never
-        went beyond `park_radius_m` from its terminus was a yard move, noise; a longer one is a trip that ended at the
-        park. A vehicle still moving times out as on version 2."""
-        trip = self._trip
+        went beyond `park_radius_m` from its terminus was a yard move, noise. One that drove through a terminus without
+        staying and parked within the radius of it was a trip to that terminus and a yard move on from it: the trip
+        ends on entering the terminus, as it would have had the vehicle stayed. Any other is a trip that ended at the
+        park. One still standing at a terminus's edge arrived there. A vehicle still moving times out as on version
+        2."""
+        trip, edge, radius = self._trip, self.edge, self.noise.park_radius_m
         since = None if self.park is None else self.park[0]
-        if (
-            self.noise.park_radius_m <= 0
-            or since is None
-            or since <= trip.started_at
-            or (p.time - since).total_seconds() < PARK_MIN_S
-        ):
+        parked = (
+            radius > 0
+            and since is not None
+            and since > trip.started_at
+            and (p.time - since).total_seconds() >= PARK_MIN_S
+        )
+        passed = self.passed
+        move = None if passed is None or since is None else passed.yard_move(since, trip.distance_m, radius)
+        if parked and since is not None and trip.start_zone and trip.far.m <= radius:
+            self._excursion(since, NoiseKind.POSITIONING.value)
+        elif edge is not None and edge.closed is not None:
+            self._record_close(edge.closed)
+        elif parked and passed is not None and move is not None:
+            self._record_close(passed.closed)
+            self._record_excursion(move)
+        elif parked and since is not None:
+            self._close(CloseReason.TIMEOUT, since, None, p.can_odometer_m, (p.lat, p.lon))
+        else:
             super()._time_out(p)
             return
-        if trip.start_zone and trip.far.m <= self.noise.park_radius_m:
-            self._excursion(since, NoiseKind.POSITIONING.value)
-        else:
-            self._close(CloseReason.TIMEOUT, since, None, p.can_odometer_m, (p.lat, p.lon))
         self.state = State.UNKNOWN
 
     def _record_excursion(self, record: dict[str, Any]) -> None:
@@ -316,7 +525,7 @@ class OutingMachine(TripMachine):
 
     def _drop_trip(self) -> None:
         super()._drop_trip()
-        self.service_out, self.from_zone, self.left = None, None, None
+        self.service_out, self.from_zone, self.left, self.passed, self.edge = None, None, None, None, None
 
     def _flush(self) -> None:
         held, self.held, self.held_until, self.merging = self.held, None, None, False

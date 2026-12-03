@@ -338,7 +338,7 @@ class TripMachine:
                 if self.pending.stay.shown(p, c.arrive_stay_m, c.arrive_min_stay_s):
                     self._confirm()
                 return
-            self._pass()
+            self._pass(change)
         if change and change.zone:
             self._reach(p, change, change.zone, zones)
         elif (p.time - self._trip.started_at).total_seconds() > c.timeout_fallback_s:
@@ -548,8 +548,9 @@ class TripMachine:
         assert pending is not None
         self._settle(pending.arrival)
 
-    def _pass(self) -> None:
-        """The vehicle left the terminus without staying: it passed through, and the trip goes on as it is now."""
+    def _pass(self, change: Change) -> None:
+        """The vehicle left the terminus without staying, at `change`: it passed through, and the trip goes on as it
+        is now."""
         pending, self.pending = self.pending, None
         assert pending is not None
         self._trip.pass_zone(pending.arrival.zone.name)
