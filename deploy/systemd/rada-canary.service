@@ -1,5 +1,5 @@
 [Unit]
-Description=Rada canary: synthetic tracker and payment through the production code paths
+Description=Rada canary: a test-IMEI tracker through the production listener
 After=rada-listener.service rada-api.service rada-worker.service
 
 [Service]
@@ -7,6 +7,7 @@ Type=oneshot
 EnvironmentFile=/etc/rada/env
 EnvironmentFile=-/opt/rada/current/release.env
 WorkingDirectory=/opt/rada/current
+ExecCondition=/opt/rada/current/.venv/bin/radactl canary check
 ExecStart=/opt/rada/current/.venv/bin/radactl canary run
 User=rada
 Group=rada

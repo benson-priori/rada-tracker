@@ -77,3 +77,9 @@ layers = ["rada.ops", "rada.api | rada.worker", "rada.alerts | rada.billing | ra
 name = "Domain modules do not import each other"
 type = "independence"
 modules = ["rada.alerts", "rada.billing", "rada.devices", "rada.fleet", "rada.identity", "rada.install", "rada.payments", "rada.reports", "rada.tenancy", "rada.trips"]
+
+[[tool.importlinter.contracts]]
+name = "The canary has no code path to a payment or an SMS"
+type = "forbidden"
+source_modules = ["rada.ops.canary"]
+forbidden_modules = ["rada.adapters.payments", "rada.adapters.sms", "rada.alerts", "rada.billing", "rada.payments"]
