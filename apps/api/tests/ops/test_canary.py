@@ -111,7 +111,11 @@ async def test_canary_closes_a_trip_on_what_the_listener_stored_and_skips_the_pa
     }
     drive = ct.plan(NoiseConfig(), c.NAIROBI, NOW.replace(microsecond=0) - timedelta(seconds=1))
     trip = next(st for st in result.steps if st.name == "trip_closed")
-    assert trip.detail == f"engines v2 and v3 closed CANARY-A to CANARY-B on {len(drive.records)} stored positions"
+    assert trip.detail == (
+        f"engines v2 and v3 closed a synthetic CANARY-A to CANARY-B trip on the active thresholds from "
+        f"{len(drive.records)} stored positions; the worker loop is covered by worker-heartbeat and "
+        "trips.job_engine_behind"
+    )
     assert len(store.positions) == 3 + len(drive.records) and {imei for imei, _ in store.positions} == {IMEI}
     for _ in range(100):
         if IMEI not in lst.sessions:
@@ -119,7 +123,7 @@ async def test_canary_closes_a_trip_on_what_the_listener_stored_and_skips_the_pa
         await asyncio.sleep(0.02)
     assert IMEI not in lst.sessions, "the canary closes its connection"
     assert not trips.closed, "a source the caller gave is the caller's to close"
-    assert result.summary().startswith("canary ok")
+    assert result.summary().startswith("canary ok") and f"trip_closed=ok({trip.detail})" in result.summary()
 
 
 async def test_trip_closed_fails_when_the_drive_cannot_be_read_back(listener):

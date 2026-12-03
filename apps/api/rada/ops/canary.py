@@ -113,9 +113,7 @@ class CanaryResult:
     seconds: float = 0.0
 
     def summary(self) -> str:
-        parts = [
-            f"{s.name}={s.status}" + (f"({s.detail})" if s.detail and s.status != "ok" else "") for s in self.steps
-        ]
+        parts = [f"{s.name}={s.status}" + (f"({s.detail})" if s.detail else "") for s in self.steps]
         return ("canary ok" if self.ok else "canary FAILED") + f" in {self.seconds:.1f}s: " + ", ".join(parts)
 
 

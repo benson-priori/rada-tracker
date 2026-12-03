@@ -18,7 +18,8 @@ Three rules keep the canary from touching customers:
 - **Its trip step builds no trip.** `trip_closed` sends a short drive between two made-up termini (a stand, a run
   east a little longer than `confirm_travel_m`, a stand longer than the arrival stay), reads the positions back with
   the worker's role through `telemetry.positions_since`, and runs engines v2 and v3 on them inside the canary, on
-  `trips.thresholds_active`. It writes nothing but those positions. The worker never reads them, because it builds trips only for fitted
+  `trips.thresholds_active`. It writes nothing but those positions: its database connection is read only
+  (`default_transaction_read_only`), and the engines get no database handle. The worker never reads them, because it builds trips only for fitted
   vehicles (`trips.engine_work_list`), so no trip, alert, SMS or push can follow. The step proves the positions are
   stored and readable as the worker reads them, and that the deployed engines close a plain run on the live
   thresholds. That the worker's loop runs is for worker-heartbeat and `trips.job_engine_behind` to show.

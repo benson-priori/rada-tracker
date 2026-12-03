@@ -26,6 +26,8 @@ from rada.trips.zones import Zone, ZoneKind, ZoneSet
 
 ORIGIN, DESTINATION = "CANARY-A", "CANARY-B"
 ROUTE = f"{ORIGIN} to {DESTINATION}"
+WORKER_LOOP = "the worker loop is covered by worker-heartbeat and trips.job_engine_behind"
+"""What the check does not prove, said in every pass: the worker never reads the canary's positions."""
 RADIUS_M = 100
 FIX_EVERY_S = 30
 """An FMB's usual period, kept while standing; `max_gap_s` is at least 300, so the engine never reads a gap. Moving,
@@ -52,7 +54,9 @@ class TripSource(Protocol):
 
 class PgTripSource:
     """The worker's own reads, with the worker's database role: `trips.thresholds_active` and
-    `telemetry.positions_since`. Nothing is written."""
+    `telemetry.positions_since`. Its connection is read only (`Db.connect(read_only=True)`), so nothing the canary
+    calls can persist a row, and the engines it feeds get no database handle at all: should an engine or one of
+    these procs ever come to write, a canary trip still could not be stored."""
 
     def __init__(self, db: Db):
         self.db = db
@@ -64,7 +68,11 @@ class PgTripSource:
         try:
             db = await asyncio.wait_for(
                 Db.connect(
-                    s.db_worker_dsn, min_size=1, max_size=1, statement_timeout_ms=s.db_worker_statement_timeout_ms
+                    s.db_worker_dsn,
+                    min_size=1,
+                    max_size=1,
+                    statement_timeout_ms=s.db_worker_statement_timeout_ms,
+                    read_only=True,
                 ),
                 CONNECT_TIMEOUT_S,
             )
@@ -202,7 +210,10 @@ def judge(drive: Drive, stored: Sequence[Position], config: MachineConfig) -> st
         if len(trips) != 1 or not done:
             raise RuntimeError(f"engine v{engine.version} {_made(trips, batch.excursions)}, not one done trip {ROUTE}")
         versions.append(f"v{engine.version}")
-    return f"engines {' and '.join(versions)} closed {ROUTE} on {len(mine)} stored positions"
+    return (
+        f"engines {' and '.join(versions)} closed a synthetic {ROUTE} trip on the active thresholds from {len(mine)} "
+        f"stored positions; {WORKER_LOOP}"
+    )
 
 
 def _made(trips: Sequence[dict[str, Any]], excursions: Sequence[dict[str, Any]]) -> str:

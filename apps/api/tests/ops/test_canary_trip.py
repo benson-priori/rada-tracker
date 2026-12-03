@@ -39,8 +39,21 @@ def test_on_the_seeded_thresholds_both_engines_close_the_drive_as_one_done_trip(
     assert drive.last == END and drive.first < END and len(drive.records) <= ct.MAX_FIXES
     assert all(datetime.fromisoformat(r["time"]).microsecond == 0 for r in drive.records)
     assert ct.judge(drive, stored(drive.records), config) == (
-        f"engines v2 and v3 closed CANARY-A to CANARY-B on {len(drive.records)} stored positions"
+        f"engines v2 and v3 closed a synthetic CANARY-A to CANARY-B trip on the active thresholds from "
+        f"{len(drive.records)} stored positions; the worker loop is covered by worker-heartbeat and "
+        "trips.job_engine_behind"
     )
+
+
+PRODUCTION_V1_OFF = {"arrive_min_stay_s": 0, "park_radius_m": 0.0, "edge_m": 0.0}
+"""Production's active thresholds row, version 1, on 2026-12-03: every rule added since (the arrival stay of 0078, the
+yard move and terminus edge of 0080) is 0, which is off. `test_canary_trip_pg` reads the migrated row itself."""
+
+
+def test_on_productions_thresholds_with_every_new_rule_off_both_engines_close_the_drive():
+    config = replace(NoiseConfig(), **PRODUCTION_V1_OFF)
+    drive = ct.plan(config, HOME, END)
+    assert ct.judge(drive, stored(drive.records), config).startswith("engines v2 and v3 closed a synthetic")
 
 
 @pytest.mark.parametrize("pings", [1, 2, 10])
@@ -60,7 +73,7 @@ def test_the_drive_follows_the_thresholds_staff_can_set(pings, stay, confirm, wi
     )
     drive = ct.plan(config, HOME, END)
     assert len(drive.records) <= ct.MAX_FIXES and drive.last == END
-    assert ct.judge(drive, stored(drive.records), config).startswith("engines v2 and v3 closed")
+    assert ct.judge(drive, stored(drive.records), config).startswith("engines v2 and v3 closed a synthetic")
 
 
 def test_a_drive_that_cannot_be_planned_says_so():
@@ -82,7 +95,7 @@ def test_other_positions_of_the_tracker_in_the_same_span_are_not_the_drives():
         stored(drive.records, 1) + stored(earlier.records, 100) + stored(steps, 200), key=lambda p: (p.time, p.seq)
     )
     assert len(drive.mine(mixed)) == len(drive.records)
-    assert ct.judge(drive, mixed, config).startswith("engines v2 and v3 closed")
+    assert ct.judge(drive, mixed, config).startswith("engines v2 and v3 closed a synthetic")
 
 
 def test_a_drive_the_store_lost_part_of_fails_naming_how_much():
