@@ -77,7 +77,8 @@ async def live_pass(worker_db, f: Fleet, engine: TripEngine) -> None:
 async def written(admin, f: Fleet) -> list:
     return await admin.fetch(
         "select t.id, t.started_at, t.status, t.engine_version, t.close_reason, t.reasons, t.departure_odometer_m,"
-        " t.arrival_odometer_m, array(select e.type || ' ' || coalesce(e.zone, '-') from trips.trip_events e"
+        " t.arrival_odometer_m, t.threshold_version,"
+        " array(select e.type || ' ' || coalesce(e.zone, '-') from trips.trip_events e"
         " where e.trip_id = t.id order by e.seq) as timeline from trips.trips t where t.vehicle_id = $1"
         " order by t.started_at",
         f.vehicle,
@@ -102,6 +103,8 @@ async def test_the_live_engine_on_the_thresholds_in_force_writes_version_2_with_
 
     [trip] = await written(admin, fleet)
     arrived_under_v2(trip)
+    in_force = await admin.fetchval("select max(version) from trips.engine_thresholds")
+    assert in_force is not None and trip["threshold_version"] == in_force, "a trip records its thresholds version"
 
 
 async def replay_and_write(side: history.PgHistory, f: Fleet) -> history.Replayed:

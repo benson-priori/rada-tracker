@@ -74,6 +74,9 @@ class MachineConfig:
     """How long a vehicle must stay in a terminus before entering it is an arrival; 0 arrives on entry."""
     arrive_stay_m: float = 50
     """How far the fixes of a stay may lie from the latest, for queue creep and GPS jitter."""
+    version: int | None = None
+    """The `trips.engine_thresholds` version these settings were read from, which every trip closed under them
+    records, so trips made before and after a change can be told apart. None when they were not read from the table."""
 
     loop_max_m: ClassVar[float] = 0.0
     """The loop radius every reader can count on, so route learning can read it off any config. Version 2 decides
@@ -93,7 +96,7 @@ class MachineConfig:
             if f.name in cls.seeded:
                 continue
             v = row[f.name]
-            values[f.name] = None if v is None else (int if f.type is int else float)(v)
+            values[f.name] = None if v is None else (int if f.type in (int, int | None) else float)(v)
         return cls(**values)
 
 
@@ -634,7 +637,11 @@ class TripMachine:
         self.pending = None
 
     def _departure(self) -> dict[str, Any]:
-        return {"departure_odometer_m": self.exit.odometer_m if self.exit else None}
+        """What a trip sent open or closed carries from its start, and the thresholds version it is made under."""
+        return {
+            "departure_odometer_m": self.exit.odometer_m if self.exit else None,
+            "threshold_version": self.config.version,
+        }
 
 
 def run(
