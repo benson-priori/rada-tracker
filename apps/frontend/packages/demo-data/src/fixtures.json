@@ -50,7 +50,8 @@
         "technicians_view",
         "technicians_edit",
         "staff_manage",
-        "audit_view_all"
+        "audit_view_all",
+        "stage_catalogue"
       ],
       "stepped_up_until": null,
       "cooling_until": null,

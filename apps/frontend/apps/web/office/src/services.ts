@@ -3,7 +3,11 @@ import type { ApiTransport } from "@rada/api-client";
 import { createAuditGateway } from "@rada/audit";
 import { createBillingGateway } from "@rada/billing";
 import { createDeviceCommands, createDevicesGateway } from "@rada/devices";
-import { createStaffVehicleCommands, createStaffVehiclesGateway } from "@rada/fleet";
+import {
+  createStaffVehicleCommands,
+  createStaffVehiclesGateway,
+  createStageNames,
+} from "@rada/fleet";
 import {
   createDeletionQueue,
   createIdentityGateway,
@@ -30,6 +34,7 @@ export function createOfficeServices(http: ApiTransport) {
     deviceCommands: createDeviceCommands(http),
     vehicles: createStaffVehiclesGateway(http),
     vehicleCommands: createStaffVehicleCommands(http),
+    stageNames: createStageNames(http),
     jobs: createOfficeJobsGateway(http),
     install: createInstallOperations(http),
     identity: createIdentityGateway(http),
