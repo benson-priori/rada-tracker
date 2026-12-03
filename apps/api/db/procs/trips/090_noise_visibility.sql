@@ -4,14 +4,15 @@
 -- override for their fleet. Nothing here may be joined to a trip count, a payout or a report total: showing a loop
 -- never makes it a trip.
 --
--- trips.noise_kinds: the four kinds of noise run, in the order every screen lists them.
+-- trips.noise_kinds: the five kinds of noise run, in the order every screen lists them.
 -- Callers: procedures only. Not granted.
 create or replace function trips.noise_kinds()
 returns table(kind text, ord integer)
 language sql immutable
 set search_path = pg_catalog
 as $$
-    select k.k, k.o::integer from unnest(array['loop', 'garage', 'car_wash', 'fuel']) with ordinality k(k, o)
+    select k.k, k.o::integer
+    from unnest(array['loop', 'garage', 'car_wash', 'fuel', 'positioning']) with ordinality k(k, o)
 $$;
 
 -- trips.noise_shown: the resolved visibility of every kind for one tenant, with the layer that decided it.
@@ -59,7 +60,7 @@ begin
                   where not exists (select 1 from trips.noise_kinds() k where k.kind = c.key)
                      or jsonb_typeof(c.value) <> 'boolean'
                         and not (p_allow_null and jsonb_typeof(c.value) = 'null')) then
-        raise exception 'changes maps loop, garage, car_wash or fuel to %',
+        raise exception 'changes maps loop, garage, car_wash, fuel or positioning to %',
                         case when p_allow_null then 'true, false or null' else 'true or false' end
             using errcode = 'RD400', hint = 'visibility_invalid';
     end if;
@@ -102,8 +103,8 @@ end $$;
 -- trips.noise_visibility_get: what an owner's screens show, one row per kind.
 -- Callers: rada_api (member with fleet_view).
 -- Parameters: p_actor, p_tenant.
--- Returns all four kinds, always, in the order loop, garage, car_wash, fuel: shown, and the layer that decided it
--- ('owner', 'fleet', 'platform' or 'seed').
+-- Returns all five kinds, always, in the order loop, garage, car_wash, fuel, positioning: shown, and the layer that
+-- decided it ('owner', 'fleet', 'platform' or 'seed').
 -- Raises: RD403 actor_unknown, actor_disabled, not_a_member, tenant_inactive, permission_denied.
 -- Invariants: read-only. A vehicle-scoped member reads the same rows: this is a fleet-wide display setting, not a
 -- vehicle's data.

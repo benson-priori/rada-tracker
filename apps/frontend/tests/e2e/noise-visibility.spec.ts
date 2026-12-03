@@ -5,7 +5,7 @@ import { Workspace } from "./workspace";
 
 const ROUTES =
   /\/api\/(?:auth\/me|rada\/staff\/noise-visibility(?:\/fleets\/[0-9a-f-]+)?)(?:\?.*)?$/;
-const KINDS = ["loop", "garage", "car_wash", "fuel"] as const;
+const KINDS = ["loop", "garage", "car_wash", "fuel", "positioning"] as const;
 
 type Kind = (typeof KINDS)[number];
 

@@ -81,12 +81,17 @@ class MachineConfig:
     Version 3 makes it a setting of its own (`outings.NoiseConfig`, seeded `LOOP_MAX_M`), which shadows this zero, so
     the clearance applies to a tenant only once that tenant is on version 3."""
 
+    seeded: ClassVar[frozenset[str]] = frozenset()
+    """Settings the thresholds row has no column for, which keep the seed they are declared with."""
+
     @classmethod
     def from_thresholds(cls, row: Mapping[str, Any]) -> "MachineConfig":
         """The active `trips.engine_thresholds` row. Every setting must be in it, so a renamed column fails loudly
         instead of running on a default; columns for later stages are ignored."""
         values: dict[str, Any] = {}
         for f in fields(cls):
+            if f.name in cls.seeded:
+                continue
             v = row[f.name]
             values[f.name] = None if v is None else (int if f.type is int else float)(v)
         return cls(**values)
@@ -333,14 +338,18 @@ class TripMachine:
                 if self.pending.stay.shown(p, c.arrive_stay_m, c.arrive_min_stay_s):
                     self._confirm()
                 return
-            self._pass()
+            self._pass(change)
         if change and change.zone:
             self._reach(p, change, change.zone, zones)
         elif (p.time - self._trip.started_at).total_seconds() > c.timeout_fallback_s:
-            self._close(CloseReason.TIMEOUT, p.time, None, p.can_odometer_m, (p.lat, p.lon))
-            self.state = State.UNKNOWN
+            self._time_out(p)
         elif here and terminus is None:
             self._trip.pass_zone(here.name)
+
+    def _time_out(self, p: Position) -> None:
+        """A trip that outlives the fallback ends where the fix that showed it was."""
+        self._close(CloseReason.TIMEOUT, p.time, None, p.can_odometer_m, (p.lat, p.lon))
+        self.state = State.UNKNOWN
 
     def take(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
         """The closed trips and the open one, the trip_closed events, and the excursions, all since the last take."""
@@ -539,8 +548,9 @@ class TripMachine:
         assert pending is not None
         self._settle(pending.arrival)
 
-    def _pass(self) -> None:
-        """The vehicle left the terminus without staying: it passed through, and the trip goes on as it is now."""
+    def _pass(self, change: Change) -> None:
+        """The vehicle left the terminus without staying, at `change`: it passed through, and the trip goes on as it
+        is now."""
         pending, self.pending = self.pending, None
         assert pending is not None
         self._trip.pass_zone(pending.arrival.zone.name)

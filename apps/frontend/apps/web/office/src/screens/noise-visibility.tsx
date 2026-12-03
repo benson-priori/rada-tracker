@@ -51,7 +51,7 @@ const FLEET_COLUMNS: readonly Column<LayerOut>[] = [
 ];
 
 const NOT_TRIPS =
-  "Stage loops and garage, car wash and fuel visits are never trips. They are not in trip counts, pay or report totals. This only decides whether they are listed. Every change goes in the audit log.";
+  "Stage loops, yard moves and garage, car wash and fuel visits are never trips. They are not in trip counts, pay or report totals. This only decides whether they are listed. Every change goes in the audit log.";
 
 const uncertain = (error: unknown) => error instanceof ApiError && error.outcome === "unknown";
 

@@ -118,6 +118,7 @@ test("an owner finds any vehicle's other movements, past the first hundred", asy
           { kind: "garage", shown: false, owner: null },
           { kind: "car_wash", shown: false, owner: null },
           { kind: "fuel", shown: false, owner: null },
+          { kind: "positioning", shown: false, owner: null },
         ],
       },
     }),

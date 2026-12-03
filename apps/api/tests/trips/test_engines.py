@@ -8,6 +8,7 @@ from rada.trips.engine import EngineConfig
 from rada.trips.engine_store import EngineStore
 from rada.trips.engines import V1, V2, V3, fixed, per_tenant
 from rada.trips.machine import MachineConfig
+from rada.trips.outings import NoiseConfig
 from rada.trips.runner import TripRunner
 from rada.trips.telemetry import PositionReader
 from tests.trips.test_history import FakeHistory
@@ -135,6 +136,18 @@ async def test_a_switched_tenant_is_on_version_3_with_version_2s_thresholds_and_
 
     chosen = await per_tenant(version, thresholds)(TENANT_A)
     assert chosen.version == 3 and chosen.config.min_sats == 7 and chosen.config.loop_max_m == 1500
+
+
+async def test_a_switched_tenant_runs_on_the_loop_and_park_settings_staff_set():
+    async def version(tenant):
+        return 3
+
+    async def thresholds():
+        return NoiseConfig(min_sats=7, loop_max_m=700, loop_merge_s=600, park_radius_m=4000)
+
+    chosen = await per_tenant(version, thresholds)(TENANT_A)
+    config = chosen.config
+    assert (config.min_sats, config.loop_max_m, config.loop_merge_s, config.park_radius_m) == (7, 700, 600, 4000)
 
 
 @pytest.mark.parametrize(("engine", "version"), ENGINES)

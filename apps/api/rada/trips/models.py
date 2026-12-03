@@ -166,6 +166,8 @@ class Thresholds:
     norm_min_trips: int
     arrive_min_stay_s: int
     arrive_stay_m: Decimal
+    park_radius_m: Decimal
+    edge_m: Decimal
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "norm_band_hours", tuple(self.norm_band_hours))

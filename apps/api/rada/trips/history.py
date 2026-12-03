@@ -14,6 +14,7 @@ from uuid import UUID
 from rada.core.db import Db
 from rada.trips.engines import V1, TripEngine
 from rada.trips.machine import MachineConfig
+from rada.trips.outings import NoiseConfig
 from rada.trips.positions import Position
 from rada.trips.telemetry import to_position
 from rada.trips.zones import ZoneSet
@@ -135,7 +136,7 @@ class PgHistory:
         """The state machine's thresholds in force, the newest version, read as the super: the replay runs on the
         settings the live engine runs on."""
         (row,) = await self.db.call("trips.thresholds_list", self.actor, None, 1)
-        return MachineConfig.from_thresholds(row)
+        return NoiseConfig.from_thresholds(row)
 
     async def positions(self, vehicle: UUID, after: datetime | None, limit: int) -> list[Position]:
         rows = await self.db.call("trips.history_positions", self.actor, vehicle, after, limit)

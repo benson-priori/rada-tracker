@@ -16,6 +16,7 @@ const LABELS: Record<NoiseKind, string> = {
   garage: "Garage",
   car_wash: "Car wash",
   fuel: "Fuel",
+  positioning: "Yard move",
 };
 
 export const noiseKindLabel = (kind: NoiseKind): string => LABELS[kind];

@@ -64,6 +64,13 @@ export const THRESHOLD_SPECS: readonly ThresholdSpec[] = [
     "decimal",
   ),
   spec(
+    "Leaving and reaching a stage",
+    "edge_m",
+    "Distance outside a terminus where a vehicle that stays, then turns back without entering, has arrived; needs the stay above, 0 is off",
+    "m",
+    "decimal",
+  ),
+  spec(
     "Stops",
     "stopped_below_kmh",
     "Below this speed the vehicle counts as stopped",
@@ -163,6 +170,13 @@ export const THRESHOLD_SPECS: readonly ThresholdSpec[] = [
     "A next loop from the same stage within this time is joined to it",
     "seconds",
     "whole",
+  ),
+  spec(
+    "Yard moves",
+    "park_radius_m",
+    "Farthest a vehicle can park from the stage it left and still be a yard move, not a trip; 0 is off",
+    "m",
+    "decimal",
   ),
   spec(
     "Usual trip",

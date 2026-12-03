@@ -69,6 +69,13 @@ class ThresholdsOut(ResponseModel):
     arrive_stay_m: float
     """How long a vehicle must stay at a terminus, within how many metres, before entering it is an arrival; a stay
     of 0 arrives on entry. Every version carries them: the versions written before they existed were given 0 and 50."""
+    park_radius_m: float
+    """Engine v3: how far from its terminus a run that times out parked may have gone and still be a yard move, not a
+    trip; 0 is off. The versions written before it existed were given 0."""
+    edge_m: float
+    """Engine v3: how far outside a terminus's circle a trip may stand for the stay, then turn back the way it came,
+    and still have arrived there; 0 is off, and it acts only while the stay is set. The versions written before it
+    existed were given 0."""
     note: str | None
     created_by: UUID | None
     created_at: datetime

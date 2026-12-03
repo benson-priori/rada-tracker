@@ -545,7 +545,7 @@ export const JobsOutSchema = z.object({
 export type JobsOut = z.infer<typeof JobsOutSchema>;
 
 export const KindShownOutSchema = z.object({
-  kind: z.enum(["loop", "garage", "car_wash", "fuel"]),
+  kind: z.enum(["loop", "garage", "car_wash", "fuel", "positioning"]),
   owner: z.boolean().nullable(),
   shown: z.boolean(),
 });
@@ -553,7 +553,7 @@ export type KindShownOut = z.infer<typeof KindShownOutSchema>;
 
 export const LayerOutSchema = z.object({
   fleet: z.boolean().nullable(),
-  kind: z.enum(["loop", "garage", "car_wash", "fuel"]),
+  kind: z.enum(["loop", "garage", "car_wash", "fuel", "positioning"]),
   owner: z.boolean().nullable(),
   platform: z.boolean().nullable(),
   shown: z.boolean(),
@@ -561,7 +561,7 @@ export const LayerOutSchema = z.object({
 export type LayerOut = z.infer<typeof LayerOutSchema>;
 
 export const LayersOutSchema = z.object({
-  items: z.array(LayerOutSchema).max(4),
+  items: z.array(LayerOutSchema).max(5),
 });
 export type LayersOut = z.infer<typeof LayersOutSchema>;
 
@@ -670,7 +670,7 @@ export type MyDeletionRequest = z.infer<typeof MyDeletionRequestSchema>;
 export const NoiseRunOutSchema = z.object({
   distance_m: z.int().nullable(),
   ended_at: z.iso.datetime({ offset: true }).nullable(),
-  kind: z.enum(["loop", "garage", "car_wash", "fuel"]),
+  kind: z.enum(["loop", "garage", "car_wash", "fuel", "positioning"]),
   loops: z.int(),
   place: z.string(),
   started_at: z.iso.datetime({ offset: true }),
@@ -874,7 +874,7 @@ export const PinVerifyInSchema = z.strictObject({
 export type PinVerifyIn = z.infer<typeof PinVerifyInSchema>;
 
 export const PlatformVisibilityInSchema = z.strictObject({
-  kind: z.enum(["loop", "garage", "car_wash", "fuel"]),
+  kind: z.enum(["loop", "garage", "car_wash", "fuel", "positioning"]),
   shown: z.boolean(),
 });
 export type PlatformVisibilityIn = z.infer<typeof PlatformVisibilityInSchema>;
@@ -1258,6 +1258,7 @@ export const ThresholdsOutSchema = z.object({
   created_by: z.guid().nullable(),
   duration_high_factor: z.number(),
   duration_low_factor: z.number(),
+  edge_m: z.number(),
   first_checkpoint_window_s: z.int(),
   jump_kmh: z.number(),
   jump_min_m: z.number(),
@@ -1270,6 +1271,7 @@ export const ThresholdsOutSchema = z.object({
   norm_band_hours: z.array(z.int()).nullable().optional(),
   norm_min_trips: z.int().nullable().optional(),
   note: z.string().nullable(),
+  park_radius_m: z.number(),
   stop_min_s: z.int(),
   stopped_below_kmh: z.int(),
   timeout_factor: z.number(),
@@ -1569,13 +1571,13 @@ export const VehiclesOutSchema = z.object({
 export type VehiclesOut = z.infer<typeof VehiclesOutSchema>;
 
 export const VisibilityInSchema = z.strictObject({
-  kind: z.enum(["loop", "garage", "car_wash", "fuel"]),
+  kind: z.enum(["loop", "garage", "car_wash", "fuel", "positioning"]),
   shown: z.boolean().nullable(),
 });
 export type VisibilityIn = z.infer<typeof VisibilityInSchema>;
 
 export const VisibilityOutSchema = z.object({
-  items: z.array(KindShownOutSchema).max(4),
+  items: z.array(KindShownOutSchema).max(5),
 });
 export type VisibilityOut = z.infer<typeof VisibilityOutSchema>;
 

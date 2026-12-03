@@ -1,6 +1,6 @@
 import { ApiError } from "@rada/api-client";
 
-const KINDS = ["loop", "garage", "car_wash", "fuel"] as const;
+const KINDS = ["loop", "garage", "car_wash", "fuel", "positioning"] as const;
 
 type Kind = (typeof KINDS)[number];
 type Layer = Partial<Record<Kind, boolean>>;

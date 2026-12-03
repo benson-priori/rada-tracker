@@ -12,7 +12,7 @@ from rada.trips.engines import V2, V3, per_tenant
 from rada.trips.machine import MachineConfig
 
 RADA = Path(rada.__file__).parent
-NOISE_KINDS = {"loop", "garage", "car_wash", "fuel"}
+NOISE_KINDS = {"loop", "garage", "car_wash", "fuel", "positioning"}
 
 
 def sources() -> list[tuple[str, str]]:

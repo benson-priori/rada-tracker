@@ -43,3 +43,21 @@ def test_a_stay_tried_reaches_only_the_candidate_and_engine_2_can_try_it_alone()
     assert isinstance(candidate_engine(3, candidate), V3)
     _, untried = configs(thresholds(arrive_min_stay_s=60, arrive_stay_m=40), None, None)
     assert (untried.arrive_min_stay_s, untried.arrive_stay_m) == (60.0, 40.0)
+
+
+def test_the_park_radius_comes_from_the_row_then_the_flag_and_reaches_engine_3_alone():
+    base, stored = configs(thresholds(park_radius_m=3000), None, None)
+    assert stored.park_radius_m == 3000.0 and not hasattr(base, "park_radius_m")
+    _, tried = configs(thresholds(park_radius_m=3000), None, None, park_radius_m=4000.0)
+    assert tried.park_radius_m == 4000.0
+    _, off = configs(thresholds(), None, None)
+    assert off.park_radius_m == 0.0
+
+
+def test_the_edge_band_comes_from_the_row_then_the_flag_and_reaches_engine_3_alone():
+    base, stored = configs(thresholds(edge_m=120), None, None)
+    assert stored.edge_m == 120.0 and not hasattr(base, "edge_m")
+    _, tried = configs(thresholds(edge_m=120), None, None, edge_m=150.0)
+    assert tried.edge_m == 150.0
+    _, off = configs(thresholds(), None, None)
+    assert off.edge_m == 0.0
