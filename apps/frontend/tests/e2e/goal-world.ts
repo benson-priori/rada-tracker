@@ -95,10 +95,8 @@ export class GoalWorld {
   async attach(page: Page, kind: Kind, path: string) {
     await page.clock.setFixedTime(new Date(NOW));
     page.on("pageerror", (error) => this.errors.push(`${kind}: ${error.message}`));
-    await page.route(`${new URL(fixtures.liveMap.style_url).origin}/**`, (route) =>
-      route.fulfill({ json: STYLE }),
-    );
     await page.route("**/api/**", (route) => this.serve(route, kind));
+    await page.route("**/api/map-style", (route) => route.fulfill({ json: STYLE }));
     await page.goto(`http://127.0.0.1:${kind === "owner" ? 3000 : 3001}${path}`);
   }
 

@@ -17,6 +17,8 @@ const modules = {
   format: "packages/format/src/index.ts",
   guards: "packages/web-bff/src/guards.ts",
   csp: "packages/web-bff/src/csp.ts",
+  mapStyle: "packages/web-bff/src/map-style.ts",
+  mapData: "packages/ui-web/src/map-data.ts",
   bffConfig: "packages/web-bff/src/config.ts",
   tripCover: "features/trips/src/domain/cover.ts",
   noise: "features/trips/src/domain/noise.ts",
@@ -39,7 +41,8 @@ for (const [name, source] of Object.entries(modules)) {
     .replaceAll('"@rada/api-client"', '"./client.mjs"')
     .replaceAll('"./client"', '"./client.mjs"')
     .replaceAll('"./server-clock"', '"./serverClock.mjs"')
-    .replaceAll('"./guards"', '"./guards.mjs"');
+    .replaceAll('"./guards"', '"./guards.mjs"')
+    .replaceAll('"./csp"', '"./csp.mjs"');
   fs.writeFileSync(path.join(target, `${name}.mjs`), code);
 }
 const result = spawnSync(

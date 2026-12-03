@@ -22,6 +22,7 @@ import {
   markerFeatures,
   type MarkerState,
   popupLines,
+  stageFeatures,
   styleFont,
   ZONE_STYLE,
   zoneFeatures,
@@ -32,16 +33,20 @@ export type { MapCheckpoint, MapZone } from "./map-data";
 /** Each web app serves MapLibre's worker from its own origin (`tooling/copy-map-worker.mjs`), so `worker-src 'self'` holds. */
 export const MAP_WORKER_PATH = "/maplibre-gl-worker.mjs";
 
+/** Each web app serves the basemap style itself, with the OpenStreetMap shops and bus stops removed. */
+export const MAP_STYLE_PATH = "/api/map-style";
+
 const MARKERS = "rada-markers";
 const ZONES = "rada-zones";
 const CHECKPOINTS = "rada-checkpoints";
+const STAGES = "rada-stages";
+const STAGE_CLUSTER = "rada-stage-cluster";
 const MARKER_LAYER = "rada-marker";
 const ZONE_FILL = "rada-zone-fill";
 const NONE: readonly never[] = [];
 const EMPTY = { type: "FeatureCollection" as const, features: [] };
 
 export interface LiveMapProps {
-  styleUrl: string;
   label: string;
   positions?: readonly PositionOut[] | undefined;
   zones?: readonly MapZone[] | undefined;
@@ -73,6 +78,13 @@ function addLayers(map: MapLibreMap) {
   map.addSource(ZONES, { type: "geojson", data: EMPTY });
   map.addSource(MARKERS, { type: "geojson", data: EMPTY });
   map.addSource(CHECKPOINTS, { type: "geojson", data: EMPTY });
+  map.addSource(STAGES, {
+    type: "geojson",
+    data: EMPTY,
+    cluster: true,
+    clusterRadius: 40,
+    clusterMaxZoom: 13,
+  });
   map.addLayer({
     id: ZONE_FILL,
     type: "fill",
@@ -101,6 +113,31 @@ function addLayers(map: MapLibreMap) {
     });
   }
   map.addLayer({
+    id: STAGE_CLUSTER,
+    type: "circle",
+    source: STAGES,
+    filter: ["has", "point_count"],
+    paint: {
+      "circle-radius": ["step", ["get", "point_count"], 14, 5, 18, 15, 22],
+      "circle-color": ZONE_STYLE.fill,
+      "circle-opacity": 0.85,
+      "circle-stroke-color": "#ffffff",
+      "circle-stroke-width": 2,
+    },
+  });
+  map.addLayer({
+    id: "rada-stage-point",
+    type: "circle",
+    source: STAGES,
+    filter: ["!", ["has", "point_count"]],
+    paint: {
+      "circle-radius": 5,
+      "circle-color": ZONE_STYLE.fill,
+      "circle-stroke-color": "#ffffff",
+      "circle-stroke-width": 2,
+    },
+  });
+  map.addLayer({
     id: "rada-checkpoint",
     type: "circle",
     source: CHECKPOINTS,
@@ -124,6 +161,39 @@ function addLayers(map: MapLibreMap) {
   });
   const font = styleFont(map.getStyle().layers);
   if (font) {
+    map.addLayer({
+      id: "rada-stage-cluster-count",
+      type: "symbol",
+      source: STAGES,
+      filter: ["has", "point_count"],
+      layout: {
+        "text-field": ["get", "point_count_abbreviated"],
+        "text-font": font,
+        "text-size": 12,
+        "text-allow-overlap": true,
+      },
+      paint: { "text-color": "#ffffff" },
+    });
+    map.addLayer({
+      id: "rada-stage-name",
+      type: "symbol",
+      source: STAGES,
+      minzoom: 12,
+      filter: ["!", ["has", "point_count"]],
+      layout: {
+        "text-field": ["get", "name"],
+        "text-font": font,
+        "text-size": 12,
+        "text-offset": [0, -1],
+        "text-anchor": "bottom",
+        "text-optional": true,
+      },
+      paint: {
+        "text-color": "#0e1a24",
+        "text-halo-color": "#ffffff",
+        "text-halo-width": 1.5,
+      },
+    });
     map.addLayer({
       id: "rada-checkpoint-number",
       type: "symbol",
@@ -173,7 +243,6 @@ function popupContent(lines: readonly string[]): HTMLElement {
  * Falls back to `fallback` when the style, the worker or WebGL fails before the first frame.
  */
 export function LiveMap({
-  styleUrl,
   label,
   positions = NONE,
   zones = NONE,
@@ -211,7 +280,7 @@ export function LiveMap({
         try {
           instance = new maplibre.Map({
             container: container.current,
-            style: styleUrl,
+            style: MAP_STYLE_PATH,
             attributionControl: { compact: true },
             dragRotate: false,
             pitchWithRotate: false,
@@ -234,6 +303,19 @@ export function LiveMap({
           setReady(true);
         });
         created.on("click", (event: MapMouseEvent) => {
+          const cluster = created.queryRenderedFeatures(event.point, {
+            layers: [STAGE_CLUSTER],
+          })[0];
+          const clusterId: unknown = cluster?.properties.cluster_id;
+          if (cluster?.geometry.type === "Point" && typeof clusterId === "number") {
+            const [lon = 0, lat = 0] = cluster.geometry.coordinates;
+            void created
+              .getSource<GeoJSONSource>(STAGES)
+              ?.getClusterExpansionZoom(clusterId)
+              .then((zoom) => created.easeTo({ center: [lon, lat], zoom }));
+
+            return;
+          }
           const marker = created.queryRenderedFeatures(event.point, { layers: [MARKER_LAYER] })[0];
           const position = latest.current.positions.find(
             (item) => item.vehicle_id === marker?.properties.vehicle_id,
@@ -258,7 +340,7 @@ export function LiveMap({
             pick?.({ lat: event.lngLat.lat, lon: event.lngLat.lng });
           }
         });
-        for (const layer of [MARKER_LAYER, ZONE_FILL]) {
+        for (const layer of [MARKER_LAYER, ZONE_FILL, STAGE_CLUSTER]) {
           created.on("mouseenter", layer, () => {
             created.getCanvas().style.cursor = "pointer";
           });
@@ -280,13 +362,14 @@ export function LiveMap({
       framed.current = false;
       instance?.remove();
     };
-  }, [styleUrl]);
+  }, []);
   const markers = useMemo(() => markerFeatures(positions), [positions]);
   const circles = useMemo(
     () => zoneFeatures(zones, draftZones, selectedZoneId),
     [zones, draftZones, selectedZoneId],
   );
   const marks = useMemo(() => checkpointFeatures(checkpoints), [checkpoints]);
+  const stages = useMemo(() => stageFeatures(zones), [zones]);
   useEffect(() => {
     const instance = map.current;
     if (!ready || !instance) {
@@ -295,13 +378,14 @@ export function LiveMap({
     void instance.getSource<GeoJSONSource>(MARKERS)?.setData(markers);
     void instance.getSource<GeoJSONSource>(ZONES)?.setData(circles);
     void instance.getSource<GeoJSONSource>(CHECKPOINTS)?.setData(marks);
+    void instance.getSource<GeoJSONSource>(STAGES)?.setData(stages);
     instance.getCanvas().style.cursor = onPick ? "crosshair" : "";
     const bounds = framed.current ? null : mapBounds(markers, circles, marks);
     if (bounds) {
       instance.fitBounds(bounds, { padding: 48, maxZoom: 15, duration: 0 });
       framed.current = true;
     }
-  }, [ready, markers, circles, marks, onPick]);
+  }, [ready, markers, circles, marks, stages, onPick]);
 
   if (failed) {
     return <>{fallback}</>;

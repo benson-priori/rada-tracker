@@ -442,7 +442,6 @@ export function ZonesScreen({
           </div>
           {mapStyle.data ? (
             <LiveMap
-              styleUrl={mapStyle.data.style_url}
               label="Map of your fleet's zones"
               zones={published.data?.items}
               draftZones={draftSet ? shownDraft : undefined}

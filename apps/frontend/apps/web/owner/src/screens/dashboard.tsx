@@ -171,7 +171,6 @@ export default function Dashboard({
           ) : positions.data?.items.length ? (
             mapStyle.data ? (
               <LiveMap
-                styleUrl={mapStyle.data.style_url}
                 label="Live map of your vehicles and zones"
                 positions={positions.data.items}
                 zones={zones.data?.items}

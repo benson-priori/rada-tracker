@@ -216,6 +216,27 @@ export function zoneFeatures(
   };
 }
 
+export interface StageProperties {
+  id: string;
+  name: string;
+}
+
+/** One point per published zone: the stages the tenant's fleet serves, never the OSM stop catalogue. */
+export function stageFeatures(
+  zones: readonly MapZone[],
+): FeatureCollection<{ type: "Point"; coordinates: [number, number] }, StageProperties> {
+  return {
+    type: "FeatureCollection",
+    features: zones
+      .filter((zone) => onEarth(zone.lat, zone.lon))
+      .map((zone) => ({
+        type: "Feature" as const,
+        geometry: { type: "Point" as const, coordinates: [zone.lon, zone.lat] as [number, number] },
+        properties: { id: zone.id ?? "", name: zone.name },
+      })),
+  };
+}
+
 /** [[west, south], [east, north]] around every marker and circle, or null when there is nothing to frame. */
 export function mapBounds(
   markers: ReturnType<typeof markerFeatures>,
