@@ -50,6 +50,20 @@ export const THRESHOLD_SPECS: readonly ThresholdSpec[] = [
     "whole",
   ),
   spec(
+    "Leaving and reaching a stage",
+    "arrive_min_stay_s",
+    "Time a vehicle must stay at a terminus before reaching it counts as arriving; 0 arrives on entry",
+    "seconds",
+    "whole",
+  ),
+  spec(
+    "Leaving and reaching a stage",
+    "arrive_stay_m",
+    "Distance a vehicle may move at the terminus and still be staying there",
+    "m",
+    "decimal",
+  ),
+  spec(
     "Stops",
     "stopped_below_kmh",
     "Below this speed the vehicle counts as stopped",

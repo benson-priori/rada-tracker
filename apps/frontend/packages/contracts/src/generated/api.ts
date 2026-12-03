@@ -1093,6 +1093,8 @@ export const SupportGrantOutSchema = z.object({
 export type SupportGrantOut = z.infer<typeof SupportGrantOutSchema>;
 
 export const ThresholdsOutSchema = z.object({
+  arrive_min_stay_s: z.int(),
+  arrive_stay_m: z.number(),
   checkpoint_radius_m: z.int(),
   checkpoint_ratio_completed: z.number(),
   confirm_travel_m: z.number(),

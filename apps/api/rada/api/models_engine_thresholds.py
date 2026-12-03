@@ -65,6 +65,10 @@ class ThresholdsOut(ResponseModel):
     norm_band_hours: list[int] | None = None
     norm_min_trips: int | None = None
     """The usual-trip bands' start hours (Nairobi) and the fewest trips before a band's usual trip is shown."""
+    arrive_min_stay_s: int
+    arrive_stay_m: float
+    """How long a vehicle must stay at a terminus, within how many metres, before entering it is an arrival; a stay
+    of 0 arrives on entry. Every version carries them: the versions written before they existed were given 0 and 50."""
     note: str | None
     created_by: UUID | None
     created_at: datetime
