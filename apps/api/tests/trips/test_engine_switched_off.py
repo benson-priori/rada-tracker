@@ -34,16 +34,20 @@ async def test_the_worker_builds_a_tenant_the_switch_leaves_alone_with_version_2
     assert (await per_tenant(unswitched, thresholds)(uuid4())).version == 2
 
 
-REPLAY_ONLY = {"ops/trips_compare_cli.py"}
+REPLAY_ONLY = {"ops/trips_compare_cli.py", "trips/evaluation/rules.py", "trips/rules_preview.py"}
 """The compare tool runs version 3 beside version 2 in memory to make the diff report the switch is decided on. It
-reads no tenant switch because it changes none: it applies nothing, so it cannot put a tenant on version 3."""
+reads no tenant switch because it changes none: it applies nothing, so it cannot put a tenant on version 3. The
+nightly rules preview replays the proposed rules the same way and saves what they would build in its own tables,
+never as trips; `trips/evaluation/rules.py` is where both build that candidate."""
+
+BUILDS_V3 = ("V3(", "candidate_engine(")
+"""Building version 3 directly, or through the candidate builder both replays share."""
 
 
 def test_version_3_is_built_only_where_a_tenants_switch_is_read():
-    builders = {rel for rel, text in sources() if "V3(" in text}
-    unswitched = sorted(
-        rel for rel, text in sources() if "V3(" in text and "engine_version_for" not in text and rel not in REPLAY_ONLY
-    )
+    texts = dict(sources())
+    builders = {rel for rel, text in texts.items() if any(b in text for b in BUILDS_V3)}
+    unswitched = sorted(rel for rel in builders if "engine_version_for" not in texts[rel] and rel not in REPLAY_ONLY)
     assert unswitched == [], f"these build engine version 3 without reading the tenant's switch: {unswitched}"
     assert builders >= REPLAY_ONLY, f"this list names a module that no longer exists: {sorted(REPLAY_ONLY - builders)}"
 

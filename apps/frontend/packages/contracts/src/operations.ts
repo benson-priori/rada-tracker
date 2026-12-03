@@ -125,6 +125,18 @@ const bindings: readonly OperationDefinition[] = [
     confirmed: true,
   },
   {
+    key: "rulesPreview",
+    method: "GET",
+    path: "/trips/rules-preview",
+    confirmed: true,
+  },
+  {
+    key: "rulesPreviewDay",
+    method: "GET",
+    path: "/trips/rules-preview/day",
+    confirmed: true,
+  },
+  {
     key: "daySummary",
     method: "GET",
     path: "/reports/day-summary",

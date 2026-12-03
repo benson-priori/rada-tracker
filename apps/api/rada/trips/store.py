@@ -5,7 +5,18 @@ from uuid import UUID
 
 from rada.core.db import Db
 from rada.core.records import from_row, from_row_or_none, from_rows
-from rada.trips.models import Expected, Thresholds, ThresholdsSet, Trip, TripCheckpoint, TripsPage
+from rada.trips.models import (
+    Expected,
+    RulesPreview,
+    RulesPreviewDay,
+    RulesPreviewSummary,
+    RulesPreviewTrip,
+    Thresholds,
+    ThresholdsSet,
+    Trip,
+    TripCheckpoint,
+    TripsPage,
+)
 from rada.trips.norms import NormConfig, NormTrip, RouteNorm
 from rada.trips.positions import Position
 from rada.trips.telemetry import to_position
@@ -57,6 +68,19 @@ class TripsStore:
         """The tenant's usual trips per route and band, by route key then band start; none for a route with no band
         at or above `norm_min_trips` yet, so the screen hides the line."""
         return from_rows(RouteNorm, await self.db.call("trips.route_norms_for", actor, tenant, route_key))
+
+    async def rules_preview(self, actor: UUID, tenant: UUID) -> RulesPreviewSummary:
+        """The fleet's newest rules preview and its vehicle days, read-only; the member's vehicle scope applies."""
+        preview = from_row_or_none(RulesPreview, await self.db.call_one("trips.rules_preview_latest", actor, tenant))
+        if preview is None:
+            return RulesPreviewSummary.of(None, [])
+        days = from_rows(RulesPreviewDay, await self.db.call("trips.rules_preview_days", actor, tenant))
+        return RulesPreviewSummary.of(preview, days)
+
+    async def rules_preview_day(self, actor: UUID, tenant: UUID, vehicle: UUID, day: date) -> list[RulesPreviewTrip]:
+        """Both sides' trips of one vehicle and operating day in the newest preview, built first. A vehicle outside
+        the member's scope, of another fleet or unknown has none."""
+        return from_rows(RulesPreviewTrip, await self.db.call("trips.rules_preview_day", actor, tenant, vehicle, day))
 
     async def thresholds_list(self, actor: UUID, before: int | None = None, limit: int = 50) -> list[Thresholds]:
         """Every version of the thresholds, newest first; `before` lists the versions below it."""

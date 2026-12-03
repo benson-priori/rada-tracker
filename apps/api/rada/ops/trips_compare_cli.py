@@ -16,7 +16,6 @@ provider answered, in the place cache, and it asks a provider only if `RADA_GEOC
 
 import argparse
 import sys
-from dataclasses import fields, replace
 from datetime import UTC, datetime
 from typing import TextIO
 from uuid import UUID
@@ -29,16 +28,14 @@ from rada.core.settings import Settings
 from rada.ops import zones_cli
 from rada.ops.staff_cli import run
 from rada.trips import autozones as az
-from rada.trips.engines import V2, V3, TripEngine, noise
+from rada.trips.engines import V2, V3, TripEngine
 from rada.trips.evaluation import MAX_DAYS, PgCompare, Window, compare, compare_new_zones
+from rada.trips.evaluation.rules import candidate_engine, configs
 from rada.trips.machine import MachineConfig
-from rada.trips.outings import NoiseConfig
 from rada.trips.zones import ZoneSet
 
 DAYS = 28
 ENGINES = (2, 3)
-STAY = ("arrive_min_stay_s", "arrive_stay_m")
-OWN = ("loop_max_m", "loop_merge_s", "park_radius_m", "edge_m")
 REFUSALS = {
     "days_invalid": f"--days is 1 to {MAX_DAYS}",
     "zones_unpublished": "that tenant has never published a zone set, so there is no geometry to replay against",
@@ -49,33 +46,6 @@ REFUSALS = {
         for hint in ("zones_invalid", "night_invalid", "vehicle_not_found", "zone_set_empty", "main_zone_required")
     },
 }
-
-
-def configs(
-    row: dict,
-    loop_max_m: float | None,
-    loop_merge_s: float | None,
-    arrive_min_stay_s: float | None = None,
-    arrive_stay_m: float | None = None,
-    park_radius_m: float | None = None,
-    edge_m: float | None = None,
-) -> tuple[MachineConfig, NoiseConfig]:
-    """The engine in force and the candidate on the same thresholds, so only the engine differs, and the stay when one
-    is tried. A threshold engine 3 adds that the row does not carry yet keeps its seed, which is what the staff panel
-    will start from."""
-    base = MachineConfig.from_thresholds(row)
-    chosen = {name: float(row[name]) for name in OWN if row.get(name) is not None}
-    flags = zip(OWN, (loop_max_m, loop_merge_s, park_radius_m, edge_m), strict=True)
-    chosen |= {name: v for name, v in flags if v is not None}
-    tried = {n: v for n, v in zip(STAY, (arrive_min_stay_s, arrive_stay_m), strict=True) if v is not None}
-    return base, replace(noise(replace(base, **tried)), **chosen)
-
-
-def candidate_engine(engine: int, candidate: NoiseConfig) -> TripEngine:
-    """Engine 3 on the candidate, or engine 2 on the candidate's own engine 2 thresholds, the stay tried among them."""
-    if engine == 3:
-        return V3(candidate)
-    return V2(MachineConfig(**{f.name: getattr(candidate, f.name) for f in fields(MachineConfig)}))
 
 
 async def engines(db: Db) -> tuple[TripEngine, TripEngine]:

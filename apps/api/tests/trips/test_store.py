@@ -10,6 +10,7 @@ import pytest
 
 from rada.trips.engine import ENGINE_VERSION, run
 from rada.trips.engine_store import EngineStore
+from rada.trips.evaluation import Window as CompareWindow
 from rada.trips.history import PgHistory
 from rada.trips.machine import MachineConfig, run as run_v2
 from rada.trips.models import (
@@ -28,6 +29,7 @@ from rada.trips.models import (
 from rada.trips.noise import KindLayers, KindShown, NoiseRun, NoiseStore
 from rada.trips.norms import NormTrip, RouteNorm
 from rada.trips.rerun import STAGE, Applied as RerunApplied, PgRerun, Plan, Window
+from rada.trips.rules_preview import PgRulesPreview, Preview
 from rada.trips.store import PgNorms, TripsStore
 from tests.contract import RecordingDb, assert_matches_returns, assert_matches_type, grants, returns_columns, signatures
 from tests.trips.tracks import ALPHA, Track, zones
@@ -73,12 +75,22 @@ async def test_every_api_call_is_on_the_contract_and_every_api_procedure_is_wrap
     await n.set_for_fleet(ACTOR, TENANT, "fuel", None)
     await n.set_by_owner(ACTOR, TENANT, "fuel", False)
     await n.runs_for_day(ACTOR, TENANT, VEHICLE, AT.date())
+    assert (await s.rules_preview(ACTOR, TENANT)).preview is not None
+    await s.rules_preview_day(ACTOR, TENANT, VEHICLE, AT.date())
+    assert db.args_of("trips.rules_preview_day") == (ACTOR, TENANT, VEHICLE, AT.date())
     assert {fn for fn, _ in db.calls} == granted("rada_api")
 
 
 async def test_every_worker_call_is_on_the_contract_and_every_worker_procedure_is_wrapped():
     window = {"imei": "x", "from_at": AT, "until": AT, "late_from": AT, "revision": 1, "zone_set_version": 1}
-    db = RecordingDb("rada_worker", {"trips.rerun_window": {**window, "zones": "[]", "trips": "[]", "routes": "[]"}})
+    proposal = {"version": 1, "engine_version": 3, "overrides": '{"edge_m": 150}'}
+    db = RecordingDb(
+        "rada_worker",
+        {
+            "trips.rerun_window": {**window, "zones": "[]", "trips": "[]", "routes": "[]"},
+            "trips.rules_proposal_active": proposal,
+        },
+    )
     s = EngineStore(db)
     await s.work_list()
     await s.attempt_failed(VEHICLE)
@@ -104,6 +116,13 @@ async def test_every_worker_call_is_on_the_contract_and_every_worker_procedure_i
     await r.positions(VEHICLE, window.from_at, window.until, 5000)
     await r.apply(VEHICLE, window, Plan((), ()), 2)
     await r.attempt_failed(VEHICLE, AT.date())
+    p = PgRulesPreview(db)
+    await p.tenants(AT, 100)
+    offer = await p.proposal()
+    assert (offer.engine_version, offer.overrides) == (3, {"edge_m": 150.0})
+    compared = CompareWindow(AT - timedelta(days=7), AT, 7)
+    await p.save(TENANT, Preview(compared, 18, 2, 1, offer, [VEHICLE], []))
+    assert db.args_of("trips.rules_preview_save")[:3] == (TENANT, compared.from_at, AT)
     assert {fn for fn, _ in db.calls} == granted("rada_worker")
 
 

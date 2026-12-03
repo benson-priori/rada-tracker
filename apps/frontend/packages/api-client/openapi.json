@@ -4850,6 +4850,260 @@
         "title": "RouteNormsOut",
         "type": "object"
       },
+      "RulesPreviewDayOut": {
+        "additionalProperties": false,
+        "description": "One vehicle's operating day: `built` is what the fleet has seen, `proposed` what the proposal would build.",
+        "properties": {
+          "built": {
+            "$ref": "#/components/schemas/RulesPreviewSideOut"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          },
+          "plate": {
+            "title": "Plate",
+            "type": "string"
+          },
+          "proposed": {
+            "$ref": "#/components/schemas/RulesPreviewSideOut"
+          },
+          "vehicle_id": {
+            "format": "uuid",
+            "title": "Vehicle Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "vehicle_id",
+          "plate",
+          "day",
+          "built",
+          "proposed"
+        ],
+        "title": "RulesPreviewDayOut",
+        "type": "object"
+      },
+      "RulesPreviewDayTripsOut": {
+        "additionalProperties": false,
+        "description": "Both sides of one vehicle day, each by start time. Both empty for a vehicle the caller cannot see.",
+        "properties": {
+          "built": {
+            "items": {
+              "$ref": "#/components/schemas/RulesPreviewTripOut"
+            },
+            "title": "Built",
+            "type": "array"
+          },
+          "proposed": {
+            "items": {
+              "$ref": "#/components/schemas/RulesPreviewTripOut"
+            },
+            "title": "Proposed",
+            "type": "array"
+          }
+        },
+        "required": [
+          "built",
+          "proposed"
+        ],
+        "title": "RulesPreviewDayTripsOut",
+        "type": "object"
+      },
+      "RulesPreviewOut": {
+        "additionalProperties": false,
+        "description": "What the newest preview compared: the operating days from `from_at` to `until_at`, the zone set, the engine and\nthresholds the fleet runs on now, and the proposal replayed on the same positions. Nothing in it is in force.",
+        "properties": {
+          "built_at": {
+            "format": "date-time",
+            "title": "Built At",
+            "type": "string"
+          },
+          "from_at": {
+            "format": "date-time",
+            "title": "From At",
+            "type": "string"
+          },
+          "live_engine": {
+            "title": "Live Engine",
+            "type": "integer"
+          },
+          "live_threshold_version": {
+            "title": "Live Threshold Version",
+            "type": "integer"
+          },
+          "preview_id": {
+            "format": "uuid",
+            "title": "Preview Id",
+            "type": "string"
+          },
+          "proposal_note": {
+            "title": "Proposal Note",
+            "type": "string"
+          },
+          "proposal_version": {
+            "title": "Proposal Version",
+            "type": "integer"
+          },
+          "proposed_engine": {
+            "title": "Proposed Engine",
+            "type": "integer"
+          },
+          "until_at": {
+            "format": "date-time",
+            "title": "Until At",
+            "type": "string"
+          },
+          "zone_set_version": {
+            "title": "Zone Set Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "preview_id",
+          "built_at",
+          "from_at",
+          "until_at",
+          "zone_set_version",
+          "live_engine",
+          "live_threshold_version",
+          "proposal_version",
+          "proposed_engine",
+          "proposal_note"
+        ],
+        "title": "RulesPreviewOut",
+        "type": "object"
+      },
+      "RulesPreviewSideOut": {
+        "additionalProperties": false,
+        "description": "One side of a vehicle day: its trips, how many of them arrived, and the km they covered.",
+        "properties": {
+          "done": {
+            "title": "Done",
+            "type": "integer"
+          },
+          "km": {
+            "title": "Km",
+            "type": "number"
+          },
+          "trips": {
+            "title": "Trips",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "trips",
+          "done",
+          "km"
+        ],
+        "title": "RulesPreviewSideOut",
+        "type": "object"
+      },
+      "RulesPreviewSummaryOut": {
+        "additionalProperties": false,
+        "description": "The newest preview and its vehicle days, by plate then the newest day first. `preview` is null and `days` empty\nuntil the first preview is built.",
+        "properties": {
+          "days": {
+            "items": {
+              "$ref": "#/components/schemas/RulesPreviewDayOut"
+            },
+            "title": "Days",
+            "type": "array"
+          },
+          "preview": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RulesPreviewOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "preview",
+          "days"
+        ],
+        "title": "RulesPreviewSummaryOut",
+        "type": "object"
+      },
+      "RulesPreviewTripOut": {
+        "additionalProperties": false,
+        "description": "A trip as one side built it. `close_reason` says how it ended: arrived, returned_to_origin, off_route_end,\ntimeout, gap or stale.",
+        "properties": {
+          "close_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Close Reason"
+          },
+          "distance_m": {
+            "title": "Distance M",
+            "type": "integer"
+          },
+          "end_zone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End Zone"
+          },
+          "ended_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ended At"
+          },
+          "start_zone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Zone"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "started_at",
+          "ended_at",
+          "start_zone",
+          "end_zone",
+          "status",
+          "close_reason",
+          "distance_m"
+        ],
+        "title": "RulesPreviewTripOut",
+        "type": "object"
+      },
       "ScanIn": {
         "additionalProperties": false,
         "properties": {
@@ -18604,6 +18858,104 @@
           }
         },
         "summary": "Trips List",
+        "tags": [
+          "trips"
+        ]
+      }
+    },
+    "/trips/rules-preview": {
+      "get": {
+        "description": "The newest preview and, per vehicle and operating day, each side's trips, arrivals and km.",
+        "operationId": "rules_preview_trips_rules_preview_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RulesPreviewSummaryOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Rules Preview",
+        "tags": [
+          "trips"
+        ]
+      }
+    },
+    "/trips/rules-preview/day": {
+      "get": {
+        "description": "One vehicle day's trips on both sides, each by start time.",
+        "operationId": "rules_preview_day_trips_rules_preview_day_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "vehicle_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Vehicle Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "An operating day, 03:00 to 03:00 Nairobi, so a 02:00 trip is the night's.",
+            "in": "query",
+            "name": "day",
+            "required": true,
+            "schema": {
+              "description": "An operating day, 03:00 to 03:00 Nairobi, so a 02:00 trip is the night's.",
+              "format": "date",
+              "title": "Day",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RulesPreviewDayTripsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Rules Preview Day",
         "tags": [
           "trips"
         ]

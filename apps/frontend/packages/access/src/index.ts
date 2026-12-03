@@ -37,6 +37,11 @@ export const OWNER_NAV: ReadonlyArray<{
     permission: "fleet_view",
   },
   {
+    label: "Rules preview",
+    href: "/rules-preview",
+    permission: "fleet_view",
+  },
+  {
     label: "Zones",
     href: "/zones",
     permission: "fleet_view",
