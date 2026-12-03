@@ -13,6 +13,39 @@ from rada.ops import health
 log = logging.getLogger("rada.ops.canary")
 NAIROBI = (-1.286389, 36.817223)
 Step = Callable[[], Awaitable[str | None]]
+TEST_IMEI_PREFIX = "00"
+
+
+class CanaryOff(RuntimeError):
+    pass
+
+
+def imei_problem(imei: str) -> str | None:
+    """Why `imei` may not be the canary's tracker, or None when it may.
+
+    The canary writes made-up positions through the production listener, which accepts any tracker in inventory,
+    fitted or not. A real tracker's IMEI would put those positions on a customer's vehicle, its trips and its alerts.
+    GSMA TS.06 keeps reporting body 00 for test IMEIs, which no Teltonika tracker carries."""
+    if not codec.luhn_ok(imei):
+        return "must be 15 digits with a valid check digit"
+    if not imei.startswith(TEST_IMEI_PREFIX):
+        return "must be a test IMEI (GSMA reporting body 00), never a real tracker's"
+    return None
+
+
+def payment_refusal(s: Settings) -> str | None:
+    """Why the synthetic payment may not run with these settings, or None when it may.
+
+    Rada sends no money (no STK push, no B2C), so the harm a synthetic payment can do is to be booked as real:
+    credited, receipted and texted to a phone. It may run only where every payment source and the SMS gateway are
+    the fakes, which production refuses (`fake_payment_source_in_production`)."""
+    if s.environment == "production":
+        return "never in production: a synthetic payment would be booked as real money"
+    if set(s.payment_sources) != {"fake"}:
+        return "runs only with RADA_PAYMENT_SOURCES=fake"
+    if s.sms_gateway != "fake":
+        return "runs only with RADA_SMS_GATEWAY=fake: a matched payment can text the payer"
+    return None
 
 
 def encode_avl(records: list[dict]) -> bytes:
@@ -116,7 +149,9 @@ class Canary:
 
     async def run(self) -> CanaryResult:
         if not self.imei:
-            raise RuntimeError("RADA_CANARY_IMEI is not set; the canary needs the canary tenant's tracker IMEI")
+            raise CanaryOff("RADA_CANARY_IMEI is not set; the canary is off until its test-IMEI tracker is in stock")
+        if problem := imei_problem(self.imei):
+            raise RuntimeError(f"RADA_CANARY_IMEI {problem}")
         t0 = time.monotonic()
         result = CanaryResult(ok=True)
         steps: dict[str, Step] = {
@@ -180,7 +215,9 @@ class Canary:
         raise Skip("trip engine not deployed yet")
 
     async def payment_matched(self) -> str:
-        raise Skip("payment source not deployed yet")
+        if refusal := payment_refusal(self.s):
+            raise Skip(refusal)
+        raise Skip("payment step not built yet")
 
     async def close(self) -> None:
         if self.writer is not None:

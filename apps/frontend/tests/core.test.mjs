@@ -31,6 +31,8 @@ const { ALERT_RULE_FIELDS, alertRuleChange, alertRuleDrafts, alertRuleRefusal, a
   await load("alertRules");
 const { contentSecurityPolicy, mapStyleOrigin, DEFAULT_MAP_STYLE_URL } = await load("csp");
 const { serverConfig } = await load("bffConfig");
+const { handleMapStyle, ownMapStyle } = await load("mapStyle");
+const { stageFeatures } = await load("mapData");
 const json = (value, status = 200, headers = {}) =>
   new Response(JSON.stringify(value), {
     status,
@@ -1630,4 +1632,76 @@ test("an alert-rules change names each slip before saving: whole numbers, ranges
   assert.match(alertRuleRefusal("rules_stale"), /changed the alert rules while you were editing/);
   assert.match(alertRuleRefusal("rules_invalid"), /Nothing was saved/);
   assert.equal(alertRuleRefusal("step_up_required"), null);
+});
+
+test("the own map style drops the OpenStreetMap shop and bus stop layers and keeps the rest", () => {
+  const style = ownMapStyle({
+    version: 8,
+    sprite: "https://tiles.example/sprite",
+    layers: [
+      { id: "water", type: "fill", "source-layer": "water" },
+      { id: "poi_r20", type: "symbol", "source-layer": "poi" },
+      { id: "poi_transit", type: "symbol", "source-layer": "poi" },
+      { id: "stop", type: "symbol", "source-layer": "transit" },
+      { id: "land", type: "background" },
+    ],
+  });
+  assert.deepEqual(
+    style.layers.map((layer) => layer.id),
+    ["water", "land"],
+  );
+  assert.equal(style.sprite, "https://tiles.example/sprite");
+  assert.throws(() => ownMapStyle({ version: 8 }), /no layers/);
+  assert.throws(() => ownMapStyle(null), /no layers/);
+});
+
+test("the map style route serves the filtered style and a stale copy when the upstream fails", async () => {
+  const real = globalThis.fetch;
+  const env = { RADA_MAP_STYLE_URL: "https://maps.rada.example/style" };
+  let calls = 0;
+  let down = false;
+  globalThis.fetch = async () => {
+    calls += 1;
+
+    return down
+      ? new Response("", { status: 503 })
+      : Response.json({
+          version: 8,
+          layers: [
+            { id: "land", type: "background" },
+            { id: "poi_r1", type: "symbol", "source-layer": "poi" },
+          ],
+        });
+  };
+  try {
+    const first = await handleMapStyle(env, 1_000);
+    assert.equal(first.status, 200);
+    assert.deepEqual(
+      (await first.json()).layers.map((layer) => layer.id),
+      ["land"],
+    );
+    await handleMapStyle(env, 2_000);
+    assert.equal(calls, 1);
+    down = true;
+    const stale = await handleMapStyle(env, 1_000 + 7 * 3600_000);
+    assert.equal(stale.status, 200);
+    assert.equal(calls, 2);
+    await handleMapStyle(env, 1_000 + 7 * 3600_000 + 1_000);
+    assert.equal(calls, 2);
+    const other = await handleMapStyle({ RADA_MAP_STYLE_URL: "https://other.example/style" });
+    assert.equal(other.status, 502);
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+test("stages are one point per published zone and skip impossible coordinates", () => {
+  const stages = stageFeatures([
+    { id: "a", name: "Odeon", lat: -1.28, lon: 36.82, radius_m: 100, main: true },
+    { id: "b", name: "Nowhere", lat: 95, lon: 36.82, radius_m: 100, main: false },
+  ]);
+  assert.deepEqual(
+    stages.features.map((feature) => [feature.properties.name, feature.geometry.coordinates]),
+    [["Odeon", [36.82, -1.28]]],
+  );
 });

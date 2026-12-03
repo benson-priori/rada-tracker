@@ -5,6 +5,7 @@ import { createDemoAlertRules } from "./alert-rules";
 import fixtures from "./fixtures.json";
 import { createDemoInstall, sampleJobToday, scheduledWithin } from "./install";
 import { createDemoNoise } from "./noise";
+import { createDemoStages } from "./stages";
 import { createDemoThresholds } from "./thresholds";
 import { createDemoZones } from "./zones";
 
@@ -34,6 +35,10 @@ export function createDemoTransport(role: DemoRole, now: () => number = Date.now
   const cashVersions = new Map<string, number>();
   const cashRecords = new Map<string, unknown>();
   const zones = createDemoZones(data.zones ?? []);
+  const stages = createDemoStages(
+    () =>
+      (zones.respond("zones", "/fleet/zones", {}) as { items: Record<string, unknown>[] }).items,
+  );
   const noise = createDemoNoise();
   const thresholds = createDemoThresholds();
   const alertRules = createDemoAlertRules();
@@ -141,6 +146,8 @@ export function createDemoTransport(role: DemoRole, now: () => number = Date.now
         value = fixtures.liveMap;
       } else if (zones.handles(operation.key)) {
         value = zones.respond(operation.key, path, mutationBody());
+      } else if (stages.handles(operation.key)) {
+        value = stages.respond(operation.key, path, mutationBody(), request.query ?? {});
       } else if (noise.handles(operation.key)) {
         value = noise.respond(operation.key, path, mutationBody(), request.query ?? {});
       } else if (thresholds.handles(operation.key)) {

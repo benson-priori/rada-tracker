@@ -22,6 +22,7 @@ def test_every_subcommand_has_a_handler():
         ["ops", "restore-drill"],
         ["ops", "lock"],
         ["ops", "sms-budget"],
+        ["canary", "check"],
         ["canary", "run"],
     ):
         args = p.parse_args(argv)
@@ -35,9 +36,9 @@ def test_backup_and_drill_options_parse():
     a = p.parse_args(["ops", "restore-drill", "--dir", "y", "--target-admin-dsn", "postgresql://a@h/p", "--keep"])
     assert a.dir == Path("y") and a.target_admin_dsn == "postgresql://a@h/p" and a.keep is True
     a = p.parse_args(
-        ["canary", "run", "--imei", "354002395635202", "--host", "127.0.0.1", "--port", "5027", "--budget", "30"]
+        ["canary", "run", "--imei", "001000000000017", "--host", "127.0.0.1", "--port", "5027", "--budget", "30"]
     )
-    assert a.imei == "354002395635202" and a.port == 5027 and a.budget == 30.0
+    assert a.imei == "001000000000017" and a.port == 5027 and a.budget == 30.0
     a = p.parse_args(["ops", "lock", "--check"])
     assert a.check is True
 
@@ -62,7 +63,7 @@ def test_radactl_exposes_ops_and_canary_groups(capsys):
 
 def test_canary_run_reports_failure_as_exit_code_1(capsys, monkeypatch):
     monkeypatch.delenv("RADA_HEALTHCHECKS_PING_KEY", raising=False)
-    monkeypatch.setenv("RADA_CANARY_IMEI", "354002395635202")
+    monkeypatch.setenv("RADA_CANARY_IMEI", "001000000000017")
     monkeypatch.setenv("RADA_LOG_FORMAT", "text")
     from rada.core import settings as settings_mod
 
@@ -73,6 +74,39 @@ def test_canary_run_reports_failure_as_exit_code_1(capsys, monkeypatch):
         settings_mod.settings.cache_clear()
     assert rc == 1
     assert "canary FAILED" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("imei", "code"), [(None, ops_cli.CANARY_OFF), ("001000000000017", 0)])
+def test_canary_check_lets_systemd_skip_the_unit_while_the_canary_is_off(imei, code, monkeypatch, capsys):
+    if imei is None:
+        monkeypatch.delenv("RADA_CANARY_IMEI", raising=False)
+    else:
+        monkeypatch.setenv("RADA_CANARY_IMEI", imei)
+    from rada.core import settings as settings_mod
+
+    settings_mod.settings.cache_clear()
+    try:
+        rc = cli.main(["canary", "check"])
+    finally:
+        settings_mod.settings.cache_clear()
+    assert rc == code
+    if imei is None:
+        assert 1 <= rc <= 254, "ExecCondition skips the unit only on 1 to 254; 255 would fail it"
+        assert "canary off" in capsys.readouterr().out
+
+
+def test_canary_run_refuses_a_real_trackers_imei(capsys, monkeypatch):
+    monkeypatch.delenv("RADA_HEALTHCHECKS_PING_KEY", raising=False)
+    monkeypatch.setenv("RADA_CANARY_IMEI", "354002395635202")
+    monkeypatch.setenv("RADA_LOG_FORMAT", "text")
+    from rada.core import settings as settings_mod
+
+    settings_mod.settings.cache_clear()
+    try:
+        rc = cli.main(["canary", "run", "--host", "127.0.0.1", "--port", "1", "--budget", "3"])
+    finally:
+        settings_mod.settings.cache_clear()
+    assert rc == 1 and "must be a test IMEI" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(("used", "code"), [(0, 0), (250, 2)])

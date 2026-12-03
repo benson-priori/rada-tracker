@@ -18,12 +18,13 @@ from rada.ops import cli, staff_cli, trips_compare_cli, zones_cli
 from rada.ops.zones_cli import REFUSALS, _n, auto, load, render_plan, render_published
 from rada.trips import autozones as az
 from rada.trips.autozones import Known, Source
+from rada.trips.passenger_names import ApprovedStage, PassengerNames
 from rada.trips.route_match import Fit
 from rada.trips.stages import BUNDLED_KEY, Catalogue, Loaded
 from rada.trips.zones import ZoneSet
 from tests.trips.test_autozones import CAT, NOW, R1, FakeSide, day, evidence, night
 from tests.trips.test_stages import doc
-from tests.trips.tracks import T0, Track
+from tests.trips.tracks import BASE, T0, Track
 
 TENANT = uuid4()
 
@@ -35,6 +36,7 @@ class Side(FakeSide):
     result: az.Published | None = None
     publishes: list[tuple[UUID, az.AutoPlan]] = field(default_factory=list)
     previewed: az.Preview | None = None
+    names: PassengerNames = field(default_factory=PassengerNames)
 
     async def preview(self, tenant: UUID, plan: az.AutoPlan) -> az.Preview:
         assert self.previewed is not None
@@ -42,6 +44,9 @@ class Side(FakeSide):
 
     async def catalogue(self) -> Catalogue | None:
         return self.cat
+
+    async def passenger_names(self) -> PassengerNames:
+        return self.names
 
     async def known(self, tenant: UUID) -> list[Known]:
         return self.known_zones
@@ -149,6 +154,15 @@ def test_without_yes_the_plan_is_printed_and_nothing_is_published():
     terminus_rows = [line for line in out.splitlines() if line.startswith("terminus ")]
     assert [row.split()[-2:] for row in terminus_rows] == [["Stage", "A"], ["Stage", "D"]]
     assert f"read {len(side.by_imei['111'])} positions of vehicle {side.links[0].vehicle}\n" in err
+
+
+def test_an_approved_stage_names_the_zone_it_holds_ahead_of_the_catalogue():
+    side = a_day_on_route_a_to_d(names=PassengerNames((ApprovedStage("Konja", *BASE, 120),)))
+
+    code, out, _ = run_auto(side, yes=False)
+
+    terminus_rows = [line for line in out.splitlines() if line.startswith("terminus ")]
+    assert code == 0 and [row.split()[-1] for row in terminus_rows] == ["Konja", "D"]
 
 
 def test_with_yes_the_plan_built_is_the_plan_published_and_the_version_is_named():

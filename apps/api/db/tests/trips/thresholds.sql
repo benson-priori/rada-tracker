@@ -1,6 +1,6 @@
 -- The state machine's thresholds: one row per version, the newest in force, only a staff super changes them, a
 -- change against an old version is refused, and no version is ever edited.
-select plan(39);
+select plan(46);
 
 select tap.mk_user('staff', 'super') as sup \gset
 select tap.mk_user('staff', 'ops') as ops \gset
@@ -19,7 +19,8 @@ select is(array(select a.attname::text from pg_attribute a
                 'timeout_fallback_s', 'min_sats', 'max_hdop', 'jump_kmh', 'jump_min_m', 'max_gap_s', 'stop_min_s',
                 'checkpoint_radius_m', 'checkpoint_ratio_completed', 'duration_low_factor', 'duration_high_factor',
                 'km_range_fraction', 'timeout_factor', 'note', 'created_by', 'created_at',
-                'loop_max_m', 'loop_merge_s', 'norm_band_hours', 'norm_min_trips'],
+                'loop_max_m', 'loop_merge_s', 'norm_band_hours', 'norm_min_trips', 'arrive_min_stay_s',
+                'arrive_stay_m'],
           'the worker reads exactly the columns it was told');
 select is(row((trips.thresholds_active()).loop_max_m, (trips.thresholds_active()).loop_merge_s)::text,
           row(1500::numeric, 900)::text,
@@ -27,6 +28,10 @@ select is(row((trips.thresholds_active()).loop_max_m, (trips.thresholds_active()
 select is(row((trips.thresholds_active()).norm_band_hours, (trips.thresholds_active()).norm_min_trips)::text,
           row(array[5, 10, 16, 20]::smallint[], 5)::text,
           'and the route norms start with bands from 05, 10, 16 and 20 and a minimum of 5 trips (0063)');
+select is((select array_agg(row(version, arrive_min_stay_s, arrive_stay_m)::text order by version)
+           from trips.engine_thresholds),
+          array[row(1, 0, 50::numeric)::text],
+          'and the arrival stay is off on every version: 0 s within 50 m, so 0078 changes no trip');
 
 select tap.throws_hint(format($$select * from trips.thresholds_set(%L, 1, '{"min_sats": 5}')$$, :'ops'),
                        'RD403', 'permission_denied', 'ops staff cannot set thresholds');
@@ -114,5 +119,19 @@ select tap.throws_hint(format($$select * from trips.thresholds_set(%L, 4, '{"nor
                        'RD400', 'thresholds_invalid', 'no other threshold takes a list');
 select tap.throws_hint(format($$select * from trips.thresholds_set(%L, 4, '{"norm_min_trips": 0}')$$, :'sup'),
                        'RD400', 'thresholds_invalid', 'a norm needs at least one trip');
+
+select is((select row(version, changed)::text
+           from trips.thresholds_set(:'sup', 4, '{"arrive_min_stay_s": 60, "arrive_stay_m": 50}', 'arrivals need a stay')),
+          row(5, true)::text, 'a super turns the arrival stay on with a new version');
+select is(row((trips.thresholds_active()).arrive_min_stay_s, (trips.thresholds_active()).arrive_stay_m)::text,
+          row(60, 50::numeric)::text, 'and the stay is in force: 60 s within 50 m');
+select is((select row(version, changed)::text from trips.thresholds_set(:'sup', 5, '{"arrive_min_stay_s": 300}')),
+          row(6, true)::text, 'a stay of up to 300 s is taken');
+select tap.throws_hint(format($$select * from trips.thresholds_set(%L, 6, '{"arrive_min_stay_s": 301}')$$, :'sup'),
+                       'RD400', 'thresholds_invalid', 'a stay is at most 300 s, so a pending arrival stays small');
+select tap.throws_hint(format($$select * from trips.thresholds_set(%L, 6, '{"arrive_min_stay_s": 30.5}')$$, :'sup'),
+                       'RD400', 'thresholds_invalid', 'a stay is whole seconds');
+select tap.throws_hint(format($$select * from trips.thresholds_set(%L, 6, '{"arrive_stay_m": 151}')$$, :'sup'),
+                       'RD400', 'thresholds_invalid', 'the stay radius is 10 to 150 m');
 
 select * from finish();

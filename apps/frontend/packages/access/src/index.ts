@@ -42,6 +42,11 @@ export const OWNER_NAV: ReadonlyArray<{
     permission: "fleet_view",
   },
   {
+    label: "Stage names",
+    href: "/stage-names",
+    permission: "zones_edit",
+  },
+  {
     label: "People",
     href: "/team",
     permission: "team_manage",
@@ -72,6 +77,11 @@ export const OFFICE_NAV: ReadonlyArray<{
     label: "Vehicles",
     href: "/vehicles",
     permission: "vehicle_reassign",
+  },
+  {
+    label: "Stage names",
+    href: "/stage-names",
+    permission: "stage_catalogue",
   },
   {
     label: "Packages",

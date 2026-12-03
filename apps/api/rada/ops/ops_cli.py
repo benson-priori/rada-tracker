@@ -7,7 +7,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 
-from rada.core.settings import ROOT
+from rada.core.settings import ROOT, settings
 from rada.ops import canary as canary_mod, drills, env_check, sms_budget
 from rada.ops.observability import configure
 
@@ -120,6 +120,18 @@ def cmd_ops_env_check(args: argparse.Namespace) -> int:
     return 1 if faults else 0
 
 
+CANARY_OFF = 1
+
+
+def cmd_canary_check(args: argparse.Namespace) -> int:
+    """The unit's ExecCondition. systemd skips the unit, without marking it failed, on an exit from 1 to 254, so an
+    unset RADA_CANARY_IMEI means off, as env.example says. A set but wrong IMEI passes here and fails `canary run`."""
+    if not settings().canary_imei:
+        print("canary off: RADA_CANARY_IMEI is not set")
+        return CANARY_OFF
+    return 0
+
+
 def cmd_canary_run(args: argparse.Namespace) -> int:
     configure("canary")
     c = canary_mod.Canary(imei=args.imei, host=args.host, port=args.port, budget=args.budget)
@@ -165,8 +177,9 @@ def add_ops_commands(sub: argparse._SubParsersAction) -> dict[tuple[str, str], H
     ec.add_argument("--file", type=Path, default=env_check.ENV_FILE, help="the env file (default /etc/rada/env)")
     lk = opss.add_parser("lock", help="regenerate requirements.lock with uv (universal, hashed)")
     lk.add_argument("--check", action="store_true", help="exit 1 when the lockfile is stale")
-    can = sub.add_parser("canary", help="synthetic tracker through the listener (and later a payment)")
+    can = sub.add_parser("canary", help="synthetic tracker through the listener; its payment never runs in production")
     cans = can.add_subparsers(dest="action", required=True)
+    cans.add_parser("check", help="exit 0 when RADA_CANARY_IMEI is set, 1 when the canary is off (systemd skips it)")
     run = cans.add_parser("run", help="run the canary once; exit 1 on failure")
     run.add_argument("--imei", default=None)
     run.add_argument("--host", default=None)
@@ -179,5 +192,6 @@ def add_ops_commands(sub: argparse._SubParsersAction) -> dict[tuple[str, str], H
         ("ops", "lock"): cmd_ops_lock,
         ("ops", "sms-budget"): cmd_ops_sms_budget,
         ("ops", "env-check"): cmd_ops_env_check,
+        ("canary", "check"): cmd_canary_check,
         ("canary", "run"): cmd_canary_run,
     }

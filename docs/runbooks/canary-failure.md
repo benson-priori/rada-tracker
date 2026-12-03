@@ -1,8 +1,20 @@
 # Canary failure
 
-Alert 16. The canary drives a synthetic tracker (and later a sandbox payment) through the production code
-path every five minutes with the canary tenant's IMEI, and asserts that each step completes inside the time
-budget. A canary failure means a customer-visible path is broken, usually before any customer has noticed.
+Alert 16. The canary drives a synthetic tracker through the production listener every five minutes and asserts
+that each step completes inside the time budget. A canary failure means a customer-visible path is broken, usually
+before any customer has noticed.
+
+Two rules keep the canary from touching customers:
+
+- **Its tracker is a test IMEI.** `RADA_CANARY_IMEI` must start with `00`, the GSMA reporting body kept for test
+  IMEIs, which no Teltonika tracker carries. The listener accepts any tracker in inventory, fitted or not, so a real
+  tracker's IMEI would put the canary's made-up positions on a customer's vehicle, its trips and its alerts.
+  `radactl canary run` and `radactl ops env-check` refuse any other IMEI. The device stays in stock, never fitted to
+  a vehicle, so no alert (and no SMS) can be raised for it.
+- **Its payment step never runs in production.** Rada sends no money (no STK push, no B2C), so a synthetic payment's
+  only harm is being booked as real: credited, receipted and texted. `payment_matched` runs only where
+  `RADA_PAYMENT_SOURCES=fake` and `RADA_SMS_GATEWAY=fake`, and production refuses the fake payment source. The import
+  contract "The canary has no code path to a payment or an SMS" keeps the payment and SMS adapters out of the module.
 
 ## Symptoms
 
@@ -27,18 +39,19 @@ The step that failed names the subsystem:
 | `positions` | the listener accepted but did not ACK: ingest is failing | `docs/runbooks/listener-down.md` section B |
 | `trip_closed` | the worker is behind or the trip engine changed behaviour | `docs/runbooks/worker-backlog.md` |
 | `payment_matched` | the payment source or matcher is broken | `docs/runbooks/daraja-outage.md` |
-| `skipped` | that subsystem is not deployed yet; not a failure | nothing |
+| `skipped` | that subsystem is not deployed yet, or (payment) never runs in production; not a failure | nothing |
 | time budget exhausted | everything works but too slowly | check ACK latency and database load |
 
 ## Fix
 
-The canary is a detector, not a thing to fix: repair the subsystem it named, then make the canary green. Two
-canary-specific causes to rule out first:
+The canary is a detector, not a thing to fix: repair the subsystem it named, then make the canary green.
+Canary-specific causes to rule out first:
 
 | Cause | Fix |
 |---|---|
-| `RADA_CANARY_IMEI` unset or the device was retired | set it in `/etc/rada/env`; `radactl devices list --actor <your staff id>` and re-add to stock |
-| the canary tenant's data was cleaned up | re-seed the canary tenant; it must never be a real tenant |
+| the unit shows `Skipped due to 'exec-condition'` | `RADA_CANARY_IMEI` is unset, so the canary is off by design; set it to the stock test IMEI, or disable the timer |
+| `RADA_CANARY_IMEI must be a test IMEI` | the IMEI is a real tracker's; replace it with a `00` test IMEI, never a fitted tracker's |
+| `connect` refused for the canary IMEI | the device is not in stock or was retired: `radactl devices add <imei> --model FMB150 --plate CANARY --actor <your staff id>` |
 | the canary itself is at fault (its own bug) | `pytest -q tests/ops/test_canary.py` locally; the canary runs against a real listener in that suite |
 
 Never silence the canary by deleting its check. If it must be paused, pause it in healthchecks.io with a

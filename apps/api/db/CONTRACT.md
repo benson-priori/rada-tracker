@@ -50,6 +50,8 @@ changelog at the end.
 | `fleet.zone_set_t` | `id uuid, tenant_id uuid, version integer, status text, zones integer, published_at timestamptz, created_at timestamptz` |
 | `fleet.zone_t` | `id uuid, zone_set_id uuid, name text, lat double precision, lon double precision, radius_m integer, main boolean` |
 | `fleet.learned_place_t` | `id uuid, tenant_id uuid, kind text, name text, name_source text, lat double precision, lon double precision, visits integer, visits_7d integer, first_seen timestamptz, last_seen timestamptz, status text, zone_id uuid, inside_zone text` |
+| `fleet.named_stage_t` | `id uuid, name text, aliases text[], lat double precision, lon double precision, radius_m integer, source text, catalogue text, stop_id text, status text, version integer, created_at timestamptz, updated_at timestamptz, updated_by_name text` |
+| `fleet.stage_suggestion_t` | `id uuid, tenant_id uuid, tenant_name text, zone_id uuid, zone_name text, lat double precision, lon double precision, name text, note text, status text, suggested_at timestamptz, suggested_by_name text, decided_at timestamptz, decision_note text, stage_id uuid, stage_name text` |
 | `fleet.vehicle_position_t` | `vehicle_id uuid, plate text, imei text, time timestamptz, received_at timestamptz, lat double precision, lon double precision, angle integer, speed integer, ignition integer, online boolean, stale boolean` |
 | `install.request_t` | `id uuid, tenant_id uuid, vehicle_id uuid, plate text, contact_phone text, notes text, status text, job_id uuid, created_by uuid, created_at timestamptz` |
 | `install.technician_t` | `user_id uuid, name text, phone text, role text, employer text, fleets_allowed uuid[], has_device boolean, active boolean, created_at timestamptz` |
@@ -1693,6 +1695,16 @@ times in the engine's fixed-width UTC form (`2026-10-17T06:12:03.000000+00:00`).
 writing at that moment is skipped, not waited for. The engine may later resume and close a stale-closed trip
 (see `engine_apply`); consumers key on `trip_id`. It waits for the placing lock and holds it to commit, as the
 stamp does.
+Since 0078, a trip whose engine state holds an arrival waiting on its stay (`arrive_min_stay_s`) is not stale: it
+entered a terminus and fell silent there, as a tracker that sleeps on parking does, so it is closed as that arrival.
+The state's `pending.closed` is the engine's own close of it, `{trip, event}` in `engine_apply`'s trip and
+`trips.trip_closed` shapes, ended at the zone entry with the trip's distance, stops and top speed then; the job writes
+it through `engine_apply` with the stored state and no cursor, so the trip (`done` or `short`, reason `arrived`,
+`returned_to_origin` or `off_route_end`, `stale_close` false), its details and its one `trips.trip_closed` are exactly
+what the engine writes. When the tracker reports again the engine confirms the same arrival, which rewrites the trip
+unchanged and announces nothing twice. A vehicle whose engine state is being written is skipped like its trip. A
+pending close `engine_apply` refuses is logged as a warning and the trip is closed stale as before. Under engine 3 a
+pending return to the origin inside the loop radius has no close (it is a noise run) and is closed stale as before.
 
 ### `trips.job_engine_behind(p_behind_for interval default '30 minutes', p_limit integer default 100) returns table(raised integer, behind integer, cleared integer)`
 Tells staff when a vehicle's trip engine has fallen behind its positions, so a stall (a batch the database keeps
@@ -1810,6 +1822,10 @@ numeric (null: no HDOP check), `jump_kmh` numeric, `jump_min_m` numeric, `max_ga
 numeric, `km_range_fraction` numeric, `timeout_factor` numeric, `note`, `created_by`, `created_at`. Version 1 holds the
 study's starting values (2, 5, 600, 1000, 10800, 4, null, 180, 200, 1800, 20, 100, 0.80, 0.6, 2.0, 0.20, 2.0). Read it
 at the start of each batch and stamp nothing with it yet. Engine version 1 ignores it. Raises nothing.
+Since 0078 also `arrive_min_stay_s` int 0..300 and `arrive_stay_m` numeric 10..150: entering a terminus is an arrival
+only once the vehicle's fixes in the zone stay within `arrive_stay_m` of the latest for `arrive_min_stay_s`, and a
+vehicle that leaves without such a stay passed through. 0 arrives on entry, as before; every version, version 1
+included, carries 0 and 50, so the stay is off until a new version sets it.
 
 ## Role `rada_api`: trips
 
@@ -2090,6 +2106,118 @@ audit rows count `routes` carried and `routes_dropped`.
 rada_api, staff with `platform_settings`. How many days, 0 to 30 (default 3), a tenant's `no_payment` and
 `low_payment` alerts notify nobody after its first automatic zone set (`RD400 hold_invalid`; null is refused, 0
 switches the hold off). Audited with the old and new value.
+
+## Named stages (migration 0079, 2026-12-03)
+
+The names passengers use for a stage, which no dataset holds (research 2026-12-03, items 4 and 5). The user reversed
+the 2026-11-04 "no owner naming" decision on 2026-12-03: owners and managers suggest a name for one of their fleet's
+places, staff approve it before any other fleet sees it, and staff enter names collected from customers. An active
+named stage names every fleet's automatic zones inside its radius from the next automatic zone run on, ahead of the
+catalogue stop and the geocoder (`rada.trips.naming`); a fleet's own rename of a zone (`fleet.zone_overrides`) still
+wins for that fleet.
+
+Tables:
+- `fleet.named_stages(id, name, aliases, lat, lon, radius_m, source, catalogue, stop_id, status, version, created_by,
+  created_at, updated_by, updated_at)`: platform data, no RLS. `source` is `customer`, `owner` or `catalogue`;
+  `status` is `active` or `retired`, never deleted; `radius_m` 20..500; at most 10 aliases.
+- `fleet.named_stage_versions(stage_id, version, change, name, aliases, lat, lon, radius_m, status, reason,
+  suggestion_id, changed_by, changed_at)`: one row per version, written by `fleet.named_stage_record` in the same
+  transaction as the change. `change` is `created`, `edited`, `approved`, `retired` or `restored`.
+- `fleet.stage_suggestions(id, tenant_id, zone_id, zone_name, lat, lon, name, note, status, suggested_by,
+  suggested_at, decided_by, decided_at, decision_note, stage_id)`: tenant data under forced RLS. `status` is `open`,
+  `approved`, `rejected` or `withdrawn`. The zone's name and centre are kept as they were, because zone ids change
+  with every published version.
+- `fleet.stage_name_settings(id, candidates_within_m, radius_default_m, updated_by, updated_at)`: one row, seeded
+  400 m and 100 m as the research recommended; staff with `platform_settings` set it.
+
+Text rule (`fleet.stage_text`): trimmed, runs of spaces made one, no control or bidi character and no phone number
+(`alerts.phone_shaped`); a name or alias is 1..60 characters, a note or reason 1..300. Aliases equal to the name or
+to an earlier alias, ignoring case, are dropped. Two active stages may not share a name at one place, a centre
+inside either radius (`RD409 stage_exists`); writes to named stages take turns on one transaction lock.
+
+### `fleet.stage_candidates(p_actor uuid, p_tenant uuid, p_zone uuid) returns table(kind text, stage_id uuid, catalogue text, stop_id text, name text, aliases text[], lat double precision, lon double precision, distance_m integer, covers boolean)`
+`rada_api`. Member with `zones_edit` and no vehicle scope; `p_zone` is a zone of the newest published set. Active
+named stages (`kind` `stage`) then active catalogue stops (`kind` `catalogue`) within the staff-set distance of the
+zone's centre, nearest first, at most 20; `covers` says whether the centre is inside the stage's radius. Errors:
+`RD403` from `tenancy.assert_member`; `RD404 zone_not_found` (a draft or older zone, another fleet's, none, or a
+scoped actor).
+
+### `fleet.stage_suggest(p_actor uuid, p_tenant uuid, p_zone uuid, p_name text, p_note text) returns fleet.stage_suggestion_t`
+`rada_api`. Member with `zones_edit` and no vehicle scope. Opens a suggestion for a zone of the newest published
+set. One open suggestion per place per fleet (within 50 m of the zone's centre); the same name and note again
+returns the open one. Audited (`fleet.stage_suggested`) in the fleet's activity. Errors: `RD403`; `RD404
+zone_not_found`; `RD400 name_invalid`, `note_invalid`; `RD409 suggestion_open`, `suggestions_full` (50 open).
+
+### `fleet.stage_suggestion_withdraw(p_actor uuid, p_tenant uuid, p_suggestion uuid) returns fleet.stage_suggestion_t`
+`rada_api`. Member with `zones_edit` and no vehicle scope. An open suggestion becomes `withdrawn`; again changes
+nothing. Audited (`fleet.stage_suggestion_withdrawn`). Errors: `RD403`; `RD404 suggestion_not_found`; `RD409
+suggestion_state`.
+
+### `fleet.stage_suggestions_list(p_actor uuid, p_tenant uuid, p_filter jsonb default '{}') returns setof fleet.stage_suggestion_t`
+### `fleet.stage_suggestions_count(p_actor uuid, p_tenant uuid, p_filter jsonb default '{}') returns bigint`
+`rada_api`. Member with `zones_edit`; a scoped member gets no rows and 0. Filter keys `status`, `limit` (1..200,
+default 50) and `offset`; anything else is `RD400 filter_invalid`. Newest first, the id breaking ties.
+
+### `fleet.staff_stage_suggestions_list(p_actor uuid, p_filter jsonb default '{}') returns setof fleet.stage_suggestion_t`
+### `fleet.staff_stage_suggestions_count(p_actor uuid, p_filter jsonb default '{}') returns bigint`
+`rada_api`. Staff with `stage_catalogue`. Every fleet's suggestions of one status (default `open`); open ones oldest
+first, decided ones newest first. Same filter as the fleet's list. Errors: `RD403`; `RD400 filter_invalid`.
+
+### `fleet.stage_suggestion_approve(p_actor uuid, p_suggestion uuid, p_stage uuid, p_version integer, p_name text, p_aliases text[], p_radius_m integer, p_note text) returns fleet.stage_suggestion_t`
+`rada_api`. Staff with `stage_catalogue`. With `p_stage` null, a new stage of source `owner` at the suggestion's
+centre (`p_radius_m` null takes the staff-set default); else the stage named takes `p_name` and `p_aliases` (all of
+them) at a new version, `p_version` being the version it was read at (`p_radius_m` null keeps its radius). The
+stage's version row (`approved`, with the suggestion's id) and the suggestion's approval are one transaction.
+Approving an approved suggestion onto the same stage again is a retry. Audited (`fleet.stage_suggestion_approved`,
+in the fleet's activity, and `fleet.named_stage_approved`). Errors: `RD403`; `RD404 suggestion_not_found`,
+`stage_not_found`; `RD400 name_invalid`, `aliases_invalid`, `note_invalid`, `place_invalid`; `RD409
+suggestion_state`, `stage_retired`, `version_conflict`, `stage_exists`.
+
+### `fleet.stage_suggestion_reject(p_actor uuid, p_suggestion uuid, p_reason text) returns fleet.stage_suggestion_t`
+`rada_api`. Staff with `stage_catalogue`. The reason (1..300) is shown to the fleet. The same reason again is a
+retry. Audited (`fleet.stage_suggestion_rejected`). Errors: `RD403`; `RD404 suggestion_not_found`; `RD400
+note_invalid`; `RD409 suggestion_state`.
+
+### `fleet.named_stage_create(p_actor uuid, p_name text, p_aliases text[], p_lat double precision, p_lon double precision, p_radius_m integer, p_source text, p_catalogue text, p_stop_id text, p_reason text) returns fleet.named_stage_t`
+`rada_api`. Staff with `stage_catalogue`. `p_source` is `customer` or `catalogue`; `p_reason` (who said it) is
+required; `p_catalogue` and `p_stop_id` both or neither. Version 1, with its version row and audit
+(`fleet.named_stage_created`). A retry by the same actor with the same values returns the stage it made. Errors:
+`RD403`; `RD400 name_invalid`, `aliases_invalid`, `note_invalid`, `place_invalid`, `source_invalid`,
+`stop_unknown`; `RD409 stage_exists`.
+
+### `fleet.named_stage_update(p_actor uuid, p_stage uuid, p_version integer, p_name text, p_aliases text[], p_lat double precision, p_lon double precision, p_radius_m integer, p_reason text) returns fleet.named_stage_t`
+`rada_api`. Staff with `stage_catalogue`. A full replace at the next version (`fleet.named_stage_edited`); the same
+values change nothing whatever the version. Errors: `RD403`; `RD404 stage_not_found`; `RD400 name_invalid`,
+`aliases_invalid`, `note_invalid`, `place_invalid`; `RD409 stage_retired`, `version_conflict`, `stage_exists`.
+
+### `fleet.named_stage_set_status(p_actor uuid, p_stage uuid, p_version integer, p_status text, p_reason text) returns fleet.named_stage_t`
+`rada_api`. Staff with `stage_catalogue`. Retires (`fleet.named_stage_retired`) or restores
+(`fleet.named_stage_restored`); the status it has changes nothing. Errors: `RD403`; `RD404 stage_not_found`; `RD400
+status_invalid`, `note_invalid`; `RD409 version_conflict`, `stage_exists`.
+
+### `fleet.named_stages_list(p_actor uuid, p_filter jsonb default '{}') returns setof fleet.named_stage_t`
+### `fleet.named_stages_count(p_actor uuid, p_filter jsonb default '{}') returns bigint`
+`rada_api`. Staff with `stage_catalogue`. Filter keys `status`, `q` (any part of the name or an alias, any case),
+`near` (`{lat, lon}`), `within_m` (50..5000, only with `near`, default the candidate distance), `limit` (1..500,
+default 100), `offset`. Nearest first with `near`, else by name. Errors: `RD403`; `RD400 filter_invalid`.
+
+### `fleet.named_stage_get(p_actor uuid, p_stage uuid) returns fleet.named_stage_t`
+### `fleet.named_stage_history(p_actor uuid, p_stage uuid, p_limit integer default 50) returns table(version integer, change text, name text, aliases text[], lat double precision, lon double precision, radius_m integer, status text, reason text, suggestion_id uuid, tenant_name text, changed_by_name text, changed_at timestamptz)`
+`rada_api`. Staff with `stage_catalogue`. The history is newest first, `p_limit` 1..200; an approval names the fleet
+whose suggestion it was. Errors: `RD403`; `RD404 stage_not_found`; `RD400 filter_invalid`.
+
+### `fleet.staff_stage_candidates(p_actor uuid, p_lat double precision, p_lon double precision, p_within_m integer default null) returns table(...)`
+`rada_api`. Staff with `stage_catalogue`. As `fleet.stage_candidates`, around any point; `p_within_m` 50..5000, null
+for the staff-set distance. Errors: `RD403`; `RD400 place_invalid`.
+
+### `fleet.stage_name_settings_get(p_actor uuid) returns table(candidates_within_m integer, radius_default_m integer, updated_at timestamptz, updated_by_name text)`
+### `fleet.stage_name_settings_set(p_actor uuid, p_candidates_within_m integer, p_radius_default_m integer) returns void`
+`rada_api`. Reading needs `stage_catalogue`, setting `platform_settings`. Candidate distance 50..2000 m, default
+radius 20..500 m, both required; audited with old and new values (`fleet.stage_name_settings_set`); the same values
+again change nothing. Errors: `RD403`; `RD400 settings_invalid`.
+
+### `fleet.named_stages_active() returns table(id uuid, name text, lat double precision, lon double precision, radius_m integer)`
+`rada_worker`. Every active named stage, for the automatic zones' naming. Machine path: no actor, no audit.
 
 ## Role `rada_api`: payments inbox
 
@@ -3895,3 +4023,4 @@ transaction left behind (`db/REVIEW.md`, enforced by `db/tests/core/conventions.
   `staff_role` is the `user_roles` staff role when held, else the legacy value. `email_otp_issue` and `email_otp_verify`
   no longer filter on kind: any active user with the email. `user_create` also writes the `user_roles` row.
 - 2026-11-27 (tenant owner display fields): `tenancy.tenant_t` gains `owner_name text` and `owner_phone text` as its last two attributes, filled by `tenancy.tenant_row` through a left join, so a tenant without an active owner membership still lists with nulls. No signature or grant change.
+- 2026-12-03 (named stages, migration 0079): `fleet.named_stages`, `fleet.named_stage_versions`, `fleet.stage_suggestions` and `fleet.stage_name_settings`; types `fleet.named_stage_t` and `fleet.stage_suggestion_t`; the procedures of the "Named stages" section for `rada_api` and `fleet.named_stages_active` for `rada_worker`. `identity.user_merge` moves the new user references.

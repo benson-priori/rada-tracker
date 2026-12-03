@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./csp": "./src/csp.ts"
+    "./csp": "./src/csp.ts",
+    "./map-style": "./src/map-style.ts"
   },
   "dependencies": {
     "@rada/api-client": "*",

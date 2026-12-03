@@ -10,10 +10,19 @@ they fall short); when routes are learned from its origin but none ends there, i
 
 A zone change counts once `zone_debounce_pings` consecutive pings agree, so one stray point is ignored. Its time is
 the midpoint between the last ping before the change and the first after it, and its odometer is the first one's. A
-vehicle standing still never leaves its terminus, so GPS noise round a parked bus is not an excursion."""
+vehicle standing still never leaves its terminus, so GPS noise round a parked bus is not an excursion.
+
+Entering a terminus is not yet arriving when `arrive_min_stay_s` is set: a matatu crawling through a jam spot that
+nightly learning took for a terminus enters it as surely as one pulling in. The arrival waits for a stay - the fixes
+in the zone staying within `arrive_stay_m` of the latest for `arrive_min_stay_s` - and the vehicle that leaves without
+one passed through, so the zone joins the trip's `via` and the trip goes on. Only positions and times decide: one fast
+GPS speed would cancel a real arrival, and the ignition reads on nearly always. What the arrival makes of the trip is
+worked out at the entry, so a confirmed arrival closes at the entry time with the figures the trip had then; only
+knowing it comes later. A tracker that falls silent in the zone for longer than `max_gap_s` arrived, as
+`trips.job_close_stale_trips` takes it when it never reports again. `arrive_min_stay_s` 0 arrives on entry."""
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from datetime import datetime
 from enum import StrEnum
 from typing import Any, ClassVar
@@ -27,7 +36,12 @@ from rada.trips.trip import Closed, OpenTrip, iso, parse_time
 from rada.trips.zones import Zone, ZoneSet
 
 MACHINE_VERSION = 2
-STATE_SCHEMA = 2
+STATE_SCHEMA = 4
+"""A state holding an arrival that waits on its stay (`pending`). A state holding none is written as
+`STATE_SCHEMA_BEFORE_STAY`, the shape before the stay existed, so with the stay switched off nothing stored changes
+and a build from before it still reads every state; one that does hold a pending arrival is refused by such a build
+rather than misread. Both are read."""
+STATE_SCHEMA_BEFORE_STAY = 2
 JUMP_STREAK_RESET = 3
 MAX_CLOSES = 100
 """The most closes and excursions one batch holds: `trips.engine_apply` takes at most 100 of each."""
@@ -35,6 +49,10 @@ LOOP_MAX_M = 1500.0
 """The seed loop radius: a run back to its origin that never went farther than this from it is a holding loop."""
 LOOP_MERGE_S = 900.0
 """The seed merge window: the next loop from the same zone within this of the return is the same holding loop."""
+MAX_STAY_FIXES = 400
+"""The most fixes a pending arrival keeps. A stay is at most 300 s (`trips.engine_thresholds`), so a tracker reporting
+every second needs fewer; the bound keeps the state small whatever a tracker sends, and dropping the oldest can only
+make a stay harder to show, never easier."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,6 +70,10 @@ class MachineConfig:
     stop_min_s: float = 20
     checkpoint_radius_m: float = 100
     checkpoint_ratio_completed: float = 0.8
+    arrive_min_stay_s: float = 0
+    """How long a vehicle must stay in a terminus before entering it is an arrival; 0 arrives on entry."""
+    arrive_stay_m: float = 50
+    """How far the fixes of a stay may lie from the latest, for queue creep and GPS jitter."""
 
     loop_max_m: ClassVar[float] = 0.0
     """The loop radius every reader can count on, so route learning can read it off any config. Version 2 decides
@@ -172,10 +194,86 @@ class ZoneTracker:
             self.pending = (_zone(p[0]), first, _position(p[2]), int(p[3]))
 
 
+@dataclass(slots=True)
+class Stay:
+    """The fixes read in a terminus since the open trip entered it, oldest first, back to the oldest one a stay could
+    still be measured from."""
+
+    fixes: list[tuple[datetime, float, float]] = field(default_factory=list)
+
+    def shown(self, p: Position, within_m: float, for_s: float) -> bool:
+        """Takes in `p`. True once `p` and the fixes just before it, each within `within_m` of `p`, span at least
+        `for_s`: one fix farther away than that starts the stay again after it. A fix after a silence counts the
+        silence, so a tracker that wakes where it fell quiet has stayed there all along."""
+        fixes = self.fixes
+        fixes.append((p.time, p.lat, p.lon))
+        first = len(fixes) - 1
+        while first > 0 and distance_m(fixes[first - 1][1], fixes[first - 1][2], p.lat, p.lon) <= within_m:
+            first -= 1
+        if (p.time - fixes[first][0]).total_seconds() >= for_s:
+            return True
+        oldest_needed = max((i for i, f in enumerate(fixes) if (p.time - f[0]).total_seconds() >= for_s), default=0)
+        del fixes[: max(oldest_needed, len(fixes) - MAX_STAY_FIXES)]
+        return False
+
+    def to_state(self) -> list[list[Any]]:
+        return [[iso(t), lat, lon] for t, lat, lon in self.fixes]
+
+    @classmethod
+    def from_state(cls, s: list[list[Any]]) -> "Stay":
+        if not isinstance(s, list) or len(s) > MAX_STAY_FIXES:
+            raise ValueError("stay_invalid")
+        return cls([(parse_time(t), float(lat), float(lon)) for t, lat, lon in s])
+
+
+@dataclass(frozen=True, slots=True)
+class Arrival:
+    """What entering terminus `zone` makes of the open trip: the trip it closes, or under version 3 the noise run it
+    ends, and neither when the trip had not yet lasted a moment."""
+
+    zone: Zone
+    closed: Closed | None = None
+    excursion: dict[str, Any] | None = None
+
+
+@dataclass(slots=True)
+class PendingArrival:
+    """An entry into a terminus that becomes an arrival once the vehicle stays there. The arrival was worked out at the
+    entry, so confirming it closes the trip at the entry with the trip's figures then. `closed` is in
+    `trips.engine_apply`'s shapes, which is how `trips.job_close_stale_trips` closes it when the tracker never reports
+    again."""
+
+    arrival: Arrival
+    stay: Stay = field(default_factory=Stay)
+
+    def to_state(self) -> dict[str, Any]:
+        closed = self.arrival.closed
+        return {
+            "zone": _zone_state(self.arrival.zone),
+            "closed": None if closed is None else {"trip": closed.trip, "event": closed.event},
+            "excursion": self.arrival.excursion,
+            "stay": self.stay.to_state(),
+        }
+
+    @classmethod
+    def from_state(cls, s: dict[str, Any]) -> "PendingArrival":
+        zone, closed, excursion = _zone(s["zone"]), s["closed"], s["excursion"]
+        if zone is None or (closed is not None and excursion is not None):
+            raise ValueError("pending_invalid")
+        arrival = Arrival(
+            zone,
+            None if closed is None else Closed(dict(closed["trip"]), dict(closed["event"])),
+            None if excursion is None else dict(excursion),
+        )
+        return cls(arrival, Stay.from_state(s["stay"]))
+
+
 class TripMachine:
-    schema: ClassVar[int] = STATE_SCHEMA
+    schema: ClassVar[int] = STATE_SCHEMA_BEFORE_STAY
     """The state shape this machine writes and reads. A version that holds more than version 2 gives itself its own
     number, so switching a tenant's engine starts the machine fresh instead of reading a state it misreads."""
+    stay_schema: ClassVar[int] = STATE_SCHEMA
+    """The same shape with an arrival waiting on its stay, numbered apart from every other version's shapes."""
 
     def __init__(self, config: MachineConfig, cursor: tuple[datetime, int] | None = None) -> None:
         self.config = config
@@ -189,6 +287,7 @@ class TripMachine:
         self.tracker = ZoneTracker(config.zone_debounce_pings)
         self.fixes = FixFilter(config)
         self.still_since: datetime | None = None
+        self.pending: PendingArrival | None = None
         self.closed: list[Closed] = []
         self.excursions: list[dict[str, Any]] = []
 
@@ -220,10 +319,24 @@ class TripMachine:
                 self._leave(change, p, zones) if change.zone is None else self._arrive_at(change.zone)
         elif self.state is State.CANDIDATE:
             self._candidate(p, change, zones)
-        elif change and change.zone:
-            self._enter(change, change.zone, zones)
-            self._arrive_at(change.zone)
-        elif (p.time - self._trip.started_at).total_seconds() > self.config.timeout_fallback_s:
+        else:
+            self._en_route(p, here, terminus, change, zones)
+
+    def _en_route(
+        self, p: Position, here: Zone | None, terminus: Zone | None, change: Change | None, zones: ZoneSet
+    ) -> None:
+        """While an arrival waits on its stay, the stay alone is judged: the trip times out only once the vehicle has
+        passed through."""
+        c = self.config
+        if self.pending is not None:
+            if change is None:
+                if self.pending.stay.shown(p, c.arrive_stay_m, c.arrive_min_stay_s):
+                    self._confirm()
+                return
+            self._pass()
+        if change and change.zone:
+            self._reach(p, change, change.zone, zones)
+        elif (p.time - self._trip.started_at).total_seconds() > c.timeout_fallback_s:
             self._close(CloseReason.TIMEOUT, p.time, None, p.can_odometer_m, (p.lat, p.lon))
             self.state = State.UNKNOWN
         elif here and terminus is None:
@@ -248,8 +361,9 @@ class TripMachine:
             self._lose_track(self.fixes.last)
 
     def to_state(self) -> dict[str, Any]:
-        return {
-            "schema": self.schema,
+        pending = {} if self.pending is None else {"pending": self.pending.to_state()}
+        return pending | {
+            "schema": self.schema if self.pending is None else self.stay_schema,
             "state": self.state.value,
             "zone": _zone_state(self.zone),
             "trip": None if self.trip is None else self.trip.to_state(),
@@ -270,7 +384,7 @@ class TripMachine:
         machine = cls(config, cursor)
         if not state:
             return machine
-        if state.get("schema") != cls.schema:
+        if state.get("schema") not in (cls.schema, cls.stay_schema):
             machine.reset = StateReset.UNKNOWN_SCHEMA
             return machine
         try:
@@ -289,6 +403,10 @@ class TripMachine:
         self.tracker.restore(s["tracker"])
         self.fixes = FixFilter(self.config, _position(s["last"]), int(s["jumps"]))
         self.still_since = None if s["still_since"] is None else parse_time(s["still_since"])
+        if s["schema"] == self.stay_schema:
+            self.pending = PendingArrival.from_state(s["pending"])
+            if self.state is not State.EN_ROUTE:
+                raise ValueError("pending_invalid")
         travelling = self.state in (State.CANDIDATE, State.EN_ROUTE)
         if travelling != (self.trip is not None and self.exit is not None):
             raise ValueError("trip_invalid")
@@ -333,6 +451,12 @@ class TripMachine:
             t.count_stop()
 
     def _lose_track(self, last: Position) -> None:
+        """A tracker that fell silent while its arrival waited on a stay was still in the terminus as far as the zone
+        debounce knows, one fix outside being a stray until another agrees, so it stayed there: that is how a tracker
+        that sleeps on parking behaves, and `trips.job_close_stale_trips` takes the same view when it never reports
+        again, so the two never disagree about a trip."""
+        if self.pending is not None:
+            self._confirm()
         if self.state is State.EN_ROUTE:
             self._close(CloseReason.GAP, last.time, None, last.can_odometer_m, (last.lat, last.lon))
             self.state = State.UNKNOWN
@@ -378,9 +502,19 @@ class TripMachine:
         if confirmed:
             self.state = State.EN_ROUTE
 
-    def _enter(self, change: Change, zone: Zone, zones: ZoneSet) -> None:
-        """The open trip enters terminus `zone`. The routes from its origin that end there judge an arrival; with none
-        learned from its origin, any other terminus is an arrival, as before routes were learned."""
+    def _reach(self, p: Position, change: Change, zone: Zone, zones: ZoneSet) -> None:
+        """The open trip enters terminus `zone` at `p`, the fix that settled the entry. It arrives at once, or, when a
+        stay is asked for, waits for one, measured from `p`."""
+        arrival = self._arrival(change, zone, zones)
+        if self.config.arrive_min_stay_s > 0:
+            self.pending = PendingArrival(arrival, Stay([(p.time, p.lat, p.lon)]))
+        else:
+            self._settle(arrival)
+
+    def _arrival(self, change: Change, zone: Zone, zones: ZoneSet) -> Arrival:
+        """What entering terminus `zone` makes of the open trip, worked out without changing it. The routes from its
+        origin that end there judge an arrival; with none learned from its origin, any other terminus is an arrival,
+        as before routes were learned."""
         origin = self._trip.start_zone
         routes = zones.routes_from(origin)
         ending = tuple(r for r in routes if r.destination == zone.name)
@@ -390,23 +524,42 @@ class TripMachine:
             reason = CloseReason.OFF_ROUTE_END
         else:
             reason = CloseReason.ARRIVED
-        self._close(reason, change.time, zone, change.odometer_m, judged_by=ending)
+        return Arrival(zone, closed=self._closing(reason, change.time, zone, change.odometer_m, judged_by=ending))
+
+    def _settle(self, arrival: Arrival) -> None:
+        if arrival.excursion is not None:
+            self._record_excursion(arrival.excursion)
+            self._drop_trip()
+        else:
+            self._record_close(arrival.closed)
+        self._arrive_at(arrival.zone)
+
+    def _confirm(self) -> None:
+        pending, self.pending = self.pending, None
+        assert pending is not None
+        self._settle(pending.arrival)
+
+    def _pass(self) -> None:
+        """The vehicle left the terminus without staying: it passed through, and the trip goes on as it is now."""
+        pending, self.pending = self.pending, None
+        assert pending is not None
+        self._trip.pass_zone(pending.arrival.zone.name)
 
     def _excursion(self, returned_at: datetime | None, kind: str | None = None) -> None:
+        self._record_excursion(self._excursion_record(returned_at, kind))
+        self._drop_trip()
+
+    def _excursion_record(self, returned_at: datetime | None, kind: str | None = None) -> dict[str, Any]:
         exit_, t = self.exit, self._trip
         assert exit_ is not None
-        kind = kind or self._excursion_kind(None)
-        self._record_excursion(
-            {
-                "zone": t.start_zone,
-                "exited_at": iso(exit_.time),
-                "returned_at": None if returned_at is None else iso(returned_at),
-                "distance_m": round(t.distance_m),
-                "kind": kind,
-                "loops": 1,
-            }
-        )
-        self._drop_trip()
+        return {
+            "zone": t.start_zone,
+            "exited_at": iso(exit_.time),
+            "returned_at": None if returned_at is None else iso(returned_at),
+            "distance_m": round(t.distance_m),
+            "kind": kind or self._excursion_kind(None),
+            "loops": 1,
+        }
 
     def _record_excursion(self, record: dict[str, Any]) -> None:
         """The noise run this batch reports. A version that merges repeated loops holds one back instead."""
@@ -419,17 +572,31 @@ class TripMachine:
         zone: Zone | None,
         odometer_m: int | None,
         end: tuple[float, float] | None = None,
-        judged_by: Sequence[Route] = (),
     ) -> None:
-        """An arrival with `judged_by`, the routes ending where it arrived, is Partial when its checkpoints fall short,
-        and records how many it passed, each checkpoint of the route as judged, and the passages as checkpoint
-        events."""
-        t, departure, progress = self._trip, self._departure(), self.progress
+        self._record_close(self._closing(reason, at, zone, odometer_m, end))
+
+    def _record_close(self, closed: Closed | None) -> None:
         self._drop_trip()
+        if closed is not None:
+            self.closed.append(closed)
+
+    def _closing(
+        self,
+        reason: CloseReason,
+        at: datetime,
+        zone: Zone | None,
+        odometer_m: int | None,
+        end: tuple[float, float] | None = None,
+        judged_by: Sequence[Route] = (),
+    ) -> Closed | None:
+        """The open trip closed now, worked out without changing it; None when it had not yet lasted a moment. An
+        arrival with `judged_by`, the routes ending where it arrived, is Partial when its checkpoints fall short, and
+        records how many it passed, each checkpoint of the route as judged, and the passages as checkpoint events."""
+        t, departure, progress = replace(self._trip, via=list(self._trip.via)), self._departure(), self.progress
         if at <= t.started_at:
             at = t.last_time
         if at <= t.started_at:
-            return
+            return None
         arrived = reason is CloseReason.ARRIVED
         verdict = progress.judge(judged_by, at, self.config.checkpoint_ratio_completed) if judged_by else None
         name = zone.name if zone else None
@@ -448,11 +615,13 @@ class TripMachine:
                 "checkpoints_total": verdict.total,
                 "checkpoints": list(verdict.checkpoints),
             }
-        self.closed.append(Closed(closed.trip | departure | extra, closed.event))
+        return Closed(closed.trip | departure | extra, closed.event)
 
     def _drop_trip(self) -> None:
+        """A pending arrival belongs to the open trip, so it goes with it."""
         self.trip = self.exit = None
         self.progress = Progress()
+        self.pending = None
 
     def _departure(self) -> dict[str, Any]:
         return {"departure_odometer_m": self.exit.odometer_m if self.exit else None}

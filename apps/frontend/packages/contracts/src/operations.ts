@@ -672,6 +672,57 @@ export const operations: readonly OperationDefinition[] = (
       path: "/staff/deletion-requests/{requestId}/decline",
       confirmed: true,
     },
+    { key: "stageSuggestions", method: "GET", path: "/fleet/stage-suggestions", confirmed: true },
+    { key: "stageSuggest", method: "POST", path: "/fleet/stage-suggestions", confirmed: true },
+    {
+      key: "stageSuggestionWithdraw",
+      method: "POST",
+      path: "/fleet/stage-suggestions/{suggestionId}/withdraw",
+      confirmed: true,
+    },
+    {
+      key: "stageCandidates",
+      method: "GET",
+      path: "/fleet/zones/{zoneId}/stage-candidates",
+      confirmed: true,
+    },
+    {
+      key: "staffStageSuggestions",
+      method: "GET",
+      path: "/staff/stage-suggestions",
+      confirmed: true,
+    },
+    {
+      key: "stageSuggestionApprove",
+      method: "POST",
+      path: "/staff/stage-suggestions/{suggestionId}/approve",
+      confirmed: true,
+    },
+    {
+      key: "stageSuggestionReject",
+      method: "POST",
+      path: "/staff/stage-suggestions/{suggestionId}/reject",
+      confirmed: true,
+    },
+    { key: "stages", method: "GET", path: "/staff/stages", confirmed: true },
+    { key: "stageCreate", method: "POST", path: "/staff/stages", confirmed: true },
+    { key: "stage", method: "GET", path: "/staff/stages/{stageId}", confirmed: true },
+    { key: "stageUpdate", method: "PUT", path: "/staff/stages/{stageId}", confirmed: true },
+    { key: "stageStatus", method: "POST", path: "/staff/stages/{stageId}/status", confirmed: true },
+    {
+      key: "stageHistory",
+      method: "GET",
+      path: "/staff/stages/{stageId}/history",
+      confirmed: true,
+    },
+    {
+      key: "staffStageCandidates",
+      method: "GET",
+      path: "/staff/stage-candidates",
+      confirmed: true,
+    },
+    { key: "stageSettings", method: "GET", path: "/staff/stage-settings", confirmed: true },
+    { key: "stageSettingsSet", method: "PUT", path: "/staff/stage-settings", confirmed: true },
   ] satisfies OperationDefinition[]
 ).map((binding) => {
   const route = generated.apiRoutes.find(

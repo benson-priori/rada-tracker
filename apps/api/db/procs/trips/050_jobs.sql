@@ -84,6 +84,14 @@ end $$;
 -- engine's payload shape). The end time is the last thing actually known, the device's latest position, not now().
 -- A trip the engine is writing at this moment is skipped, not waited for: the engine is about to say more about it.
 -- If late records later reach the engine, the engine may resume and close the trip itself (see engine_apply).
+-- A trip whose vehicle's engine state holds an arrival waiting on its stay entered a terminus and fell silent there,
+-- which is how a tracker that sleeps on parking behaves, so it arrived: state -> 'pending' -> 'closed' is the engine's
+-- own close of that arrival, at the entry with the trip's figures then, in engine_apply's trip and trip_closed shapes.
+-- It is written by trips.engine_apply with the stored state and no cursor, so the trip, its details and its one
+-- trips.trip_closed are exactly what the engine writes; when the tracker reports again the engine confirms the same
+-- arrival, which rewrites the same trip and announces nothing twice. The engine state is taken with skip locked, as
+-- the trip is: a vehicle the engine is writing is skipped. A pending close engine_apply refuses is logged as a warning
+-- and the trip is closed stale instead.
 -- A closed trip moves its trips.vehicle_days row, held until commit, so the call first waits for
 -- payments.job_process_inbox's placing lock and holds it to commit, as job_refresh_expected_takings does: neither
 -- takes vehicle-day rows in crossed order with the placing pass.
@@ -95,6 +103,9 @@ as $$
 declare
     v_n integer := 0;
     v_t record;
+    v_state jsonb;
+    v_version integer;
+    v_closed jsonb;
 begin
     if p_older_than is null or p_older_than < interval '1 hour' or p_older_than > interval '30 days' then
         raise exception 'the window is 1 hour to 30 days' using errcode = 'RD400', hint = 'window_invalid';
@@ -103,7 +114,7 @@ begin
     perform set_config('app.bypass_rls', 'on', true);
     perform set_config('app.tenant_id', '', true);
     for v_t in
-        select t.id, greatest(t.started_at, coalesce(l.time, t.started_at)) as last_known,
+        select t.id, t.vehicle_id, t.started_at, greatest(t.started_at, coalesce(l.time, t.started_at)) as last_known,
                case when l.lat is null then null else jsonb_build_object('lat', l.lat, 'lon', l.lon) end as last_point
         from trips.trips t
         left join telemetry.latest l on l.imei = t.imei
@@ -112,6 +123,27 @@ begin
           and coalesce(l.time, t.started_at) < now() - p_older_than
         for update of t skip locked
     loop
+        select s.state, s.engine_version into v_state, v_version
+        from trips.engine_states s where s.vehicle_id = v_t.vehicle_id for update skip locked;
+        if not found and exists (select 1 from trips.engine_states s where s.vehicle_id = v_t.vehicle_id) then
+            continue;
+        end if;
+        v_closed := v_state -> 'pending' -> 'closed';
+        if jsonb_typeof(v_closed) = 'object' then
+            begin
+                if (v_closed -> 'trip' ->> 'started_at')::timestamptz = v_t.started_at then
+                    perform trips.engine_apply(v_t.vehicle_id, v_state, null, null, v_version,
+                                               jsonb_build_array(v_closed -> 'trip'),
+                                               jsonb_build_array(v_closed -> 'event'));
+                    v_n := v_n + 1;
+                    continue;
+                end if;
+            exception when sqlstate 'RD400' or sqlstate 'RD404' or sqlstate 'RD409' or invalid_datetime_format
+                           or datetime_field_overflow then
+                raise warning 'the pending arrival of vehicle % was refused (%); its trip is closed stale',
+                              v_t.vehicle_id, sqlerrm;
+            end;
+        end if;
         if trips.close_stale(v_t.id, v_t.last_known, v_t.last_point) then
             v_n := v_n + 1;
         end if;

@@ -29,19 +29,6 @@ export class Workspace {
   }
 
   async open(path: string) {
-    await this.page.route(`${new URL(fixtures.liveMap.style_url).origin}/**`, (route) =>
-      this.mapStyleStatus === 200
-        ? route.fulfill({
-            json: {
-              version: 8,
-              sources: {},
-              layers: [
-                { id: "land", type: "background", paint: { "background-color": "#edf2ed" } },
-              ],
-            },
-          })
-        : route.fulfill({ status: this.mapStyleStatus, body: "" }),
-    );
     await this.page.route("**/api/**", async (route) => {
       const url = new URL(route.request().url());
       const resource = url.pathname.replace(/^\/api\/rada/, "");
@@ -298,6 +285,19 @@ export class Workspace {
       }
       await route.fulfill({ contentType: "application/json", body: JSON.stringify(body) });
     });
+    await this.page.route("**/api/map-style", (route) =>
+      this.mapStyleStatus === 200
+        ? route.fulfill({
+            json: {
+              version: 8,
+              sources: {},
+              layers: [
+                { id: "land", type: "background", paint: { "background-color": "#edf2ed" } },
+              ],
+            },
+          })
+        : route.fulfill({ status: this.mapStyleStatus, body: "" }),
+    );
     await this.page.goto(`http://127.0.0.1:${this.kind === "owner" ? 3000 : 3001}${path}`);
     await expect(this.page.getByRole("button", { name: "Sign out", exact: true })).toBeVisible();
   }

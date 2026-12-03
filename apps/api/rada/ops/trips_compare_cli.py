@@ -5,7 +5,9 @@ It is the step before engine 3 is switched on for anyone. The replay runs in mem
 noise run, no event, no cursor and no audit row are touched, and the side it replays through refuses to apply
 anything, so the command cannot change what the owner sees however it is run. The thresholds in force are read from
 the database, so the comparison is against the engine the fleet is actually on; `--loop-max-m` and `--loop-merge-s`
-try other numbers for engine 3 without storing them.
+try other numbers for engine 3 without storing them. `--arrive-min-stay-s` and `--arrive-stay-m` try the stay an arrival
+waits for, under engine 3 or, with `--engine 2`, under engine 2 alone, so the stay is measured apart from the noise
+runs.
 
 `--new-zones` builds the zones `radactl zones auto` would publish, prints them, and replays the days over them too:
 under engine 2, which is what publishing them alone would do to live trips, and under engine 3. The publish itself runs
@@ -14,7 +16,7 @@ provider answered, in the place cache, and it asks a provider only if `RADA_GEOC
 
 import argparse
 import sys
-from dataclasses import replace
+from dataclasses import fields, replace
 from datetime import UTC, datetime
 from typing import TextIO
 from uuid import UUID
@@ -34,7 +36,8 @@ from rada.trips.outings import NoiseConfig
 from rada.trips.zones import ZoneSet
 
 DAYS = 28
-ENGINES = (3,)
+ENGINES = (2, 3)
+STAY = ("arrive_min_stay_s", "arrive_stay_m")
 REFUSALS = {
     "days_invalid": f"--days is 1 to {MAX_DAYS}",
     "zones_unpublished": "that tenant has never published a zone set, so there is no geometry to replay against",
@@ -47,16 +50,31 @@ REFUSALS = {
 }
 
 
-def configs(row: dict, loop_max_m: float | None, loop_merge_s: float | None) -> tuple[MachineConfig, NoiseConfig]:
-    """The engine in force and the candidate on the same thresholds, so only the engine differs. A threshold engine 3
-    adds that the row does not carry yet keeps its seed, which is what the staff panel will start from."""
+def configs(
+    row: dict,
+    loop_max_m: float | None,
+    loop_merge_s: float | None,
+    arrive_min_stay_s: float | None = None,
+    arrive_stay_m: float | None = None,
+) -> tuple[MachineConfig, NoiseConfig]:
+    """The engine in force and the candidate on the same thresholds, so only the engine differs, and the stay when one
+    is tried. A threshold engine 3 adds that the row does not carry yet keeps its seed, which is what the staff panel
+    will start from."""
     base = MachineConfig.from_thresholds(row)
     chosen = {name: float(row[name]) for name in ("loop_max_m", "loop_merge_s") if row.get(name) is not None}
     if loop_max_m is not None:
         chosen["loop_max_m"] = loop_max_m
     if loop_merge_s is not None:
         chosen["loop_merge_s"] = loop_merge_s
-    return base, replace(noise(base), **chosen)
+    tried = {n: v for n, v in zip(STAY, (arrive_min_stay_s, arrive_stay_m), strict=True) if v is not None}
+    return base, replace(noise(replace(base, **tried)), **chosen)
+
+
+def candidate_engine(engine: int, candidate: NoiseConfig) -> TripEngine:
+    """Engine 3 on the candidate, or engine 2 on the candidate's own engine 2 thresholds, the stay tried among them."""
+    if engine == 3:
+        return V3(candidate)
+    return V2(MachineConfig(**{f.name: getattr(candidate, f.name) for f in fields(MachineConfig)}))
 
 
 async def engines(db: Db) -> tuple[TripEngine, TripEngine]:
@@ -90,16 +108,21 @@ async def run_compare(
     loop_merge_s: float | None,
     out: TextIO,
     proposed: ZoneSet | None = None,
+    engine: int = 3,
+    arrive_min_stay_s: float | None = None,
+    arrive_stay_m: float | None = None,
 ) -> int:
     row = await db.call_one("trips.thresholds_active")
-    base, candidate = configs(dict(row), loop_max_m, loop_merge_s)
-    engines: tuple[TripEngine, TripEngine] = (V2(base), V3(candidate))
+    base, candidate = configs(dict(row), loop_max_m, loop_merge_s, arrive_min_stay_s, arrive_stay_m)
+    engines: tuple[TripEngine, TripEngine] = (V2(base), candidate_engine(engine, candidate))
     window = Window.ending(datetime.now(UTC), days)
-    out.write(
-        f"replaying {_days(days)} of this tenant in memory, a vehicle at a time; nothing is written. Engine 3 calls a "
-        f"run back to where it started a holding loop when it never went further than {candidate.loop_max_m:.0f} m "
-        f"out, and merges the next loop within {candidate.loop_merge_s / 60:.0f} min.\n\n"
-    )
+    out.write(f"replaying {_days(days)} of this tenant in memory, a vehicle at a time; nothing is written.")
+    if engine == 3:
+        out.write(
+            f" Engine 3 calls a run back to where it started a holding loop when it never went further than "
+            f"{candidate.loop_max_m:.0f} m out, and merges the next loop within {candidate.loop_merge_s / 60:.0f} min."
+        )
+    out.write(f" {_stay(candidate)}\n\n")
     out.flush()
     side = PgCompare(db)
     if proposed is None:
@@ -112,6 +135,15 @@ async def run_compare(
 
 def _days(n: int) -> str:
     return "the last day" if n == 1 else f"the last {n} days"
+
+
+def _stay(c: MachineConfig) -> str:
+    if c.arrive_min_stay_s <= 0:
+        return "The engine tried arrives on entering a terminus."
+    return (
+        f"The engine tried counts an arrival once the vehicle stays {c.arrive_min_stay_s:.0f} s within "
+        f"{c.arrive_stay_m:.0f} m in the terminus, and closes the trip at the entry."
+    )
 
 
 def cmd_compare(args: argparse.Namespace) -> int:
@@ -128,7 +160,18 @@ def cmd_compare(args: argparse.Namespace) -> int:
             geocoder = geocoders.select(s, store=PgPlaceStore(db))
             at = datetime.now(UTC)
             proposed = await new_zones(a.tenant, az.PgAutoZones(db), geocoder, sys.stdout, sys.stderr, at)
-        return await run_compare(db, a.tenant, a.days, a.loop_max_m, a.loop_merge_s, sys.stdout, proposed)
+        return await run_compare(
+            db,
+            a.tenant,
+            a.days,
+            a.loop_max_m,
+            a.loop_merge_s,
+            sys.stdout,
+            proposed,
+            a.engine,
+            a.arrive_min_stay_s,
+            a.arrive_stay_m,
+        )
 
     return run(connected, REFUSALS, worker=True)(args)
 
@@ -139,13 +182,21 @@ def add_compare_command(trps: argparse._SubParsersAction, handlers: dict) -> Non
         help="replay a tenant's last days through engine 3 beside engine 2 and print both, per vehicle per day; "
         "writes nothing",
     )
-    cmp_.add_argument("--engine", type=int, default=3, help="the engine to try; 3, compared against 2")
+    cmp_.add_argument(
+        "--engine", type=int, default=3, help="the engine to try against engine 2 as it runs: 3, or 2 to try a stay"
+    )
     cmp_.add_argument("--tenant", type=UUID, required=True, help="the tenant to replay")
     cmp_.add_argument(
         "--days", type=int, default=DAYS, help=f"days back, today included; 1 to {MAX_DAYS}, default {DAYS}"
     )
     cmp_.add_argument("--loop-max-m", type=float, default=None, help="try another loop radius for engine 3 (metres)")
     cmp_.add_argument("--loop-merge-s", type=float, default=None, help="try another loop merge window (seconds)")
+    cmp_.add_argument(
+        "--arrive-min-stay-s", type=float, default=None, help="try the stay an arrival waits for (seconds; 0 is off)"
+    )
+    cmp_.add_argument(
+        "--arrive-stay-m", type=float, default=None, help="try how far the fixes of a stay may wander (metres)"
+    )
     cmp_.add_argument(
         "--new-zones",
         action="store_true",

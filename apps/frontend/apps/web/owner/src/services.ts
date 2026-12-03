@@ -3,6 +3,7 @@ import type { ApiTransport } from "@rada/api-client";
 import {
   createFleetGateway,
   createFleetPositionsGateway,
+  createStageSuggestions,
   createVehicleEditor,
   createZoneEditor,
 } from "@rada/fleet";
@@ -22,6 +23,7 @@ export function createOwnerServices(http: ApiTransport) {
     fleet: createFleetGateway(http),
     positions: createFleetPositionsGateway(http),
     zoneEditor: createZoneEditor(http),
+    stageSuggestions: createStageSuggestions(http),
     vehicleEditor: createVehicleEditor(http),
     trips: createTripsGateway(http),
     noise: createFleetNoiseGateway(http),

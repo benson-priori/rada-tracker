@@ -114,3 +114,47 @@ do $$ begin
         inside_zone text
     );
 exception when duplicate_object then null; end $$;
+
+-- fleet.named_stage_t: a stage with the name passengers use, for staff. version is the one an edit must carry;
+-- updated_by_name is the staff member who made the version shown.
+do $$ begin
+    create type fleet.named_stage_t as (
+        id uuid,
+        name text,
+        aliases text[],
+        lat double precision,
+        lon double precision,
+        radius_m integer,
+        source text,
+        catalogue text,
+        stop_id text,
+        status text,
+        version integer,
+        created_at timestamptz,
+        updated_at timestamptz,
+        updated_by_name text
+    );
+exception when duplicate_object then null; end $$;
+
+-- fleet.stage_suggestion_t: a fleet's suggested name for one of its places and what staff decided. stage_name is the
+-- approved stage's name now, which staff may have corrected; tenant_name is for the office queue.
+do $$ begin
+    create type fleet.stage_suggestion_t as (
+        id uuid,
+        tenant_id uuid,
+        tenant_name text,
+        zone_id uuid,
+        zone_name text,
+        lat double precision,
+        lon double precision,
+        name text,
+        note text,
+        status text,
+        suggested_at timestamptz,
+        suggested_by_name text,
+        decided_at timestamptz,
+        decision_note text,
+        stage_id uuid,
+        stage_name text
+    );
+exception when duplicate_object then null; end $$;

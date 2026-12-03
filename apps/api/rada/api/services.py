@@ -8,6 +8,7 @@ from rada.adapters.sms.wording_admin import SmsWordingAdmin
 from rada.alerts.store import AlertsStore
 from rada.api.transfers import Transfers
 from rada.devices.admin import DeviceAdmin
+from rada.fleet.named_stages import NamedStagesStore
 from rada.fleet.store import FleetStore
 from rada.identity.audit import AuditLog
 from rada.identity.invites import Invites
@@ -39,6 +40,8 @@ class Services:
     reports: ReportsStore
     export: TripsExport
     fleet: FleetStore
+    stages: NamedStagesStore
+    """Named stages: a fleet's suggestions of the names passengers use, and the stages staff keep."""
     alerts: AlertsStore
     devices: Callable[[UUID], DeviceAdmin]
     """A `DeviceAdmin` bound to the signed-in staff user, one per request."""

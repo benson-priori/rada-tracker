@@ -294,6 +294,14 @@ def test_an_invalid_value_is_not_judged_again_at_its_default():
             {"RADA_SENTRY_DSN": "https://abc123@o1.ingest.sentry.io/1"},
             "RADA_PII_HASH_KEY: is required when RADA_SENTRY_DSN is set; it keys the PII hashes",
         ),
+        (
+            {"RADA_CANARY_IMEI": "354002395635202"},
+            "RADA_CANARY_IMEI: must be a test IMEI (GSMA reporting body 00), never a real tracker's",
+        ),
+        (
+            {"RADA_CANARY_IMEI": "001000000000018"},
+            "RADA_CANARY_IMEI: must be 15 digits with a valid check digit",
+        ),
     ],
 )
 def test_a_setting_that_is_wrong_on_a_host_is_named(changes, expected):

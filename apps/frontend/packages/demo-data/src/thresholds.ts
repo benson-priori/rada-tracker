@@ -28,6 +28,8 @@ const SEED: Row = {
   loop_merge_s: 900,
   norm_band_hours: [5, 10, 16, 20],
   norm_min_trips: 5,
+  arrive_min_stay_s: 0,
+  arrive_stay_m: 50,
   note: "starting values from the state-machine study",
   created_by: null,
   created_at: "2026-11-01T06:00:00Z",

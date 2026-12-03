@@ -86,3 +86,10 @@ create policy tenant_rows on fleet.zone_route_checkpoints as permissive for all 
            or tenant_id = (select nullif(current_setting('app.tenant_id', true), '')::uuid))
     with check ((select current_setting('app.bypass_rls', true)) = 'on'
            or tenant_id = (select nullif(current_setting('app.tenant_id', true), '')::uuid));
+
+drop policy if exists tenant_rows on fleet.stage_suggestions;
+create policy tenant_rows on fleet.stage_suggestions as permissive for all to public
+    using ((select current_setting('app.bypass_rls', true)) = 'on'
+           or tenant_id = (select nullif(current_setting('app.tenant_id', true), '')::uuid))
+    with check ((select current_setting('app.bypass_rls', true)) = 'on'
+           or tenant_id = (select nullif(current_setting('app.tenant_id', true), '')::uuid));
