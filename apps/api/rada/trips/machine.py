@@ -15,11 +15,16 @@ vehicle standing still never leaves its terminus, so GPS noise round a parked bu
 Entering a terminus is not yet arriving when `arrive_min_stay_s` is set: a matatu crawling through a jam spot that
 nightly learning took for a terminus enters it as surely as one pulling in. The arrival waits for a stay - the fixes
 in the zone staying within `arrive_stay_m` of the latest for `arrive_min_stay_s` - and the vehicle that leaves without
-one passed through, so the zone joins the trip's `via` and the trip goes on. Only positions and times decide: one fast
-GPS speed would cancel a real arrival, and the ignition reads on nearly always. What the arrival makes of the trip is
-worked out at the entry, so a confirmed arrival closes at the entry time with the figures the trip had then; only
-knowing it comes later. A tracker that falls silent in the zone for longer than `max_gap_s` arrived, as
-`trips.job_close_stale_trips` takes it when it never reports again. `arrive_min_stay_s` 0 arrives on entry."""
+one passed through, so the zone joins the trip's `via` and the trip goes on. A vehicle that turns for home in the
+terminus arrived there all the same: the farthest its run got from the origin was inside the terminus, at least
+`arrive_stay_m` farther than where it entered, and when it leaves it is at least `arrive_stay_m` nearer the origin
+than that. A matatu that drops its passengers, rounds the roundabout and heads back to town never stands for the
+stay, yet that is where its run ended; a crawl through a jam keeps getting farther from the origin, so it still passes
+through. Only positions and times decide: one fast GPS speed would cancel a real arrival, and the ignition reads on
+nearly always. What the arrival makes of the trip is worked out at the entry, so a confirmed arrival closes at the
+entry time with the figures the trip had then; only knowing it comes later. A tracker that falls silent in the zone
+for longer than `max_gap_s` arrived, as `trips.job_close_stale_trips` takes it when it never reports again.
+`arrive_min_stay_s` 0 arrives on entry."""
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
@@ -249,10 +254,24 @@ class PendingArrival:
     """An entry into a terminus that becomes an arrival once the vehicle stays there. The arrival was worked out at the
     entry, so confirming it closes the trip at the entry with the trip's figures then. `closed` is in
     `trips.engine_apply`'s shapes, which is how `trips.job_close_stale_trips` closes it when the tracker never reports
-    again."""
+    again. `entry` is how the trip entered, None in a state saved before a turn for home counted, which then passes
+    through as it did."""
 
     arrival: Arrival
     stay: Stay = field(default_factory=Stay)
+    entry: Change | None = None
+
+    def turned_for_home(self, trip: OpenTrip, left: Change, here: Position, margin_m: float) -> bool:
+        """The vehicle left at `left` and is now at `here`. Its run turned for home in the terminus when the farthest
+        `trip` got from its origin was reached inside it, between the entry and `left`, at least `margin_m` farther
+        than where it entered, and `here` is at least `margin_m` nearer the origin than that. Both margins are the
+        stay's allowance for GPS jitter, so a vehicle that runs along the edge of the circle and steps out of it on
+        the home side has not turned there."""
+        entry, far = self.entry, trip.far
+        if entry is None or not entry.time <= far.time <= left.time:
+            return False
+        went_in = far.m - trip.from_origin(entry.lat, entry.lon) >= margin_m
+        return went_in and trip.turned_back(here.lat, here.lon, margin_m)
 
     def to_state(self) -> dict[str, Any]:
         closed = self.arrival.closed
@@ -261,11 +280,12 @@ class PendingArrival:
             "closed": None if closed is None else {"trip": closed.trip, "event": closed.event},
             "excursion": self.arrival.excursion,
             "stay": self.stay.to_state(),
+            "entry": None if self.entry is None else _change_state(self.entry),
         }
 
     @classmethod
     def from_state(cls, s: dict[str, Any]) -> "PendingArrival":
-        zone, closed, excursion = _zone(s["zone"]), s["closed"], s["excursion"]
+        zone, closed, excursion, entry = _zone(s["zone"]), s["closed"], s["excursion"], s.get("entry")
         if zone is None or (closed is not None and excursion is not None):
             raise ValueError("pending_invalid")
         arrival = Arrival(
@@ -273,7 +293,7 @@ class PendingArrival:
             None if closed is None else Closed(dict(closed["trip"]), dict(closed["event"])),
             None if excursion is None else dict(excursion),
         )
-        return cls(arrival, Stay.from_state(s["stay"]))
+        return cls(arrival, Stay.from_state(s["stay"]), None if entry is None else _change(entry))
 
 
 class TripMachine:
@@ -324,22 +344,31 @@ class TripMachine:
                 self._arrive_at(change.zone)
         elif self.state is State.AT_TERMINUS:
             if change:
-                self._leave(change, p, zones) if change.zone is None else self._arrive_at(change.zone)
+                self._move_on(p, change, zones)
         elif self.state is State.CANDIDATE:
             self._candidate(p, change, zones)
         else:
             self._en_route(p, here, terminus, change, zones)
 
+    def _move_on(self, p: Position, change: Change, zones: ZoneSet) -> None:
+        """The vehicle at its terminus changes zone at `change`: onto the road it departs, into another terminus it is
+        there."""
+        self._leave(change, p, zones) if change.zone is None else self._arrive_at(change.zone)
+
     def _en_route(
         self, p: Position, here: Zone | None, terminus: Zone | None, change: Change | None, zones: ZoneSet
     ) -> None:
-        """While an arrival waits on its stay, the stay alone is judged: the trip times out only once the vehicle has
-        passed through."""
+        """While an arrival waits on its stay, the stay alone is judged until the vehicle leaves, and then whether it
+        turned for home: the trip times out only once the vehicle has passed through."""
         c = self.config
         if self.pending is not None:
             if change is None:
                 if self.pending.stay.shown(p, c.arrive_stay_m, c.arrive_min_stay_s):
                     self._confirm()
+                return
+            if self.pending.turned_for_home(self._trip, change, p, c.arrive_stay_m):
+                self._confirm()
+                self._move_on(p, change, zones)
                 return
             self._pass(change)
         if change and change.zone:
@@ -519,7 +548,7 @@ class TripMachine:
         stay is asked for, waits for one, measured from `p`."""
         arrival = self._arrival(change, zone, zones)
         if self.config.arrive_min_stay_s > 0:
-            self.pending = PendingArrival(arrival, Stay([(p.time, p.lat, p.lon)]))
+            self.pending = PendingArrival(arrival, Stay([(p.time, p.lat, p.lon)]), change)
         else:
             self._settle(arrival)
 
@@ -552,8 +581,8 @@ class TripMachine:
         self._settle(pending.arrival)
 
     def _pass(self, change: Change) -> None:
-        """The vehicle left the terminus without staying, at `change`: it passed through, and the trip goes on as it
-        is now."""
+        """The vehicle left the terminus at `change` without staying or turning for home: it passed through, and the
+        trip goes on as it is now."""
         pending, self.pending = self.pending, None
         assert pending is not None
         self._trip.pass_zone(pending.arrival.zone.name)

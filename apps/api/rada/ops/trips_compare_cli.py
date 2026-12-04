@@ -126,7 +126,7 @@ def _stay(c: MachineConfig) -> str:
         return "The engine tried arrives on entering a terminus."
     return (
         f"The engine tried counts an arrival once the vehicle stays {c.arrive_min_stay_s:.0f} s within "
-        f"{c.arrive_stay_m:.0f} m in the terminus, and closes the trip at the entry."
+        f"{c.arrive_stay_m:.0f} m in the terminus, or turns for home inside it, and closes the trip at the entry."
     )
 
 
