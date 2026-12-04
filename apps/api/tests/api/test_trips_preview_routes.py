@@ -17,9 +17,12 @@ UNTIL = AT.replace(hour=0) + timedelta(days=1)
 PREVIEW = "/trips/rules-preview"
 
 
-def proposed(vehicle: dict, hour: int, minutes: int, end_zone: str | None, status: str, reason: str, m: int) -> dict:
+def replayed(
+    side: str, vehicle: dict, hour: int, minutes: int, end_zone: str | None, status: str, reason: str, m: int
+) -> dict:
     started = AT + timedelta(hours=hour)
     return {
+        "side": side,
         "vehicle_id": vehicle["id"],
         "started_at": started.isoformat(),
         "ended_at": (started + timedelta(minutes=minutes)).isoformat(),
@@ -48,21 +51,25 @@ async def seeded(world, admin) -> tuple:
     world.act_as(member(owner, tenant, "owner"))
     alpha, bravo = await added(world), await added(world)
     await driven(admin, tenant, alpha, 0)
+    await admin.execute("update trips.trips set zone_set_version = 17 where vehicle_id = $1", alpha["id"])
     trips = [
-        proposed(alpha, 0, 14, "Bravo Stage", "done", "arrived", 4100),
-        proposed(alpha, 1, 20, None, "partial", "returned_to_origin", 1500),
+        replayed("current", alpha, 0, 14, "Bravo Stage", "partial", "returned_to_origin", 3900),
+        replayed("proposed", alpha, 0, 14, "Bravo Stage", "done", "arrived", 4100),
+        replayed("proposed", alpha, 1, 20, None, "partial", "returned_to_origin", 1500),
     ]
     await previewed(admin, tenant, [alpha, bravo], trips)
     return owner, tenant, alpha, bravo
 
 
-def day_of(vehicle: dict, built: tuple, proposal: tuple) -> dict:
+def day_of(vehicle: dict, built: tuple, zone_sets: list[int], current: tuple, proposal: tuple) -> dict:
     side = ("trips", "done", "km")
     return {
         "vehicle_id": vehicle["id"],
         "plate": vehicle["plate"],
         "day": str(DAY),
         "built": dict(zip(side, built, strict=True)),
+        "built_zone_sets": zone_sets,
+        "current": dict(zip(side, current, strict=True)),
         "proposed": dict(zip(side, proposal, strict=True)),
     }
 
@@ -84,13 +91,16 @@ async def test_an_owner_reads_the_newest_preview_and_one_vehicles_day_side_by_si
     }
     assert (preview["proposal_version"], preview["proposed_engine"], bool(preview["proposal_note"])) == (1, 3, True)
     assert "tenant_id" not in preview
-    assert body["days"] == [day_of(alpha, (1, 1, 4.2), (2, 1, 5.6))]
+    assert body["days"] == [day_of(alpha, (1, 1, 4.2), [17], (1, 0, 3.9), (2, 1, 5.6))]
 
     r = await world.client.get(f"{PREVIEW}/day", params={"vehicle_id": alpha["id"], "day": str(DAY)})
     assert r.status_code == 200, r.text
     day = r.json()
     assert [(t["end_zone"], t["status"], t["close_reason"], t["distance_m"]) for t in day["built"]] == [
         ("Bravo Stage", "done", "arrived", 4200)
+    ]
+    assert [(t["end_zone"], t["status"], t["close_reason"], t["distance_m"]) for t in day["current"]] == [
+        ("Bravo Stage", "partial", "returned_to_origin", 3900)
     ]
     assert [(t["end_zone"], t["status"], t["close_reason"], t["distance_m"]) for t in day["proposed"]] == [
         ("Bravo Stage", "done", "arrived", 4100),
@@ -118,7 +128,7 @@ async def test_the_preview_reaches_only_the_actors_own_fleet(world, admin):
         refused(await world.client.get(path, params=params), 403, "not_a_member")
     world.act_as(member(owner_b, tenant_b, "owner"))
     assert (await world.client.get(PREVIEW)).json() == {"preview": None, "days": []}
-    assert (await world.client.get(f"{PREVIEW}/day", params=day)).json() == {"built": [], "proposed": []}
+    assert (await world.client.get(f"{PREVIEW}/day", params=day)).json() == {"built": [], "current": [], "proposed": []}
     world.act_as(staff(await staff_user(world, "support"), "support"))
     for path, params in paths:
         refused(await world.client.get(path, params=params), 403, "permission_denied")
@@ -137,7 +147,7 @@ async def test_a_scoped_member_sees_only_their_plates_in_the_preview(world, admi
 
     assert (await world.client.get(PREVIEW)).json()["days"] == []
     r = await world.client.get(f"{PREVIEW}/day", params={"vehicle_id": alpha["id"], "day": str(DAY)})
-    assert r.json() == {"built": [], "proposed": []}
+    assert r.json() == {"built": [], "current": [], "proposed": []}
 
 
 async def test_preview_inputs_are_refused_where_the_client_can_see_them(world):

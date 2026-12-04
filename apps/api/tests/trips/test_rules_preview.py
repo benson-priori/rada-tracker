@@ -92,12 +92,15 @@ async def test_a_fleet_is_previewed_over_the_seven_operating_days_before_todays_
     assert preview.proposal == PROPOSAL
     assert preview.vehicles == [store.fleet[tenant]]
     trips = json.loads(preview.payload())
-    assert [(t["start_zone"], t["end_zone"], t["status"], t["close_reason"]) for t in trips] == [
-        ("Alpha Stage", "Bravo Terminus", "done", "arrived"),
-        ("Bravo Terminus", "Alpha Stage", "done", "arrived"),
+    assert [(t["side"], t["start_zone"], t["end_zone"], t["status"], t["close_reason"]) for t in trips] == [
+        ("current", "Alpha Stage", "Bravo Terminus", "done", "arrived"),
+        ("current", "Bravo Terminus", "Alpha Stage", "done", "arrived"),
+        ("proposed", "Alpha Stage", "Bravo Terminus", "done", "arrived"),
+        ("proposed", "Bravo Terminus", "Alpha Stage", "done", "arrived"),
     ]
     assert {t["vehicle_id"] for t in trips} == {str(store.fleet[tenant])}
     assert set(trips[0]) == {
+        "side",
         "vehicle_id",
         "started_at",
         "ended_at",

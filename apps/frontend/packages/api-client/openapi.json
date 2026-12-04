@@ -4852,9 +4852,19 @@
       },
       "RulesPreviewDayOut": {
         "additionalProperties": false,
-        "description": "One vehicle's operating day: `built` is what the fleet has seen, `proposed` what the proposal would build.",
+        "description": "One vehicle's operating day: `built` is what the fleet has seen, judged on the zone sets in `built_zone_sets`;\n`current` is what the rules in force build on the preview's zone set and `proposed` what the proposal builds on\nit, so `current` against `proposed` is the proposal's change alone.",
         "properties": {
           "built": {
+            "$ref": "#/components/schemas/RulesPreviewSideOut"
+          },
+          "built_zone_sets": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Built Zone Sets",
+            "type": "array"
+          },
+          "current": {
             "$ref": "#/components/schemas/RulesPreviewSideOut"
           },
           "day": {
@@ -4880,6 +4890,8 @@
           "plate",
           "day",
           "built",
+          "built_zone_sets",
+          "current",
           "proposed"
         ],
         "title": "RulesPreviewDayOut",
@@ -4887,13 +4899,20 @@
       },
       "RulesPreviewDayTripsOut": {
         "additionalProperties": false,
-        "description": "Both sides of one vehicle day, each by start time. Both empty for a vehicle the caller cannot see.",
+        "description": "Every side of one vehicle day, each by start time. All empty for a vehicle the caller cannot see.",
         "properties": {
           "built": {
             "items": {
               "$ref": "#/components/schemas/RulesPreviewTripOut"
             },
             "title": "Built",
+            "type": "array"
+          },
+          "current": {
+            "items": {
+              "$ref": "#/components/schemas/RulesPreviewTripOut"
+            },
+            "title": "Current",
             "type": "array"
           },
           "proposed": {
@@ -4906,6 +4925,7 @@
         },
         "required": [
           "built",
+          "current",
           "proposed"
         ],
         "title": "RulesPreviewDayTripsOut",
@@ -18897,7 +18917,7 @@
     },
     "/trips/rules-preview/day": {
       "get": {
-        "description": "One vehicle day's trips on both sides, each by start time.",
+        "description": "One vehicle day's trips on every side, each by start time.",
         "operationId": "rules_preview_day_trips_rules_preview_day_get",
         "parameters": [
           {

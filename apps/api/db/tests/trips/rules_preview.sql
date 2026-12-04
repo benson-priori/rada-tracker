@@ -1,7 +1,7 @@
 -- The rules preview: the proposal in force, which fleets are due, the save (the built side copied from trips.trips,
 -- the proposed side's operating day, its refusals, the seven kept), the owner's reads (scope, another fleet, none
 -- yet) and the tenant rows under RLS.
-select plan(30);
+select plan(35);
 
 select tap.mk_tenant('Preview A') as a \gset
 select tap.mk_tenant('Preview B') as b \gset
@@ -45,10 +45,13 @@ values (:'a', :'v1', 'done', '2026-10-20 08:00+03', '2026-10-20 08:40+03', 'arri
        (:'b', :'vb', 'done', '2026-10-20 08:00+03', '2026-10-20 08:40+03', 'arrived', '2026-10-20', 5000);
 insert into trips.trips(tenant_id, vehicle_id, status, started_at, operating_day)
 values (:'a', :'v1', 'live', '2026-10-20 23:00+03', '2026-10-20');
+update trips.trips set zone_set_version = case when started_at = '2026-10-20 08:00+03' then 16 else 17 end
+where vehicle_id = :'v1' and operating_day = '2026-10-20' and status = 'done';
 
-create function pg_temp.trip(p_vehicle uuid, p_start text, p_status text default 'done', p_km numeric default 12.3)
+create function pg_temp.trip(p_vehicle uuid, p_start text, p_status text default 'done', p_km numeric default 12.3,
+                             p_side text default 'proposed')
 returns jsonb language sql as $$
-    select jsonb_build_object('vehicle_id', p_vehicle, 'started_at', p_start,
+    select jsonb_build_object('side', p_side, 'vehicle_id', p_vehicle, 'started_at', p_start,
                               'ended_at', (p_start::timestamptz + interval '40 minutes')::text,
                               'start_zone', 'Odeon', 'end_zone', 'Kahawa', 'status', p_status,
                               'close_reason', 'arrived', 'distance_m', p_km * 1000)
@@ -76,20 +79,27 @@ select tap.throws_hint($$select * from trips.rules_preview_tenants(now(), 0)$$, 
 
 select pg_temp.save(:'a', array[:'v1', :'v2']::uuid[],
                     jsonb_build_array(pg_temp.trip(:'v1', '2026-10-20 08:00+03'),
-                                      pg_temp.trip(:'v1', '2026-10-20 02:00+03', 'short', 0.4))) as p1 \gset
+                                      pg_temp.trip(:'v1', '2026-10-20 02:00+03', 'short', 0.4),
+                                      pg_temp.trip(:'v1', '2026-10-20 08:00+03', 'partial', 11, 'current'))) as p1 \gset
 reset role;
-select is((select string_agg(format('%s %s %s %s', v.plate, r.operating_day, r.status, r.distance_m), ', '
-                             order by v.plate, r.started_at)
+select is((select string_agg(format('%s %s %s %s %s', v.plate, r.operating_day, r.status, r.distance_m,
+                                    coalesce(r.zone_set_version::text, '-')), ', ' order by v.plate, r.started_at)
            from trips.rules_preview_trips r join fleet.vehicles v on v.id = r.vehicle_id
            where r.preview_id = :'p1' and r.side = 'built'),
-          'KRP 001P 2026-10-20 done 12340, KRP 001P 2026-10-20 done 12660, KRP 002P 2026-10-19 short 900',
-          'the built side is the closed trips of the vehicles replayed that started in the window, as stored');
+          'KRP 001P 2026-10-20 done 12340 16, KRP 001P 2026-10-20 done 12660 17, KRP 002P 2026-10-19 short 900 -',
+          'the built side is the closed trips of the vehicles replayed that started in the window, as stored, '
+          'each with the zone set it was judged on');
+select is((select string_agg(format('%s %s %s', r.operating_day, r.status, r.zone_set_version), ', ')
+           from trips.rules_preview_trips r where r.preview_id = :'p1' and r.side = 'current'),
+          '2026-10-20 partial 18', 'a trip of the rules in force is kept on its side, on the preview''s zone set');
 select is((select string_agg(format('%s %s', r.operating_day, r.distance_m), ', ' order by r.started_at)
            from trips.rules_preview_trips r where r.preview_id = :'p1' and r.side = 'proposed'),
           '2026-10-19 400, 2026-10-20 12300',
           'a proposed trip''s day is its operating day, so a 02:00 start is the night before''s');
-select is((select (zone_set_version, live_engine, live_threshold_version, proposal_version, proposed_engine)::text
-           from trips.rules_previews where id = :'p1'), '(18,2,1,1,3)', 'the header keeps what was compared');
+select is((select (zone_set_version, live_engine, live_threshold_version, proposal_version, proposed_engine,
+                   compares_current)::text
+           from trips.rules_previews where id = :'p1'), '(18,2,1,1,3,t)',
+          'the header keeps what was compared, the rules in force among it');
 
 set local role rada_worker;
 select ok(not pg_temp.due(:'a', now()), 'a fleet with a preview since the given time is not due');
@@ -107,6 +117,14 @@ select tap.throws_hint(format($$select pg_temp.save(%L, array[%L]::uuid[],
                               :'a', :'v1', :'v1', '2026-10-20 08:00+03'),
                        'RD400', 'preview_invalid', 'a proposed trip without a status is refused');
 select tap.throws_hint(format($$select pg_temp.save(%L, array[%L]::uuid[],
+                                  jsonb_build_array(pg_temp.trip(%L, %L) - 'side'))$$,
+                              :'a', :'v1', :'v1', '2026-10-20 08:00+03'),
+                       'RD400', 'preview_invalid', 'a replayed trip without a side is refused');
+select tap.throws_hint(format($$select pg_temp.save(%L, array[%L]::uuid[],
+                                  jsonb_build_array(pg_temp.trip(%L, %L, 'done', 12.3, 'built')))$$,
+                              :'a', :'v1', :'v1', '2026-10-20 08:00+03'),
+                       'RD400', 'preview_invalid', 'a replayed trip cannot claim to be built');
+select tap.throws_hint(format($$select pg_temp.save(%L, array[%L]::uuid[],
                                   jsonb_build_array(pg_temp.trip(%L, %L) || '{"started_at": "soon"}'))$$,
                               :'a', :'v1', :'v1', '2026-10-20 08:00+03'),
                        'RD400', 'preview_invalid', 'a start that is not a time is refused');
@@ -120,13 +138,22 @@ select is((select count(*)::integer from trips.rules_previews where tenant_id = 
           'a refused save leaves nothing behind');
 
 set local role rada_worker;
-select pg_temp.save(:'a', array[:'v1', :'v2']::uuid[], jsonb_build_array(pg_temp.trip(:'v1', '2026-10-20 09:00+03')))
+select pg_temp.save(:'a', array[:'v1', :'v2']::uuid[],
+                    jsonb_build_array(pg_temp.trip(:'v1', '2026-10-20 09:00+03'),
+                                      pg_temp.trip(:'v1', '2026-10-20 09:00+03', 'partial', 11, 'current')))
 from generate_series(1, 7);
 reset role;
 select is((select count(*)::integer from trips.rules_previews where tenant_id = :'a'), 7,
           'only the newest seven previews are kept');
 select is((select count(*)::integer from trips.rules_preview_trips where preview_id = :'p1'), 0,
           'and the oldest goes with its trips');
+insert into trips.rules_previews(tenant_id, built_at, from_at, until_at, zone_set_version, live_engine,
+                                 live_threshold_version, proposal_version, proposed_engine)
+values (:'b', now(), '2026-10-18 03:00+03', '2026-10-21 03:00+03', 18, 2, 1, 1, 3);
+select ok(pg_temp.due(:'b', now() - interval '1 hour'),
+          'a preview that did not replay the rules in force leaves its fleet due');
+select is((select count(*)::integer from trips.rules_preview_latest(:'owner_b', :'b')), 0,
+          'and is never read');
 select pg_temp.save(:'b', array[:'vb']::uuid[], '[]') as pb \gset
 select id as newest from trips.rules_previews where tenant_id = :'a' order by built_at desc, id desc limit 1 \gset
 
@@ -134,17 +161,19 @@ set local role rada_api;
 select is((select (l.preview_id = :'newest', l.proposal_version, l.proposal_note is not null)::text
            from trips.rules_preview_latest(:'owner_a', :'a') l), '(t,1,t)',
           'the owner reads the newest preview and the proposal''s words');
-select is((select string_agg(format('%s %s %s/%s/%s %s/%s/%s', plate, operating_day, built_trips, built_done, built_km,
+select is((select string_agg(format('%s %s %s/%s/%s %s %s/%s/%s %s/%s/%s', plate, operating_day, built_trips,
+                                    built_done, built_km, built_zone_sets, current_trips, current_done, current_km,
                                     proposed_trips, proposed_done, proposed_km), ', '
                              order by plate, operating_day desc)
            from trips.rules_preview_days(:'owner_a', :'a')),
-          'KRP 001P 2026-10-20 2/2/25.0 1/1/12.3, KRP 002P 2026-10-19 1/0/0.9 0/0/0.0',
+          'KRP 001P 2026-10-20 2/2/25.0 {16,17} 1/0/11.0 1/1/12.3, KRP 002P 2026-10-19 1/0/0.9 {} 0/0/0.0 0/0/0.0',
           'one row per vehicle and day with either side counted, by plate then the newest day');
 select is((select string_agg(plate, ', ') from trips.rules_preview_days(:'member_a', :'a')), 'KRP 001P',
           'a member with a vehicle scope sees only their plates');
 select is((select string_agg(format('%s %s', side, status), ', ' order by side, started_at)
            from trips.rules_preview_day(:'owner_a', :'a', :'v1', '2026-10-20')),
-          'built done, built done, proposed done', 'a day lists the built side first, each by start');
+          'built done, built done, current partial, proposed done',
+          'a day lists the built side first, then the rules in force, then the proposal, each by start');
 select is((select count(*)::integer from trips.rules_preview_day(:'member_a', :'a', :'v2', '2026-10-19')), 0,
           'a vehicle outside the scope gives no rows');
 select is((select count(*)::integer from trips.rules_preview_day(:'owner_b', :'b', :'v1', '2026-10-20')), 0,
@@ -160,7 +189,7 @@ set local role rada_owner;
 select set_config('app.bypass_rls', 'off', true);
 select set_config('app.tenant_id', :'b', true);
 select is(((select count(*)::integer from trips.rules_previews), (select count(*)::integer from trips.rules_preview_trips))::text,
-          '(1,1)', 'a tenant sees only its own previews and their trips');
+          '(2,1)', 'a tenant sees only its own previews (the old-shape one and the saved one) and their trips');
 reset role;
 select set_config('app.tenant_id', '', true);
 

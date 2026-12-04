@@ -1,5 +1,6 @@
 """The rules preview, from inside the fleet (`X-Rada-Tenant` picks which): the trips as built beside the trips the
-proposed rules would build from the same positions, over the last seven whole operating days. Read-only: nothing here
+rules in force and the proposed rules would build from the same positions on the same zones, over the last seven whole
+operating days. Read-only: nothing here
 changes a trip, an engine or a threshold. The procedures decide membership and the vehicle scope, so a vehicle of
 another fleet or outside the member's scope has no trips, as in `GET /trips`.
 
@@ -42,5 +43,5 @@ async def rules_preview_day(
     tenant: UUID = Depends(tenant_scope),
     svc: Services = Depends(services),
 ) -> RulesPreviewDayTripsOut:
-    """One vehicle day's trips on both sides, each by start time."""
+    """One vehicle day's trips on every side, each by start time."""
     return RulesPreviewDayTripsOut.of(await svc.trips.rules_preview_day(actor.user_id, tenant, vehicle_id, day))

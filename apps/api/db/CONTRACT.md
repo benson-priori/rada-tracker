@@ -2240,39 +2240,43 @@ Tables:
   `arrive_min_stay_s`, `arrive_stay_m`, `park_radius_m` and `edge_m`, applied on top of the thresholds in force.
   Version 1 is engine 3 with 60, 50, 4000 and 150 for the last four.
 - `trips.rules_previews(id, tenant_id, built_at, from_at, until_at, zone_set_version, live_engine,
-  live_threshold_version, proposal_version, proposed_engine)`: tenant data under forced RLS. The window is at most
-  8 days. The newest seven per tenant are kept.
+  live_threshold_version, proposal_version, proposed_engine, compares_current)`: tenant data under forced RLS. The
+  window is at most 8 days. The newest seven per tenant are kept. `compares_current` is true for a preview that
+  replayed the rules in force; the reads and the due list count only those.
 - `trips.rules_preview_trips(preview_id, tenant_id, vehicle_id, side, operating_day, started_at, ended_at, start_zone,
-  end_zone, status, close_reason, distance_m)`: tenant data under forced RLS, gone with its preview or its vehicle.
-  `side` is `built` or `proposed`.
+  end_zone, status, close_reason, distance_m, zone_set_version)`: tenant data under forced RLS, gone with its preview
+  or its vehicle. `side` is `built` (the trips as the fleet saw them), `current` (the rules in force replayed on the
+  preview's zone set) or `proposed`. `zone_set_version` is the zone set the trip was judged on.
 
 ### `trips.rules_proposal_active() returns trips.rules_proposals`
 For rada_worker. The newest proposal. Raises nothing.
 
 ### `trips.rules_preview_tenants(p_since timestamptz, p_limit integer default 1) returns table(tenant_id uuid)`
-For rada_worker. Active tenants with a vehicle fitted now and no preview built at or after `p_since`, the longest
+For rada_worker. Active tenants with a vehicle fitted now and no `compares_current` preview built at or after `p_since`, the longest
 without one first. The worker passes the start of its operating day. Raises `RD400 limit_invalid` (no `p_since`, or a
 limit outside 1..1000).
 
 ### `trips.rules_preview_save(p_tenant uuid, p_from timestamptz, p_until timestamptz, p_zone_set_version integer, p_live_engine integer, p_live_threshold_version integer, p_proposal_version integer, p_proposed_engine integer, p_vehicles uuid[], p_trips jsonb) returns uuid`
-For rada_worker. Writes one preview whole and returns its id. The built side is copied here from `trips.trips`: the
-closed trips of `p_vehicles` that started in `[p_from, p_until)`. `p_trips` is the proposed side, an array of at most
-20000 objects with `vehicle_id`, `started_at`, `ended_at`, `start_zone`, `end_zone`, `status`, `close_reason` and
-`distance_m`; each one's day is `core.operating_day(started_at)`. Then the tenant's previews beyond the newest seven
+For rada_worker. Writes one preview whole, with `compares_current` true, and returns its id. The built side is copied
+here from `trips.trips` with each trip's own zone set: the closed trips of `p_vehicles` that started in
+`[p_from, p_until)`. `p_trips` holds the current and proposed sides, an array of at most 20000 objects with `side`
+(`current` or `proposed`), `vehicle_id`, `started_at`, `ended_at`, `start_zone`, `end_zone`, `status`, `close_reason`
+and `distance_m`; their zone set is `p_zone_set_version` and each one's day is `core.operating_day(started_at)`. Then the tenant's previews beyond the newest seven
 are deleted with their trips. Raises `RD400 preview_invalid`.
 
 ### `trips.rules_preview_latest(p_actor uuid, p_tenant uuid) returns table(preview_id uuid, built_at timestamptz, from_at timestamptz, until_at timestamptz, zone_set_version integer, live_engine smallint, live_threshold_version integer, proposal_version integer, proposed_engine smallint, proposal_note text)`
 For rada_api, `fleet_view`. The newest preview and what it compared; no row before the first one. Raises the
 `tenancy.assert_member` errors.
 
-### `trips.rules_preview_days(p_actor uuid, p_tenant uuid) returns table(preview_id uuid, vehicle_id uuid, plate text, operating_day date, built_trips integer, built_done integer, built_km numeric, proposed_trips integer, proposed_done integer, proposed_km numeric)`
-For rada_api, `fleet_view`. The newest preview, one row per vehicle and operating day with a trip on either side;
-km to one decimal. A member with a `vehicle_scope` sees only those plates. By plate, then the newest day first. At
+### `trips.rules_preview_days(p_actor uuid, p_tenant uuid) returns table(preview_id uuid, vehicle_id uuid, plate text, operating_day date, built_trips integer, built_done integer, built_km numeric, built_zone_sets integer[], current_trips integer, current_done integer, current_km numeric, proposed_trips integer, proposed_done integer, proposed_km numeric)`
+For rada_api, `fleet_view`. The newest `compares_current` preview, one row per vehicle and operating day with a trip
+on any side; km to one decimal. `built_zone_sets` lists the zone sets that day's built trips were judged on, lowest
+first, empty with none. A member with a `vehicle_scope` sees only those plates. By plate, then the newest day first. At
 most the fleet's vehicles times eight rows, so not paged. Raises the `tenancy.assert_member` errors.
 
 ### `trips.rules_preview_day(p_actor uuid, p_tenant uuid, p_vehicle uuid, p_day date) returns table(preview_id uuid, side text, started_at timestamptz, ended_at timestamptz, start_zone text, end_zone text, status text, close_reason text, distance_m integer)`
-For rada_api, `fleet_view`. Both sides' trips of one vehicle and operating day in the newest preview, built first,
-each side by `started_at`, at most 500 rows. A vehicle outside the scope, of another fleet or unknown gives no rows,
+For rada_api, `fleet_view`. Every side's trips of one vehicle and operating day in the newest `compares_current`
+preview: built, then current, then proposed, each side by `started_at`, at most 750 rows. A vehicle outside the scope, of another fleet or unknown gives no rows,
 as in `trips.list_for_day`. Raises the `tenancy.assert_member` errors.
 
 ## Role `rada_api`: payments inbox
@@ -4081,3 +4085,8 @@ transaction left behind (`db/REVIEW.md`, enforced by `db/tests/core/conventions.
 - 2026-11-27 (tenant owner display fields): `tenancy.tenant_t` gains `owner_name text` and `owner_phone text` as its last two attributes, filled by `tenancy.tenant_row` through a left join, so a tenant without an active owner membership still lists with nulls. No signature or grant change.
 - 2026-12-03 (named stages, migration 0079): `fleet.named_stages`, `fleet.named_stage_versions`, `fleet.stage_suggestions` and `fleet.stage_name_settings`; types `fleet.named_stage_t` and `fleet.stage_suggestion_t`; the procedures of the "Named stages" section for `rada_api` and `fleet.named_stages_active` for `rada_worker`. `identity.user_merge` moves the new user references.
 - 2026-12-04 (rules preview, migration 0081): tables `trips.rules_proposals`, `trips.rules_previews` and `trips.rules_preview_trips`; for rada_worker `trips.rules_proposal_active`, `trips.rules_preview_tenants` and `trips.rules_preview_save`; for rada_api `trips.rules_preview_latest`, `trips.rules_preview_days` and `trips.rules_preview_day` (`procs/trips/098_rules_preview.sql`). New hint `preview_invalid` (RD400); `limit_invalid` reused. No other signature, grant or return change.
+- 2026-12-04 (rules preview like for like, migration 0082): `trips.rules_preview_trips.side` gains `current` and the
+  table gains `zone_set_version`; `trips.rules_previews` gains `compares_current`. `trips.rules_preview_save` takes
+  the current and proposed sides in `p_trips`, each with a `side`. `trips.rules_preview_days` returns
+  `built_zone_sets`, `current_trips`, `current_done` and `current_km` (dropped and recreated). The reads and
+  `trips.rules_preview_tenants` count only `compares_current` previews. No signature or grant change.

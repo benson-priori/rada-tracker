@@ -334,12 +334,16 @@ test("the rules preview only reads, and a day's read asks for one vehicle on one
   };
   const http = recorder({
     "/trips/rules-preview": { preview: null, days: [] },
-    "/trips/rules-preview/day": { built: [], proposed: [trip] },
+    "/trips/rules-preview/day": { built: [], current: [trip], proposed: [trip] },
   });
   const tripReads = trips.createTripsGateway(http);
   assert.deepEqual(await tripReads.rulesPreview(), { preview: null, days: [] });
   const day = await tripReads.rulesPreviewDay(vehicleId, "2026-12-01");
-  assert.deepEqual(day, { built: [], proposed: [trip] });
+  assert.deepEqual(day, { built: [], current: [trip], proposed: [trip] });
+  const oldShape = trips.createTripsGateway(
+    recorder({ "/trips/rules-preview/day": { built: [], proposed: [trip] } }),
+  );
+  await assert.rejects(oldShape.rulesPreviewDay(vehicleId, "2026-12-01"));
   assert.deepEqual(http.calls[1].request.query, { vehicle_id: vehicleId, day: "2026-12-01" });
   assert.throws(() => tripReads.rulesPreviewDay("../me", "2026-12-01"));
   assert.throws(() => tripReads.rulesPreviewDay(vehicleId, "01/12/2026"));
@@ -349,6 +353,21 @@ test("the rules preview only reads, and a day's read asks for one vehicle on one
   for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
     assert.ok(!contracts.matchOperation(method, "/trips/rules-preview"), method);
   }
+});
+
+test("the preview's change is the proposal against the rules in force, never against the trips as shown", () => {
+  const side = (n, done) => ({ trips: n, done, km: 10 });
+  const day = { built: side(9, 0), current: side(4, 1), proposed: side(3, 3) };
+  assert.equal(trips.proposalChange(day), "−1 trips, +2 done");
+  assert.equal(trips.proposalChange({ ...day, proposed: side(4, 1) }), "Same count");
+  assert.equal(trips.proposalChange({ ...day, proposed: side(6, 1) }), "+2 trips");
+});
+
+test("trips as shown name their zone sets only when they differ from the preview's", () => {
+  assert.equal(trips.shownZonesNote([], 21), null);
+  assert.equal(trips.shownZonesNote([21], 21), null);
+  assert.equal(trips.shownZonesNote([18], 21), "on zones v18");
+  assert.equal(trips.shownZonesNote([19, 21], 21), "on zones v19, v21");
 });
 
 test("Full map opened for one bus centres on it, and Money opens only where navigation offers it", () => {

@@ -227,12 +227,16 @@ class RulesPreviewSideOut(ResponseModel):
 
 
 class RulesPreviewDayOut(ResponseModel):
-    """One vehicle's operating day: `built` is what the fleet has seen, `proposed` what the proposal would build."""
+    """One vehicle's operating day: `built` is what the fleet has seen, judged on the zone sets in `built_zone_sets`;
+    `current` is what the rules in force build on the preview's zone set and `proposed` what the proposal builds on
+    it, so `current` against `proposed` is the proposal's change alone."""
 
     vehicle_id: UUID
     plate: str
     day: date
     built: RulesPreviewSideOut
+    built_zone_sets: list[int]
+    current: RulesPreviewSideOut
     proposed: RulesPreviewSideOut
 
     @classmethod
@@ -242,6 +246,8 @@ class RulesPreviewDayOut(ResponseModel):
             plate=d.plate,
             day=d.operating_day,
             built=RulesPreviewSideOut(trips=d.built_trips, done=d.built_done, km=float(d.built_km)),
+            built_zone_sets=list(d.built_zone_sets),
+            current=RulesPreviewSideOut(trips=d.current_trips, done=d.current_done, km=float(d.current_km)),
             proposed=RulesPreviewSideOut(trips=d.proposed_trips, done=d.proposed_done, km=float(d.proposed_km)),
         )
 
@@ -285,9 +291,10 @@ class RulesPreviewTripOut(ResponseModel):
 
 
 class RulesPreviewDayTripsOut(ResponseModel):
-    """Both sides of one vehicle day, each by start time. Both empty for a vehicle the caller cannot see."""
+    """Every side of one vehicle day, each by start time. All empty for a vehicle the caller cannot see."""
 
     built: list[RulesPreviewTripOut]
+    current: list[RulesPreviewTripOut]
     proposed: list[RulesPreviewTripOut]
 
     @classmethod
@@ -295,4 +302,4 @@ class RulesPreviewDayTripsOut(ResponseModel):
         def side(name: str) -> list[RulesPreviewTripOut]:
             return [RulesPreviewTripOut.of(t) for t in trips if t.side == name]
 
-        return cls(built=side("built"), proposed=side("proposed"))
+        return cls(built=side("built"), current=side("current"), proposed=side("proposed"))
