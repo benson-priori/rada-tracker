@@ -312,6 +312,8 @@ class TripMachine:
     number, so switching a tenant's engine starts the machine fresh instead of reading a state it misreads."""
     stay_schema: ClassVar[int] = STATE_SCHEMA
     """The same shape with an arrival waiting on its stay, numbered apart from every other version's shapes."""
+    waits_in: ClassVar[frozenset[State]] = frozenset({State.EN_ROUTE})
+    """The states an arrival may wait on its stay in."""
 
     def __init__(self, config: MachineConfig, cursor: tuple[datetime, int] | None = None) -> None:
         self.config = config
@@ -456,7 +458,7 @@ class TripMachine:
         self.still_since = None if s["still_since"] is None else parse_time(s["still_since"])
         if s["schema"] == self.stay_schema:
             self.pending = PendingArrival.from_state(s["pending"])
-            if self.state is not State.EN_ROUTE:
+            if self.state not in self.waits_in:
                 raise ValueError("pending_invalid")
         travelling = self.state in (State.CANDIDATE, State.EN_ROUTE)
         if travelling != (self.trip is not None and self.exit is not None):
