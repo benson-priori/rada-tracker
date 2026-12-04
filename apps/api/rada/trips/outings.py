@@ -458,7 +458,7 @@ class OutingMachine(TripMachine):
             self._move_on(p, change, zones)
             return False
         self.pending = None
-        self._trip.pass_zone(pending.arrival.zone.name)
+        self._trip.note_via(pending.arrival.zone.name)
         return True
 
     def _take_back_visit(self) -> None:

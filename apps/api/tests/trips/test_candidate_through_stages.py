@@ -38,8 +38,8 @@ ZONES = ZoneSet(
 )
 
 
-def replay(track: Track, config: dict[str, float] = CONFIG) -> Outcome:
-    return through(v3(**config), track.positions, ZONES)
+def replay(track: Track, config: dict[str, float] = CONFIG, zones: ZoneSet = ZONES) -> Outcome:
+    return through(v3(**config), track.positions, zones)
 
 
 def legs(outcome: Outcome) -> list[tuple[str | None, str | None, str]]:
@@ -107,3 +107,31 @@ def test_a_departure_saved_while_it_waits_in_a_stop_resumes_the_same():
     trips = [t for t in first.trips + second.trips if t["status"] != "live"] + closed
     assert [(t["start_zone"], t["end_zone"]) for t in trips] == [(FIRST, TOWN)]
     assert [n["kind"] for n in first.excursions + second.excursions + still_out] == [NoiseKind.POSITIONING.value]
+
+
+CITY = "City Terminus"
+CITY_ZONES = ZoneSet(
+    1,
+    (
+        zone(CITY, 0, ZoneKind.TERMINUS),
+        zone(FIRST, 400, ZoneKind.STAGE),
+        zone(SECOND, 700, ZoneKind.STAGE),
+        zone(TOWN, 12000, ZoneKind.TERMINUS),
+    ),
+)
+
+
+def test_driving_through_a_stop_does_not_make_a_short_hop_out_of_a_terminus_a_trip():
+    """In town a terminus and two stages stand a few hundred metres apart, with no routes learned from the terminus.
+    The hop drives through the first stage and stays at the second, 700 m out: short of the distance a trip needs."""
+    track = Track(here=ALPHA).dwell(60).drive(north_m=700).dwell(360).drive(north_m=11300).dwell(400)
+    outcome = replay(track, zones=CITY_ZONES)
+    assert legs(outcome) == [(SECOND, TOWN, CloseReason.ARRIVED.value)]
+    assert noise(outcome) == [(CITY, NoiseKind.POSITIONING.value)]
+
+
+def test_a_run_through_the_stops_out_of_a_terminus_is_a_trip_once_it_has_gone_far_enough():
+    outcome = replay(Track(here=ALPHA).dwell(60).drive(north_m=12000).dwell(400), zones=CITY_ZONES)
+    assert legs(outcome) == [(CITY, TOWN, CloseReason.ARRIVED.value)]
+    assert noise(outcome) == []
+    assert {FIRST, SECOND} <= set(outcome.trips[0]["via"])
