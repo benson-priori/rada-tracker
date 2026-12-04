@@ -1,6 +1,6 @@
 import json
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Any
 
@@ -84,6 +84,15 @@ class ZoneSet:
             ),
             tuple(Route.from_engine(r, names) for r in routes),
         )
+
+    def with_termini(self, termini: Iterable[Zone]) -> "ZoneSet":
+        """This set with `termini` as its termini besides its own: a zone of the same name is replaced, any other is
+        added, and each is main. The version stays, so the result is a view for a replay, never a set to save."""
+        added = {z.name: replace(z, main=True) for z in termini}
+        if not added:
+            return self
+        kept = tuple(z for z in self.zones if z.name not in added)
+        return replace(self, zones=kept + tuple(added.values()))
 
     def routes_from(self, origin: str | None) -> tuple[Route, ...]:
         return tuple(r for r in self.routes if r.origin == origin)

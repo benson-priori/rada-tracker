@@ -1,7 +1,8 @@
 """The nightly rules preview: for each fleet, the last seven operating days replayed in memory twice on the zones in
-force, once under the rules in force and once under the proposed rules, saved beside the trips as built. The two
-replays differ only by the proposal, so the owner sees what it alone would change; the trips as built may differ
-from both because they were judged on the zones of their own day.
+force, once under the rules in force and once under the proposal, saved beside the trips as built. A proposal is its
+rules plus any termini it adds for the fleet (`trips.rules_proposal_termini`), which only its own replay sees, so the
+zones in force stay as published. The two replays differ only by the proposal, so the owner sees what it alone would
+change; the trips as built may differ from both because they were judged on the zones of their own day.
 
 The replay is the compare's (`rada.trips.evaluation.Setup`), which refuses to apply anything, and the save writes
 only the preview's own tables (`trips.rules_preview_save`, which copies the built side from `trips.trips` in the same
@@ -24,6 +25,7 @@ from rada.trips.engines import TripEngine
 from rada.trips.evaluation import CompareSide, PgCompare, Setup, Window
 from rada.trips.evaluation.rules import TRIED, candidate_engine, configs, in_force_engine
 from rada.trips.runner import outage
+from rada.trips.zones import Zone
 
 log = logging.getLogger("rada.trips.rules_preview")
 
@@ -60,6 +62,8 @@ class PreviewStore(CompareSide, Protocol):
     async def tenants(self, since: datetime, limit: int) -> list[UUID]: ...
 
     async def proposal(self) -> Proposal: ...
+
+    async def termini(self, tenant: UUID, version: int) -> tuple[Zone, ...]: ...
 
     async def thresholds(self) -> Mapping[str, Any]: ...
 
@@ -158,9 +162,10 @@ class RulesPreviewJob:
             _log(logging.INFO, "trips.rules_preview_skipped", **fields, error="zones_unpublished")
             return SKIPPED
         live_engine = await self.store.engine_version(tenant)
+        termini = await self.store.termini(tenant, proposal.version)
         setups = {
             CURRENT: Setup("in force", in_force_engine(live_engine, thresholds), zones),
-            PROPOSED: Setup(f"proposal {proposal.version}", proposal.engine(thresholds), zones),
+            PROPOSED: Setup(f"proposal {proposal.version}", proposal.engine(thresholds), zones.with_termini(termini)),
         }
         vehicles, trips = [], []
         for vehicle, _plate, imei in await self.store.vehicles(tenant):
@@ -190,14 +195,18 @@ class RulesPreviewJob:
 
 
 class PgRulesPreview(PgCompare):
-    """The preview's store as `rada_worker`: the compare's reads, the proposal, the thresholds and the tenant's engine,
-    and the one save."""
+    """The preview's store as `rada_worker`: the compare's reads, the proposal and its termini, the thresholds and the
+    tenant's engine, and the one save."""
 
     async def tenants(self, since: datetime, limit: int) -> list[UUID]:
         return [r["tenant_id"] for r in await self.db.call("trips.rules_preview_tenants", since, limit)]
 
     async def proposal(self) -> Proposal:
         return Proposal.from_row(await self.db.call_one("trips.rules_proposal_active"))
+
+    async def termini(self, tenant: UUID, version: int) -> tuple[Zone, ...]:
+        rows = await self.db.call("trips.rules_proposal_termini", tenant, version)
+        return tuple(Zone(r["name"], r["lat"], r["lon"], r["radius_m"], True, r["kind"]) for r in rows)
 
     async def thresholds(self) -> Mapping[str, Any]:
         return dict(await self.db.call_one("trips.thresholds_active"))

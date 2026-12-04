@@ -2238,7 +2238,12 @@ Tables:
 - `trips.rules_proposals(version, engine_version, overrides, note, created_by, created_at)`: platform data, no RLS,
   written only by migrations. `overrides` is an object whose keys are among `loop_max_m`, `loop_merge_s`,
   `arrive_min_stay_s`, `arrive_stay_m`, `park_radius_m` and `edge_m`, applied on top of the thresholds in force.
-  Version 1 is engine 3 with 60, 50, 4000 and 150 for the last four.
+  Version 1 is engine 3 with 60, 50, 4000 and 150 for the last four. Version 2 (migration 0083) is engine 3 with
+  300, 50, 4000 and 150: a terminus visit arrives only on a turn back or a five-minute wait.
+- `trips.rules_proposal_termini(proposal_version, tenant_id, name, lat, lon, radius_m, kind, created_at)`: tenant data
+  under forced RLS, written by operations. Termini a proposal adds for one fleet, seen only by that proposal's
+  replay: a same-named zone of the preview's zone set is replaced, any other is added, and each is a terminus.
+  `radius_m` is 25 to 2000 and `kind` is `terminus` or `stage`.
 - `trips.rules_previews(id, tenant_id, built_at, from_at, until_at, zone_set_version, live_engine,
   live_threshold_version, proposal_version, proposed_engine, compares_current)`: tenant data under forced RLS. The
   window is at most 8 days. The newest seven per tenant are kept. `compares_current` is true for a preview that
@@ -2250,6 +2255,9 @@ Tables:
 
 ### `trips.rules_proposal_active() returns trips.rules_proposals`
 For rada_worker. The newest proposal. Raises nothing.
+
+### `trips.rules_proposal_termini(p_tenant uuid, p_version integer) returns table(name text, lat double precision, lon double precision, radius_m integer, kind text)`
+For rada_worker. The termini proposal `p_version` adds for `p_tenant`, by name. None is an empty result. Raises nothing.
 
 ### `trips.rules_preview_tenants(p_since timestamptz, p_limit integer default 1) returns table(tenant_id uuid)`
 For rada_worker. Active tenants with a vehicle fitted now and no `compares_current` preview built at or after `p_since`, the longest
@@ -4090,3 +4098,5 @@ transaction left behind (`db/REVIEW.md`, enforced by `db/tests/core/conventions.
   the current and proposed sides in `p_trips`, each with a `side`. `trips.rules_preview_days` returns
   `built_zone_sets`, `current_trips`, `current_done` and `current_km` (dropped and recreated). The reads and
   `trips.rules_preview_tenants` count only `compares_current` previews. No signature or grant change.
+- 2026-12-04 (turn or wait, migration 0083): table `trips.rules_proposal_termini` and proposal 2; for rada_worker
+  `trips.rules_proposal_termini` (`procs/trips/098_rules_preview.sql`). No other signature, grant or return change.

@@ -252,6 +252,7 @@ insert into expected(role, fn) values
     ('rada_worker', 'trips.engine_state_get(uuid)'),
     ('rada_worker', 'trips.engine_work_list(integer)'),
     ('rada_worker', 'trips.rules_proposal_active()'),
+    ('rada_worker', 'trips.rules_proposal_termini(uuid,integer)'),
     ('rada_worker', 'trips.rules_preview_tenants(timestamp with time zone,integer)'),
     ('rada_worker', 'trips.rules_preview_save(uuid,timestamp with time zone,timestamp with time zone,integer,integer,integer,integer,integer,uuid[],jsonb)'),
     ('rada_worker', 'trips.engine_attempt_failed(uuid)'),

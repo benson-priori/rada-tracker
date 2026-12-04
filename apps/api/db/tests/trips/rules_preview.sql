@@ -1,7 +1,7 @@
--- The rules preview: the proposal in force, which fleets are due, the save (the built side copied from trips.trips,
+-- The rules preview: the proposal in force and its termini, which fleets are due, the save (the built side copied from trips.trips,
 -- the proposed side's operating day, its refusals, the seven kept), the owner's reads (scope, another fleet, none
 -- yet) and the tenant rows under RLS.
-select plan(35);
+select plan(40);
 
 select tap.mk_tenant('Preview A') as a \gset
 select tap.mk_tenant('Preview B') as b \gset
@@ -66,9 +66,27 @@ create function pg_temp.due(p_tenant uuid, p_since timestamptz) returns boolean 
     select exists (select 1 from trips.rules_preview_tenants(p_since, 1000) t where t.tenant_id = p_tenant)
 $$;
 
+insert into trips.rules_proposal_termini(proposal_version, tenant_id, name, lat, lon, radius_m, kind) values
+    (2, :'a', 'South Stage', -1.2172, 36.8916, 150, 'stage'),
+    (2, :'a', 'North Stage', -1.2130, 36.8932, 150, 'stage'),
+    (1, :'a', 'Old Stage', -1.2000, 36.9000, 150, 'stage'),
+    (2, :'b', 'Other Stage', -1.2006, 36.8994, 150, 'stage');
+select throws_ok(format($$insert into trips.rules_proposal_termini(proposal_version, tenant_id, name, lat, lon,
+                                 radius_m, kind) values (2, %L, 'Tiny Stage', -1.2, 36.9, 10, 'stage')$$, :'a'),
+                 '23514', null, 'a proposal terminus smaller than 25 m is refused');
+
 set local role rada_worker;
 select is(((trips.rules_proposal_active()).version, (trips.rules_proposal_active()).engine_version)::text,
-          '(1,3)', 'the proposal in force is version 1, engine 3');
+          '(2,3)', 'the proposal in force is version 2, engine 3');
+select is((select (p.overrides ->> 'arrive_min_stay_s') from trips.rules_proposal_active() p), '300',
+          'it waits 5 minutes before a stand at a terminus counts as an arrival');
+select is((select string_agg(format('%s %s %s', name, kind, radius_m), ', ')
+           from trips.rules_proposal_termini(:'a', 2)),
+          'North Stage stage 150, South Stage stage 150',
+          'the worker reads a fleet''s termini for the proposal, by name, without another fleet''s');
+select is((select count(*)::integer from trips.rules_proposal_termini(:'a', 3))
+          + (select count(*)::integer from trips.rules_proposal_termini(:'c', 2)), 0,
+          'another proposal, or a fleet with none, gives no termini');
 select ok(pg_temp.due(:'a', now()), 'a fleet with a fitted vehicle and no preview is due');
 select ok(not pg_temp.due(:'c', now()), 'a fleet whose only tracker was removed is not');
 select ok(not pg_temp.due(:'d', now()), 'nor is a suspended fleet');
@@ -190,6 +208,8 @@ select set_config('app.bypass_rls', 'off', true);
 select set_config('app.tenant_id', :'b', true);
 select is(((select count(*)::integer from trips.rules_previews), (select count(*)::integer from trips.rules_preview_trips))::text,
           '(2,1)', 'a tenant sees only its own previews (the old-shape one and the saved one) and their trips');
+select is((select string_agg(name, ', ') from trips.rules_proposal_termini), 'Other Stage',
+          'and only its own proposal termini');
 reset role;
 select set_config('app.tenant_id', '', true);
 

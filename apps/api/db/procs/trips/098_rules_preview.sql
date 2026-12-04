@@ -13,6 +13,25 @@ as $$
     select p.* from trips.rules_proposals p order by p.version desc limit 1
 $$;
 
+-- trips.rules_proposal_termini: the zones proposal p_version treats as termini for fleet p_tenant, on top of the
+-- fleet's published zones, for the proposal's side of the preview only.
+-- Callers: rada_worker.
+-- Returns one row per zone, by name; none when the proposal adds none for the fleet.
+create or replace function trips.rules_proposal_termini(p_tenant uuid, p_version integer)
+returns table(name text, lat double precision, lon double precision, radius_m integer, kind text)
+language plpgsql stable
+security definer set search_path = pg_catalog, trips
+as $$
+begin
+    perform set_config('app.bypass_rls', 'on', true);
+    return query
+        select t.name, t.lat, t.lon, t.radius_m, t.kind
+        from trips.rules_proposal_termini t
+        where t.tenant_id = p_tenant and t.proposal_version = p_version
+        order by t.name;
+end
+$$;
+
 -- trips.rules_preview_tenants: the fleets whose preview is due.
 -- Callers: rada_worker.
 -- Parameters: p_since (a preview built at or after it is today's; the worker passes the start of the operating day
