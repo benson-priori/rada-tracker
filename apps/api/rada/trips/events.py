@@ -17,7 +17,7 @@ class CloseReason(StrEnum):
 class NoiseKind(StrEnum):
     """What an excursion was, so the owner's day can show it apart from trips. A noise run is never a trip, never
     paid or judged, and never feeds route learning, whatever its kind. A positioning run is a short move from a
-    terminus to where the vehicle parks for the night, such as a yard."""
+    terminus to where the vehicle parks for the night, such as a yard, or from one stage up to the next to load."""
 
     LOOP = "loop"
     GARAGE = "garage"

@@ -214,6 +214,15 @@ def test_a_proposal_is_its_engine_on_the_thresholds_in_force_with_its_changes():
     assert isinstance(Proposal(3, 2, {"arrive_min_stay_s": 45.0}).engine(thresholds()), V2)
 
 
+def test_a_proposal_may_ask_its_own_stay_at_stages_and_merge_stage_hops():
+    overrides = {"arrive_min_stay_s": 60, "stage_min_stay_s": 300, "stage_hop_m": 3000}
+    engine = Proposal.from_row({"version": 3, "engine_version": 3, "overrides": overrides}).engine(thresholds())
+
+    assert isinstance(engine, V3)
+    c = engine.config
+    assert (c.arrive_min_stay_s, c.stage_min_stay_s, c.stage_hop_m) == (60.0, 300.0, 3000.0)
+
+
 def test_a_proposal_naming_a_threshold_the_replay_does_not_know_is_refused():
     with pytest.raises(ValueError, match="proposal_invalid"):
         Proposal.from_row({"version": 2, "engine_version": 3, "overrides": {"min_sats": 5}})

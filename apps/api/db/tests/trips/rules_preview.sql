@@ -77,9 +77,10 @@ select throws_ok(format($$insert into trips.rules_proposal_termini(proposal_vers
 
 set local role rada_worker;
 select is(((trips.rules_proposal_active()).version, (trips.rules_proposal_active()).engine_version)::text,
-          '(2,3)', 'the proposal in force is version 2, engine 3');
-select is((select (p.overrides ->> 'arrive_min_stay_s') from trips.rules_proposal_active() p), '300',
-          'it waits 5 minutes before a stand at a terminus counts as an arrival');
+          '(3,3)', 'the proposal in force is version 3, engine 3');
+select is((select format('%s %s %s', p.overrides ->> 'arrive_min_stay_s', p.overrides ->> 'stage_min_stay_s',
+                         p.overrides ->> 'stage_hop_m') from trips.rules_proposal_active() p), '60 300 3000',
+          'it waits a minute at a terminus and 5 at a stage, and a stage hop within 3 km is no trip');
 select is((select string_agg(format('%s %s %s', name, kind, radius_m), ', ')
            from trips.rules_proposal_termini(:'a', 2)),
           'North Stage stage 150, South Stage stage 150',

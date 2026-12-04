@@ -154,7 +154,7 @@ def test_models_match_the_composite_types():
 def test_every_machine_setting_is_a_column_of_the_thresholds_the_worker_reads():
     (sig,) = signatures()["trips.thresholds_active"]
     columns = {name for name, _ in returns_columns(sig) or []}
-    assert {f.name for f in fields(MachineConfig)} <= columns
+    assert {f.name for f in fields(MachineConfig)} - MachineConfig.seeded <= columns
 
 
 async def test_a_visibility_change_is_one_kind_as_compact_json_and_null_clears_a_layer():
