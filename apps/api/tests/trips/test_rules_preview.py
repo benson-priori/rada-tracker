@@ -13,8 +13,9 @@ from rada.adapters.clock.fake import FakeClock
 from rada.core.errors import DbUnavailable, Invalid
 from rada.trips.engines import V2, V3
 from rada.trips.rules_preview import Preview, PreviewRun, Proposal, RulesPreviewJob
+from rada.trips.zones import Zone
 from tests.trips.test_compare_configs import thresholds
-from tests.trips.tracks import ALPHA, T0, Track, zones
+from tests.trips.tracks import ALPHA, MID, T0, Track, zones
 
 NOW = datetime(2026, 10, 23, 2, 10, tzinfo=UTC)
 TODAY = datetime(2026, 10, 23, tzinfo=UTC)
@@ -38,6 +39,7 @@ class Store:
         self.no_zones: set[UUID] = set()
         self.fail: dict[UUID, Exception] = {}
         self.slow: set[UUID] = set()
+        self.proposal_termini: dict[UUID, tuple[Zone, ...]] = {}
 
     async def tenants(self, since: datetime, limit: int) -> list[UUID]:
         self.listed.append((since, limit))
@@ -45,6 +47,10 @@ class Store:
 
     async def proposal(self) -> Proposal:
         return PROPOSAL
+
+    async def termini(self, tenant: UUID, version: int) -> tuple[Zone, ...]:
+        assert version == PROPOSAL.version
+        return self.proposal_termini.get(tenant, ())
 
     async def thresholds(self) -> dict:
         return thresholds(version=1)
@@ -111,6 +117,24 @@ async def test_a_fleet_is_previewed_over_the_seven_operating_days_before_todays_
         "distance_m",
     }
     assert 9500 <= trips[0]["distance_m"] <= 10500
+
+
+async def test_the_proposals_own_termini_count_on_its_side_only_and_the_zones_in_force_stay_as_published():
+    tenant = uuid4()
+    track = Track(at=T0, here=ALPHA).dwell(600)
+    track.drive(east_m=5000).dwell(360).drive(east_m=5000).dwell(600)
+    store = Store(tenant, positions=track.positions)
+    store.proposal_termini[tenant] = (Zone("Mid", MID[0], MID[1], 100, True, "stage"),)
+
+    await job(store).run_once(asyncio.Event())
+
+    [(_, preview)] = store.saved[tenant]
+    assert preview.zone_set_version == 18
+    assert [(t["side"], t["start_zone"], t["end_zone"]) for t in json.loads(preview.payload())] == [
+        ("current", "Alpha Stage", "Bravo Terminus"),
+        ("proposed", "Alpha Stage", "Mid"),
+        ("proposed", "Mid", "Bravo Terminus"),
+    ]
 
 
 async def test_positions_outside_the_window_are_not_replayed():
