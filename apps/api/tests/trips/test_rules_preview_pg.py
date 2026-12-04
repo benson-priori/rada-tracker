@@ -4,6 +4,7 @@ day began is no longer due. Which rows are saved and who reads them is pgTAP's (
 
 from datetime import UTC, datetime, timedelta
 
+from rada.ops import migrate as m
 from rada.trips.evaluation import Window
 from rada.trips.rules_preview import PgRulesPreview, Preview
 from rada.trips.store import TripsStore
@@ -42,3 +43,40 @@ async def test_a_saved_preview_is_the_owners_to_read_and_the_fleet_is_no_longer_
     )
     assert summary.days == []
     assert tenant not in await store.tenants(since, 1000)
+
+
+async def test_proposal_3_termini_are_copied_under_the_migration_role_with_a_fleets_own_kept(admin, api_db, db_ready):
+    """On the server a fleet's proposal 2 termini were in before 0084 ran, and 0084, run as rada_owner under forced
+    RLS with no fleet set, copied none of them. 0085 runs here the way the migration runner runs it, after the rows."""
+    _, tenant = await owner_and_tenant(api_db)
+    copy = next(f.text for version, f in m.migrations(db_ready.db_dir) if version == 85)
+    insert = (
+        "insert into trips.rules_proposal_termini(proposal_version, tenant_id, name, lat, lon, radius_m, kind) "
+        "values ($1, $2, $3, $4, $5, $6, $7)"
+    )
+    termini = (
+        "select proposal_version, name, lat, lon, radius_m, kind from trips.rules_proposal_termini "
+        "where tenant_id = $1 order by 1, 2"
+    )
+    tx = admin.transaction()
+    await tx.start()
+    try:
+        await admin.execute(insert, 2, tenant, "Odeon", -1.2829, 36.8253, 150, "terminus")
+        await admin.execute(insert, 2, tenant, "Mirema", -1.2106, 36.8930, 120, "stage")
+        await admin.execute(insert, 3, tenant, "Odeon", -1.2830, 36.8250, 200, "terminus")
+        await admin.execute("set local role rada_owner")
+        assert await admin.fetch(termini, tenant) == []
+
+        await admin.execute(copy)
+        await admin.execute(copy)
+        assert await admin.fetchval("select current_setting('app.bypass_rls', true)") == ""
+
+        await admin.execute("reset role")
+        assert [tuple(r) for r in await admin.fetch(termini, tenant)] == [
+            (2, "Mirema", -1.2106, 36.8930, 120, "stage"),
+            (2, "Odeon", -1.2829, 36.8253, 150, "terminus"),
+            (3, "Mirema", -1.2106, 36.8930, 120, "stage"),
+            (3, "Odeon", -1.2830, 36.8250, 200, "terminus"),
+        ]
+    finally:
+        await tx.rollback()

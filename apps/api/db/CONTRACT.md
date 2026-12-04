@@ -2242,7 +2242,7 @@ Tables:
   `edge_m`. Version 2 (migration 0083) is engine 3 with 300, 50, 4000 and 150: a terminus visit arrives only on a turn
   back or a five-minute wait. Version 3 (migration 0084) is version 1 with `stage_min_stay_s` 300 and `stage_hop_m`
   3000: the five-minute wait applies at a zone of kind stage only, and a run from one stage to another that never got
-  3 km from where it left is a positioning run, not a trip. Its termini are version 2's.
+  3 km from where it left is a positioning run, not a trip. Its termini are version 2's, copied by migration 0085.
 - `trips.rules_proposal_termini(proposal_version, tenant_id, name, lat, lon, radius_m, kind, created_at)`: tenant data
   under forced RLS, written by operations. Termini a proposal adds for one fleet, seen only by that proposal's
   replay: a same-named zone of the preview's zone set is replaced, any other is added, and each is a terminus.
@@ -4103,3 +4103,7 @@ transaction left behind (`db/REVIEW.md`, enforced by `db/tests/core/conventions.
   `trips.rules_preview_tenants` count only `compares_current` previews. No signature or grant change.
 - 2026-12-04 (turn or wait, migration 0083): table `trips.rules_proposal_termini` and proposal 2; for rada_worker
   `trips.rules_proposal_termini` (`procs/trips/098_rules_preview.sql`). No other signature, grant or return change.
+- 2026-12-04 (proposal 3's termini, migration 0085): 0084's copy of proposal 2's termini ran under forced RLS with no
+  fleet set and copied none; 0085 copies them with `app.bypass_rls` on for its own transaction and keeps a fleet's
+  proposal 3 terminus of the same name. A migration that reads tenant rows across fleets sets `app.bypass_rls`
+  itself. No signature, grant or return change.
