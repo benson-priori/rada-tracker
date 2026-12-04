@@ -2058,7 +2058,9 @@ rada_worker. The active tenants with a published zone set, by tenant id after th
 newest published version, which goes back to `zone_routes_auto_publish`. `RD400 limit_invalid` outside 1..1000.
 
 ### `trips.route_learning_trips(p_tenant uuid, p_from timestamptz, p_to timestamptz, p_after_started timestamptz default null, p_after_id uuid default null, p_limit integer default 500) returns table(id uuid, vehicle_id uuid, started_at timestamptz, ended_at timestamptz, start_zone text, end_zone text, zone_set_version integer)`
-rada_worker. The tenant's trips of engine version 2 closed as `arrived`, whatever their validation status, with
+rada_worker. The tenant's trips of engine version 2 or 3 closed as `arrived` or `off_route_end` (an arrival at a
+terminus no route learned from the origin ends at, so an origin with routes can learn another), whatever their
+validation status, with
 `started_at` in [`p_from`, `p_to`), by (`started_at`, `id`) after the keyset (the last row of the page before; both
 null from the start). `start_zone` and `end_zone` are zone names, as the trip recorded them, and `zone_set_version` is
 the set it was judged under; match names to the zones of the version being learned. A trip's positions are

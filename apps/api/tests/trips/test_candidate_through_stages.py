@@ -135,3 +135,36 @@ def test_a_run_through_the_stops_out_of_a_terminus_is_a_trip_once_it_has_gone_fa
     assert legs(outcome) == [(CITY, TOWN, CloseReason.ARRIVED.value)]
     assert noise(outcome) == []
     assert {FIRST, SECOND} <= set(outcome.trips[0]["via"])
+
+
+NEAR = "Near Stop"
+NEAR_ZONES = ZoneSet(
+    1, (zone(ORIGIN, 0, ZoneKind.STAGE), zone(NEAR, 300, ZoneKind.STAGE), zone(TOWN, 12000, ZoneKind.TERMINUS))
+)
+
+
+def through_a_jam() -> Track:
+    """Creeps through the stop 300 m on for over five minutes without standing still long enough to stay, then crawls
+    on: it has gone 1 km only after ten minutes from the origin, but within ten minutes of leaving the stop."""
+    track = from_origin().drive(north_m=300).dwell(150).drive(north_m=60, kmh=5).dwell(150)
+    return track.drive(north_m=700, kmh=5).drive(north_m=10940).dwell(400)
+
+
+def test_a_departure_creeping_through_the_next_stop_has_its_window_from_leaving_it():
+    outcome = replay(through_a_jam(), zones=NEAR_ZONES)
+    assert legs(outcome) == [(ORIGIN, TOWN, CloseReason.ARRIVED.value)]
+    assert noise(outcome) == []
+    assert NEAR in outcome.trips[0]["via"]
+
+
+def test_a_departure_saved_after_driving_through_a_stop_resumes_the_same():
+    track = through_a_jam()
+    engine = v3(**CONFIG)
+    split = next(i for i, p in enumerate(track.positions) if p.lat >= offset(ALPHA, north_m=500)[0])
+    first = engine.run(None, track.positions[:split], NEAR_ZONES)
+    assert first.state["state"] == "candidate" and "through_at" in first.state
+    second = engine.run(first.state, track.positions[split:], NEAR_ZONES)
+    closed, still_out = engine.cut(second.state)
+    trips = [t for t in first.trips + second.trips if t["status"] != "live"] + closed
+    assert [(t["start_zone"], t["end_zone"]) for t in trips] == [(ORIGIN, TOWN)]
+    assert first.excursions + second.excursions + still_out == []

@@ -74,8 +74,9 @@ class EngineStore:
         after_id: UUID | None = None,
         limit: int = 500,
     ) -> list[LearningTrip]:
-        """The tenant's arrived version 2 trips started in [`from_`, `to`), by start then id after the keyset of the
-        page before (the last row's `started_at` and `id`); page while a full page comes back."""
+        """The tenant's version 2 and 3 trips that reached another terminus, on a learned route or off one, started in
+        [`from_`, `to`), by start then id after the keyset of the page before (the last row's `started_at` and `id`);
+        page while a full page comes back."""
         rows = await self.db.call("trips.route_learning_trips", tenant, from_, to, after_started, after_id, limit)
         return from_rows(LearningTrip, rows)
 

@@ -228,6 +228,9 @@ class OutingMachine(TripMachine):
         that parks near it ends the trip there, and the drive on to the park is a yard move."""
         self.edge: EdgeStand | None = None
         """The open trip standing just outside a terminus's circle, kept only while `edge_m` is on."""
+        self.through_at: datetime | None = None
+        """When the candidate last left a terminus it drove through. Its first checkpoint window runs from there:
+        time spent loading in a stage on the way is not time on the road."""
         self.bands: tuple[ZoneSet, list[tuple[Zone, Disc]]] | None = None
         """Each terminus of the zone set last seen with the band `edge_m` round its circle."""
 
@@ -270,6 +273,8 @@ class OutingMachine(TripMachine):
             state["passed"] = None if self.passed is None else self.passed.to_state()
         if self.noise.edge_m > 0:
             state["edge"] = None if self.edge is None else self.edge.to_state()
+        if self.through_at is not None and self.state is State.CANDIDATE:
+            state["through_at"] = iso(self.through_at)
         return state
 
     def _restore(self, s: dict[str, Any]) -> None:
@@ -297,6 +302,10 @@ class OutingMachine(TripMachine):
         self.edge = None if edge is None else EdgeStand.from_state(edge)
         if self.edge is not None and self.state is not State.EN_ROUTE:
             raise ValueError("edge_invalid")
+        through = s.get("through_at")
+        self.through_at = None if through is None else parse_time(through)
+        if self.through_at is not None and self.state is not State.CANDIDATE:
+            raise ValueError("through_invalid")
 
     def _track_stop(self, p: Position, moving: bool) -> None:
         super()._track_stop(p, moving)
@@ -422,6 +431,7 @@ class OutingMachine(TripMachine):
             self.service_out, self.zone = zone.kind if zone else None, self.from_zone
         elif not self.merging:
             self._flush()
+        self.through_at = None
         super()._leave(change, p, zones)
 
     def _candidate(self, p: Position, change: Change | None, zones: ZoneSet) -> None:
@@ -435,6 +445,9 @@ class OutingMachine(TripMachine):
         if self.state is State.EN_ROUTE and self.service_out:
             self._take_back_visit()
 
+    def _window_opened(self) -> datetime:
+        return self.through_at or super()._window_opened()
+
     def _may_stop_at(self, zone: Zone) -> bool:
         """A departure not yet a trip that enters another terminus asks that terminus's stay before it is there, as a
         trip does. Stages on a busy road stand a few hundred metres apart, so a matatu that leaves one passes the next
@@ -445,19 +458,20 @@ class OutingMachine(TripMachine):
     def _drove_through(self, p: Position, change: Change | None, zones: ZoneSet) -> bool:
         """The departure is in another terminus, waiting on its stay. Staying makes the run there a positioning run
         and the vehicle there. Leaving within the first checkpoint window passes the terminus, and the departure goes
-        on from its origin with `change`, which is what this returns True for. Leaving after the window would end the
-        departure as nothing, so the vehicle is taken to have moved there and leaves from there instead."""
-        pending, exit_, c = self.pending, self.exit, self.config
-        assert pending is not None and exit_ is not None
+        on from its origin with `change`, which is what this returns True for, and its window starts again there.
+        Leaving after the window would end the departure as nothing, so the vehicle is taken to have moved there and
+        leaves from there instead."""
+        pending, c = self.pending, self.config
+        assert pending is not None
         if change is None:
             if pending.stay.shown(p, c.arrive_stay_m, c.stay_at(pending.arrival.zone)):
                 self._confirm()
             return False
-        if (change.time - exit_.time).total_seconds() > c.first_checkpoint_window_s:
+        if (change.time - self._window_opened()).total_seconds() > c.first_checkpoint_window_s:
             self._confirm()
             self._move_on(p, change, zones)
             return False
-        self.pending = None
+        self.pending, self.through_at = None, change.time
         self._trip.note_via(pending.arrival.zone.name)
         return True
 

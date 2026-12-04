@@ -95,9 +95,10 @@ class RouteLearningJob:
     tenant done, so the next call takes the page after it and a pass ends with a page it finishes short; a pass cut
     off by `stop` or an outage carries on from that tenant.
 
-    The input is the engine's arrived trips alone (`trips.route_learning_trips`), so a holding loop, a garage, car
-    wash or fuel visit and a positioning run, which the engine records as excursions and never as trips, cannot feed a
-    route. The thresholds' `loop_max_m` keeps the checkpoints beyond the reach of the origin's loops as well, so even
+    The input is the engine's trips that reached a terminus alone, on a learned route or off one
+    (`trips.route_learning_trips`), so a holding loop, a garage, car wash or fuel visit and a positioning run, which the
+    engine records as excursions and never as trips, cannot feed a route.
+    The thresholds' `loop_max_m` keeps the checkpoints beyond the reach of the origin's loops as well, so even
     a loop that an older engine closed as a trip confirms nothing.
 
     A tenant learns from the newest published version as the engine reads it, so a version published since the

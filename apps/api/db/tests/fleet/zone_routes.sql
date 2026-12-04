@@ -219,6 +219,8 @@ $$;
 select pg_temp.trip(:'va1', 2, 'done', 'arrived', '{}', now() - interval '3 days') as t1 \gset
 select pg_temp.trip(:'va2', 2, 'short', 'arrived', '{low_checkpoints}', now() - interval '3 days') as t2 \gset
 select pg_temp.trip(:'va1', 2, 'done', 'arrived', '{}', now() - interval '2 days') as t3 \gset
+select pg_temp.trip(:'va2', 2, 'short', 'off_route_end', '{off_route_end}', now() - interval '36 hours') as t4 \gset
+select pg_temp.trip(:'va1', 2, 'short', 'returned_to_origin', '{returned_to_origin}', now() - interval '30 hours');
 select pg_temp.trip(:'va1', 2, 'short', 'timeout', '{timeout}', now() - interval '1 day');
 select pg_temp.trip(:'va2', 1, 'done', 'arrived', '{}', now() - interval '1 day');
 select pg_temp.trip(:'vb', 2, 'done', 'arrived', '{}', now() - interval '1 day');
@@ -227,8 +229,10 @@ select pg_temp.trip(:'va2', 2, 'done', 'arrived', '{}', now() - interval '40 day
 select is((select array_agg(t.id order by t.started_at, t.id)
            from trips.route_learning_trips(:'a', now() - interval '28 days', now(), null, null, 1000) t),
           (select array_agg(x order by s, x) from (values (:'t1'::uuid, now() - interval '3 days'), (:'t2'::uuid, now() - interval '3 days'),
-                                                  (:'t3'::uuid, now() - interval '2 days')) v(x, s)),
-          'the learning reads the tenant''s arrived version 2 trips of the span, Partial ones too, by start and id');
+                                                  (:'t3'::uuid, now() - interval '2 days'),
+                                                  (:'t4'::uuid, now() - interval '36 hours')) v(x, s)),
+          'the learning reads the tenant''s version 2 trips of the span that reached another terminus, on a learned '
+          'route or off one, Partial ones too, by start and id');
 select is((select row(t.vehicle_id = :'va1', t.start_zone, t.end_zone, t.zone_set_version, t.ended_at - t.started_at)::text
            from trips.route_learning_trips(:'a', now() - interval '28 days', now(), null, null, 1000) t where t.id = :'t3'),
           '(t,Town,Westlands,2,00:40:00)', 'each with its vehicle, zone names, version and times');
@@ -236,7 +240,7 @@ select t.started_at as k_at, t.id as k_id
 from trips.route_learning_trips(:'a', now() - interval '28 days', now(), null, null, 2) t
 order by t.started_at desc, t.id desc limit 1 \gset
 select is((select array_agg(t.id) from trips.route_learning_trips(:'a', now() - interval '28 days', now(), :'k_at', :'k_id', 2) t),
-          array[:'t3'::uuid], 'the page after the first two is the third trip');
+          array[:'t3'::uuid, :'t4'::uuid], 'the page after the first two holds the next two');
 select tap.throws_hint(format('select * from trips.route_learning_trips(%L, now() - interval ''93 days'', now())', :'a'),
                        'RD400', 'range_invalid', 'a span over 92 days is refused');
 select tap.throws_hint(format('select * from trips.route_learning_trips(%L, now(), now())', :'a'),

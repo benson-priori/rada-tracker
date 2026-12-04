@@ -537,13 +537,11 @@ class TripMachine:
 
     def _candidate(self, p: Position, change: Change | None, zones: ZoneSet) -> None:
         """Only a route's first checkpoint confirms: a vehicle that passes it is on a run its origin is known for."""
-        exit_, c = self.exit, self.config
-        assert exit_ is not None
         if change and change.zone:
             self._excursion(change.time, self._excursion_kind(change.zone))
             self._arrive_at(change.zone)
             return
-        if (p.time - exit_.time).total_seconds() > c.first_checkpoint_window_s:
+        if (p.time - self._window_opened()).total_seconds() > self.config.first_checkpoint_window_s:
             self._excursion(None)
             self.state = State.UNKNOWN
             return
@@ -554,6 +552,11 @@ class TripMachine:
             confirmed = self._trip.confirmed
         if confirmed:
             self.state = State.EN_ROUTE
+
+    def _window_opened(self) -> datetime:
+        """When the candidate's first checkpoint window began: as it left its terminus."""
+        assert self.exit is not None
+        return self.exit.time
 
     def _reach(self, p: Position, change: Change, zone: Zone, zones: ZoneSet) -> None:
         """The open trip enters terminus `zone` at `p`, the fix that settled the entry. It arrives at once, or, when a

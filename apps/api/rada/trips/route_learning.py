@@ -1,4 +1,4 @@
-"""Route learning: the runs a tenant's vehicles repeat between two termini, learned from its arrived version 2 trips
+"""Route learning: the runs a tenant's vehicles repeat between two termini, learned from trips ending at a terminus
 over a rolling window, and the checkpoints the engine judges each run by. Each direction is its own route, and a pair
 run on fewer than three operating days is not one yet. The path is the most common driven track: of the newest trips'
 tracks, the one with the most others close to it along their whole length. The checkpoints are fixes of that path, or
