@@ -16,9 +16,11 @@ async def test_a_saved_preview_is_the_owners_to_read_and_the_fleet_is_no_longer_
     owner, tenant = await owner_and_tenant(api_db)
     store = PgRulesPreview(worker_db)
     proposal, thresholds = await store.proposal(), await store.thresholds()
-    assert (proposal.version, proposal.engine_version) == (2, 3)
+    assert (proposal.version, proposal.engine_version) == (3, 3)
     assert proposal.overrides == {
-        "arrive_min_stay_s": 300.0,
+        "arrive_min_stay_s": 60.0,
+        "stage_min_stay_s": 300.0,
+        "stage_hop_m": 3000.0,
         "arrive_stay_m": 50.0,
         "park_radius_m": 4000.0,
         "edge_m": 150.0,

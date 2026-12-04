@@ -54,7 +54,7 @@ from rada.trips.machine import (
 )
 from rada.trips.positions import Position
 from rada.trips.trip import Closed, iso, parse_time
-from rada.trips.zones import Zone, ZoneSet
+from rada.trips.zones import Zone, ZoneKind, ZoneSet
 
 OUTING_VERSION = 3
 STATE_SCHEMA = 5
@@ -75,7 +75,7 @@ class NoiseConfig(MachineConfig):
     """Version 2's thresholds and those of its own. `loop_max_m` shadows the zero every `MachineConfig` carries,
     so the staff panel can tune the loop radius for a tenant on version 3."""
 
-    seeded: ClassVar[frozenset[str]] = frozenset({"service_dwell_s"})
+    seeded: ClassVar[frozenset[str]] = MachineConfig.seeded | {"service_dwell_s", "stage_hop_m"}
 
     loop_max_m: float = LOOP_MAX_M
     loop_merge_s: float = LOOP_MERGE_S
@@ -85,6 +85,9 @@ class NoiseConfig(MachineConfig):
     edge_m: float = 0.0
     """How far outside a terminus's circle a vehicle may stand for the stay and turn back and still have arrived there;
     0 is off. It asks a stand-still, so it acts only while `arrive_min_stay_s` is set."""
+    stage_hop_m: float = 0.0
+    """How far from the stage it left a run may have gone and still be a hop to the next stage, not a trip, when it
+    arrives at another stage; 0 is off."""
 
 
 @dataclass(slots=True)
@@ -349,7 +352,7 @@ class OutingMachine(TripMachine):
             self.edge = EdgeStand(zone, p.time, Stay([(p.time, p.lat, p.lon)]), p)
         else:
             edge.last = p
-            if edge.stay.shown(p, c.arrive_stay_m, c.arrive_min_stay_s):
+            if edge.stay.shown(p, c.arrive_stay_m, c.stay_at(zone)):
                 arrival = self._arrival(Change(zone, edge.since, p.can_odometer_m, p.lat, p.lon), zone, zones)
                 if arrival.closed is not None:
                     edge.closed, edge.at = arrival.closed, (p.lat, p.lon)
@@ -435,11 +438,27 @@ class OutingMachine(TripMachine):
 
     def _arrival(self, change: Change, zone: Zone, zones: ZoneSet) -> Arrival:
         """A return to the origin that never left its loop radius is a holding loop, however far round it drove and
-        whatever checkpoint it passed. Anything else is version 2's close."""
+        whatever checkpoint it passed. A hop from one stage up to the next is a positioning run: the vehicle moved to
+        load there, and its trip starts when it leaves. Anything else is version 2's close."""
         trip = self._trip
         if zone.name == trip.start_zone and trip.far.m <= self.noise.loop_max_m:
             return Arrival(zone, excursion=self._excursion_record(change.time, NoiseKind.LOOP.value))
+        if self._hop(zone, zones):
+            return Arrival(zone, excursion=self._excursion_record(change.time, NoiseKind.POSITIONING.value))
         return super()._arrival(change, zone, zones)
+
+    def _hop(self, zone: Zone, zones: ZoneSet) -> bool:
+        """The open trip, reaching `zone`, went from one stage to another without ever getting `stage_hop_m` from the
+        one it left. Its farthest point decides, not how far apart the stages are, so a run that went to town and came
+        back to the next stage up the road is still a trip."""
+        trip, hop_m = self._trip, self.noise.stage_hop_m
+        return (
+            hop_m > 0
+            and zone.name != trip.start_zone
+            and zone.kind == ZoneKind.STAGE
+            and zones.kind_of(trip.start_zone) == ZoneKind.STAGE
+            and trip.far.m < hop_m
+        )
 
     def _pass(self, change: Change) -> None:
         pending = self.pending

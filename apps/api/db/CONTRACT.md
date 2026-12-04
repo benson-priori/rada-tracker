@@ -2237,9 +2237,12 @@ writes `trips.trips`, and going live stays `trips.thresholds_set` and `trips.eng
 Tables:
 - `trips.rules_proposals(version, engine_version, overrides, note, created_by, created_at)`: platform data, no RLS,
   written only by migrations. `overrides` is an object whose keys are among `loop_max_m`, `loop_merge_s`,
-  `arrive_min_stay_s`, `arrive_stay_m`, `park_radius_m` and `edge_m`, applied on top of the thresholds in force.
-  Version 1 is engine 3 with 60, 50, 4000 and 150 for the last four. Version 2 (migration 0083) is engine 3 with
-  300, 50, 4000 and 150: a terminus visit arrives only on a turn back or a five-minute wait.
+  `arrive_min_stay_s`, `arrive_stay_m`, `park_radius_m`, `edge_m`, `stage_min_stay_s` and `stage_hop_m`, applied on
+  top of the thresholds in force. Version 1 is engine 3 with 60, 50, 4000 and 150 for `arrive_min_stay_s` to
+  `edge_m`. Version 2 (migration 0083) is engine 3 with 300, 50, 4000 and 150: a terminus visit arrives only on a turn
+  back or a five-minute wait. Version 3 (migration 0084) is version 1 with `stage_min_stay_s` 300 and `stage_hop_m`
+  3000: the five-minute wait applies at a zone of kind stage only, and a run from one stage to another that never got
+  3 km from where it left is a positioning run, not a trip. Its termini are version 2's.
 - `trips.rules_proposal_termini(proposal_version, tenant_id, name, lat, lon, radius_m, kind, created_at)`: tenant data
   under forced RLS, written by operations. Termini a proposal adds for one fleet, seen only by that proposal's
   replay: a same-named zone of the preview's zone set is replaced, any other is added, and each is a terminus.

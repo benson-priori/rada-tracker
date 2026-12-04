@@ -24,7 +24,9 @@ through. Only positions and times decide: one fast GPS speed would cancel a real
 nearly always. What the arrival makes of the trip is worked out at the entry, so a confirmed arrival closes at the
 entry time with the figures the trip had then; only knowing it comes later. A tracker that falls silent in the zone
 for longer than `max_gap_s` arrived, as `trips.job_close_stale_trips` takes it when it never reports again.
-`arrive_min_stay_s` 0 arrives on entry."""
+`arrive_min_stay_s` 0 arrives on entry. A zone of kind stage may ask its own stay, `stage_min_stay_s`: a stage on a
+through road is where a matatu drops off for a few minutes and carries on, while a town terminus is where its run
+ends, so a stay long enough to tell the two apart at a stage would cut a real arrival short in town."""
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
@@ -38,7 +40,7 @@ from rada.trips.events import CloseReason, NoiseKind, StateReset
 from rada.trips.positions import Position
 from rada.trips.routes import Progress, Route
 from rada.trips.trip import Closed, OpenTrip, iso, parse_time
-from rada.trips.zones import Zone, ZoneSet
+from rada.trips.zones import Zone, ZoneKind, ZoneSet
 
 MACHINE_VERSION = 2
 STATE_SCHEMA = 4
@@ -55,9 +57,9 @@ LOOP_MAX_M = 1500.0
 LOOP_MERGE_S = 900.0
 """The seed merge window: the next loop from the same zone within this of the return is the same holding loop."""
 MAX_STAY_FIXES = 400
-"""The most fixes a pending arrival keeps. A stay is at most 300 s (`trips.engine_thresholds`), so a tracker reporting
-every second needs fewer; the bound keeps the state small whatever a tracker sends, and dropping the oldest can only
-make a stay harder to show, never easier."""
+"""The most fixes a pending arrival keeps. A stay is at most 300 s (`trips.engine_thresholds`, and the stage stay a
+rules proposal tries), so a tracker reporting every second needs fewer; the bound keeps the state small whatever a
+tracker sends, and dropping the oldest can only make a stay harder to show, never easier."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,6 +84,8 @@ class MachineConfig:
     version: int | None = None
     """The `trips.engine_thresholds` version these settings were read from, which every trip closed under them
     records, so trips made before and after a change can be told apart. None when they were not read from the table."""
+    stage_min_stay_s: float | None = None
+    """The stay at a zone of kind stage; None asks the same stay as anywhere else."""
 
     loop_max_m: ClassVar[float] = 0.0
     """The loop radius every reader can count on, so route learning can read it off any config. Version 2 decides
@@ -89,8 +93,14 @@ class MachineConfig:
     Version 3 makes it a setting of its own (`outings.NoiseConfig`, seeded `LOOP_MAX_M`), which shadows this zero, so
     the clearance applies to a tenant only once that tenant is on version 3."""
 
-    seeded: ClassVar[frozenset[str]] = frozenset()
+    seeded: ClassVar[frozenset[str]] = frozenset({"stage_min_stay_s"})
     """Settings the thresholds row has no column for, which keep the seed they are declared with."""
+
+    def stay_at(self, zone: Zone) -> float:
+        """How long a vehicle must stay in `zone` before entering it is an arrival; 0 arrives on entry."""
+        if zone.kind == ZoneKind.STAGE and self.stage_min_stay_s is not None:
+            return self.stage_min_stay_s
+        return self.arrive_min_stay_s
 
     @classmethod
     def from_thresholds(cls, row: Mapping[str, Any]) -> "MachineConfig":
@@ -363,7 +373,7 @@ class TripMachine:
         c = self.config
         if self.pending is not None:
             if change is None:
-                if self.pending.stay.shown(p, c.arrive_stay_m, c.arrive_min_stay_s):
+                if self.pending.stay.shown(p, c.arrive_stay_m, c.stay_at(self.pending.arrival.zone)):
                     self._confirm()
                 return
             if self.pending.turned_for_home(self._trip, change, p, c.arrive_stay_m):
@@ -547,7 +557,7 @@ class TripMachine:
         """The open trip enters terminus `zone` at `p`, the fix that settled the entry. It arrives at once, or, when a
         stay is asked for, waits for one, measured from `p`."""
         arrival = self._arrival(change, zone, zones)
-        if self.config.arrive_min_stay_s > 0:
+        if self.config.stay_at(zone) > 0:
             self.pending = PendingArrival(arrival, Stay([(p.time, p.lat, p.lon)]), change)
         else:
             self._settle(arrival)
