@@ -1,5 +1,7 @@
--- The rules preview: the worker's nightly build of the trips as built next to the trips the proposed rules would
--- build, and the owner's reads of it. Nothing here writes trips.trips.
+-- The rules preview: the worker's nightly build of the trips as built next to the trips the rules in force and the
+-- proposed rules would build on the same zones, and the owner's reads of it. Nothing here writes trips.trips. The
+-- reads and the due list count only previews that replayed the rules in force (compares_current), so one built
+-- before that side existed is never shown and never stops the next build.
 
 -- trips.rules_proposal_active: the newest proposal, the rules the nightly preview replays.
 -- Callers: rada_worker.
@@ -15,8 +17,8 @@ $$;
 -- Callers: rada_worker.
 -- Parameters: p_since (a preview built at or after it is today's; the worker passes the start of the operating day
 -- from its clock), p_limit 1..1000.
--- Returns active tenants with a vehicle fitted now and no preview built since p_since, the longest without one
--- first.
+-- Returns active tenants with a vehicle fitted now and no preview that replayed the rules in force built since
+-- p_since, the longest without one first.
 -- Raises: RD400 limit_invalid.
 create or replace function trips.rules_preview_tenants(p_since timestamptz, p_limit integer default 1)
 returns table(tenant_id uuid)
@@ -31,7 +33,8 @@ begin
     return query
         select t.id
         from tenancy.tenants t
-        left join lateral (select max(p.built_at) as last_at from trips.rules_previews p where p.tenant_id = t.id) l
+        left join lateral (select max(p.built_at) as last_at from trips.rules_previews p
+                           where p.tenant_id = t.id and p.compares_current) l
             on true
         where t.status = 'active'
           and exists (select 1 from fleet.vehicle_devices d where d.tenant_id = t.id and d.effective_to is null)
@@ -44,16 +47,17 @@ end $$;
 -- Callers: rada_worker.
 -- Parameters: p_tenant; p_from and p_until, the window replayed (at most 8 days); p_zone_set_version, the zone set
 -- both sides were judged on; p_live_engine and p_live_threshold_version, the rules the built trips came from;
--- p_proposal_version and p_proposed_engine, the rules replayed; p_vehicles, the vehicles replayed; p_trips, the
--- proposed side, an array of at most 20000 objects with vehicle_id, started_at, ended_at, start_zone, end_zone,
--- status, close_reason and distance_m.
+-- p_proposal_version and p_proposed_engine, the rules replayed; p_vehicles, the vehicles replayed; p_trips, both
+-- replayed sides, an array of at most 20000 objects with side (`current`, the rules in force, or `proposed`),
+-- vehicle_id, started_at, ended_at, start_zone, end_zone, status, close_reason and distance_m.
 -- Returns the new preview's id.
 -- Raises: RD400 preview_invalid.
 -- Invariants:
 --  1. The built side is copied here from trips.trips (the closed trips of p_vehicles that started in the window), so
---     it is exactly what the fleet saw when the preview was built.
---  2. Every vehicle is the tenant's, and every proposed trip is one of p_vehicles' and starts in the window.
---  3. A proposed trip's day is its operating day (core.operating_day), as the engine stamps a built one.
+--     it is exactly what the fleet saw when the preview was built, each with the zone set it was judged on.
+--  2. Every vehicle is the tenant's, and every replayed trip is one of p_vehicles' and starts in the window.
+--  3. A replayed trip's day is its operating day (core.operating_day), as the engine stamps a built one, and its zone
+--     set is p_zone_set_version, the one both replays ran on.
 --  4. Only the newest seven previews of the tenant are kept; older ones go with their trips.
 create or replace function trips.rules_preview_save(p_tenant uuid, p_from timestamptz, p_until timestamptz,
                                                    p_zone_set_version integer, p_live_engine integer,
@@ -69,8 +73,10 @@ begin
     perform set_config('app.bypass_rls', 'on', true);
     if p_tenant is null or p_vehicles is null or jsonb_typeof(p_trips) is distinct from 'array'
        or jsonb_array_length(p_trips) > 20000
-       or exists (select 1 from jsonb_array_elements(p_trips) e where jsonb_typeof(e) <> 'object') then
-        raise exception 'a tenant, the vehicles and an array of at most 20000 trips are needed'
+       or exists (select 1 from jsonb_array_elements(p_trips) e
+                  where jsonb_typeof(e) <> 'object' or (e ->> 'side') is null
+                     or (e ->> 'side') not in ('current', 'proposed')) then
+        raise exception 'a tenant, the vehicles and an array of at most 20000 current or proposed trips are needed'
             using errcode = 'RD400', hint = 'preview_invalid';
     end if;
     if exists (select 1 from unnest(p_vehicles) u(id)
@@ -80,24 +86,26 @@ begin
 
     begin
         insert into trips.rules_previews(tenant_id, built_at, from_at, until_at, zone_set_version, live_engine,
-                                         live_threshold_version, proposal_version, proposed_engine)
+                                         live_threshold_version, proposal_version, proposed_engine, compares_current)
         values (p_tenant, clock_timestamp(), p_from, p_until, p_zone_set_version, p_live_engine,
-                p_live_threshold_version, p_proposal_version, p_proposed_engine)
+                p_live_threshold_version, p_proposal_version, p_proposed_engine, true)
         returning id into v_id;
 
         insert into trips.rules_preview_trips(preview_id, tenant_id, vehicle_id, side, operating_day, started_at,
-                                              ended_at, start_zone, end_zone, status, close_reason, distance_m)
+                                              ended_at, start_zone, end_zone, status, close_reason, distance_m,
+                                              zone_set_version)
         select v_id, p_tenant, t.vehicle_id, 'built', t.operating_day, t.started_at, t.ended_at, t.start_zone,
-               t.end_zone, t.status, t.close_reason, round(t.distance_m)::integer
+               t.end_zone, t.status, t.close_reason, round(t.distance_m)::integer, t.zone_set_version
         from trips.trips t
         where t.tenant_id = p_tenant and t.vehicle_id = any (p_vehicles) and t.status <> 'live'
           and t.started_at >= p_from and t.started_at < p_until;
 
         insert into trips.rules_preview_trips(preview_id, tenant_id, vehicle_id, side, operating_day, started_at,
-                                              ended_at, start_zone, end_zone, status, close_reason, distance_m)
-        select v_id, p_tenant, x.vehicle_id, 'proposed', core.operating_day(x.started_at), x.started_at, x.ended_at,
-               x.start_zone, x.end_zone, x.status, x.close_reason, round(x.distance_m)::integer
-        from jsonb_to_recordset(p_trips) x(vehicle_id uuid, started_at timestamptz, ended_at timestamptz,
+                                              ended_at, start_zone, end_zone, status, close_reason, distance_m,
+                                              zone_set_version)
+        select v_id, p_tenant, x.vehicle_id, x.side, core.operating_day(x.started_at), x.started_at, x.ended_at,
+               x.start_zone, x.end_zone, x.status, x.close_reason, round(x.distance_m)::integer, p_zone_set_version
+        from jsonb_to_recordset(p_trips) x(side text, vehicle_id uuid, started_at timestamptz, ended_at timestamptz,
                                            start_zone text, end_zone text, status text, close_reason text,
                                            distance_m numeric);
     exception when not_null_violation or check_violation or foreign_key_violation or invalid_text_representation
@@ -106,9 +114,9 @@ begin
     end;
 
     if exists (select 1 from trips.rules_preview_trips r
-               where r.preview_id = v_id and r.side = 'proposed'
+               where r.preview_id = v_id and r.side <> 'built'
                  and (r.vehicle_id <> all (p_vehicles) or r.started_at < p_from or r.started_at >= p_until)) then
-        raise exception 'a proposed trip is not one of the vehicles replayed, or starts outside the window'
+        raise exception 'a replayed trip is not one of the vehicles replayed, or starts outside the window'
             using errcode = 'RD400', hint = 'preview_invalid';
     end if;
 
@@ -119,7 +127,7 @@ begin
     return v_id;
 end $$;
 
--- trips.rules_preview_latest: what the fleet's newest preview compared.
+-- trips.rules_preview_latest: what the fleet's newest preview that replayed the rules in force compared.
 -- Callers: rada_api.
 -- Parameters: p_actor (member with fleet_view), p_tenant.
 -- Raises: RD403 actor_unknown, actor_disabled, not_a_member, tenant_inactive, permission_denied.
@@ -138,7 +146,7 @@ begin
                p.live_threshold_version, p.proposal_version, p.proposed_engine, r.note
         from trips.rules_previews p
         join trips.rules_proposals r on r.version = p.proposal_version
-        where p.tenant_id = p_tenant
+        where p.tenant_id = p_tenant and p.compares_current
         order by p.built_at desc, p.id desc
         limit 1;
 end $$;
@@ -149,9 +157,12 @@ end $$;
 -- Raises: RD403 actor_unknown, actor_disabled, not_a_member, tenant_inactive, permission_denied.
 -- Invariants: a member with a vehicle_scope sees only their plates. At most the fleet's vehicles times the eight
 -- days a preview spans. By plate, then the newest day first. A side with no trips that day counts 0.
+-- built_zone_sets lists the zone sets that day's trips as built were judged on, lowest first, empty with none.
+drop function if exists trips.rules_preview_days(uuid, uuid);
 create or replace function trips.rules_preview_days(p_actor uuid, p_tenant uuid)
 returns table(preview_id uuid, vehicle_id uuid, plate text, operating_day date,
-              built_trips integer, built_done integer, built_km numeric,
+              built_trips integer, built_done integer, built_km numeric, built_zone_sets integer[],
+              current_trips integer, current_done integer, current_km numeric,
               proposed_trips integer, proposed_done integer, proposed_km numeric)
 language plpgsql volatile
 security definer set search_path = pg_catalog, trips
@@ -161,13 +172,18 @@ declare
     v_preview uuid;
 begin
     v_m := tenancy.assert_member(p_actor, p_tenant, 'fleet_view');
-    select p.id into v_preview from trips.rules_previews p where p.tenant_id = p_tenant
+    select p.id into v_preview from trips.rules_previews p where p.tenant_id = p_tenant and p.compares_current
     order by p.built_at desc, p.id desc limit 1;
     return query
         select v_preview, r.vehicle_id, v.plate::text, r.operating_day,
                (count(*) filter (where r.side = 'built'))::integer,
                (count(*) filter (where r.side = 'built' and r.status = 'done'))::integer,
                round(coalesce(sum(r.distance_m) filter (where r.side = 'built'), 0) / 1000.0, 1),
+               coalesce(array_agg(distinct r.zone_set_version order by r.zone_set_version)
+                        filter (where r.side = 'built' and r.zone_set_version is not null), '{}'),
+               (count(*) filter (where r.side = 'current'))::integer,
+               (count(*) filter (where r.side = 'current' and r.status = 'done'))::integer,
+               round(coalesce(sum(r.distance_m) filter (where r.side = 'current'), 0) / 1000.0, 1),
                (count(*) filter (where r.side = 'proposed'))::integer,
                (count(*) filter (where r.side = 'proposed' and r.status = 'done'))::integer,
                round(coalesce(sum(r.distance_m) filter (where r.side = 'proposed'), 0) / 1000.0, 1)
@@ -179,12 +195,12 @@ begin
         order by v.plate, r.operating_day desc;
 end $$;
 
--- trips.rules_preview_day: both sides' trips of one vehicle and operating day in the newest preview.
+-- trips.rules_preview_day: every side's trips of one vehicle and operating day in the newest preview.
 -- Callers: rada_api.
 -- Parameters: p_actor (member with fleet_view), p_tenant, p_vehicle, p_day.
 -- Raises: RD403 actor_unknown, actor_disabled, not_a_member, tenant_inactive, permission_denied.
 -- Invariants: a vehicle outside the member's scope, of another fleet or unknown gives no rows, as in
--- trips.list_for_day. Built side first, each side by started_at; at most 500 rows.
+-- trips.list_for_day. Built side first, then current, then proposed, each by started_at; at most 750 rows.
 create or replace function trips.rules_preview_day(p_actor uuid, p_tenant uuid, p_vehicle uuid, p_day date)
 returns table(preview_id uuid, side text, started_at timestamptz, ended_at timestamptz, start_zone text,
               end_zone text, status text, close_reason text, distance_m integer)
@@ -196,7 +212,7 @@ declare
     v_preview uuid;
 begin
     v_m := tenancy.assert_member(p_actor, p_tenant, 'fleet_view');
-    select p.id into v_preview from trips.rules_previews p where p.tenant_id = p_tenant
+    select p.id into v_preview from trips.rules_previews p where p.tenant_id = p_tenant and p.compares_current
     order by p.built_at desc, p.id desc limit 1;
     return query
         select v_preview, r.side, r.started_at, r.ended_at, r.start_zone, r.end_zone, r.status, r.close_reason,
@@ -207,5 +223,5 @@ begin
           and r.operating_day = p_day
           and (v_m.vehicle_scope is null or v.plate = any(v_m.vehicle_scope))
         order by r.side, r.started_at
-        limit 500;
+        limit 750;
 end $$;

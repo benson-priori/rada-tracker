@@ -25,6 +25,7 @@ export { noiseChoice, noiseKindLabel, noiseRunLine, noiseShown, shownWord } from
 export type { RouteNormBand, UsualTripAt, UsualTripLine } from "./domain/norms";
 export { usualTripAt } from "./domain/norms";
 export { tripRow } from "./domain/row";
+export { proposalChange, shownZonesNote } from "./domain/rules-preview";
 export type {
   ThresholdsHistoryOut,
   ThresholdsOut,

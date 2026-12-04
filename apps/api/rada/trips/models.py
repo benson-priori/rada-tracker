@@ -204,7 +204,8 @@ class RulesPreview:
 
 @dataclass(frozen=True, slots=True)
 class RulesPreviewDay:
-    """One vehicle's operating day in a preview, each side counted: its trips, how many arrived, and the km driven."""
+    """One vehicle's operating day in a preview, each side counted: its trips, how many arrived, and the km driven.
+    `built_zone_sets` are the zone sets the trips as built were judged on; both replays ran on the preview's own."""
 
     preview_id: UUID
     vehicle_id: UUID
@@ -213,6 +214,10 @@ class RulesPreviewDay:
     built_trips: int
     built_done: int
     built_km: Decimal
+    built_zone_sets: Sequence[int]
+    current_trips: int
+    current_done: int
+    current_km: Decimal
     proposed_trips: int
     proposed_done: int
     proposed_km: Decimal
@@ -220,7 +225,8 @@ class RulesPreviewDay:
 
 @dataclass(frozen=True, slots=True)
 class RulesPreviewTrip:
-    """One trip of a preview: `side` is `built` (what the fleet has seen) or `proposed` (what the proposal built)."""
+    """One trip of a preview: `side` is `built` (what the fleet has seen), `current` (what the rules in force build on
+    the preview's zones) or `proposed` (what the proposal builds on them)."""
 
     preview_id: UUID
     side: str

@@ -985,6 +985,8 @@ export type RulesPreviewSideOut = z.infer<typeof RulesPreviewSideOutSchema>;
 
 export const RulesPreviewDayOutSchema = z.object({
   built: RulesPreviewSideOutSchema,
+  built_zone_sets: z.array(z.int()),
+  current: RulesPreviewSideOutSchema,
   day: z.iso.date(),
   plate: z.string(),
   proposed: RulesPreviewSideOutSchema,
@@ -1005,6 +1007,7 @@ export type RulesPreviewTripOut = z.infer<typeof RulesPreviewTripOutSchema>;
 
 export const RulesPreviewDayTripsOutSchema = z.object({
   built: z.array(RulesPreviewTripOutSchema),
+  current: z.array(RulesPreviewTripOutSchema),
   proposed: z.array(RulesPreviewTripOutSchema),
 });
 export type RulesPreviewDayTripsOut = z.infer<typeof RulesPreviewDayTripsOutSchema>;

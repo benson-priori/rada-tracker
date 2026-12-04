@@ -8,6 +8,7 @@ import type {
   RulesPreviewTripOut,
 } from "@rada/contracts";
 import { formatDate, formatDistance, formatTime, tripStatus } from "@rada/format";
+import { proposalChange, shownZonesNote } from "@rada/trips";
 import { Panel, Spinner } from "@rada/ui-web";
 import { DataTable, ErrorNotice, Modal, useResource } from "@rada/ui-web/client";
 import { useCallback, useState } from "react";
@@ -28,7 +29,7 @@ const CLOSE_REASONS: Readonly<Record<string, string>> = {
 
 const NO_DAYS = {
   title: "No trips to compare",
-  detail: "Neither the trips as built nor the proposed rules have trips in this window.",
+  detail: "No side has trips in this window.",
 };
 
 const NO_TRIPS = { title: "No trips", detail: "No trips on this side for this day." };
@@ -41,20 +42,14 @@ const km = (value: number) => formatDistance(value * 1000);
 const sideLine = (side: RulesPreviewSideOut) =>
   `${side.trips} trips, ${side.done} done, ${km(side.km)}`;
 
-function change(day: RulesPreviewDayOut): string {
-  const trips = day.proposed.trips - day.built.trips;
-  const done = day.proposed.done - day.built.done;
-  if (trips === 0 && done === 0) {
-    return "Same count";
-  }
-  const signed = (n: number, word: string) => `${n > 0 ? "+" : "−"}${Math.abs(n)} ${word}`;
+function shownLine(day: RulesPreviewDayOut, previewZoneSet: number): string {
+  const note = shownZonesNote(day.built_zone_sets, previewZoneSet);
 
-  return [trips ? signed(trips, "trips") : null, done ? signed(done, "done") : null]
-    .filter(Boolean)
-    .join(", ");
+  return note ? `${sideLine(day.built)} (${note})` : sideLine(day.built);
 }
 
-/** Read only: what the proposed rules would have built, beside what the fleet was shown. Nothing here changes a trip. */
+/** Read only: what the rules in force and the proposed rules build on the same zones, beside what the fleet was shown.
+ * Nothing here changes a trip. */
 export default function RulesPreviewScreen({ services }: { services: OwnerServices; actor: Me }) {
   const read = useResource(
     useCallback((signal: AbortSignal) => services.trips.rulesPreview(signal), [services]),
@@ -70,9 +65,11 @@ export default function RulesPreviewScreen({ services }: { services: OwnerServic
             <div>
               <h3>Rules preview</h3>
               <p>
-                The trips your fleet was shown, beside the trips the proposed rules would have built
-                from the same tracker data. Nothing on this page changes a trip, a report or pay.
-                The rules change only after you agree to switch.
+                The trips your fleet was shown, then the trips the rules in force and the proposed
+                rules build from the same tracker data on today's zones. Change compares those two,
+                so it shows what the proposal alone would change. Trips shown on older zones name
+                those zones. Nothing on this page changes a trip, a report or pay. The rules change
+                only after you agree to switch.
               </p>
             </div>
           </div>
@@ -103,17 +100,22 @@ export default function RulesPreviewScreen({ services }: { services: OwnerServic
                   ),
                 },
                 { key: "day", label: "Day", cell: (day) => day.day },
-                { key: "built", label: "As shown", cell: (day) => sideLine(day.built) },
+                {
+                  key: "built",
+                  label: "As shown",
+                  cell: (day) => shownLine(day, preview.zone_set_version),
+                },
+                { key: "current", label: "Current rules", cell: (day) => sideLine(day.current) },
                 { key: "proposed", label: "Proposed", cell: (day) => sideLine(day.proposed) },
-                { key: "change", label: "Change", cell: (day) => change(day) },
+                { key: "change", label: "Change", cell: (day) => proposalChange(day) },
               ]}
             />
           </div>
         </Panel>
       ) : null}
-      {picked ? (
+      {picked && preview ? (
         <Modal wide title={`${picked.plate}, ${picked.day}`} onClose={() => setPicked(null)}>
-          <DayTrips services={services} day={picked} />
+          <DayTrips services={services} day={picked} zoneSet={preview.zone_set_version} />
         </Modal>
       ) : null}
     </>
@@ -145,7 +147,15 @@ function Rules({ preview }: { preview: RulesPreviewOut }) {
   );
 }
 
-function DayTrips({ services, day }: { services: OwnerServices; day: RulesPreviewDayOut }) {
+function DayTrips({
+  services,
+  day,
+  zoneSet,
+}: {
+  services: OwnerServices;
+  day: RulesPreviewDayOut;
+  zoneSet: number;
+}) {
   const read = useResource(
     useCallback(
       (signal: AbortSignal) => services.trips.rulesPreviewDay(day.vehicle_id, day.day, signal),
@@ -162,8 +172,10 @@ function DayTrips({ services, day }: { services: OwnerServices; day: RulesPrevie
 
   return (
     <>
-      <h4>As shown ({sideLine(day.built)})</h4>
+      <h4>As shown ({shownLine(day, zoneSet)})</h4>
       <TripTable trips={read.data.built} />
+      <h4>Current rules ({sideLine(day.current)})</h4>
+      <TripTable trips={read.data.current} />
       <h4>Proposed ({sideLine(day.proposed)})</h4>
       <TripTable trips={read.data.proposed} />
     </>

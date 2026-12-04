@@ -35,6 +35,12 @@ def configs(
     return base, replace(noise(replace(base, **tried)), **chosen)
 
 
+def in_force_engine(engine: int, row: Mapping[str, Any]) -> TripEngine:
+    """The engine in force on the stored thresholds, built the way a candidate is with nothing changed, so a replay of
+    it and of a candidate on the same zones differ only by what the candidate changes."""
+    return candidate_engine(engine, configs(row)[1])
+
+
 def candidate_engine(engine: int, candidate: NoiseConfig) -> TripEngine:
     """Engine 3 on the candidate, or engine 2 on the candidate's own engine 2 thresholds, the stay tried among them."""
     if engine == 3:

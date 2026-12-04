@@ -1,5 +1,7 @@
-"""The nightly rules preview: for each fleet, the last seven operating days replayed in memory under the proposed
-rules, saved beside the trips as built, so the owner can compare them before anyone decides to move.
+"""The nightly rules preview: for each fleet, the last seven operating days replayed in memory twice on the zones in
+force, once under the rules in force and once under the proposed rules, saved beside the trips as built. The two
+replays differ only by the proposal, so the owner sees what it alone would change; the trips as built may differ
+from both because they were judged on the zones of their own day.
 
 The replay is the compare's (`rada.trips.evaluation.Setup`), which refuses to apply anything, and the save writes
 only the preview's own tables (`trips.rules_preview_save`, which copies the built side from `trips.trips` in the same
@@ -20,7 +22,7 @@ from rada.core.errors import RadaError, error_code
 from rada.core.opday import operating_day, operating_day_bounds
 from rada.trips.engines import TripEngine
 from rada.trips.evaluation import CompareSide, PgCompare, Setup, Window
-from rada.trips.evaluation.rules import TRIED, candidate_engine, configs
+from rada.trips.evaluation.rules import TRIED, candidate_engine, configs, in_force_engine
 from rada.trips.runner import outage
 
 log = logging.getLogger("rada.trips.rules_preview")
@@ -28,6 +30,7 @@ log = logging.getLogger("rada.trips.rules_preview")
 DAYS = 7
 BUILT, SKIPPED, FAILED, TIMEOUT = "built", "skipped", "failed", "timeout"
 OUTCOMES = (BUILT, SKIPPED, FAILED, TIMEOUT)
+CURRENT, PROPOSED = "current", "proposed"
 SAVED = ("vehicle_id", "started_at", "ended_at", "start_zone", "end_zone", "status", "distance_m")
 
 
@@ -67,7 +70,8 @@ class PreviewStore(CompareSide, Protocol):
 
 @dataclass(frozen=True, slots=True)
 class Preview:
-    """One fleet's preview as the save takes it: what was compared, and the proposed side's trips."""
+    """One fleet's preview as the save takes it: what was compared, and the replayed trips, each marked `current`
+    (the rules in force) or `proposed`."""
 
     window: Window
     zone_set_version: int
@@ -153,16 +157,21 @@ class RulesPreviewJob:
                 raise
             _log(logging.INFO, "trips.rules_preview_skipped", **fields, error="zones_unpublished")
             return SKIPPED
-        setup = Setup(f"proposal {proposal.version}", proposal.engine(thresholds), zones)
+        live_engine = await self.store.engine_version(tenant)
+        setups = {
+            CURRENT: Setup("in force", in_force_engine(live_engine, thresholds), zones),
+            PROPOSED: Setup(f"proposal {proposal.version}", proposal.engine(thresholds), zones),
+        }
         vehicles, trips = [], []
         for vehicle, _plate, imei in await self.store.vehicles(tenant):
-            replayed = await setup.replayed(self.store, vehicle, imei, window)
             vehicles.append(vehicle)
-            trips += [_saved(vehicle, t) for t in replayed.trips]
+            for side, setup in setups.items():
+                replayed = await setup.replayed(self.store, vehicle, imei, window)
+                trips += [_saved(side, vehicle, t) for t in replayed.trips]
         preview = Preview(
             window,
             zones.version,
-            await self.store.engine_version(tenant),
+            live_engine,
             int(thresholds["version"]),
             proposal,
             vehicles,
@@ -212,8 +221,9 @@ class PgRulesPreview(PgCompare):
         )
 
 
-def _saved(vehicle: UUID, trip: Mapping[str, Any]) -> dict[str, Any]:
-    return {"vehicle_id": str(vehicle), **{k: trip.get(k) for k in SAVED[1:]}, "close_reason": trip.get("reason")}
+def _saved(side: str, vehicle: UUID, trip: Mapping[str, Any]) -> dict[str, Any]:
+    fields = {k: trip.get(k) for k in SAVED[1:]}
+    return {"side": side, "vehicle_id": str(vehicle), **fields, "close_reason": trip.get("reason")}
 
 
 def _failed(e: Exception, fields: dict[str, str]) -> str:
