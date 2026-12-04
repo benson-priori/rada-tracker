@@ -42,6 +42,7 @@ from rada.trips.machine import (
     Arrival,
     Change,
     MachineConfig,
+    PendingArrival,
     State,
     Stay,
     TripMachine,
@@ -198,6 +199,7 @@ class OutingMachine(TripMachine):
 
     schema = STATE_SCHEMA_BEFORE_STAY
     stay_schema = STATE_SCHEMA
+    waits_in = frozenset({State.EN_ROUTE, State.CANDIDATE})
 
     def __init__(self, config: NoiseConfig, cursor: tuple[datetime, int] | None = None) -> None:
         super().__init__(config, cursor)
@@ -423,9 +425,41 @@ class OutingMachine(TripMachine):
         super()._leave(change, p, zones)
 
     def _candidate(self, p: Position, change: Change | None, zones: ZoneSet) -> None:
+        if self.pending is not None and not self._drove_through(p, change, zones):
+            return
+        if change is not None and change.zone is not None and self._may_stop_at(change.zone):
+            arrival = Arrival(change.zone, excursion=self._excursion_record(change.time, NoiseKind.POSITIONING.value))
+            self.pending = PendingArrival(arrival, Stay([(p.time, p.lat, p.lon)]), change)
+            return
         super()._candidate(p, change, zones)
         if self.state is State.EN_ROUTE and self.service_out:
             self._take_back_visit()
+
+    def _may_stop_at(self, zone: Zone) -> bool:
+        """A departure not yet a trip that enters another terminus asks that terminus's stay before it is there, as a
+        trip does. Stages on a busy road stand a few hundred metres apart, so a matatu that leaves one passes the next
+        before it has gone far enough to be a trip; without the stay it would be at each in turn, and its trip would
+        start at whichever it last slowed in."""
+        return not self.service_out and zone.name != self._trip.start_zone and self.config.stay_at(zone) > 0
+
+    def _drove_through(self, p: Position, change: Change | None, zones: ZoneSet) -> bool:
+        """The departure is in another terminus, waiting on its stay. Staying makes the run there a positioning run
+        and the vehicle there. Leaving within the first checkpoint window passes the terminus, and the departure goes
+        on from its origin with `change`, which is what this returns True for. Leaving after the window would end the
+        departure as nothing, so the vehicle is taken to have moved there and leaves from there instead."""
+        pending, exit_, c = self.pending, self.exit, self.config
+        assert pending is not None and exit_ is not None
+        if change is None:
+            if pending.stay.shown(p, c.arrive_stay_m, c.stay_at(pending.arrival.zone)):
+                self._confirm()
+            return False
+        if (change.time - exit_.time).total_seconds() > c.first_checkpoint_window_s:
+            self._confirm()
+            self._move_on(p, change, zones)
+            return False
+        self.pending = None
+        self._trip.pass_zone(pending.arrival.zone.name)
+        return True
 
     def _take_back_visit(self) -> None:
         """A run out of a service place that passed a checkpoint was the run all along: the stop was part of it, so
