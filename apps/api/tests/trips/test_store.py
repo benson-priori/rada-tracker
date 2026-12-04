@@ -84,11 +84,13 @@ async def test_every_api_call_is_on_the_contract_and_every_api_procedure_is_wrap
 async def test_every_worker_call_is_on_the_contract_and_every_worker_procedure_is_wrapped():
     window = {"imei": "x", "from_at": AT, "until": AT, "late_from": AT, "revision": 1, "zone_set_version": 1}
     proposal = {"version": 1, "engine_version": 3, "overrides": '{"edge_m": 150}'}
+    terminus = {"name": "Mirema", "lat": -1.2, "lon": 36.9, "radius_m": 150, "kind": "stage"}
     db = RecordingDb(
         "rada_worker",
         {
             "trips.rerun_window": {**window, "zones": "[]", "trips": "[]", "routes": "[]"},
             "trips.rules_proposal_active": proposal,
+            "trips.rules_proposal_termini": terminus,
         },
     )
     s = EngineStore(db)
@@ -120,6 +122,9 @@ async def test_every_worker_call_is_on_the_contract_and_every_worker_procedure_i
     await p.tenants(AT, 100)
     offer = await p.proposal()
     assert (offer.engine_version, offer.overrides) == (3, {"edge_m": 150.0})
+    [terminus] = await p.termini(TENANT, offer.version)
+    assert (terminus.name, terminus.main) == ("Mirema", True)
+    assert db.args_of("trips.rules_proposal_termini") == (TENANT, 1)
     compared = CompareWindow(AT - timedelta(days=7), AT, 7)
     await p.save(TENANT, Preview(compared, 18, 2, 1, offer, [VEHICLE], []))
     assert db.args_of("trips.rules_preview_save")[:3] == (TENANT, compared.from_at, AT)
