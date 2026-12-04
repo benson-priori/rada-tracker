@@ -146,9 +146,13 @@ class OpenTrip:
             self.confirmed = True
 
     def pass_zone(self, name: str) -> None:
+        self.note_via(name)
+        self.confirmed = True
+
+    def note_via(self, name: str) -> None:
+        """Records a terminus driven through without making the run a trip; a departure still has to go far enough."""
         if (not self.via or self.via[-1] != name) and len(self.via) < MAX_VIA:
             self.via.append(name)
-        self.confirmed = True
 
     def count_stop(self) -> None:
         self.stops += 1
