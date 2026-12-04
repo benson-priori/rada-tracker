@@ -42,7 +42,12 @@ ADR = Path(__file__).parents[4] / "docs" / "adr" / "0034-worker-process.md"
 async def test_every_job_calls_its_procedure_as_the_worker_with_the_configured_windows():
     db = RecordingDb(
         "rada_worker",
-        {"trips.rerun_work_list": [], "fleet.route_learning_tenants": [], "alerts.push_receipts_due": []},
+        {
+            "trips.rerun_work_list": [],
+            "fleet.route_learning_tenants": [],
+            "alerts.push_receipts_due": [],
+            "trips.rules_preview_tenants": [],
+        },
     )
     jobs, _ = table(db)
     seen = {}
@@ -88,6 +93,7 @@ async def test_every_job_calls_its_procedure_as_the_worker_with_the_configured_w
         "fleet.job_prune_learned_visits": ("fleet.job_prune_learned_visits", (timedelta(days=180), 10_000)),
         "identity.job_prune_rate_limits": ("identity.job_prune_rate_limits", (timedelta(days=1), 10_000)),
         "identity.job_prune_login_events": ("identity.job_prune_login_events", (timedelta(days=90), 10_000)),
+        "trips.build_rules_preview": ("trips.rules_preview_tenants", (AT.replace(hour=0, minute=0), 2)),
     }
     assert [fn for fn, _ in seen["alerts.job_tracker_silent"]] == ["alerts.rules_current", "alerts.job_tracker_silent"]
     assert [fn for fn, _ in seen["telemetry.job_ensure_partitions"]] == [
@@ -202,7 +208,7 @@ async def test_a_rerun_day_and_a_tenant_over_their_budgets_count_as_timeouts_on_
 def test_daily_jobs_run_in_the_small_hours_one_at_a_time_and_frequent_ones_on_their_settings():
     jobs, _ = table(RecordingDb("rada_worker"), Settings(worker_inbox_interval_seconds=30))
     daily = sorted((j.schedule.hour, j.schedule.minute) for j in jobs.values() if isinstance(j.schedule, Daily))
-    assert daily == [(0, m) for m in range(10, 60, 10)] + [(1, m) for m in range(0, 60, 10)] + [(2, 0)]
+    assert daily == [(0, m) for m in range(10, 60, 10)] + [(1, m) for m in range(0, 60, 10)] + [(2, 0), (2, 10)]
     assert jobs["payments.job_process_inbox"].schedule == Every(30)
     assert jobs["payments.job_process_inbox"].jitter == 3
     assert jobs["trips.job_close_stale_trips"].jitter == 30

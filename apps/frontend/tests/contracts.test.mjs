@@ -251,6 +251,7 @@ test("visibility follows the union of permissions, never the scalar kind, and de
     "Trips",
     "Alerts",
     "Reports",
+    "Rules preview",
     "Zones",
     "Account",
   ]);

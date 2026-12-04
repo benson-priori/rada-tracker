@@ -4,6 +4,8 @@ import {
   LiveTripsOutSchema,
   operationPath,
   RouteNormsOutSchema,
+  RulesPreviewDayTripsOutSchema,
+  RulesPreviewSummaryOutSchema,
   TripDetailOutSchema,
   TripsOutSchema,
   TripTrackSchema,
@@ -56,5 +58,16 @@ export function createTripsGateway(http: ApiTransport): TripsGateway {
         RouteNormsOutSchema,
         signal ? { signal } : {},
       ),
+    rulesPreview: (signal) =>
+      http.request(
+        operationPath("rulesPreview"),
+        RulesPreviewSummaryOutSchema,
+        signal ? { signal } : {},
+      ),
+    rulesPreviewDay: (vehicleId, day, signal) =>
+      http.request(operationPath("rulesPreviewDay"), RulesPreviewDayTripsOutSchema, {
+        query: { vehicle_id: z.string().uuid().parse(vehicleId), day: z.iso.date().parse(day) },
+        ...(signal ? { signal } : {}),
+      }),
   };
 }

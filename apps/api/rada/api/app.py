@@ -40,6 +40,7 @@ from rada.api.routers import (
     stage_names,
     team,
     trips,
+    trips_preview,
     vehicle_members,
     zones,
 )
@@ -165,6 +166,7 @@ def create_app(
     app.include_router(alerts.me_router)
     app.include_router(alerts.staff_router)
     app.include_router(live.router)
+    app.include_router(trips_preview.router)
     app.include_router(trips.router)
     app.include_router(routes.router)
     app.include_router(payments.router)

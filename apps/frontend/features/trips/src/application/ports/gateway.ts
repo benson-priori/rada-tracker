@@ -4,6 +4,8 @@ import type {
   LiveTripsOut,
   Page,
   RouteNormsOut,
+  RulesPreviewDayTripsOut,
+  RulesPreviewSummaryOut,
   TripDetailOut,
   TripOut,
   TripTrack,
@@ -20,4 +22,10 @@ export interface TripsGateway {
   daySummary(day: string, vehicleId?: string, signal?: AbortSignal): Promise<DaySummary>;
   live(signal?: AbortSignal): Promise<LiveTripsOut>;
   routeNorms(routeKey: string, signal?: AbortSignal): Promise<RouteNormsOut>;
+  rulesPreview(signal?: AbortSignal): Promise<RulesPreviewSummaryOut>;
+  rulesPreviewDay(
+    vehicleId: string,
+    day: string,
+    signal?: AbortSignal,
+  ): Promise<RulesPreviewDayTripsOut>;
 }

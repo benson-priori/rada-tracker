@@ -976,6 +976,59 @@ export const RouteNormsOutSchema = z.object({
 });
 export type RouteNormsOut = z.infer<typeof RouteNormsOutSchema>;
 
+export const RulesPreviewSideOutSchema = z.object({
+  done: z.int(),
+  km: z.number(),
+  trips: z.int(),
+});
+export type RulesPreviewSideOut = z.infer<typeof RulesPreviewSideOutSchema>;
+
+export const RulesPreviewDayOutSchema = z.object({
+  built: RulesPreviewSideOutSchema,
+  day: z.iso.date(),
+  plate: z.string(),
+  proposed: RulesPreviewSideOutSchema,
+  vehicle_id: z.guid(),
+});
+export type RulesPreviewDayOut = z.infer<typeof RulesPreviewDayOutSchema>;
+
+export const RulesPreviewTripOutSchema = z.object({
+  close_reason: z.string().nullable(),
+  distance_m: z.int(),
+  end_zone: z.string().nullable(),
+  ended_at: z.iso.datetime({ offset: true }).nullable(),
+  start_zone: z.string().nullable(),
+  started_at: z.iso.datetime({ offset: true }),
+  status: z.string(),
+});
+export type RulesPreviewTripOut = z.infer<typeof RulesPreviewTripOutSchema>;
+
+export const RulesPreviewDayTripsOutSchema = z.object({
+  built: z.array(RulesPreviewTripOutSchema),
+  proposed: z.array(RulesPreviewTripOutSchema),
+});
+export type RulesPreviewDayTripsOut = z.infer<typeof RulesPreviewDayTripsOutSchema>;
+
+export const RulesPreviewOutSchema = z.object({
+  built_at: z.iso.datetime({ offset: true }),
+  from_at: z.iso.datetime({ offset: true }),
+  live_engine: z.int(),
+  live_threshold_version: z.int(),
+  preview_id: z.guid(),
+  proposal_note: z.string(),
+  proposal_version: z.int(),
+  proposed_engine: z.int(),
+  until_at: z.iso.datetime({ offset: true }),
+  zone_set_version: z.int(),
+});
+export type RulesPreviewOut = z.infer<typeof RulesPreviewOutSchema>;
+
+export const RulesPreviewSummaryOutSchema = z.object({
+  days: z.array(RulesPreviewDayOutSchema),
+  preview: RulesPreviewOutSchema.nullable(),
+});
+export type RulesPreviewSummaryOut = z.infer<typeof RulesPreviewSummaryOutSchema>;
+
 export const ScanInSchema = z.strictObject({
   imei: z.string().max(2000).regex(new RegExp("^[0-9]{15}$")),
 });
@@ -1831,6 +1884,10 @@ export const apiQueries = {
     vehicle_id: z.guid().optional(),
     before: z.guid().optional(),
     limit: z.coerce.number().int().min(1).max(200).optional(),
+  }),
+  rules_preview_day_trips_rules_preview_day_get: z.strictObject({
+    vehicle_id: z.guid(),
+    day: z.iso.date(),
   }),
 } as const;
 
@@ -4165,6 +4222,34 @@ export const apiRoutes = [
     "body": null,
     "responses": {
       "200": "TripsOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "rules_preview_trips_rules_preview_get",
+    "method": "GET",
+    "path": "/trips/rules-preview",
+    "pathParams": [],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": "RulesPreviewSummaryOut",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "rules_preview_day_trips_rules_preview_day_get",
+    "method": "GET",
+    "path": "/trips/rules-preview/day",
+    "pathParams": [],
+    "query": [
+      "vehicle_id",
+      "day"
+    ],
+    "body": null,
+    "responses": {
+      "200": "RulesPreviewDayTripsOut",
       "400": "ErrorEnvelope",
       "default": "ErrorEnvelope"
     }

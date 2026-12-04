@@ -1,6 +1,6 @@
 from collections.abc import Sequence
 from dataclasses import dataclass, fields
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Self
 from uuid import UUID
@@ -183,3 +183,66 @@ THRESHOLD_NAMES = tuple(
 class ThresholdsSet:
     version: int
     changed: bool
+
+
+@dataclass(frozen=True, slots=True)
+class RulesPreview:
+    """What a fleet's newest rules preview compared: the seven operating days from `from_at` to `until_at`, the zone
+    set, the engine and thresholds the fleet runs on, and the proposal replayed against them."""
+
+    preview_id: UUID
+    built_at: datetime
+    from_at: datetime
+    until_at: datetime
+    zone_set_version: int
+    live_engine: int
+    live_threshold_version: int
+    proposal_version: int
+    proposed_engine: int
+    proposal_note: str
+
+
+@dataclass(frozen=True, slots=True)
+class RulesPreviewDay:
+    """One vehicle's operating day in a preview, each side counted: its trips, how many arrived, and the km driven."""
+
+    preview_id: UUID
+    vehicle_id: UUID
+    plate: str
+    operating_day: date
+    built_trips: int
+    built_done: int
+    built_km: Decimal
+    proposed_trips: int
+    proposed_done: int
+    proposed_km: Decimal
+
+
+@dataclass(frozen=True, slots=True)
+class RulesPreviewTrip:
+    """One trip of a preview: `side` is `built` (what the fleet has seen) or `proposed` (what the proposal built)."""
+
+    preview_id: UUID
+    side: str
+    started_at: datetime
+    ended_at: datetime | None
+    start_zone: str | None
+    end_zone: str | None
+    status: str
+    close_reason: str | None
+    distance_m: int
+
+
+@dataclass(frozen=True, slots=True)
+class RulesPreviewSummary:
+    """The newest preview and its days, the days kept only when they belong to that preview, so a save landing
+    between the two reads cannot mix two previews. No preview yet is `preview=None` with no days."""
+
+    preview: RulesPreview | None
+    days: Sequence[RulesPreviewDay]
+
+    @classmethod
+    def of(cls, preview: RulesPreview | None, days: Sequence[RulesPreviewDay]) -> Self:
+        if preview is None:
+            return cls(None, [])
+        return cls(preview, [d for d in days if d.preview_id == preview.preview_id])

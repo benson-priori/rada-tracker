@@ -166,6 +166,7 @@ def test_the_defaults_compose_a_sender_loop_an_engine_loop_the_three_consumers_a
         "fleet.job_prune_learned_visits",
         "identity.job_prune_rate_limits",
         "identity.job_prune_login_events",
+        "trips.build_rules_preview",
     }
 
 

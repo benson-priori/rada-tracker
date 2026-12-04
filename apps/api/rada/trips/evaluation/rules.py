@@ -1,0 +1,42 @@
+"""The engines a comparison replays: the one in force on the stored thresholds, and a candidate with a few of them
+changed. `radactl trips compare` tries numbers from its flags; the nightly rules preview takes them from the proposal
+in force (`trips.rules_proposals`), so both build the candidate the same way."""
+
+from collections.abc import Mapping
+from dataclasses import fields, replace
+from typing import Any
+
+from rada.trips.engines import V2, V3, TripEngine, noise
+from rada.trips.machine import MachineConfig
+from rada.trips.outings import NoiseConfig
+
+STAY = ("arrive_min_stay_s", "arrive_stay_m")
+OWN = ("loop_max_m", "loop_merge_s", "park_radius_m", "edge_m")
+TRIED = OWN + STAY
+
+
+def configs(
+    row: Mapping[str, Any],
+    loop_max_m: float | None = None,
+    loop_merge_s: float | None = None,
+    arrive_min_stay_s: float | None = None,
+    arrive_stay_m: float | None = None,
+    park_radius_m: float | None = None,
+    edge_m: float | None = None,
+) -> tuple[MachineConfig, NoiseConfig]:
+    """The engine in force and the candidate on the same thresholds, so only the engine differs, and the stay when one
+    is tried. A threshold engine 3 adds that the row does not carry yet keeps its seed, which is what the staff panel
+    will start from."""
+    base = MachineConfig.from_thresholds(row)
+    chosen = {name: float(row[name]) for name in OWN if row.get(name) is not None}
+    flags = zip(OWN, (loop_max_m, loop_merge_s, park_radius_m, edge_m), strict=True)
+    chosen |= {name: v for name, v in flags if v is not None}
+    tried = {n: v for n, v in zip(STAY, (arrive_min_stay_s, arrive_stay_m), strict=True) if v is not None}
+    return base, replace(noise(replace(base, **tried)), **chosen)
+
+
+def candidate_engine(engine: int, candidate: NoiseConfig) -> TripEngine:
+    """Engine 3 on the candidate, or engine 2 on the candidate's own engine 2 thresholds, the stay tried among them."""
+    if engine == 3:
+        return V3(candidate)
+    return V2(MachineConfig(**{f.name: getattr(candidate, f.name) for f in fields(MachineConfig)}))

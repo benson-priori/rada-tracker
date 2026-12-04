@@ -321,6 +321,36 @@ test("the tracking reads ask L1's routes with the day and vehicle they need", as
   assert.throws(() => tripReads.track("../../me"));
 });
 
+test("the rules preview only reads, and a day's read asks for one vehicle on one date", async () => {
+  const vehicleId = stopped.vehicle_id;
+  const trip = {
+    started_at: "2026-12-01T05:00:00Z",
+    ended_at: "2026-12-01T05:40:00Z",
+    start_zone: "Odeon",
+    end_zone: null,
+    status: "partial",
+    close_reason: "returned_to_origin",
+    distance_m: 1500,
+  };
+  const http = recorder({
+    "/trips/rules-preview": { preview: null, days: [] },
+    "/trips/rules-preview/day": { built: [], proposed: [trip] },
+  });
+  const tripReads = trips.createTripsGateway(http);
+  assert.deepEqual(await tripReads.rulesPreview(), { preview: null, days: [] });
+  const day = await tripReads.rulesPreviewDay(vehicleId, "2026-12-01");
+  assert.deepEqual(day, { built: [], proposed: [trip] });
+  assert.deepEqual(http.calls[1].request.query, { vehicle_id: vehicleId, day: "2026-12-01" });
+  assert.throws(() => tripReads.rulesPreviewDay("../me", "2026-12-01"));
+  assert.throws(() => tripReads.rulesPreviewDay(vehicleId, "01/12/2026"));
+  for (const key of ["rulesPreview", "rulesPreviewDay"]) {
+    assert.ok(contracts.isOperationAvailable(key), key);
+  }
+  for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+    assert.ok(!contracts.matchOperation(method, "/trips/rules-preview"), method);
+  }
+});
+
 test("Full map opened for one bus centres on it, and Money opens only where navigation offers it", () => {
   const pins = layers.vehiclePins(status.items);
   assert.deepEqual(layers.focusOn(pins, stopped.vehicle_id), {

@@ -4,14 +4,22 @@ to ask `GET /routes/{route_key}/norms` for the usual trip. Money is the procedur
 not see it."""
 
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal, cast
 from uuid import UUID
 
 from pydantic import Field
 
 from rada.api.security.models import ResponseModel
-from rada.trips.models import Trip, TripCheckpoint, TripsPage
+from rada.trips.models import (
+    RulesPreview,
+    RulesPreviewDay,
+    RulesPreviewSummary,
+    RulesPreviewTrip,
+    Trip,
+    TripCheckpoint,
+    TripsPage,
+)
 from rada.trips.positions import Position
 from rada.trips.track import TrackLine
 
@@ -177,3 +185,114 @@ class TripTrackOut(ResponseModel):
             fixes_read=line.fixes_read,
             fixes_dropped=line.fixes_dropped,
         )
+
+
+class RulesPreviewOut(ResponseModel):
+    """What the newest preview compared: the operating days from `from_at` to `until_at`, the zone set, the engine and
+    thresholds the fleet runs on now, and the proposal replayed on the same positions. Nothing in it is in force."""
+
+    preview_id: UUID
+    built_at: datetime
+    from_at: datetime
+    until_at: datetime
+    zone_set_version: int
+    live_engine: int
+    live_threshold_version: int
+    proposal_version: int
+    proposed_engine: int
+    proposal_note: str
+
+    @classmethod
+    def of(cls, p: RulesPreview) -> "RulesPreviewOut":
+        return cls(
+            preview_id=p.preview_id,
+            built_at=p.built_at,
+            from_at=p.from_at,
+            until_at=p.until_at,
+            zone_set_version=p.zone_set_version,
+            live_engine=p.live_engine,
+            live_threshold_version=p.live_threshold_version,
+            proposal_version=p.proposal_version,
+            proposed_engine=p.proposed_engine,
+            proposal_note=p.proposal_note,
+        )
+
+
+class RulesPreviewSideOut(ResponseModel):
+    """One side of a vehicle day: its trips, how many of them arrived, and the km they covered."""
+
+    trips: int
+    done: int
+    km: float
+
+
+class RulesPreviewDayOut(ResponseModel):
+    """One vehicle's operating day: `built` is what the fleet has seen, `proposed` what the proposal would build."""
+
+    vehicle_id: UUID
+    plate: str
+    day: date
+    built: RulesPreviewSideOut
+    proposed: RulesPreviewSideOut
+
+    @classmethod
+    def of(cls, d: RulesPreviewDay) -> "RulesPreviewDayOut":
+        return cls(
+            vehicle_id=d.vehicle_id,
+            plate=d.plate,
+            day=d.operating_day,
+            built=RulesPreviewSideOut(trips=d.built_trips, done=d.built_done, km=float(d.built_km)),
+            proposed=RulesPreviewSideOut(trips=d.proposed_trips, done=d.proposed_done, km=float(d.proposed_km)),
+        )
+
+
+class RulesPreviewSummaryOut(ResponseModel):
+    """The newest preview and its vehicle days, by plate then the newest day first. `preview` is null and `days` empty
+    until the first preview is built."""
+
+    preview: RulesPreviewOut | None
+    days: list[RulesPreviewDayOut]
+
+    @classmethod
+    def of(cls, s: RulesPreviewSummary) -> "RulesPreviewSummaryOut":
+        preview = None if s.preview is None else RulesPreviewOut.of(s.preview)
+        return cls(preview=preview, days=[RulesPreviewDayOut.of(d) for d in s.days])
+
+
+class RulesPreviewTripOut(ResponseModel):
+    """A trip as one side built it. `close_reason` says how it ended: arrived, returned_to_origin, off_route_end,
+    timeout, gap or stale."""
+
+    started_at: datetime
+    ended_at: datetime | None
+    start_zone: str | None
+    end_zone: str | None
+    status: str
+    close_reason: str | None
+    distance_m: int
+
+    @classmethod
+    def of(cls, t: RulesPreviewTrip) -> "RulesPreviewTripOut":
+        return cls(
+            started_at=t.started_at,
+            ended_at=t.ended_at,
+            start_zone=t.start_zone,
+            end_zone=t.end_zone,
+            status=t.status,
+            close_reason=t.close_reason,
+            distance_m=t.distance_m,
+        )
+
+
+class RulesPreviewDayTripsOut(ResponseModel):
+    """Both sides of one vehicle day, each by start time. Both empty for a vehicle the caller cannot see."""
+
+    built: list[RulesPreviewTripOut]
+    proposed: list[RulesPreviewTripOut]
+
+    @classmethod
+    def of(cls, trips: Sequence[RulesPreviewTrip]) -> "RulesPreviewDayTripsOut":
+        def side(name: str) -> list[RulesPreviewTripOut]:
+            return [RulesPreviewTripOut.of(t) for t in trips if t.side == name]
+
+        return cls(built=side("built"), proposed=side("proposed"))

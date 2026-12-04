@@ -2228,6 +2228,53 @@ again change nothing. Errors: `RD403`; `RD400 settings_invalid`.
 ### `fleet.named_stages_active() returns table(id uuid, name text, lat double precision, lon double precision, radius_m integer)`
 `rada_worker`. Every active named stage, for the automatic zones' naming. Machine path: no actor, no audit.
 
+## Rules preview (migration 0081, 2026-12-04)
+
+Before a fleet moves to new trip rules, it sees, vehicle by vehicle and day by day, the trips as built next to the trips
+the proposed rules would build from the same GPS. The worker builds one preview per fleet each night; nothing here
+writes `trips.trips`, and going live stays `trips.thresholds_set` and `trips.engine_version_set`.
+
+Tables:
+- `trips.rules_proposals(version, engine_version, overrides, note, created_by, created_at)`: platform data, no RLS,
+  written only by migrations. `overrides` is an object whose keys are among `loop_max_m`, `loop_merge_s`,
+  `arrive_min_stay_s`, `arrive_stay_m`, `park_radius_m` and `edge_m`, applied on top of the thresholds in force.
+  Version 1 is engine 3 with 60, 50, 4000 and 150 for the last four.
+- `trips.rules_previews(id, tenant_id, built_at, from_at, until_at, zone_set_version, live_engine,
+  live_threshold_version, proposal_version, proposed_engine)`: tenant data under forced RLS. The window is at most
+  8 days. The newest seven per tenant are kept.
+- `trips.rules_preview_trips(preview_id, tenant_id, vehicle_id, side, operating_day, started_at, ended_at, start_zone,
+  end_zone, status, close_reason, distance_m)`: tenant data under forced RLS, gone with its preview or its vehicle.
+  `side` is `built` or `proposed`.
+
+### `trips.rules_proposal_active() returns trips.rules_proposals`
+For rada_worker. The newest proposal. Raises nothing.
+
+### `trips.rules_preview_tenants(p_since timestamptz, p_limit integer default 1) returns table(tenant_id uuid)`
+For rada_worker. Active tenants with a vehicle fitted now and no preview built at or after `p_since`, the longest
+without one first. The worker passes the start of its operating day. Raises `RD400 limit_invalid` (no `p_since`, or a
+limit outside 1..1000).
+
+### `trips.rules_preview_save(p_tenant uuid, p_from timestamptz, p_until timestamptz, p_zone_set_version integer, p_live_engine integer, p_live_threshold_version integer, p_proposal_version integer, p_proposed_engine integer, p_vehicles uuid[], p_trips jsonb) returns uuid`
+For rada_worker. Writes one preview whole and returns its id. The built side is copied here from `trips.trips`: the
+closed trips of `p_vehicles` that started in `[p_from, p_until)`. `p_trips` is the proposed side, an array of at most
+20000 objects with `vehicle_id`, `started_at`, `ended_at`, `start_zone`, `end_zone`, `status`, `close_reason` and
+`distance_m`; each one's day is `core.operating_day(started_at)`. Then the tenant's previews beyond the newest seven
+are deleted with their trips. Raises `RD400 preview_invalid`.
+
+### `trips.rules_preview_latest(p_actor uuid, p_tenant uuid) returns table(preview_id uuid, built_at timestamptz, from_at timestamptz, until_at timestamptz, zone_set_version integer, live_engine smallint, live_threshold_version integer, proposal_version integer, proposed_engine smallint, proposal_note text)`
+For rada_api, `fleet_view`. The newest preview and what it compared; no row before the first one. Raises the
+`tenancy.assert_member` errors.
+
+### `trips.rules_preview_days(p_actor uuid, p_tenant uuid) returns table(preview_id uuid, vehicle_id uuid, plate text, operating_day date, built_trips integer, built_done integer, built_km numeric, proposed_trips integer, proposed_done integer, proposed_km numeric)`
+For rada_api, `fleet_view`. The newest preview, one row per vehicle and operating day with a trip on either side;
+km to one decimal. A member with a `vehicle_scope` sees only those plates. By plate, then the newest day first. At
+most the fleet's vehicles times eight rows, so not paged. Raises the `tenancy.assert_member` errors.
+
+### `trips.rules_preview_day(p_actor uuid, p_tenant uuid, p_vehicle uuid, p_day date) returns table(preview_id uuid, side text, started_at timestamptz, ended_at timestamptz, start_zone text, end_zone text, status text, close_reason text, distance_m integer)`
+For rada_api, `fleet_view`. Both sides' trips of one vehicle and operating day in the newest preview, built first,
+each side by `started_at`, at most 500 rows. A vehicle outside the scope, of another fleet or unknown gives no rows,
+as in `trips.list_for_day`. Raises the `tenancy.assert_member` errors.
+
 ## Role `rada_api`: payments inbox
 
 Money arrives as an HTTP request from Safaricom, and the first rule is that **nothing is lost and nothing is
@@ -4033,3 +4080,4 @@ transaction left behind (`db/REVIEW.md`, enforced by `db/tests/core/conventions.
   no longer filter on kind: any active user with the email. `user_create` also writes the `user_roles` row.
 - 2026-11-27 (tenant owner display fields): `tenancy.tenant_t` gains `owner_name text` and `owner_phone text` as its last two attributes, filled by `tenancy.tenant_row` through a left join, so a tenant without an active owner membership still lists with nulls. No signature or grant change.
 - 2026-12-03 (named stages, migration 0079): `fleet.named_stages`, `fleet.named_stage_versions`, `fleet.stage_suggestions` and `fleet.stage_name_settings`; types `fleet.named_stage_t` and `fleet.stage_suggestion_t`; the procedures of the "Named stages" section for `rada_api` and `fleet.named_stages_active` for `rada_worker`. `identity.user_merge` moves the new user references.
+- 2026-12-04 (rules preview, migration 0081): tables `trips.rules_proposals`, `trips.rules_previews` and `trips.rules_preview_trips`; for rada_worker `trips.rules_proposal_active`, `trips.rules_preview_tenants` and `trips.rules_preview_save`; for rada_api `trips.rules_preview_latest`, `trips.rules_preview_days` and `trips.rules_preview_day` (`procs/trips/098_rules_preview.sql`). New hint `preview_invalid` (RD400); `limit_invalid` reused. No other signature, grant or return change.

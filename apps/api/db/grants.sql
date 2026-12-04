@@ -240,6 +240,9 @@ grant execute on function install.job_positions(uuid, uuid, timestamptz) to rada
 grant execute on function trips.list_for_day(uuid, uuid, date, uuid, uuid, integer) to rada_api;
 grant execute on function trips.trip_get(uuid, uuid, uuid) to rada_api;
 grant execute on function trips.trip_checkpoints_get(uuid, uuid, uuid) to rada_api;
+grant execute on function trips.rules_preview_latest(uuid, uuid) to rada_api;
+grant execute on function trips.rules_preview_days(uuid, uuid) to rada_api;
+grant execute on function trips.rules_preview_day(uuid, uuid, uuid, date) to rada_api;
 grant execute on function trips.trip_track(uuid, uuid, uuid, integer) to rada_api;
 grant execute on function trips.live_for_tenant(uuid, uuid) to rada_api;
 grant execute on function trips.expected_for_route(uuid, uuid, text, timestamptz) to rada_api;
@@ -336,6 +339,9 @@ grant execute on function fleet.learned_place_observe(uuid, uuid, uuid, text, in
 grant execute on function fleet.job_prune_learned_visits(interval, integer) to rada_worker;
 grant execute on function trips.engine_state_get(uuid) to rada_worker;
 grant execute on function trips.engine_work_list(integer) to rada_worker;
+grant execute on function trips.rules_proposal_active() to rada_worker;
+grant execute on function trips.rules_preview_tenants(timestamptz, integer) to rada_worker;
+grant execute on function trips.rules_preview_save(uuid, timestamptz, timestamptz, integer, integer, integer, integer, integer, uuid[], jsonb) to rada_worker;
 grant execute on function trips.engine_attempt_failed(uuid) to rada_worker;
 grant execute on function trips.job_engine_behind(interval, integer) to rada_worker;
 grant execute on function trips.engine_apply(uuid, jsonb, timestamptz, bigint, integer, jsonb, jsonb, jsonb) to rada_worker;

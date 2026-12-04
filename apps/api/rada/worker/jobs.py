@@ -36,6 +36,7 @@ from rada.trips.engines import EngineChoice
 from rada.trips.learning_job import OUTCOMES as LEARNING_OUTCOMES, LearningRun, RouteLearningJob
 from rada.trips.models import EngineBehind, Refreshed
 from rada.trips.rerun import OUTCOMES as RERUN_OUTCOMES, PgRerun, RerunJob
+from rada.trips.rules_preview import OUTCOMES as PREVIEW_OUTCOMES, PgRulesPreview, PreviewRun, RulesPreviewJob
 from rada.worker.learning import LearningSources
 from rada.worker.metrics import WorkerMetrics, replace
 from rada.worker.pull import StatementPull
@@ -83,6 +84,16 @@ RERUN_LOOP = "rerun"
 `RERUN_OUTCOMES`. Ops alerts on `timeout`, a day over its budget."""
 LEARNING_LOOP = "route_learning"
 """The same for each tenant `trips.learn_routes` learns, by `LEARNING_OUTCOMES`."""
+PREVIEW_LOOP = "rules_preview"
+"""The same for each fleet `trips.build_rules_preview` previews, by `PREVIEW_OUTCOMES`."""
+PREVIEW_PAGE = 1
+"""Fleets per call of `trips.build_rules_preview`. As with `LEARNING_PAGE`, the call's timeout is the page's budgets
+plus its own reads, so a fleet's budget always ends first and the pass moves on."""
+PREVIEW_BUDGET = timedelta(minutes=20)
+"""How long one fleet's preview may take: a week of every vehicle's positions replayed once. One over it is passed
+over until the next night."""
+PREVIEW_REPEATS = 200
+"""Calls of `trips.build_rules_preview` in one nightly run at most; the fleets left wait for the next night."""
 BILLING_PAGE = 50
 """`p_limit` of every billing job, its cap (billing spec 6, L7): each row of a page takes one subtransaction id, and
 50 stays inside the backend's cache of 64, so a page never makes every snapshot in the cluster look further."""
@@ -167,6 +178,7 @@ def scheduled(s: Settings, svc: Services, db: Db, metrics: WorkerMetrics, clock:
         limit=LEARNING_PAGE,
         budget=learning_budget,
     )
+    preview = RulesPreviewJob(PgRulesPreview(db), clock, limit=PREVIEW_PAGE, budget=PREVIEW_BUDGET)
     receipts = PushReceiptsJob(svc.alerts, svc.push, limit=s.worker_push_receipts_batch)
 
     async def process_inbox(stop: asyncio.Event) -> object:
@@ -360,6 +372,14 @@ def scheduled(s: Settings, svc: Services, db: Db, metrics: WorkerMetrics, clock:
         Job("fleet.job_prune_learned_visits", prune_learned_visits, repeat_while=page_full, **daily(1, 40)),
         Job("identity.job_prune_rate_limits", prune_rate_limits, repeat_while=counters_full, **daily(1, 50)),
         Job("identity.job_prune_login_events", prune_login_events, repeat_while=page_full, **daily(2, 0)),
+        Job(
+            "trips.build_rules_preview",
+            counting(preview.run_once, metrics, PREVIEW_LOOP, PREVIEW_OUTCOMES),
+            timeout=PREVIEW_PAGE * PREVIEW_BUDGET.total_seconds() + 2 * JOB_TIMEOUT_S,
+            repeat_while=preview_more,
+            repeat_max=PREVIEW_REPEATS,
+            **daily(2, 10),
+        ),
     ]
 
 
@@ -421,6 +441,10 @@ def page_full(deleted: int) -> bool:
 def learning_more(run: LearningRun, now: datetime) -> bool:
     """A full page, and the night has room for the next tenant: none starts at `LEARNING_UNTIL` or after."""
     return run.more and now.astimezone(UTC).time() < LEARNING_UNTIL
+
+
+def preview_more(run: PreviewRun) -> bool:
+    return run.more
 
 
 def issue_full(run: IssueRun) -> bool:

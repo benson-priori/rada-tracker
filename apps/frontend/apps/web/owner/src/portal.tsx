@@ -53,6 +53,10 @@ const screens: Record<
     permission: "fleet_view",
     view: lazy(() => import("./screens/reports")),
   },
+  "rules-preview": {
+    permission: "fleet_view",
+    view: lazy(() => import("./screens/rules-preview")),
+  },
   zones: {
     permission: "fleet_view",
     view: lazy(() => import("./screens/zones")),
@@ -124,6 +128,7 @@ export default function Portal({ section }: { section: string }) {
     money: "hesabu",
     alerts: "alerts",
     reports: "reports",
+    "rules-preview": "rulesPreview",
     zones: "zones",
     "stage-names": "stageSuggestions",
     team: "members",
