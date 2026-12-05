@@ -87,7 +87,6 @@ export function StepUpForm({ verify, onVerified, onCancel, onResend, shownCode }
       {onResend ? (
         <OtpResendRow
           secondsLeft={resendTimer.secondsLeft}
-          serverTimeText={resendTimer.serverTimeText}
           pending={resendMutation.pending}
           disabled={busy}
           onResend={() => {
