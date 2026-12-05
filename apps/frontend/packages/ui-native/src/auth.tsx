@@ -1,7 +1,6 @@
 import {
   ApiError,
   formatCountdown,
-  formatServerTime,
   OTP_RESEND_COOLDOWN_SECONDS,
   resendSecondsRemaining,
   serverNowMs,
@@ -151,7 +150,6 @@ function useOtpForm(actions: AuthActions) {
     error,
     pending,
     resendSeconds,
-    serverTimeText: formatServerTime(nowMs),
     submit,
     resend,
     restart,
@@ -232,7 +230,7 @@ export function NativeAuthScreen({ title, actions }: { title: string; actions: A
               <NativeButton
                 label={
                   flow.resendSeconds > 0
-                    ? `Resend code in ${formatCountdown(flow.resendSeconds)} (server time ${flow.serverTimeText})`
+                    ? `Resend code in ${formatCountdown(flow.resendSeconds)}`
                     : "Resend code"
                 }
                 disabled={flow.pending || flow.resendSeconds > 0}

@@ -1,4 +1,4 @@
-import { formatCountdown, formatServerTime, serverNowMs } from "@rada/api-client";
+import { formatCountdown, serverNowMs } from "@rada/api-client";
 import { useEffect, useState } from "react";
 
 import {
@@ -9,7 +9,7 @@ import {
 } from "./rules";
 import { Body, CodeField, Heading, LinkButton, PrimaryButton, Problem } from "./ui";
 
-function useResendCountdown(sentAt: number | null): { wait: number; serverTimeText: string } {
+function useResendCountdown(sentAt: number | null): { wait: number } {
   const [now, setNow] = useState(() => serverNowMs());
   const left = resendSecondsLeft(sentAt, now);
   useEffect(() => {
@@ -23,7 +23,6 @@ function useResendCountdown(sentAt: number | null): { wait: number; serverTimeTe
 
   return {
     wait: sentAt === null ? 0 : Math.min(left, RESEND_GAP_SECONDS),
-    serverTimeText: formatServerTime(now),
   };
 }
 
@@ -48,7 +47,7 @@ export function CodeStep({
   onChangeEmail: () => void;
 }) {
   const [code, setCode] = useState("");
-  const { wait, serverTimeText } = useResendCountdown(sentAt);
+  const { wait } = useResendCountdown(sentAt);
   const submit = () => {
     if (isCompleteCode(code)) {
       onSubmit(code);
@@ -69,11 +68,7 @@ export function CodeStep({
         onPress={submit}
       />
       <LinkButton
-        label={
-          wait > 0
-            ? `Send a new code in ${formatCountdown(wait)} (server time ${serverTimeText})`
-            : "Send a new code"
-        }
+        label={wait > 0 ? `Send a new code in ${formatCountdown(wait)}` : "Send a new code"}
         disabled={busy || wait > 0}
         onPress={onResend}
       />

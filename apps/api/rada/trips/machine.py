@@ -258,6 +258,25 @@ class Arrival:
     closed: Closed | None = None
     excursion: dict[str, Any] | None = None
 
+    def to_state(self) -> dict[str, Any]:
+        closed = self.closed
+        return {
+            "zone": _zone_state(self.zone),
+            "closed": None if closed is None else {"trip": closed.trip, "event": closed.event},
+            "excursion": self.excursion,
+        }
+
+    @classmethod
+    def from_state(cls, s: dict[str, Any]) -> "Arrival":
+        zone, closed, excursion = _zone(s["zone"]), s["closed"], s["excursion"]
+        if zone is None or (closed is not None and excursion is not None):
+            raise ValueError("pending_invalid")
+        return cls(
+            zone,
+            None if closed is None else Closed(dict(closed["trip"]), dict(closed["event"])),
+            None if excursion is None else dict(excursion),
+        )
+
 
 @dataclass(slots=True)
 class PendingArrival:
@@ -284,26 +303,15 @@ class PendingArrival:
         return went_in and trip.turned_back(here.lat, here.lon, margin_m)
 
     def to_state(self) -> dict[str, Any]:
-        closed = self.arrival.closed
-        return {
-            "zone": _zone_state(self.arrival.zone),
-            "closed": None if closed is None else {"trip": closed.trip, "event": closed.event},
-            "excursion": self.arrival.excursion,
+        return self.arrival.to_state() | {
             "stay": self.stay.to_state(),
             "entry": None if self.entry is None else _change_state(self.entry),
         }
 
     @classmethod
     def from_state(cls, s: dict[str, Any]) -> "PendingArrival":
-        zone, closed, excursion, entry = _zone(s["zone"]), s["closed"], s["excursion"], s.get("entry")
-        if zone is None or (closed is not None and excursion is not None):
-            raise ValueError("pending_invalid")
-        arrival = Arrival(
-            zone,
-            None if closed is None else Closed(dict(closed["trip"]), dict(closed["event"])),
-            None if excursion is None else dict(excursion),
-        )
-        return cls(arrival, Stay.from_state(s["stay"]), None if entry is None else _change(entry))
+        entry = s.get("entry")
+        return cls(Arrival.from_state(s), Stay.from_state(s["stay"]), None if entry is None else _change(entry))
 
 
 class TripMachine:
@@ -522,12 +530,14 @@ class TripMachine:
     def _arrive_at(self, zone: Zone) -> None:
         self.state, self.zone = State.AT_TERMINUS, zone
 
-    def _leave(self, change: Change, p: Position, zones: ZoneSet) -> None:
-        """The candidate starts at the change, so the way from its first ping to this one counts."""
+    def _leave(self, change: Change, p: Position, zones: ZoneSet, covered_m: float | None = None) -> None:
+        """The candidate starts at the change, so the way from its first ping to this one counts: `covered_m` when
+        the road driven is known, else the straight line."""
         z = self.zone
         assert z is not None
+        way = distance_m(change.lat, change.lon, p.lat, p.lon) if covered_m is None else covered_m
         self.trip = OpenTrip.depart(change.time, z.name, (z.lat, z.lon), (change.lat, change.lon), zones.version)
-        self.trip.advance(p.time, p.lat, p.lon, p.speed, distance_m(change.lat, change.lon, p.lat, p.lon))
+        self.trip.advance(p.time, p.lat, p.lon, p.speed, way)
         self.exit, self.state, self.progress = change, State.CANDIDATE, Progress()
         self._pass_checkpoints(p, zones)
 

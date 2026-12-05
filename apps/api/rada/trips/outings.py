@@ -55,7 +55,7 @@ from rada.trips.machine import (
 )
 from rada.trips.positions import Position
 from rada.trips.trip import Closed, iso, parse_time
-from rada.trips.zones import Zone, ZoneKind, ZoneSet
+from rada.trips.zones import Zone, ZoneGroup, ZoneKind, ZoneSet
 
 OUTING_VERSION = 3
 STATE_SCHEMA = 5
@@ -69,6 +69,9 @@ PARK_STAY_M = 100.0
 """How far the fixes of a parked vehicle may wander from where it stopped: a yard's GPS noise, not a move."""
 PARK_MIN_S = 600.0
 """How long the fixes must have stood still for a run that times out to have parked rather than still be moving."""
+GROUP_GAP_M = 200.0
+"""The seed link between termini a vehicle drives round as one place: Nairobi's Ronald Ngala, Kencom and Odeon circles
+lie 104 to 139 m apart edge to edge."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,7 +79,7 @@ class NoiseConfig(MachineConfig):
     """Version 2's thresholds and those of its own. `loop_max_m` shadows the zero every `MachineConfig` carries,
     so the staff panel can tune the loop radius for a tenant on version 3."""
 
-    seeded: ClassVar[frozenset[str]] = MachineConfig.seeded | {"service_dwell_s", "stage_hop_m"}
+    seeded: ClassVar[frozenset[str]] = MachineConfig.seeded | {"service_dwell_s", "stage_hop_m", "group_gap_m"}
 
     loop_max_m: float = LOOP_MAX_M
     loop_merge_s: float = LOOP_MERGE_S
@@ -89,6 +92,52 @@ class NoiseConfig(MachineConfig):
     stage_hop_m: float = 0.0
     """How far from the stage it left a run may have gone and still be a hop to the next stage, not a trip, when it
     arrives at another stage; 0 is off."""
+    group_gap_m: float = GROUP_GAP_M
+    """How close termini's circles must lie, edge to edge, for a run that drives round them without standing to have
+    turned for home in them as one place (`ZoneSet.groups`); 0 is off. It acts on a terminus passed short of its stay,
+    so only while a stay is asked."""
+
+
+@dataclass(slots=True)
+class GroupPass:
+    """The zone group the open trip drove into without standing anywhere in it: the arrival it would have made at the
+    first member it entered, the last member it left, how it left, and how far the trip had gone by then."""
+
+    members: frozenset[str]
+    arrival: Arrival
+    last: Zone
+    left: Change
+    left_m: float
+
+    @classmethod
+    def first(cls, group: ZoneGroup, arrival: Arrival, change: Change, here: Position, trip_m: float) -> "GroupPass":
+        return cls(group.names, arrival, arrival.zone, change, _trip_m_at(change, here, trip_m))
+
+    def left_member(self, zone: Zone, change: Change, here: Position, trip_m: float) -> None:
+        """Left member `zone` at `change`, seen at `here` with the trip then `trip_m` long."""
+        self.last, self.left, self.left_m = zone, change, _trip_m_at(change, here, trip_m)
+
+    def to_state(self) -> dict[str, Any]:
+        return {
+            "members": sorted(self.members),
+            "arrival": self.arrival.to_state(),
+            "last": _zone_state(self.last),
+            "left": _change_state(self.left),
+            "left_m": self.left_m,
+        }
+
+    @classmethod
+    def from_state(cls, s: dict[str, Any]) -> "GroupPass":
+        last, members = _zone(s["last"]), frozenset(str(n) for n in s["members"])
+        if last is None or len(members) < 2:
+            raise ValueError("group_invalid")
+        return cls(members, Arrival.from_state(s["arrival"]), last, _change(s["left"]), float(s["left_m"]))
+
+
+def _trip_m_at(change: Change, here: Position, trip_m: float) -> float:
+    """How long the trip was at `change`, seen at `here` with it `trip_m` long: the way from the change to `here` is
+    the run's, as a departure counts it from its change."""
+    return trip_m - distance_m(change.lat, change.lon, here.lat, here.lon)
 
 
 @dataclass(slots=True)
@@ -104,10 +153,9 @@ class PassedTerminus:
 
     @classmethod
     def left(cls, zone: Zone, closed: Closed, change: Change, here: Position, trip_m: float) -> "PassedTerminus":
-        """Left at `change`, seen at `here` with the trip then `trip_m` long. The way from the change to `here` is the
-        run's, as a departure counts it from its change."""
-        back = distance_m(change.lat, change.lon, here.lat, here.lon)
-        return cls(zone, closed, change.time, trip_m - back, distance_m(zone.lat, zone.lon, change.lat, change.lon))
+        """Left at `change`, seen at `here` with the trip then `trip_m` long."""
+        at_m = _trip_m_at(change, here, trip_m)
+        return cls(zone, closed, change.time, at_m, distance_m(zone.lat, zone.lon, change.lat, change.lon))
 
     def see(self, p: Position) -> None:
         self.far_m = max(self.far_m, distance_m(self.zone.lat, self.zone.lon, p.lat, p.lon))
@@ -233,6 +281,10 @@ class OutingMachine(TripMachine):
         time spent loading in a stage on the way is not time on the road."""
         self.bands: tuple[ZoneSet, list[tuple[Zone, Disc]]] | None = None
         """Each terminus of the zone set last seen with the band `edge_m` round its circle."""
+        self.group: GroupPass | None = None
+        """The zone group the open trip is driving round without standing, while `group_gap_m` is on."""
+        self.groups: tuple[ZoneSet, dict[str, ZoneGroup]] | None = None
+        """The group of each grouped terminus of the zone set last seen."""
 
     def observe(self, p: Position, zones: ZoneSet) -> None:
         before = self.fixes.last
@@ -275,6 +327,8 @@ class OutingMachine(TripMachine):
             state["edge"] = None if self.edge is None else self.edge.to_state()
         if self.through_at is not None and self.state is State.CANDIDATE:
             state["through_at"] = iso(self.through_at)
+        if self.group is not None:
+            state["group"] = self.group.to_state()
         return state
 
     def _restore(self, s: dict[str, Any]) -> None:
@@ -306,6 +360,10 @@ class OutingMachine(TripMachine):
         self.through_at = None if through is None else parse_time(through)
         if self.through_at is not None and self.state is not State.CANDIDATE:
             raise ValueError("through_invalid")
+        group = s.get("group")
+        self.group = None if group is None else GroupPass.from_state(group)
+        if self.group is not None and self.state is not State.EN_ROUTE:
+            raise ValueError("group_invalid")
 
     def _track_stop(self, p: Position, moving: bool) -> None:
         super()._track_stop(p, moving)
@@ -415,7 +473,7 @@ class OutingMachine(TripMachine):
         the vehicle left says it is on a run, so a positioning run stays noise however far it goes."""
         return inf if self.service_out else super()._confirm_travel_m()
 
-    def _leave(self, change: Change, p: Position, zones: ZoneSet) -> None:
+    def _leave(self, change: Change, p: Position, zones: ZoneSet, covered_m: float | None = None) -> None:
         zone = self.zone
         out_of_service = zone is not None and zone.service
         self.merging = (
@@ -432,7 +490,7 @@ class OutingMachine(TripMachine):
         elif not self.merging:
             self._flush()
         self.through_at = None
-        super()._leave(change, p, zones)
+        super()._leave(change, p, zones, covered_m)
 
     def _candidate(self, p: Position, change: Change | None, zones: ZoneSet) -> None:
         if self.pending is not None and not self._drove_through(p, change, zones):
@@ -521,6 +579,69 @@ class OutingMachine(TripMachine):
         self.edge = None
         super()._reach(p, change, zone, zones)
 
+    def _en_route(
+        self, p: Position, here: Zone | None, terminus: Zone | None, change: Change | None, zones: ZoneSet
+    ) -> None:
+        """A trip that drives round a zone group without standing in any member, and turns for home there, arrived at
+        the first member it entered, and the vehicle departs from the last member it left. It turned when it leaves a
+        member it turned in after entering another, or when it leaves the group's ground nearer home than its farthest
+        point and that point lies inside the ground. A run that leaves on the far side made its farthest point outside
+        the ground, so it drove through."""
+        pending = self.pending
+        if pending is not None and change is not None and self._left_member(pending, change, p, zones):
+            return
+        super()._en_route(p, here, terminus, change, zones)
+        if self.group is not None and self.state is State.EN_ROUTE and self.pending is None:
+            self._watch_group(p, zones)
+
+    def _left_member(self, pending: PendingArrival, change: Change, p: Position, zones: ZoneSet) -> bool:
+        """The trip leaves `pending`'s terminus at `change`. When that terminus is in a group the trip did not start in,
+        the group pass notes it; True when the trip turned for home in it after entering another member first, which
+        ends the trip at that one. Turning in the first member it entered is that member's own turn."""
+        zone, trip = pending.arrival.zone, self._trip
+        group = self._group_of(zone.name, zones)
+        if group is None or trip.start_zone in group.names:
+            return False
+        held = self.group
+        if held is None or held.members != group.names:
+            self.group = GroupPass.first(group, pending.arrival, change, p, trip.distance_m)
+            return False
+        held.left_member(zone, change, p, trip.distance_m)
+        if not pending.turned_for_home(trip, change, p, self.config.arrive_stay_m):
+            return False
+        self._turn_in_group(held, p, zones)
+        return True
+
+    def _watch_group(self, p: Position, zones: ZoneSet) -> None:
+        held, trip = self.group, self._trip
+        assert held is not None
+        group = self._group_of(held.last.name, zones)
+        if group is None or group.names != held.members:
+            self.group = None
+        elif group.holds(p.lat, p.lon):
+            return
+        elif not group.holds(trip.far.lat, trip.far.lon):
+            self.group = None
+        elif trip.turned_back(p.lat, p.lon, self.config.arrive_stay_m):
+            self._turn_in_group(held, p, zones)
+
+    def _turn_in_group(self, held: GroupPass, p: Position, zones: ZoneSet) -> None:
+        """The trip ends as it would have on entering the group's first member, and the vehicle leaves the last member
+        it left, with the road it has driven since."""
+        covered = self._trip.distance_m - held.left_m
+        self._settle(held.arrival)
+        self._arrive_at(held.last)
+        if held.left.zone is None:
+            self._leave(held.left, p, zones, covered)
+        else:
+            self._arrive_at(held.left.zone)
+
+    def _group_of(self, name: str, zones: ZoneSet) -> ZoneGroup | None:
+        if self.groups is None or self.groups[0] is not zones:
+            found = zones.groups(self.noise.group_gap_m)
+            self.groups = (zones, {z.name: g for g in found for z in g.zones})
+        return self.groups[1].get(name)
+
     def _time_out(self, p: Position) -> None:
         """A run that outlives the fallback while the vehicle stands parked ended when it stopped, not when the
         fallback noticed: parked is fixes within `PARK_STAY_M` of one place for `PARK_MIN_S` or more. One that never
@@ -593,6 +714,7 @@ class OutingMachine(TripMachine):
     def _drop_trip(self) -> None:
         super()._drop_trip()
         self.service_out, self.from_zone, self.left, self.passed, self.edge = None, None, None, None, None
+        self.group = None
 
     def _flush(self) -> None:
         held, self.held, self.held_until, self.merging = self.held, None, None, False

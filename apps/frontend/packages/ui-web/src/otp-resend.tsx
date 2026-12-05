@@ -3,7 +3,6 @@
 import {
   ApiError,
   formatCountdown,
-  formatServerTime,
   OTP_RESEND_COOLDOWN_SECONDS,
   resendDeadlineMs,
   resendSecondsRemaining,
@@ -52,7 +51,6 @@ export function useOtpResend(initialActive = false) {
 
   return {
     secondsLeft,
-    serverTimeText: formatServerTime(nowMs),
     start,
     syncFromError,
     reset,
@@ -61,13 +59,11 @@ export function useOtpResend(initialActive = false) {
 
 export function OtpResendRow({
   secondsLeft,
-  serverTimeText,
   pending,
   disabled,
   onResend,
 }: {
   secondsLeft: number;
-  serverTimeText: string;
   pending: boolean;
   disabled: boolean;
   onResend: () => void;
@@ -76,8 +72,7 @@ export function OtpResendRow({
     <div className="otp-resend-row">
       {secondsLeft > 0 ? (
         <span className="muted">
-          Didn’t receive a code? Resend in {formatCountdown(secondsLeft)} (server time{" "}
-          {serverTimeText})
+          Didn’t receive a code? Resend in {formatCountdown(secondsLeft)}
         </span>
       ) : (
         <>

@@ -60,12 +60,3 @@ export function formatCountdown(seconds: number): string {
 
   return `${minutes}:${remainder}`;
 }
-
-export function formatServerTime(serverMs = serverNowMs()): string {
-  return new Date(serverMs).toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-  });
-}

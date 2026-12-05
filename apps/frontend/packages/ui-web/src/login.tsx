@@ -152,7 +152,6 @@ function useLoginFlow(mode: "owner" | "office", complete: () => Promise<void>) {
     shownCode,
     resent,
     resendSeconds: resendTimer.secondsLeft,
-    serverTimeText: resendTimer.serverTimeText,
     mutation,
     resendMutation,
     restart,
@@ -288,7 +287,6 @@ export function LoginCard({
                   </label>
                   <OtpResendRow
                     secondsLeft={flow.resendSeconds}
-                    serverTimeText={flow.serverTimeText}
                     pending={flow.resendMutation.pending}
                     disabled={busy}
                     onResend={resend}
