@@ -551,7 +551,7 @@ class TripMachine:
             self._excursion(change.time, self._excursion_kind(change.zone))
             self._arrive_at(change.zone)
             return
-        if (p.time - self._window_opened()).total_seconds() > self.config.first_checkpoint_window_s:
+        if self._window_over(p.time):
             self._excursion(None)
             self.state = State.UNKNOWN
             return
@@ -567,6 +567,10 @@ class TripMachine:
         """When the candidate's first checkpoint window began: as it left its terminus."""
         assert self.exit is not None
         return self.exit.time
+
+    def _window_over(self, at: datetime) -> bool:
+        """The candidate's first checkpoint window has run out by `at`."""
+        return (at - self._window_opened()).total_seconds() > self.config.first_checkpoint_window_s
 
     def _reach(self, p: Position, change: Change, zone: Zone, zones: ZoneSet) -> None:
         """The open trip enters terminus `zone` at `p`, the fix that settled the entry. It arrives at once, or, when a
