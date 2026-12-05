@@ -277,8 +277,12 @@ class OutingMachine(TripMachine):
         self.edge: EdgeStand | None = None
         """The open trip standing just outside a terminus's circle, kept only while `edge_m` is on."""
         self.through_at: datetime | None = None
-        """When the candidate last left a terminus it drove through. Its first checkpoint window runs from there:
-        time spent loading in a stage on the way is not time on the road."""
+        """When the candidate's first checkpoint window last started again: as it left a terminus it drove through, or
+        when it last crawled on from its origin (`_crawl_on`). Its window runs from there: time spent loading in a
+        stage on the way, or touting out of the one it left, is not time on the road."""
+        self.crawl: tuple[datetime, float] | None = None
+        """The last time the candidate, still within `loop_max_m` of its origin, got `arrive_stay_m` farther from it
+        than the time before, and how far from it it was then; kept only while a stay is asked."""
         self.bands: tuple[ZoneSet, list[tuple[Zone, Disc]]] | None = None
         """Each terminus of the zone set last seen with the band `edge_m` round its circle."""
         self.group: GroupPass | None = None
@@ -327,6 +331,8 @@ class OutingMachine(TripMachine):
             state["edge"] = None if self.edge is None else self.edge.to_state()
         if self.through_at is not None and self.state is State.CANDIDATE:
             state["through_at"] = iso(self.through_at)
+        if self.crawl is not None and self.state is State.CANDIDATE:
+            state["crawl"] = [iso(self.crawl[0]), self.crawl[1]]
         if self.group is not None:
             state["group"] = self.group.to_state()
         return state
@@ -360,6 +366,10 @@ class OutingMachine(TripMachine):
         self.through_at = None if through is None else parse_time(through)
         if self.through_at is not None and self.state is not State.CANDIDATE:
             raise ValueError("through_invalid")
+        crawl = s.get("crawl")
+        self.crawl = None if crawl is None else (parse_time(crawl[0]), float(crawl[1]))
+        if self.crawl is not None and self.state is not State.CANDIDATE:
+            raise ValueError("crawl_invalid")
         group = s.get("group")
         self.group = None if group is None else GroupPass.from_state(group)
         if self.group is not None and self.state is not State.EN_ROUTE:
@@ -489,12 +499,13 @@ class OutingMachine(TripMachine):
             self.service_out, self.zone = zone.kind if zone else None, self.from_zone
         elif not self.merging:
             self._flush()
-        self.through_at = None
+        self.through_at, self.crawl = None, None
         super()._leave(change, p, zones, covered_m)
 
     def _candidate(self, p: Position, change: Change | None, zones: ZoneSet) -> None:
         if self.pending is not None and not self._drove_through(p, change, zones):
             return
+        self._crawl_on(p)
         if change is not None and change.zone is not None and self._may_stop_at(change.zone):
             arrival = Arrival(change.zone, excursion=self._excursion_record(change.time, NoiseKind.POSITIONING.value))
             self.pending = PendingArrival(arrival, Stay([(p.time, p.lat, p.lon)]), change)
@@ -505,6 +516,25 @@ class OutingMachine(TripMachine):
 
     def _window_opened(self) -> datetime:
         return self.through_at or super()._window_opened()
+
+    def _crawl_on(self, p: Position) -> None:
+        """A matatu that leaves its stage touting creeps along the road for passengers, often for longer than the
+        first checkpoint window, before it drives off: it is loading, not yet on the road. Each time the departure,
+        still within `loop_max_m` of its origin, gets `arrive_stay_m` farther from it than the time before, it crawled
+        on; a window that runs out after that starts again from the last time it did, so the window counts from where
+        the crawl, or the loop radius, ended. A vehicle standing still gets no farther, and GPS jitter round it stays
+        within `arrive_stay_m`, so a departure parked by the stage still ends as nothing; beyond the loop radius the
+        window runs whatever the pace. Only a window that would end the departure changes, so a stop up the road is
+        judged as before. It acts only while a stay is asked, as the stops up the road do."""
+        c, trip, exit_ = self.config, self._trip, self.exit
+        if c.arrive_min_stay_s <= 0 or exit_ is None:
+            return
+        if trip.far.m <= self.noise.loop_max_m:
+            since_m = trip.from_origin(exit_.lat, exit_.lon) if self.crawl is None else self.crawl[1]
+            if trip.far.m - since_m >= c.arrive_stay_m:
+                self.crawl = (trip.far.time, trip.far.m)
+        if self.crawl is not None and self.crawl[0] > self._window_opened() and self._window_over(p.time):
+            self.through_at = self.crawl[0]
 
     def _may_stop_at(self, zone: Zone) -> bool:
         """A departure not yet a trip that enters another terminus asks that terminus's stay before it is there, as a
@@ -525,7 +555,7 @@ class OutingMachine(TripMachine):
             if pending.stay.shown(p, c.arrive_stay_m, c.stay_at(pending.arrival.zone)):
                 self._confirm()
             return False
-        if (change.time - self._window_opened()).total_seconds() > c.first_checkpoint_window_s:
+        if self._window_over(change.time):
             self._confirm()
             self._move_on(p, change, zones)
             return False
