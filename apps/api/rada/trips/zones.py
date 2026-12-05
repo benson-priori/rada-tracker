@@ -4,7 +4,7 @@ from dataclasses import dataclass, field, replace
 from enum import StrEnum
 from typing import Any
 
-from rada.core.geo import Disc, on_earth
+from rada.core.geo import Disc, distance_m, on_earth
 from rada.trips.routes import Route
 
 
@@ -45,6 +45,32 @@ class Zone:
     @property
     def service(self) -> bool:
         return self.kind in SERVICE_KINDS
+
+    def gap_to(self, other: "Zone") -> float:
+        """How far this circle's edge is from `other`'s; below 0 when they overlap."""
+        return distance_m(self.lat, self.lon, other.lat, other.lon) - self.radius_m - other.radius_m
+
+
+@dataclass(frozen=True, slots=True)
+class ZoneGroup:
+    """Termini a few hundred metres apart that a vehicle drives round as one place, such as a town's stages: each
+    within the link of another's edge. Its ground is every member's circle grown by `reach_m`, half the link, so the
+    grown edges of two linked members meet."""
+
+    zones: tuple[Zone, ...]
+    reach_m: float
+    discs: tuple[Disc, ...] = field(init=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        discs = tuple(Disc.around(z.lat, z.lon, z.radius_m + self.reach_m) for z in self.zones)
+        object.__setattr__(self, "discs", discs)
+
+    @property
+    def names(self) -> frozenset[str]:
+        return frozenset(z.name for z in self.zones)
+
+    def holds(self, lat: float, lon: float) -> bool:
+        return any(d.holds(lat, lon) for d in self.discs)
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,3 +145,20 @@ class ZoneSet:
     def is_terminus(self, name: str) -> bool:
         has_main = any(z.main for z in self.zones)
         return not has_main or any(z.main and z.name == name for z in self.zones)
+
+    def groups(self, link_m: float) -> tuple[ZoneGroup, ...]:
+        """The termini chained by circles within `link_m` of one another's edge, in groups of two or more; none when
+        `link_m` is 0. A service place is never in one: a run to it is noise, not a trip into town."""
+        if link_m <= 0:
+            return ()
+        left = [z for z in self.zones if self.is_terminus(z.name) and not z.service]
+        found: list[ZoneGroup] = []
+        while left:
+            members = [left.pop(0)]
+            for zone in members:
+                linked = [z for z in left if zone.gap_to(z) <= link_m]
+                members += linked
+                left = [z for z in left if z not in linked]
+            if len(members) > 1:
+                found.append(ZoneGroup(tuple(members), link_m / 2))
+        return tuple(found)
