@@ -67,6 +67,20 @@ def test_termini_laid_over_a_set_replace_same_named_zones_and_add_the_rest_keepi
     assert base.with_termini(()) is base
 
 
+def test_termini_laid_over_a_set_that_were_none_of_its_own_are_unlearned_and_its_routes_cannot_judge_them():
+    base = zones()
+    mid = base.zones[1]
+    gamma = offset(ALPHA, east_m=20000)
+    seen = base.with_termini([Zone("Bravo Terminus", *ALPHA, 300, True), Zone("Mid", mid.lat, mid.lon, 150, False)])
+    again = seen.with_termini([Zone("Gamma", *gamma, 150, False)])
+
+    assert base.unlearned == frozenset() and base.routes_judge("Mid")
+    assert seen.unlearned == {"Mid"}, "Bravo was a terminus already"
+    assert again.unlearned == {"Mid", "Gamma"}
+    assert not again.routes_judge("Mid") and not again.routes_judge("Gamma") and again.routes_judge("Bravo Terminus")
+    assert zones(main=False).with_termini([Zone("Mid", mid.lat, mid.lon, 150, False)]).unlearned == frozenset()
+
+
 def test_a_learned_route_names_its_ends_by_zone_id_and_the_engine_reads_them_as_zone_names():
     rows = [
         {"id": "z1", "name": "Kencom", "lat": -1.2858, "lon": 36.8253, "radius_m": 120, "main": True},

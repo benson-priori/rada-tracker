@@ -9,6 +9,7 @@ from rada.trips.machine import MachineConfig, State, TripMachine, run
 from rada.trips.routes import Checkpoint, Route
 from rada.trips.trip import iso, parse_time
 from rada.trips.zones import Zone, ZoneSet
+from tests.trips.scenarios.cbd import through, v2, v3
 from tests.trips.tracks import ALPHA, T0, Track, offset, zones
 
 A, B, C = "Alpha Stage", "Bravo Terminus", "Charlie Yard"
@@ -120,6 +121,26 @@ def test_a_run_to_a_terminus_none_of_its_origins_routes_ends_at_closes_off_route
     assert trip["end_zone"] == B
     assert kinds(trip) == ["departed", "closed"]
     assert "checkpoints" not in trip
+
+
+def bravo_laid_over(was_terminus: bool) -> ZoneSet:
+    """Bravo as a rules preview lays it over the set, a terminus of the proposal, where routes learn only to Charlie."""
+    learned = with_routes(route("r1", A, C, *FORK_TO_CHARLIE))
+    bravo = next(z for z in learned.zones if z.name == B)
+    if not was_terminus:
+        learned = replace(learned, zones=(*(z for z in learned.zones if z.name != B), replace(bravo, main=False)))
+    return learned.with_termini([bravo])
+
+
+@pytest.mark.parametrize("engine", [v2, v3])
+def test_a_run_to_a_terminus_the_routes_never_had_the_chance_to_learn_arrives_where_one_they_did_is_off_route(engine):
+    """Routes are learned from trips that end at the set's own termini, so none can end at one only a proposal adds:
+    the run arrives there, as it would before routes were learned. At a terminus of the set's own it is off route."""
+    [new] = through(engine(), to_bravo().positions, bravo_laid_over(was_terminus=False)).trips
+    [own] = through(engine(), to_bravo().positions, bravo_laid_over(was_terminus=True)).trips
+    assert (new["end_zone"], new["status"], new["reason"]) == (B, "done", "arrived")
+    assert (own["end_zone"], own["status"], own["reason"]) == (B, "short", "off_route_end")
+    assert "checkpoints" not in new
 
 
 def test_only_the_routes_ending_where_the_run_arrived_judge_it():

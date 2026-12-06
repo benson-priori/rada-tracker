@@ -78,6 +78,9 @@ class ZoneSet:
     version: int
     zones: tuple[Zone, ...]
     routes: tuple[Route, ...] = ()
+    unlearned: frozenset[str] = frozenset()
+    """Termini laid over the set that were none of its own: its routes were learned from trips that could never end
+    there, so they never judge an arrival at one."""
 
     @classmethod
     def empty(cls) -> "ZoneSet":
@@ -113,15 +116,21 @@ class ZoneSet:
 
     def with_termini(self, termini: Iterable[Zone]) -> "ZoneSet":
         """This set with `termini` as its termini besides its own: a zone of the same name is replaced, any other is
-        added, and each is main. The version stays, so the result is a view for a replay, never a set to save."""
+        added, and each is main. One that was not a terminus of this set is unlearned. The version stays, so the
+        result is a view for a replay, never a set to save."""
         added = {z.name: replace(z, main=True) for z in termini}
         if not added:
             return self
+        own = {z.name for z in self.zones if self.is_terminus(z.name)}
         kept = tuple(z for z in self.zones if z.name not in added)
-        return replace(self, zones=kept + tuple(added.values()))
+        return replace(self, zones=kept + tuple(added.values()), unlearned=self.unlearned | (added.keys() - own))
 
     def routes_from(self, origin: str | None) -> tuple[Route, ...]:
         return tuple(r for r in self.routes if r.origin == origin)
+
+    def routes_judge(self, name: str) -> bool:
+        """Whether the routes can judge an arrival at terminus `name`: not when it is unlearned."""
+        return name not in self.unlearned
 
     def locate(self, lat: float, lon: float) -> Zone | None:
         """Nearest centre; a tie goes to the smaller zone, then the name, as in `fleet.zone_at`. A zone whose disc
