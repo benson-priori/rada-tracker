@@ -583,14 +583,14 @@ class TripMachine:
 
     def _arrival(self, change: Change, zone: Zone, zones: ZoneSet) -> Arrival:
         """What entering terminus `zone` makes of the open trip, worked out without changing it. The routes from its
-        origin that end there judge an arrival; with none learned from its origin, any other terminus is an arrival,
-        as before routes were learned."""
+        origin that end there judge an arrival; with none learned from its origin, or at a terminus the routes cannot
+        judge, any other terminus is an arrival, as before routes were learned."""
         origin = self._trip.start_zone
         routes = zones.routes_from(origin)
         ending = tuple(r for r in routes if r.destination == zone.name)
         if zone.name == origin:
             reason = CloseReason.RETURNED_TO_ORIGIN
-        elif routes and not ending:
+        elif routes and not ending and zones.routes_judge(zone.name):
             reason = CloseReason.OFF_ROUTE_END
         else:
             reason = CloseReason.ARRIVED
