@@ -84,3 +84,56 @@ def test_a_stand_at_the_edge_survives_a_batch_boundary():
     trips = [t for t in first.trips + second.trips if t["status"] != "live"] + closed
     split = Outcome(sorted(trips, key=lambda t: t["started_at"]), first.excursions + second.excursions + still_out)
     assert split == through(edge(), track.positions, stage_zones())
+
+
+def turned_short(stand_s: float, back_m: float = 2000) -> Track:
+    """Into the band short of Dagoretti Terminus, standing `stand_s` (less than the stay), back `back_m` the way it
+    came and parked there past the timeout."""
+    track = Track().dwell(300).drive(east_m=SHORT_OF_IT_M, kmh=50)
+    if stand_s:
+        track.dwell(stand_s)
+    return track.drive(east_m=-back_m, kmh=50).dwell(TIMEOUT_S + 1800, step_s=60)
+
+
+def test_a_turn_in_the_band_short_of_the_stay_then_a_park_near_it_arrived_on_reaching_the_band():
+    for stand_s in (0, 30):
+        track = turned_short(stand_s)
+        out = through(edge(), track.positions, stage_zones())
+        [trip] = out.trips
+        assert (trip["end_zone"], trip["reason"]) == (DAGORETTI, CloseReason.ARRIVED.value), stand_s
+        reached = track.positions[0].time + timedelta(seconds=300 + SHORT_OF_IT_M / (50 / 3.6))
+        assert parse_time(trip["ended_at"]) < reached, "it arrived on reaching the band, before its farthest point"
+        [run] = out.noise
+        assert (run["kind"], run["zone"]) == (NoiseKind.POSITIONING.value, DAGORETTI), "then a yard move to the park"
+        off = through(edge(edge_m=0), track.positions, stage_zones())
+        assert [(t["end_zone"], t["reason"]) for t in off.trips] == [(None, CloseReason.TIMEOUT.value)]
+
+
+def test_a_turn_in_the_band_that_then_went_beyond_the_park_radius_times_out_at_the_park():
+    track = Track().dwell(300).drive(east_m=SHORT_OF_IT_M, kmh=50).drive(east_m=-5000, kmh=50)
+    track.drive(east_m=3000, kmh=50).dwell(TIMEOUT_S + 1800, step_s=60)
+    out = through(edge(), track.positions, stage_zones())
+    assert out.noise == [], "it parked 2 km from the terminus, but had gone 5 km from it"
+    assert [(t["end_zone"], t["reason"]) for t in out.trips] == [(None, CloseReason.TIMEOUT.value)]
+
+
+def test_the_band_on_the_way_out_of_a_circle_driven_through_keeps_the_entry_of_the_circle():
+    track = Track().dwell(300).drive(east_m=12500, kmh=50).dwell(TIMEOUT_S + 1800, step_s=60)
+    on, off = through(edge(), track.positions, stage_zones()), through(edge(edge_m=0), track.positions, stage_zones())
+    assert on == off
+    assert [(t["end_zone"], t["reason"]) for t in on.trips] == [(DAGORETTI, CloseReason.ARRIVED.value)]
+
+
+def test_the_band_passed_survives_a_batch_boundary():
+    track = turned_short(30)
+    cut_at = next(i for i, p in enumerate(track.positions) if p.time > track.positions[0].time + timedelta(hours=1))
+    before, after = track.positions[:cut_at], track.positions[cut_at:]
+    first = edge().run(None, before, stage_zones())
+    assert first.state["skirted"]["zone"]["name"] == DAGORETTI
+    assert "skirted" not in edge(edge_m=0).run(None, before, stage_zones()).state
+    engine = edge()
+    second = engine.run(first.state, after, stage_zones())
+    closed, still_out = engine.cut(second.state)
+    trips = [t for t in first.trips + second.trips if t["status"] != "live"] + closed
+    split = Outcome(sorted(trips, key=lambda t: t["started_at"]), first.excursions + second.excursions + still_out)
+    assert split == through(edge(), track.positions, stage_zones())
