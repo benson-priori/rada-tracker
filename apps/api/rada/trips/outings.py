@@ -54,6 +54,7 @@ from rada.trips.machine import (
     _zone_state,
 )
 from rada.trips.positions import Position
+from rada.trips.routes import Route
 from rada.trips.trip import Closed, iso, parse_time
 from rada.trips.zones import Zone, ZoneGroup, ZoneKind, ZoneSet
 
@@ -627,13 +628,50 @@ class OutingMachine(TripMachine):
     def _arrival(self, change: Change, zone: Zone, zones: ZoneSet) -> Arrival:
         """A return to the origin that never left its loop radius is a holding loop, however far round it drove and
         whatever checkpoint it passed. A hop from one stage up to the next is a positioning run: the vehicle moved to
-        load there, and its trip starts when it leaves. Anything else is version 2's close."""
+        load there, and its trip starts when it leaves. A route of the origin's town judges what the origin's own
+        routes would call off route. Anything else is version 2's close."""
         trip = self._trip
         if zone.name == trip.start_zone and trip.far.m <= self.noise.loop_max_m:
             return Arrival(zone, excursion=self._excursion_record(change.time, NoiseKind.LOOP.value))
         if self._hop(zone, zones):
             return Arrival(zone, excursion=self._excursion_record(change.time, NoiseKind.POSITIONING.value))
+        if ending := self._judged_in_group(zone, zones):
+            closed = self._closing(CloseReason.ARRIVED, change.time, zone, change.odometer_m, judged_by=ending)
+            return Arrival(zone, closed=closed)
         return super()._arrival(change, zone, zones)
+
+    def _judged_in_group(self, zone: Zone, zones: ZoneSet) -> tuple[Route, ...]:
+        """The routes that judge an arrival at `zone` which the origin's own routes would call off route. A vehicle
+        that stood short of a stay in one of a town's stages and left from the next, or came into a town at another
+        stage than its route ends at, still ran a route learned between the two places: one from a stage of the
+        origin's group to a stage of the zone's judges it. Empty when the origin's routes judge it themselves, cannot
+        judge it, or the zone is in the origin's own group, so a run back into its own town is never rescued."""
+        origin = self._trip.start_zone
+        own = zones.routes_from(origin)
+        if not own or origin is None or not zones.routes_judge(zone.name):
+            return ()
+        if any(r.destination == zone.name for r in own) or zone.name in self._names_of(origin, zones):
+            return ()
+        ends = self._names_of(zone.name, zones)
+        return tuple(r for r in self._group_routes(zones) if r.destination in ends)
+
+    def _names_of(self, name: str, zones: ZoneSet) -> frozenset[str]:
+        group = self._group_of(name, zones)
+        return frozenset((name,)) if group is None else group.names
+
+    def _group_routes(self, zones: ZoneSet) -> tuple[Route, ...]:
+        """The routes from the open trip's origin and from every other stage of its group, or none of the group's
+        when the origin has none of its own: a trip its own routes cannot judge stays unjudged."""
+        origin = self._trip.start_zone
+        own = zones.routes_from(origin)
+        if origin is None or not own:
+            return own
+        names = self._names_of(origin, zones)
+        return tuple(r for r in zones.routes if r.origin in names)
+
+    def _pass_checkpoints(self, p: Position, zones: ZoneSet) -> None:
+        """The checkpoints of every route that may judge the trip; only the origin's own routes confirm a candidate."""
+        self.progress.see(self._group_routes(zones), p.lat, p.lon, p.time, self.config.checkpoint_radius_m)
 
     def _hop(self, zone: Zone, zones: ZoneSet) -> bool:
         """The open trip, reaching `zone`, went from one stage to another without ever getting `stage_hop_m` from the
