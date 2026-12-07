@@ -28,6 +28,7 @@ for longer than `max_gap_s` arrived, as `trips.job_close_stale_trips` takes it w
 through road is where a matatu drops off for a few minutes and carries on, while a town terminus is where its run
 ends, so a stay long enough to tell the two apart at a stage would cut a real arrival short in town."""
 
+import itertools
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, fields, replace
 from datetime import datetime
@@ -86,6 +87,12 @@ class MachineConfig:
     records, so trips made before and after a change can be told apart. None when they were not read from the table."""
     stage_min_stay_s: float | None = None
     """The stay at a zone of kind stage; None asks the same stay as anywhere else."""
+    stage_queue_ratio: float = 0.0
+    """At a stage, a vehicle that has been inside it for the stage's stay and drove at least this many times the
+    straight line between the two ends of that time queued there, which is a stay; 0 counts only standing still."""
+    stage_turn_m: float = 0.0
+    """At a stage the vehicle stood in for `arrive_min_stay_s`, how far from it a trip may still turn for home after
+    leaving, its farthest point within this of the stage; 0 counts only a turn made inside it."""
 
     loop_max_m: ClassVar[float] = 0.0
     """The loop radius every reader can count on, so route learning can read it off any config. Version 2 decides
@@ -93,7 +100,7 @@ class MachineConfig:
     Version 3 makes it a setting of its own (`outings.NoiseConfig`, seeded `LOOP_MAX_M`), which shadows this zero, so
     the clearance applies to a tenant only once that tenant is on version 3."""
 
-    seeded: ClassVar[frozenset[str]] = frozenset({"stage_min_stay_s"})
+    seeded: ClassVar[frozenset[str]] = frozenset({"stage_min_stay_s", "stage_queue_ratio", "stage_turn_m"})
     """Settings the thresholds row has no column for, which keep the seed they are declared with."""
 
     def stay_at(self, zone: Zone) -> float:
@@ -101,6 +108,12 @@ class MachineConfig:
         if zone.kind == ZoneKind.STAGE and self.stage_min_stay_s is not None:
             return self.stage_min_stay_s
         return self.arrive_min_stay_s
+
+    def queue_ratio_at(self, zone: Zone) -> float:
+        return self.stage_queue_ratio if zone.kind == ZoneKind.STAGE else 0.0
+
+    def turn_at(self, zone: Zone) -> float:
+        return self.stage_turn_m if zone.kind == ZoneKind.STAGE else 0.0
 
     @classmethod
     def from_thresholds(cls, row: Mapping[str, Any]) -> "MachineConfig":
@@ -224,20 +237,36 @@ class Stay:
 
     fixes: list[tuple[datetime, float, float]] = field(default_factory=list)
 
-    def shown(self, p: Position, within_m: float, for_s: float) -> bool:
+    def shown(self, p: Position, within_m: float, for_s: float, queue_ratio: float = 0.0) -> bool:
         """Takes in `p`. True once `p` and the fixes just before it, each within `within_m` of `p`, span at least
         `for_s`: one fix farther away than that starts the stay again after it. A fix after a silence counts the
-        silence, so a tracker that wakes where it fell quiet has stayed there all along."""
+        silence, so a tracker that wakes where it fell quiet has stayed there all along. With a `queue_ratio`, also
+        true once the fixes held span `for_s` and the way along them is that many times the straight line between
+        their ends: a vehicle that crept up a queue a few metres at a time stayed, one that crawled through did not."""
         fixes = self.fixes
         fixes.append((p.time, p.lat, p.lon))
-        first = len(fixes) - 1
-        while first > 0 and distance_m(fixes[first - 1][1], fixes[first - 1][2], p.lat, p.lon) <= within_m:
-            first -= 1
-        if (p.time - fixes[first][0]).total_seconds() >= for_s:
+        if self.still_for(within_m) >= for_s or self._queued(for_s, queue_ratio):
             return True
         oldest_needed = max((i for i, f in enumerate(fixes) if (p.time - f[0]).total_seconds() >= for_s), default=0)
         del fixes[: max(oldest_needed, len(fixes) - MAX_STAY_FIXES)]
         return False
+
+    def still_for(self, within_m: float) -> float:
+        """How long the newest fix and the fixes just before it, each within `within_m` of it, span."""
+        fixes = self.fixes
+        _, lat, lon = fixes[-1]
+        first = len(fixes) - 1
+        while first > 0 and distance_m(fixes[first - 1][1], fixes[first - 1][2], lat, lon) <= within_m:
+            first -= 1
+        return (fixes[-1][0] - fixes[first][0]).total_seconds()
+
+    def _queued(self, for_s: float, ratio: float) -> bool:
+        fixes = self.fixes
+        (start, lat0, lon0), (end, lat1, lon1) = fixes[0], fixes[-1]
+        if ratio <= 0 or (end - start).total_seconds() < for_s:
+            return False
+        way = sum(distance_m(a[1], a[2], b[1], b[2]) for a, b in itertools.pairwise(fixes))
+        return way > 0 and way >= ratio * distance_m(lat0, lon0, lat1, lon1)
 
     def to_state(self) -> list[list[Any]]:
         return [[iso(t), lat, lon] for t, lat, lon in self.fixes]
@@ -284,11 +313,43 @@ class PendingArrival:
     entry, so confirming it closes the trip at the entry with the trip's figures then. `closed` is in
     `trips.engine_apply`'s shapes, which is how `trips.job_close_stale_trips` closes it when the tracker never reports
     again. `entry` is how the trip entered, None in a state saved before a turn for home counted, which then passes
-    through as it did."""
+    through as it did. `stopped` is whether the vehicle stood in a stage that lets a trip turn for home near it, and
+    `left` where it then left, while the trip is watched for that turn."""
 
     arrival: Arrival
     stay: Stay = field(default_factory=Stay)
     entry: Change | None = None
+    stopped: bool = False
+    left: Change | None = None
+
+    def stayed(self, p: Position, config: MachineConfig) -> bool:
+        """Takes in `p` while the vehicle is in the terminus: True once it has stayed there."""
+        zone = self.arrival.zone
+        if self.stay.shown(p, config.arrive_stay_m, config.stay_at(zone), config.queue_ratio_at(zone)):
+            return True
+        if config.turn_at(zone) > 0 and self.stay.still_for(config.arrive_stay_m) >= config.arrive_min_stay_s:
+            self.stopped = True
+        return False
+
+    def watch(self, left: Change, config: MachineConfig) -> bool:
+        """The vehicle left onto the road at `left` without staying or turning for home. True when it stood in a stage
+        that lets it turn for home near it, which the trip is then watched for."""
+        if not self.stopped or left.zone is not None or config.turn_at(self.arrival.zone) <= 0:
+            return False
+        self.left = left
+        return True
+
+    def turned_near(self, trip: OpenTrip, here: Position, config: MachineConfig) -> bool | None:
+        """While watched: True when the trip turned for home, `here` at least `arrive_stay_m` nearer its origin than
+        its farthest point and that point within the stage's turn distance of it; None once the vehicle is farther
+        than that from the stage, when it drove on; else False."""
+        zone, far = self.arrival.zone, trip.far
+        within_m = config.turn_at(zone)
+        if distance_m(far.lat, far.lon, zone.lat, zone.lon) <= within_m and trip.turned_back(
+            here.lat, here.lon, config.arrive_stay_m
+        ):
+            return True
+        return None if distance_m(here.lat, here.lon, zone.lat, zone.lon) > within_m else False
 
     def turned_for_home(self, trip: OpenTrip, left: Change, here: Position, margin_m: float) -> bool:
         """The vehicle left at `left` and is now at `here`. Its run turned for home in the terminus when the farthest
@@ -303,15 +364,26 @@ class PendingArrival:
         return went_in and trip.turned_back(here.lat, here.lon, margin_m)
 
     def to_state(self) -> dict[str, Any]:
-        return self.arrival.to_state() | {
+        state = self.arrival.to_state() | {
             "stay": self.stay.to_state(),
             "entry": None if self.entry is None else _change_state(self.entry),
         }
+        if self.stopped:
+            state["stopped"] = True
+        if self.left is not None:
+            state["left"] = _change_state(self.left)
+        return state
 
     @classmethod
     def from_state(cls, s: dict[str, Any]) -> "PendingArrival":
-        entry = s.get("entry")
-        return cls(Arrival.from_state(s), Stay.from_state(s["stay"]), None if entry is None else _change(entry))
+        entry, left = s.get("entry"), s.get("left")
+        return cls(
+            Arrival.from_state(s),
+            Stay.from_state(s["stay"]),
+            None if entry is None else _change(entry),
+            bool(s.get("stopped", False)),
+            None if left is None else _change(left),
+        )
 
 
 class TripMachine:
@@ -379,21 +451,28 @@ class TripMachine:
         self, p: Position, here: Zone | None, terminus: Zone | None, change: Change | None, zones: ZoneSet
     ) -> None:
         """While an arrival waits on its stay, the stay alone is judged until the vehicle leaves, and then whether it
-        turned for home: the trip times out only once the vehicle has passed through."""
+        turned for home, there or, after standing in a stage, near it: the trip times out only once the vehicle has
+        passed through."""
         c = self.config
         if self.pending is not None:
-            if change is None:
-                if self.pending.stay.shown(p, c.arrive_stay_m, c.stay_at(self.pending.arrival.zone)):
+            if self.pending.left is not None:
+                if self._watched(p, change, zones):
+                    return
+            elif change is None:
+                if self.pending.stayed(p, c):
                     self._confirm()
                 return
-            if self.pending.turned_for_home(self._trip, change, p, c.arrive_stay_m):
+            elif self.pending.turned_for_home(self._trip, change, p, c.arrive_stay_m):
                 self._confirm()
                 self._move_on(p, change, zones)
                 return
-            self._pass(change)
+            elif self.pending.watch(change, c):
+                return
+            else:
+                self._pass(change)
         if change and change.zone:
             self._reach(p, change, change.zone, zones)
-        elif (p.time - self._trip.started_at).total_seconds() > c.timeout_fallback_s:
+        elif self._outlived(p):
             self._time_out(p)
         elif here and terminus is None:
             self._trip.pass_zone(here.name)
@@ -604,10 +683,40 @@ class TripMachine:
             self._record_close(arrival.closed)
         self._arrive_at(arrival.zone)
 
-    def _confirm(self) -> None:
+    def _watched(self, p: Position, change: Change | None, zones: ZoneSet) -> bool:
+        """The vehicle left a stage it stood in and the trip is watched for a turn for home near it: one ends the trip
+        there and the vehicle departs from where it left. Driving on past the turn distance, or into another zone, or
+        outliving the fallback, passes the stage, and `p` is then taken as any other, which this returns False for."""
+        pending = self.pending
+        assert pending is not None and pending.left is not None
+        left = pending.left
+        turned = None if change is not None or self._outlived(p) else self._turn_seen(pending, p, zones)
+        if turned:
+            self._confirm(self._turned_at(pending))
+            self._move_on(p, left, zones)
+            return True
+        if turned is False:
+            return True
+        self._pass(left)
+        return False
+
+    def _turn_seen(self, pending: PendingArrival, p: Position, zones: ZoneSet) -> bool | None:
+        """Whether the watched trip turned for home at `p`: True, False while it still may, None once it drove on past
+        the turn distance."""
+        return pending.turned_near(self._trip, p, self.config)
+
+    def _outlived(self, p: Position) -> bool:
+        """The open trip has run past the fallback by `p`."""
+        return (p.time - self._trip.started_at).total_seconds() > self.config.timeout_fallback_s
+
+    def _turned_at(self, pending: PendingArrival) -> Arrival:
+        """The arrival a turn for home near a stage the vehicle stood in ends the trip with: the one its entry made."""
+        return pending.arrival
+
+    def _confirm(self, arrival: Arrival | None = None) -> None:
         pending, self.pending = self.pending, None
         assert pending is not None
-        self._settle(pending.arrival)
+        self._settle(pending.arrival if arrival is None else arrival)
 
     def _pass(self, change: Change) -> None:
         """The vehicle left the terminus at `change` without staying or turning for home: it passed through, and the
