@@ -507,8 +507,11 @@ class OutingMachine(TripMachine):
             return
         self._crawl_on(p)
         if change is not None and change.zone is not None and self._may_stop_at(change.zone):
-            arrival = Arrival(change.zone, excursion=self._excursion_record(change.time, NoiseKind.POSITIONING.value))
+            arrival = self._stop_at(change, change.zone, zones)
             self.pending = PendingArrival(arrival, Stay([(p.time, p.lat, p.lon)]), change)
+            return
+        if not (change and change.zone) and self._past_yard() and self._window_over(p.time):
+            self.state = State.EN_ROUTE
             return
         super()._candidate(p, change, zones)
         if self.state is State.EN_ROUTE and self.service_out:
@@ -542,6 +545,24 @@ class OutingMachine(TripMachine):
         before it has gone far enough to be a trip; without the stay it would be at each in turn, and its trip would
         start at whichever it last slowed in."""
         return not self.service_out and zone.name != self._trip.start_zone and self.config.stay_at(zone) > 0
+
+    def _stop_at(self, change: Change, zone: Zone, zones: ZoneSet) -> Arrival:
+        """What staying in `zone`, another terminus, makes of a departure not yet a trip. One that travelled as far as
+        a departure must to be a trip arrived there, and the routes from its origin judge how, as they judge any
+        arrival: a learned first checkpoint it missed makes the trip short, never noise, so where a nightly re-learn
+        moves that checkpoint the runs past it stay trips. A hop or a loop is still noise (`_arrival`). A shorter run
+        was positioning, and the trip starts when the vehicle leaves."""
+        if self._trip.distance_m >= self._confirm_travel_m():
+            return self._arrival(change, zone, zones)
+        return Arrival(zone, excursion=self._excursion_record(change.time, NoiseKind.POSITIONING.value))
+
+    def _past_yard(self) -> bool:
+        """The departure has gone farther from its origin than a yard move goes (`park_radius_m`), so it is a run
+        whether or not it passed a learned first checkpoint, and a first checkpoint window that runs out does not end
+        it: it goes on as a trip, and the routes judge it when it arrives. A run out of a service place still needs a
+        checkpoint (`_confirm_travel_m`). It acts only while `park_radius_m` is on."""
+        radius = self.noise.park_radius_m
+        return radius > 0 and not self.service_out and self._trip.far.m > radius
 
     def _drove_through(self, p: Position, change: Change | None, zones: ZoneSet) -> bool:
         """The departure is in another terminus, waiting on its stay. Staying makes the run there a positioning run
@@ -635,14 +656,23 @@ class OutingMachine(TripMachine):
         the first member it entered, and the vehicle departs from the last member it left. It turned when it leaves a
         member it turned in after entering another, or when it leaves the group's ground nearer home than its farthest
         point and that point lies inside the ground. A run that leaves on the far side made its farthest point outside
-        the ground, so it drove through."""
+        the ground, so it drove through. A trip never drives through its own origin: back in it from beyond the loop
+        radius, it returned there whether or not it stays, as it does where no stay is asked."""
         pending = self.pending
         watched = pending is not None and pending.left is not None
+        if pending is not None and not watched and change is not None and self._came_home(pending):
+            self._confirm()
+            self._move_on(p, change, zones)
+            return
         if pending is not None and not watched and change is not None and self._left_member(pending, change, p, zones):
             return
         super()._en_route(p, here, terminus, change, zones)
         if self.group is not None and self.state is State.EN_ROUTE and self.pending is None:
             self._watch_group(p, zones)
+
+    def _came_home(self, pending: PendingArrival) -> bool:
+        trip = self._trip
+        return pending.arrival.zone.name == trip.start_zone and trip.far.m > self.noise.loop_max_m
 
     def _left_member(self, pending: PendingArrival, change: Change, p: Position, zones: ZoneSet) -> bool:
         """The trip leaves `pending`'s terminus at `change`. When that terminus is in a group the trip did not start in,
