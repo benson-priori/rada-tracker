@@ -552,7 +552,7 @@ class OutingMachine(TripMachine):
         pending, c = self.pending, self.config
         assert pending is not None
         if change is None:
-            if pending.stay.shown(p, c.arrive_stay_m, c.stay_at(pending.arrival.zone)):
+            if pending.stayed(p, c):
                 self._confirm()
             return False
         if self._window_over(change.time):
@@ -605,6 +605,25 @@ class OutingMachine(TripMachine):
             zone, trip_m = pending.arrival.zone, self._trip.distance_m
             self.passed = None if closed is None else PassedTerminus.left(zone, closed, change, here, trip_m)
 
+    def _turn_seen(self, pending: PendingArrival, p: Position, zones: ZoneSet) -> bool | None:
+        """Among a group's stages the vehicle has not yet turned for home from the one it stood in: it may be on its
+        way to the next, and entering one passes this stage for the group pass to judge."""
+        group = self._group_of(pending.arrival.zone.name, zones)
+        if group is not None and group.holds(p.lat, p.lon):
+            return False
+        return super()._turn_seen(pending, p, zones)
+
+    def _turned_at(self, pending: PendingArrival) -> Arrival:
+        """A vehicle that drove through the stage and came back to stand in it reached it on its first entry: the
+        group pass's, when the stage was the first member it entered, or the pass's, when it was the terminus last
+        driven through."""
+        name, held, passed = pending.arrival.zone.name, self.group, self.passed
+        if held is not None and held.arrival.zone.name == name:
+            return held.arrival
+        if passed is not None and passed.zone.name == name:
+            return Arrival(passed.zone, passed.closed)
+        return pending.arrival
+
     def _reach(self, p: Position, change: Change, zone: Zone, zones: ZoneSet) -> None:
         self.edge = None
         super()._reach(p, change, zone, zones)
@@ -618,7 +637,8 @@ class OutingMachine(TripMachine):
         point and that point lies inside the ground. A run that leaves on the far side made its farthest point outside
         the ground, so it drove through."""
         pending = self.pending
-        if pending is not None and change is not None and self._left_member(pending, change, p, zones):
+        watched = pending is not None and pending.left is not None
+        if pending is not None and not watched and change is not None and self._left_member(pending, change, p, zones):
             return
         super()._en_route(p, here, terminus, change, zones)
         if self.group is not None and self.state is State.EN_ROUTE and self.pending is None:
