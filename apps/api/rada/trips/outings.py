@@ -418,7 +418,9 @@ class OutingMachine(TripMachine):
     def _watch_edge(self, p: Position, zones: ZoneSet) -> None:
         """A trip that stands just outside a terminus's circle for the stay, then leaves back the way it came without
         entering, arrived there when it reached the edge: the vehicle used the edge as the terminus. Entering the
-        circle after is a queue, and the circle's own arrival takes it; carrying on away is passing traffic."""
+        circle after is a queue, and the circle's own arrival takes it; carrying on away is passing traffic. The band of
+        the trip's own origin counts once the trip has gone beyond a holding loop: a stand there is a return, and the
+        vehicle leaving it any way but into the circle departs again."""
         c = self.config
         if (
             self.noise.edge_m <= 0
@@ -431,14 +433,14 @@ class OutingMachine(TripMachine):
         if edge is not None and edge.closed is not None:
             if distance_m(edge.zone.lat, edge.zone.lon, p.lat, p.lon) <= edge.zone.radius_m + self.noise.edge_m:
                 edge.last = p
-            elif edge.turned_back((trip.origin_lat, trip.origin_lon), p):
+            elif edge.zone.name == trip.start_zone or edge.turned_back((trip.origin_lat, trip.origin_lon), p):
                 self._arrive_at_edge(edge, p, zones)
             else:
                 self._skirt(edge, p, zones)
                 self.edge = None
             return
         zone = self._edge_of(p, zones)
-        if zone is None or zone.name == trip.start_zone:
+        if zone is None or (zone.name == trip.start_zone and not self._gone_out()):
             self._skirt(edge, p, zones)
             self.edge = None
         elif edge is None or edge.zone != zone:
@@ -631,7 +633,7 @@ class OutingMachine(TripMachine):
         load there, and its trip starts when it leaves. A route of the origin's town judges what the origin's own
         routes would call off route. Anything else is version 2's close."""
         trip = self._trip
-        if zone.name == trip.start_zone and trip.far.m <= self.noise.loop_max_m:
+        if zone.name == trip.start_zone and not self._gone_out():
             return Arrival(zone, excursion=self._excursion_record(change.time, NoiseKind.LOOP.value))
         if self._hop(zone, zones):
             return Arrival(zone, excursion=self._excursion_record(change.time, NoiseKind.POSITIONING.value))
@@ -740,8 +742,11 @@ class OutingMachine(TripMachine):
             self._watch_group(p, zones)
 
     def _came_home(self, pending: PendingArrival) -> bool:
-        trip = self._trip
-        return pending.arrival.zone.name == trip.start_zone and trip.far.m > self.noise.loop_max_m
+        return pending.arrival.zone.name == self._trip.start_zone and self._gone_out()
+
+    def _gone_out(self) -> bool:
+        """The open trip got farther from its origin than a holding loop goes, so coming back there ends it."""
+        return self._trip.far.m > self.noise.loop_max_m
 
     def _left_member(self, pending: PendingArrival, change: Change, p: Position, zones: ZoneSet) -> bool:
         """The trip leaves `pending`'s terminus at `change`. When that terminus is in a group the trip did not start in,
