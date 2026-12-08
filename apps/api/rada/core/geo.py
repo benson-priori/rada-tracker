@@ -16,6 +16,21 @@ def distance_m(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return EARTH_RADIUS_M * 2 * asin(sqrt(min(1.0, a)))
 
 
+def nearest_on_line(
+    lat: float, lon: float, a_lat: float, a_lon: float, b_lat: float, b_lon: float
+) -> tuple[float, float]:
+    """Where the straight line from a to b comes nearest the point, as the share of the way from a (0) to b (1), and
+    how near it comes in metres. The ground is taken flat around the point, which over the few hundred metres between
+    two fixes is out by far less than a fix is."""
+    across = radians(1) * EARTH_RADIUS_M
+    east = cos(radians(lat)) * across
+    ax, ay = (a_lon - lon) * east, (a_lat - lat) * across
+    dx, dy = (b_lon - a_lon) * east, (b_lat - a_lat) * across
+    run = dx * dx + dy * dy
+    share = 0.0 if run == 0 else min(1.0, max(0.0, -(ax * dx + ay * dy) / run))
+    return share, sqrt((ax + share * dx) ** 2 + (ay + share * dy) ** 2)
+
+
 def on_earth(lat: float, lon: float) -> bool:
     """A latitude and longitude some point has; NaN has neither."""
     return -90 <= lat <= 90 and -180 <= lon <= 180

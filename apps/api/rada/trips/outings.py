@@ -673,7 +673,8 @@ class OutingMachine(TripMachine):
 
     def _pass_checkpoints(self, p: Position, zones: ZoneSet) -> None:
         """The checkpoints of every route that may judge the trip; only the origin's own routes confirm a candidate."""
-        self.progress.see(self._group_routes(zones), p.lat, p.lon, p.time, self.config.checkpoint_radius_m)
+        routes = self._group_routes(zones)
+        self.progress.see(routes, p.lat, p.lon, p.time, self.config.checkpoint_radius_m, self._line_to(p))
 
     def _hop(self, zone: Zone, zones: ZoneSet) -> bool:
         """The open trip, reaching `zone`, went from one stage to another without ever getting `stage_hop_m` from the
