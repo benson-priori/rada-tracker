@@ -98,6 +98,9 @@ class MachineConfig:
     it; 0 counts only the fixes."""
     last_checkpoint_on_arrival: bool = False
     """An arrival at the end of a route passes its last checkpoint when nothing else did."""
+    return_complete_m: float = 0.0
+    """A trip back at its origin is a whole run once it has travelled this far, and is done; 0 keeps every return
+    short."""
 
     loop_max_m: ClassVar[float] = 0.0
     """The loop radius every reader can count on, so route learning can read it off any config. Version 2 decides
@@ -106,7 +109,14 @@ class MachineConfig:
     the clearance applies to a tenant only once that tenant is on version 3."""
 
     seeded: ClassVar[frozenset[str]] = frozenset(
-        {"stage_min_stay_s", "stage_queue_ratio", "stage_turn_m", "checkpoint_line_s", "last_checkpoint_on_arrival"}
+        {
+            "stage_min_stay_s",
+            "stage_queue_ratio",
+            "stage_turn_m",
+            "checkpoint_line_s",
+            "last_checkpoint_on_arrival",
+            "return_complete_m",
+        }
     )
     """Settings the thresholds row has no column for, which keep the seed they are declared with."""
 
@@ -807,13 +817,14 @@ class TripMachine:
         )
         name = zone.name if zone else None
         here = end or ((zone.lat, zone.lon) if zone else (t.far.lat, t.far.lon))
-        closed = t.close(reason, at, name, here, arrived, partial=bool(verdict and verdict.reasons))
+        whole = reason is CloseReason.RETURNED_TO_ORIGIN and 0 < self.config.return_complete_m <= t.distance_m
+        closed = t.close(reason, at, name, here, arrived, partial=bool(verdict and verdict.reasons), whole=whole)
         events = [
             {"type": "departed", "at": closed.trip["started_at"], "zone": t.start_zone},
             *(verdict.events if verdict else ()),
             {"type": "arrived" if arrived else "closed", "at": iso(at), "zone": name},
         ]
-        reasons = list(verdict.reasons) if verdict else ([] if arrived else [reason.value])
+        reasons = list(verdict.reasons) if verdict else ([] if arrived or whole else [reason.value])
         extra: dict[str, Any] = {"reasons": reasons, "arrival_odometer_m": odometer_m, "events": events}
         if verdict:
             extra |= {

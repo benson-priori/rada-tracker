@@ -233,6 +233,14 @@ def test_a_proposal_may_pass_checkpoints_on_the_line_between_fixes_and_on_arriva
     assert (live.checkpoint_line_s, live.last_checkpoint_on_arrival) == (0.0, False)
 
 
+def test_a_proposal_may_count_a_long_return_as_done():
+    overrides = {"return_complete_m": 15000}
+    engine = Proposal.from_row({"version": 3, "engine_version": 3, "overrides": overrides}).engine(thresholds())
+
+    assert engine.config.return_complete_m == 15000.0
+    assert Proposal(3, 3, {}).engine(thresholds()).config.return_complete_m == 0.0
+
+
 def test_a_proposal_naming_a_threshold_the_replay_does_not_know_is_refused():
     with pytest.raises(ValueError, match="proposal_invalid"):
         Proposal.from_row({"version": 2, "engine_version": 3, "overrides": {"min_sats": 5}})

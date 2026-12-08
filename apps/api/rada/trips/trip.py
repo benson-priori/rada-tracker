@@ -174,9 +174,11 @@ class OpenTrip:
         end: tuple[float, float],
         terminus: bool,
         partial: bool = False,
+        whole: bool = False,
     ) -> Closed:
-        """`partial` is an arrival that failed its route's checks: it keeps the reason and is short."""
-        status = "done" if reason is CloseReason.ARRIVED and terminus and not partial else "short"
+        """`partial` is an arrival that failed its route's checks: it keeps the reason and is short. `whole` is a return
+        to the origin long enough to be a run of its own: it keeps the reason and is done."""
+        status = "done" if ((reason is CloseReason.ARRIVED and terminus) or whole) and not partial else "short"
         if reason is CloseReason.ARRIVED and not terminus:
             reason = CloseReason.SHORT_TURN
         if end_zone and (not self.via or self.via[-1] != end_zone):
