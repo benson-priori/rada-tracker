@@ -12,7 +12,8 @@ from rada.trips.outings import NoiseConfig
 
 STAY = ("arrive_min_stay_s", "arrive_stay_m", "stage_min_stay_s", "stage_queue_ratio", "stage_turn_m")
 OWN = ("loop_max_m", "loop_merge_s", "park_radius_m", "edge_m", "stage_hop_m")
-TRIED = OWN + STAY
+CHECKPOINTS = ("checkpoint_line_s", "last_checkpoint_on_arrival")
+TRIED = OWN + STAY + CHECKPOINTS
 
 
 def configs(
@@ -27,6 +28,8 @@ def configs(
     stage_hop_m: float | None = None,
     stage_queue_ratio: float | None = None,
     stage_turn_m: float | None = None,
+    checkpoint_line_s: float | None = None,
+    last_checkpoint_on_arrival: float | None = None,
 ) -> tuple[MachineConfig, NoiseConfig]:
     """The engine in force and the candidate on the same thresholds, so only the engine differs, and the stay when one
     is tried. A threshold engine 3 adds that the row does not carry yet keeps its seed, which is what the staff panel
@@ -36,7 +39,11 @@ def configs(
     flags = zip(OWN, (loop_max_m, loop_merge_s, park_radius_m, edge_m, stage_hop_m), strict=True)
     chosen |= {name: v for name, v in flags if v is not None}
     stays = (arrive_min_stay_s, arrive_stay_m, stage_min_stay_s, stage_queue_ratio, stage_turn_m)
-    tried = {n: v for n, v in zip(STAY, stays, strict=True) if v is not None}
+    tried: dict[str, Any] = {n: v for n, v in zip(STAY, stays, strict=True) if v is not None}
+    if checkpoint_line_s is not None:
+        tried["checkpoint_line_s"] = checkpoint_line_s
+    if last_checkpoint_on_arrival is not None:
+        tried["last_checkpoint_on_arrival"] = bool(last_checkpoint_on_arrival)
     return base, replace(noise(replace(base, **tried)), **chosen)
 
 

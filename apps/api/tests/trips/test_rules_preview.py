@@ -223,6 +223,16 @@ def test_a_proposal_may_ask_its_own_stay_at_stages_and_merge_stage_hops():
     assert (c.arrive_min_stay_s, c.stage_min_stay_s, c.stage_hop_m) == (60.0, 300.0, 3000.0)
 
 
+def test_a_proposal_may_pass_checkpoints_on_the_line_between_fixes_and_on_arrival():
+    overrides = {"checkpoint_line_s": 30, "last_checkpoint_on_arrival": 1}
+    engine = Proposal.from_row({"version": 3, "engine_version": 3, "overrides": overrides}).engine(thresholds())
+
+    assert isinstance(engine, V3)
+    assert (engine.config.checkpoint_line_s, engine.config.last_checkpoint_on_arrival) == (30.0, True)
+    live = Proposal(3, 3, {}).engine(thresholds()).config
+    assert (live.checkpoint_line_s, live.last_checkpoint_on_arrival) == (0.0, False)
+
+
 def test_a_proposal_naming_a_threshold_the_replay_does_not_know_is_refused():
     with pytest.raises(ValueError, match="proposal_invalid"):
         Proposal.from_row({"version": 2, "engine_version": 3, "overrides": {"min_sats": 5}})

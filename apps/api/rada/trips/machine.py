@@ -39,7 +39,7 @@ from rada.core.geo import distance_m
 from rada.trips.engine import Batch
 from rada.trips.events import CloseReason, NoiseKind, StateReset
 from rada.trips.positions import Position
-from rada.trips.routes import Progress, Route
+from rada.trips.routes import Line, Progress, Route
 from rada.trips.trip import Closed, OpenTrip, iso, parse_time
 from rada.trips.zones import Zone, ZoneKind, ZoneSet
 
@@ -93,6 +93,11 @@ class MachineConfig:
     stage_turn_m: float = 0.0
     """At a stage the vehicle stood in for `arrive_min_stay_s`, how far from it a trip may still turn for home after
     leaving, its farthest point within this of the stage; 0 counts only a turn made inside it."""
+    checkpoint_line_s: float = 0.0
+    """The longest gap between two fixes whose straight run passes a checkpoint, when it comes within the radius of
+    it; 0 counts only the fixes."""
+    last_checkpoint_on_arrival: bool = False
+    """An arrival at the end of a route passes its last checkpoint when nothing else did."""
 
     loop_max_m: ClassVar[float] = 0.0
     """The loop radius every reader can count on, so route learning can read it off any config. Version 2 decides
@@ -100,7 +105,9 @@ class MachineConfig:
     Version 3 makes it a setting of its own (`outings.NoiseConfig`, seeded `LOOP_MAX_M`), which shadows this zero, so
     the clearance applies to a tenant only once that tenant is on version 3."""
 
-    seeded: ClassVar[frozenset[str]] = frozenset({"stage_min_stay_s", "stage_queue_ratio", "stage_turn_m"})
+    seeded: ClassVar[frozenset[str]] = frozenset(
+        {"stage_min_stay_s", "stage_queue_ratio", "stage_turn_m", "checkpoint_line_s", "last_checkpoint_on_arrival"}
+    )
     """Settings the thresholds row has no column for, which keep the seed they are declared with."""
 
     def stay_at(self, zone: Zone) -> float:
@@ -622,7 +629,17 @@ class TripMachine:
 
     def _pass_checkpoints(self, p: Position, zones: ZoneSet) -> None:
         routes = zones.routes_from(self._trip.start_zone)
-        self.progress.see(routes, p.lat, p.lon, p.time, self.config.checkpoint_radius_m)
+        self.progress.see(routes, p.lat, p.lon, p.time, self.config.checkpoint_radius_m, self._line_to(p))
+
+    def _line_to(self, p: Position) -> Line | None:
+        """The run to `p` from the fix read before it, when the open trip drove it and the two are close enough in
+        time for the straight line between them to stand for the road."""
+        before, within_s = self.fixes.previous, self.config.checkpoint_line_s
+        if before is None or within_s <= 0 or before.time < self._trip.started_at:
+            return None
+        if (p.time - before.time).total_seconds() > within_s:
+            return None
+        return Line(before.lat, before.lon, before.time, p.lat, p.lon, p.time)
 
     def _candidate(self, p: Position, change: Change | None, zones: ZoneSet) -> None:
         """Only a route's first checkpoint confirms: a vehicle that passes it is on a run its origin is known for."""
@@ -778,7 +795,16 @@ class TripMachine:
         if at <= t.started_at:
             return None
         arrived = reason is CloseReason.ARRIVED
-        verdict = progress.judge(judged_by, at, self.config.checkpoint_ratio_completed) if judged_by else None
+        verdict = (
+            progress.judge(
+                judged_by,
+                at,
+                self.config.checkpoint_ratio_completed,
+                arrived and self.config.last_checkpoint_on_arrival,
+            )
+            if judged_by
+            else None
+        )
         name = zone.name if zone else None
         here = end or ((zone.lat, zone.lon) if zone else (t.far.lat, t.far.lon))
         closed = t.close(reason, at, name, here, arrived, partial=bool(verdict and verdict.reasons))

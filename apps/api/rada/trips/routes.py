@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from rada.core.geo import Disc, on_earth
+from rada.core.geo import Disc, nearest_on_line, on_earth
 from rada.trips.trip import iso, parse_time
 
 LOW_CHECKPOINTS = "low_checkpoints"
@@ -25,6 +25,18 @@ class Checkpoint:
     def __post_init__(self) -> None:
         if not on_earth(self.lat, self.lon):
             raise ValueError("route_invalid")
+
+
+@dataclass(frozen=True, slots=True)
+class Line:
+    """The straight run between two fixes read one after the other, which a vehicle is taken to have driven."""
+
+    from_lat: float
+    from_lon: float
+    since: datetime
+    lat: float
+    lon: float
+    at: datetime
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +68,15 @@ class Route:
         """The checkpoints within `radius_m`, in route order."""
         disc = Disc.around(lat, lon, radius_m)
         return [i for i, c in enumerate(self.checkpoints) if disc.holds(c.lat, c.lon)]
+
+    def crossed(self, line: Line, radius_m: float) -> list[tuple[int, datetime]]:
+        """The checkpoints `line` passes within `radius_m`, in route order, each with the time it came nearest."""
+        got = []
+        for i, c in enumerate(self.checkpoints):
+            share, m = nearest_on_line(c.lat, c.lon, line.from_lat, line.from_lon, line.lat, line.lon)
+            if m <= radius_m:
+                got.append((i, line.since + (line.at - line.since) * share))
+        return got
 
 
 def in_order(indices: Sequence[int]) -> tuple[int, ...]:
@@ -101,10 +122,17 @@ class Progress:
 
     passed: dict[Checkpoint, datetime] = field(default_factory=dict)
 
-    def see(self, routes: Sequence[Route], lat: float, lon: float, at: datetime, radius_m: float) -> None:
+    def see(
+        self, routes: Sequence[Route], lat: float, lon: float, at: datetime, radius_m: float, line: Line | None = None
+    ) -> None:
+        """A checkpoint within `radius_m` of the fix is passed at its time. With `line`, the run from the fix before,
+        one the run passes within `radius_m` is passed too, when the run came nearest it, so fixes that fall either
+        side of a checkpoint still pass it."""
         for r in routes:
             for i in r.near(lat, lon, radius_m):
                 self.passed.setdefault(r.checkpoints[i], at)
+            for i, t in r.crossed(line, radius_m) if line else ():
+                self.passed.setdefault(r.checkpoints[i], t)
 
     @property
     def empty(self) -> bool:
@@ -113,15 +141,22 @@ class Progress:
     def reached_first(self, routes: Sequence[Route]) -> bool:
         return any(r.checkpoints[0] in self.passed for r in routes)
 
-    def judge(self, routes: Sequence[Route], until: datetime, ratio_completed: float) -> Verdict:
+    def judge(
+        self, routes: Sequence[Route], until: datetime, ratio_completed: float, last_on_arrival: bool = False
+    ) -> Verdict:
         """The route among `routes` (one destination's) with the most checkpoints passed in order, then the more
         confident, then the lower id; only passages up to `until`, the arrival, count, and only of checkpoints the
         route has, so the count passed never exceeds its total. Each checkpoint of the route is marked passed or not
-        and counted or not, so a map of the marks always agrees with the count."""
+        and counted or not, so a map of the marks always agrees with the count. With `last_on_arrival`, `until` is an
+        arrival at the routes' end, which passes a last checkpoint nothing else did, so a trip that came in to the stage
+        by another road than the route's is judged on the rest of its run."""
 
         def passages(r: Route) -> list[tuple[int, datetime]]:
             """In passing order: the fixes read have strictly rising times, so a tie is one fix, in route order."""
             got = [(i, t) for i, c in enumerate(r.checkpoints) if (t := self.passed.get(c)) is not None and t <= until]
+            last = len(r.checkpoints) - 1
+            if last_on_arrival and all(i != last for i, _ in got):
+                got.append((last, until))
             return sorted(got, key=lambda p: (p[1], p[0]))
 
         def run(r: Route) -> tuple[int, ...]:
