@@ -115,7 +115,8 @@ export async function readJsonBody(
   if (!request.body) {
     return {};
   }
-  if (request.headers.get("content-type")?.split(";")[0]?.trim() !== "application/json") {
+  const declared = request.headers.get("content-type")?.split(";")[0]?.trim();
+  if (declared !== undefined && declared !== "application/json") {
     throw new ApiError(415, "unsupported_media_type");
   }
   if (Number(request.headers.get("content-length")) > maximumBytes) {
@@ -148,6 +149,12 @@ export async function readJsonBody(
   }
   if (timedOut) {
     throw new ApiError(408, "request_timeout");
+  }
+  if (declared === undefined) {
+    if (size === 0) {
+      return {};
+    }
+    throw new ApiError(415, "unsupported_media_type");
   }
   const bytes = new Uint8Array(size);
   let offset = 0;
