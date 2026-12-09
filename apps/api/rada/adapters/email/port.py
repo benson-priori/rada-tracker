@@ -167,3 +167,50 @@ def render_otp_email(code: str, *, purpose: OtpPurpose = "sign_in", ttl_minutes:
         "</table></td></tr></table></body></html>"
     )
     return subject, body_text, body_html
+
+
+def render_password_link_email(link: str, *, name: str | None, ttl_hours: int) -> tuple[str, str, str]:
+    """Return `(subject, body_text, body_html)` for a staff user's first-password link.
+
+    The link is the platform's own address with the token in its fragment, never outside text. Inline styles only, no
+    remote images, no scripts, and every interpolated value is HTML-escaped.
+    """
+    subject = "Rada Office — Set your password"
+    greeting = f"Hello {one_line(name)}," if name and one_line(name) else "Hello,"
+    intro = "You have a Rada Office account. Choose your password to finish setting it up."
+    warning = (
+        f"The link works once and expires in {ttl_hours} hours. Never forward it: whoever opens it can set the "
+        "password. If you did not expect this, ignore this email and tell your Rada administrator."
+    )
+    body_text = "\n\n".join((greeting, intro, f"Set your password: {link}", warning)) + "\n"
+    safe_link = escape_html(link)
+    body_html = (
+        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        '<meta name="referrer" content="no-referrer">'
+        f"<title>{escape_html(subject)}</title></head>"
+        '<body style="margin:0;padding:0;background:#F4F5F7;color:#0F172A;'
+        'font-family:Inter,Arial,Helvetica,sans-serif;">'
+        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F4F5F7;">'
+        '<tr><td align="center" style="padding:24px 12px;">'
+        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" '
+        'style="max-width:480px;background:#FFFFFF;border:1px solid #E5E7EB;border-radius:10px;">'
+        '<tr><td style="padding:20px 28px;border-bottom:3px solid #0F172A;">'
+        '<span style="font-size:20px;font-weight:800;letter-spacing:1px;color:#0F172A;">rada</span>'
+        "</td></tr>"
+        '<tr><td style="padding:28px;">'
+        f'<p style="margin:0 0 8px;font-size:16px;color:#0F172A;">{escape_html(greeting)}</p>'
+        f'<p style="margin:0 0 24px;font-size:14px;line-height:1.5;color:#475569;">{escape_html(intro)}</p>'
+        '<div style="text-align:center;margin:24px 0;">'
+        f'<a href="{safe_link}" rel="noreferrer" style="display:inline-block;padding:12px 24px;border-radius:8px;'
+        'background:#0F172A;color:#FFFFFF;font-size:15px;font-weight:700;text-decoration:none;">'
+        "Set your password</a></div>"
+        '<p style="margin:0 0 8px;font-size:12px;line-height:1.5;color:#64748B;">If the button does not work, '
+        f'copy this address into your browser:<br><span style="word-break:break-all;">{safe_link}</span></p>'
+        f'<p style="margin:24px 0 0;font-size:13px;line-height:1.5;color:#64748B;">{escape_html(warning)}</p>'
+        "</td></tr>"
+        '<tr><td style="padding:16px 28px;border-top:1px solid #E5E7EB;font-size:12px;color:#94A3B8;'
+        'text-align:center;">This is an automatic message from Rada.</td></tr>'
+        "</table></td></tr></table></body></html>"
+    )
+    return subject, body_text, body_html

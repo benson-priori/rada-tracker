@@ -185,6 +185,12 @@ class Settings(BaseSettings):
         max_length=60,
         pattern=r"^(https://[a-z0-9.-]+|http://(localhost|127\.0\.0\.1))(:[0-9]{1,5})?(/[A-Za-z0-9._~-]+)*$",
     )
+    office_app_url: str | None = Field(
+        default=None,
+        max_length=60,
+        pattern=r"^(https://[a-z0-9.-]+|http://(localhost|127\.0\.0\.1))(:[0-9]{1,5})?(/[A-Za-z0-9._~-]+)*$",
+    )
+    """The office web's address, which a staff user's first-password link opens. Unset, no link is sent."""
     map_style_url: str = Field(
         default="https://tiles.openfreemap.org/styles/liberty",
         max_length=200,

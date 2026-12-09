@@ -65,6 +65,8 @@ begin
         and exists (select 1 from install.technicians k where k.user_id = p_keep);
     delete from identity.deletion_requests d where d.user_id = p_drop and d.status = 'open'
         and exists (select 1 from identity.deletion_requests k where k.user_id = p_keep and k.status = 'open');
+    -- A first-password link names the account that goes; the merged account is sent a link of its own if it needs one.
+    delete from identity.staff_password_links d where d.user_id = p_drop;
     delete from tenancy.memberships d where d.user_id = p_drop
         and exists (select 1 from tenancy.memberships k where k.user_id = p_keep and k.tenant_id = d.tenant_id);
     delete from billing.approval_votes d where d.staff_id = p_drop
@@ -127,6 +129,7 @@ begin
     update identity.phone_auto_approvals set set_by = p_keep where set_by = p_drop;
     update identity.sessions set user_id = p_keep where user_id = p_drop;
     update identity.staff_logins_pending set user_id = p_keep where user_id = p_drop;
+    update identity.staff_password_links set issued_by = p_keep where issued_by = p_drop;
     update install.job_check_starts set by_user = p_keep where by_user = p_drop;
     update install.job_checks set by_user = p_keep where by_user = p_drop;
     update install.job_photos set by_user = p_keep where by_user = p_drop;

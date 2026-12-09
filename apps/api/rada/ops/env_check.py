@@ -305,7 +305,11 @@ def value_faults(s: Settings, values: Mapping[str, str], units: list[str]) -> li
                 rule(s)
             except (RuntimeError, ValueError) as e:
                 faults.append(raised(key, e))
-        for key, url in (("RADA_WEB_APP_URL", s.web_app_url), ("RADA_MAP_STYLE_URL", s.map_style_url)):
+        for key, url in (
+            ("RADA_WEB_APP_URL", s.web_app_url),
+            ("RADA_OFFICE_APP_URL", s.office_app_url),
+            ("RADA_MAP_STYLE_URL", s.map_style_url),
+        ):
             if url and not url.startswith("https://"):
                 faults.append(Fault(key, "must be https on a host; a local http address is for a laptop"))
     try:

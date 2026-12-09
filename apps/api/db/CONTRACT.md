@@ -559,6 +559,23 @@ self-service change passes so the person is not signed out of the session they a
 `last_counter`. Audit `identity.staff_password_set` / `identity.staff_totp_set`.
 Errors in order: `actor_unknown`, `actor_disabled`, `permission_denied`, `user_unknown`, `hash_invalid`.
 
+#### `identity.staff_password_link_issue(p_actor uuid, p_user uuid, p_token_hash text, p_expires_at timestamptz) returns table(email text, name text)`
+`staff_manage` (the API also asks a step-up). Opens a single-use first-password link for an active staff user with an
+email and no password, voiding any link of theirs still open; `p_token_hash` is the hex sha256 of a token only the
+email carries, `p_expires_at` within the next 72 hours. Returns where to send it. Audited
+`identity.staff_password_link_issued` without the hash. Errors in order: `actor_unknown`, `actor_disabled`,
+`not_staff`, `permission_denied`, `hash_invalid`, `lifetime_invalid`, `user_unknown`, `password_set` (RD409).
+
+#### `identity.staff_password_link_peek(p_token_hash text) returns table(user_id uuid, email text, name text, expires_at timestamptz)`
+Who an open link is for. `RD404 link_invalid` for every refusal alike (unknown, used, voided, expired, or the user is no
+longer an active staff user without a password), so the answer never says which.
+
+#### `identity.staff_password_link_redeem(p_token_hash text, p_hash text) returns uuid`
+Sets the first password and spends the link, under locks on the user and then the link, so a link sets a password
+once and never over one set meanwhile. The user's own act: no `staff_trust_reset`, `trusted_from` unchanged. Revokes
+the user's sessions; audited `identity.staff_password_link_redeemed` as the user. `RD400 hash_invalid`, then
+`RD404 link_invalid` as `staff_password_link_peek`.
+
 #### `identity.staff_phone_set(p_actor uuid, p_user uuid, p_phone text) returns void`
 Staff `staff_manage` gives a staff user the phone their security alerts are texted to
 (`identity.security_alert_recipients`), or replaces it. There is no clear: null is `RD400 phone_invalid`.

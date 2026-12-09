@@ -32,6 +32,24 @@ class EmailOtpIssued:
 
 
 @dataclass(frozen=True, slots=True)
+class StaffLinkRecipient:
+    """Where a first-password link goes and whom it greets."""
+
+    email: str
+    name: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class StaffLinkHolder:
+    """The staff user an open first-password link is for."""
+
+    user_id: UUID
+    email: str
+    name: str | None
+    expires_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
 class StaffOtpVerified:
     outcome: StaffOtpOutcome
     user_id: UUID | None = None
@@ -310,6 +328,14 @@ class IdentityStore(Protocol):
     async def staff_password_set(
         self, actor: UUID, user_id: UUID, password_hash: str, keep_session: UUID | None = None
     ) -> None: ...
+
+    async def staff_password_link_issue(
+        self, actor: UUID, user_id: UUID, token_hash: str, expires_at: datetime
+    ) -> StaffLinkRecipient: ...
+
+    async def staff_password_link_peek(self, token_hash: str) -> StaffLinkHolder: ...
+
+    async def staff_password_link_redeem(self, token_hash: str, password_hash: str) -> UUID: ...
 
     async def staff_totp_set(self, actor: UUID, user_id: UUID, secret_enc: bytes) -> None: ...
 

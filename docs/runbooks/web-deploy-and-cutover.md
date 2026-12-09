@@ -163,6 +163,7 @@ RADA_ENVIRONMENT=production
 RADA_ARTEFACT_REPO=Benson-Kim/rada-tracker
 RADA_ARTEFACT_TOKEN=<the token from "before the window", step 4>
 RADA_WEB_APP_URL=https://radatrack.veripay.ke
+RADA_OFFICE_APP_URL=https://office.radatrack.veripay.ke
 RADA_API_HOSTNAME=api.radatrack.veripay.ke
 RADA_MAP_STYLE_URL=https://tiles.openfreemap.org/styles/liberty
 RADA_API_CLIENT_IP_KEYS=owner-1:<owner secret>,office-1:<office secret>

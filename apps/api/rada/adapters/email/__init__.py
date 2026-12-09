@@ -13,6 +13,7 @@ from rada.adapters.email.port import (
     OtpPurpose,
     recipient_hash,
     render_otp_email,
+    render_password_link_email,
 )
 from rada.adapters.email.ses import SesEmailGateway, ses_host, sign_aws_v4
 from rada.adapters.errors import AdapterConfigError
@@ -37,6 +38,7 @@ __all__ = [
     "recipient_hash",
     "registry",
     "render_otp_email",
+    "render_password_link_email",
     "select",
     "ses_host",
     "sign_aws_v4",

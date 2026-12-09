@@ -325,7 +325,7 @@ def test_the_invite_link_base_is_https_with_no_trailing_slash(url):
     assert found.startswith("RADA_WEB_APP_URL: is invalid")
 
 
-@pytest.mark.parametrize("key", ["RADA_WEB_APP_URL", "RADA_MAP_STYLE_URL"])
+@pytest.mark.parametrize("key", ["RADA_WEB_APP_URL", "RADA_OFFICE_APP_URL", "RADA_MAP_STYLE_URL"])
 def test_a_local_http_address_the_settings_allow_is_refused_on_a_host(key):
     api = {
         "RADA_UNITS": "'rada-listener rada-api'",

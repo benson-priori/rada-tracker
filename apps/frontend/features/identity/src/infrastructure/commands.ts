@@ -1,6 +1,7 @@
 import type { ApiTransport } from "@rada/api-client";
 import {
   operationPath,
+  PasswordLinkSentOutSchema,
   StaffAlertPhoneInSchema,
   StaffRoleInSchema,
   UserCreateInSchema,
@@ -56,6 +57,12 @@ export function createUserCommands(http: ApiTransport): UserCommands {
         operationPath("staffAlertPhone", { userId: z.string().uuid().parse(userId) }),
         z.undefined(),
         { method: "PUT", body: StaffAlertPhoneInSchema.parse({ phone: phone.trim() }) },
+      ),
+    sendStaffPasswordLink: (userId) =>
+      http.request(
+        operationPath("staffPasswordLink", { userId: z.string().uuid().parse(userId) }),
+        PasswordLinkSentOutSchema,
+        { method: "POST" },
       ),
     setStatus: (userId, status) =>
       http.request(

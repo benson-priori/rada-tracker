@@ -22,8 +22,9 @@ from rada.identity.ports import BreachedPasswordChecker, Clock, EmailSender, Sms
 from rada.identity.secretbox import SecretBox
 from rada.identity.sessions import Sessions, TokenPair
 from rada.identity.staff import PendingLogin, Staff
+from rada.identity.staff_links import LinkSent, StaffPasswordLinks
 from rada.identity.stepup import Method, StepUp, StepUpGrant
-from rada.identity.store import IdentityStore, Profile, SessionActor, SessionInfo, SupportGrant
+from rada.identity.store import IdentityStore, Profile, SessionActor, SessionInfo, StaffLinkHolder, SupportGrant
 from rada.identity.support import Support
 
 Client = Literal["web", "mobile"]
@@ -132,6 +133,9 @@ class Identity:
             on_screen_emails=on_screen,
             on_screen_all=settings.otp_on_screen_all,
         )
+        self.staff_links = StaffPasswordLinks(
+            store, email_sender, self.clock, breach_checker or RefuseBreachCheck(), settings.office_app_url
+        )
         self.support = Support(store, self.clock)
         self.phone = PhoneChange(store, sms, self.clock, pepper, wordings)
         self.pins = Pins(
@@ -180,6 +184,15 @@ class Identity:
 
     async def staff_totp(self, login_token: str, code: str, *, ip: str, user_agent: str) -> TokenPair:
         return await self.staff.totp_login(login_token, code, ip=ip, user_agent=user_agent)
+
+    async def staff_password_link_send(self, actor: Actor, user_id: UUID) -> LinkSent:
+        return await self.staff_links.send(actor, user_id)
+
+    async def staff_password_link_check(self, token: str) -> StaffLinkHolder:
+        return await self.staff_links.check(token)
+
+    async def staff_password_link_redeem(self, token: str, password: str) -> None:
+        await self.staff_links.redeem(token, password)
 
     async def refresh(
         self, refresh_token: str, *, ip: str, user_agent: str, device_secret: str | None = None

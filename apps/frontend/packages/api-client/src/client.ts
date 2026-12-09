@@ -458,6 +458,33 @@ function errorMessage(status: number, code: string, outcome: FailureOutcome): st
   if (code === "email_unavailable") {
     return "Email delivery is temporarily unavailable. Try again shortly.";
   }
+  if (code === "link_invalid") {
+    return "This link no longer works. It may have been used already, replaced by a newer link, or expired after 24 hours. Ask your Rada administrator to send a new one.";
+  }
+  if (code === "password_set") {
+    return "This person already has a password. They can sign in with it.";
+  }
+  if (code === "password_too_short") {
+    return "Choose a password of at least 12 characters.";
+  }
+  if (code === "password_too_long") {
+    return "Choose a password of at most 128 characters.";
+  }
+  if (code === "password_contains_email") {
+    return "Choose a password that does not contain your email name.";
+  }
+  if (code === "password_breached") {
+    return "That password has appeared in a known data breach. Choose another.";
+  }
+  if (code === "password_not_checkable") {
+    return "That password cannot be checked. Choose another.";
+  }
+  if (code === "breach_check_unavailable") {
+    return "Your password could not be checked just now, so it was not set. Try again shortly.";
+  }
+  if (code === "office_app_url_unset") {
+    return "Password links are not configured on this server yet. Ask a server admin to set the office address.";
+  }
   if (code === "too_many_attempts") {
     return "Too many wrong codes. Wait a moment, then request a new code.";
   }

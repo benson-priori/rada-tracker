@@ -24,6 +24,7 @@ from rada.api.models import (
 )
 from rada.api.paging import Offset, search
 from rada.api.security.deps import current_actor, rate_limited, requires, requires_step_up, runtime
+from rada.api.security.models import PasswordLinkSentOut
 from rada.api.services import Services, services
 from rada.core.errors import StepUpRequired
 from rada.identity.actor import Actor
@@ -94,6 +95,23 @@ async def staff_role_set(
 ) -> Response:
     await svc.users.staff_role_set(actor.user_id, user_id, body.role)
     return Response(status_code=204)
+
+
+@router.post(
+    "/users/{user_id}/password-link",
+    status_code=202,
+    response_model=PasswordLinkSentOut,
+    dependencies=[Depends(requires("staff_manage")), Depends(requires_step_up)],
+)
+async def staff_password_link_send(
+    user_id: UUID, request: Request, actor: Actor = Depends(current_actor)
+) -> PasswordLinkSentOut:
+    """Emails a staff user who has no password a link to choose one, valid once for 24 hours; sending again voids the
+    last link. `409 password_set` when they already have one, `404 user_unknown` for anyone but an active staff user,
+    `400 email_undeliverable`/`503 email_unavailable` when the email cannot go, `503 office_app_url_unset` when the
+    office address is not configured. The link itself never comes back to the sender."""
+    sent = await runtime(request).identity.staff_password_link_send(actor, user_id)
+    return PasswordLinkSentOut(sent_to=sent.sent_to, expires_at=sent.expires_at)
 
 
 @router.put(

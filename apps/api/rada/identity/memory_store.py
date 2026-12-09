@@ -35,6 +35,8 @@ from rada.identity.store import (
     SessionInfo,
     SessionKind,
     StaffCredentials,
+    StaffLinkHolder,
+    StaffLinkRecipient,
     StaffOtpVerified,
     StepUpCodeIssued,
     StepUpEmailIssued,
@@ -154,6 +156,18 @@ class _Attempts:
 
 
 @dataclass
+class _Link:
+    user_id: UUID
+    issued_by: UUID
+    expires_at: datetime
+    used_at: datetime | None = None
+    voided_at: datetime | None = None
+
+    def open_at(self, now: datetime) -> bool:
+        return self.used_at is None and self.voided_at is None and self.expires_at > now
+
+
+@dataclass
 class _Pin:
     pin_hash: str
     wrong: int = 0
@@ -173,6 +187,7 @@ class MemoryIdentityStore:
         self.grants: dict[UUID, datetime] = {}
         self.pending_logins: dict[str, tuple[UUID, datetime]] = {}
         self.pending_login_otps: dict[str, tuple[UUID, str, int, datetime]] = {}
+        self.password_links: dict[str, _Link] = {}
         self.otp_codes: dict[str, _Code] = {}
         self.otp_attempts: dict[str, _Attempts] = {}
         self.email_otp_codes: dict[str, _Code] = {}
@@ -693,6 +708,49 @@ class MemoryIdentityStore:
                 s.revoked_at = self.now()
                 self.grants.pop(s.session_id, None)
         self._record(actor, "identity.staff_password_set", {"user_id": str(user_id)})
+
+    def _awaits_first_password(self, user_id: UUID) -> _User | None:
+        u = self.users.get(user_id)
+        if u is None or u.status != "active" or u.email is None or u.password_hash is not None:
+            return None
+        return u if u.role_in("staff") is not None else None
+
+    async def staff_password_link_issue(
+        self, actor: UUID, user_id: UUID, token_hash: str, expires_at: datetime
+    ) -> StaffLinkRecipient:
+        if not self._is_staff_manager(actor):
+            raise Forbidden(code="permission_denied")
+        if expires_at <= self.now() or expires_at > self.now() + timedelta(hours=72):
+            raise Invalid(code="lifetime_invalid")
+        u = self.users.get(user_id)
+        if u is None or u.status != "active" or u.email is None or u.role_in("staff") is None:
+            raise NotFound(code="user_unknown")
+        if u.password_hash is not None:
+            raise Conflict(code="password_set")
+        for link in self.password_links.values():
+            if link.user_id == user_id and link.used_at is None and link.voided_at is None:
+                link.voided_at = self.now()
+        self.password_links[token_hash] = _Link(user_id, actor, expires_at)
+        self._record(actor, "identity.staff_password_link_issued", {"user_id": str(user_id)})
+        return StaffLinkRecipient(u.email, u.name)
+
+    async def staff_password_link_peek(self, token_hash: str) -> StaffLinkHolder:
+        link = self.password_links.get(token_hash)
+        u = self._awaits_first_password(link.user_id) if link is not None and link.open_at(self.now()) else None
+        if link is None or u is None or u.email is None:
+            raise NotFound(code="link_invalid")
+        return StaffLinkHolder(u.user_id, u.email, u.name, link.expires_at)
+
+    async def staff_password_link_redeem(self, token_hash: str, password_hash: str) -> UUID:
+        holder = await self.staff_password_link_peek(token_hash)
+        self.users[holder.user_id].password_hash = password_hash
+        self.password_links[token_hash].used_at = self.now()
+        for s in self.sessions.values():
+            if s.user_id == holder.user_id and s.revoked_at is None:
+                s.revoked_at = self.now()
+                self.grants.pop(s.session_id, None)
+        self._record(holder.user_id, "identity.staff_password_link_redeemed", {"user_id": str(holder.user_id)})
+        return holder.user_id
 
     async def staff_totp_set(self, actor: UUID, user_id: UUID, secret_enc: bytes) -> None:
         if actor != user_id and not self._is_staff_manager(actor):

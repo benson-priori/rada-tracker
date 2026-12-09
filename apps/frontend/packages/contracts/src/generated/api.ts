@@ -704,6 +704,30 @@ export const OtpVerifyInSchema = z.strictObject({
 });
 export type OtpVerifyIn = z.infer<typeof OtpVerifyInSchema>;
 
+export const PasswordLinkInSchema = z.strictObject({
+  token: z.string().max(2000).regex(new RegExp("^rada_pl_[A-Za-z0-9_-]{43}$")),
+});
+export type PasswordLinkIn = z.infer<typeof PasswordLinkInSchema>;
+
+export const PasswordLinkOutSchema = z.object({
+  email: z.string(),
+  expires_at: z.iso.datetime({ offset: true }),
+  name: z.string().nullable(),
+});
+export type PasswordLinkOut = z.infer<typeof PasswordLinkOutSchema>;
+
+export const PasswordLinkRedeemInSchema = z.strictObject({
+  password: z.string().min(12).max(128),
+  token: z.string().max(2000).regex(new RegExp("^rada_pl_[A-Za-z0-9_-]{43}$")),
+});
+export type PasswordLinkRedeemIn = z.infer<typeof PasswordLinkRedeemInSchema>;
+
+export const PasswordLinkSentOutSchema = z.object({
+  expires_at: z.iso.datetime({ offset: true }),
+  sent_to: z.string(),
+});
+export type PasswordLinkSentOut = z.infer<typeof PasswordLinkSentOutSchema>;
+
 export const PaymentOutSchema = z.object({
   account_ref: z.string().nullable(),
   amount_cents: z.int(),
@@ -2046,6 +2070,32 @@ export const apiRoutes = [
     "body": "StaffLoginResendIn",
     "responses": {
       "202": "OtpSentOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "staff_password_link_check_auth_staff_password_link_check_post",
+    "method": "POST",
+    "path": "/auth/staff/password-link/check",
+    "pathParams": [],
+    "query": [],
+    "body": "PasswordLinkIn",
+    "responses": {
+      "200": "PasswordLinkOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "staff_password_link_redeem_auth_staff_password_link_redeem_post",
+    "method": "POST",
+    "path": "/auth/staff/password-link/redeem",
+    "pathParams": [],
+    "query": [],
+    "body": "PasswordLinkRedeemIn",
+    "responses": {
+      "204": null,
       "400": "ErrorEnvelope",
       "default": "ErrorEnvelope"
     }
@@ -4038,6 +4088,21 @@ export const apiRoutes = [
     "body": "StaffAlertPhoneIn",
     "responses": {
       "204": null,
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "staff_password_link_send_staff_users__user_id__password_link_post",
+    "method": "POST",
+    "path": "/staff/users/{user_id}/password-link",
+    "pathParams": [
+      "user_id"
+    ],
+    "query": [],
+    "body": null,
+    "responses": {
+      "202": "PasswordLinkSentOut",
       "400": "ErrorEnvelope",
       "default": "ErrorEnvelope"
     }
