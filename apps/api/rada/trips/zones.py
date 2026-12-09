@@ -143,6 +143,18 @@ class ZoneSet:
                 best = (d, zone.radius_m, zone.name, zone)
         return best[3] if best else None
 
+    def terminus_near(self, lat: float, lon: float, within_m: float, besides: str | None) -> Zone | None:
+        """The terminus other than `besides` whose centre is nearest the point and within `within_m` of it, when the
+        point lies outside every terminus; none when one holds it, since entering a terminus is judged on its own."""
+        near = sorted(
+            (distance_m(lat, lon, z.lat, z.lon), z.name, z)
+            for z in self.zones
+            if self.is_terminus(z.name) and not z.service
+        )
+        if any(d <= z.radius_m for d, _, z in near):
+            return None
+        return next((z for d, _, z in near if z.name != besides and d <= within_m), None)
+
     def kind_of(self, name: str | None) -> str:
         """The kind of the zone called `name`, or empty when the set has no such zone: a zone can leave the set
         between the departure that named it and the arrival that asks."""

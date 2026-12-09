@@ -31,6 +31,7 @@ async def test_a_saved_preview_is_the_owners_to_read_and_the_fleet_is_no_longer_
         "last_checkpoint_on_arrival": 1.0,
         "return_complete_m": 15000.0,
         "detour_ratio": 2.0,
+        "turn_reach_m": 700.0,
     }
     assert int(thresholds["version"]) >= 1
     assert await store.termini(tenant, proposal.version) == ()
