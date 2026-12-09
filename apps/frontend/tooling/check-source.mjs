@@ -219,6 +219,24 @@ for (const [file, ast] of parsed) {
     }
   });
 }
+for (const [file, ast] of parsed) {
+  if (!/^apps\/web\/[^/]+\/src\/app\/(?:.+\/)?page\.tsx$/.test(relative(file))) {
+    continue;
+  }
+  const rendersPerRequest = ast.program.body.some(
+    (node) =>
+      node.type === "ExportNamedDeclaration" &&
+      node.declaration?.declarations?.some(
+        (declaration) =>
+          declaration.id.name === "dynamic" && declaration.init?.value === "force-dynamic",
+      ),
+  );
+  if (!rendersPerRequest) {
+    errors.push(
+      `${relative(file)}: a web page must export dynamic = "force-dynamic"; a prerendered page has no CSP nonce, so its scripts never run`,
+    );
+  }
+}
 if (errors.length) {
   console.error(errors.join("\n"));
   process.exitCode = 1;
