@@ -101,6 +101,13 @@ class MachineConfig:
     return_complete_m: float = 0.0
     """A trip back at its origin is a whole run once it has travelled this far, and is done; 0 keeps every return
     short."""
+    detour_ratio: float = 0.0
+    """An arrival that falls short of its route's checkpoints is done when it travelled at least the route's span and
+    at most this many times it, a run by another road; 0 keeps it short."""
+    turn_reach_m: float = 0.0
+    """A trip that turns for home by `stage_turn_m` with its farthest point outside a terminus other than its origin but
+    within this of its centre arrived there when it got farthest, and the vehicle departs from there; 0 leaves the run
+    whole."""
 
     loop_max_m: ClassVar[float] = 0.0
     """The loop radius every reader can count on, so route learning can read it off any config. Version 2 decides
@@ -116,6 +123,8 @@ class MachineConfig:
             "checkpoint_line_s",
             "last_checkpoint_on_arrival",
             "return_complete_m",
+            "detour_ratio",
+            "turn_reach_m",
         }
     )
     """Settings the thresholds row has no column for, which keep the seed they are declared with."""
@@ -491,6 +500,8 @@ class TripMachine:
             self._reach(p, change, change.zone, zones)
         elif self._outlived(p):
             self._time_out(p)
+        elif self._turned_near_terminus(p, zones):
+            return
         elif here and terminus is None:
             self._trip.pass_zone(here.name)
 
@@ -732,6 +743,25 @@ class TripMachine:
         the turn distance."""
         return pending.turned_near(self._trip, p, self.config)
 
+    def _turned_near_terminus(self, p: Position, zones: ZoneSet) -> bool:
+        """With `turn_reach_m` set, a trip that turned for home by `stage_turn_m` at `p`, its farthest point outside any
+        terminus but within `turn_reach_m` of one other than its origin, arrived there when it got farthest: the run up
+        to then ends as an arrival, and the vehicle departs from there with the way it has come back since."""
+        c, trip = self.config, self._trip
+        if c.turn_reach_m <= 0 or c.stage_turn_m <= 0 or not trip.turned_back(p.lat, p.lon, c.stage_turn_m):
+            return False
+        far = trip.far
+        zone = zones.terminus_near(far.lat, far.lon, c.turn_reach_m, besides=trip.start_zone)
+        if zone is None:
+            return False
+        back_m = trip.distance_m - far.distance_m
+        self.trip = trip.at_far()
+        self._settle(self._arrival(Change(zone, far.time, None, far.lat, far.lon), zone, zones))
+        self._leave(Change(None, far.time, None, far.lat, far.lon), p, zones, back_m)
+        self._trip.confirmed = True
+        self.state = State.EN_ROUTE
+        return True
+
     def _outlived(self, p: Position) -> bool:
         """The open trip has run past the fallback by `p`."""
         return (p.time - self._trip.started_at).total_seconds() > self.config.timeout_fallback_s
@@ -818,13 +848,15 @@ class TripMachine:
         name = zone.name if zone else None
         here = end or ((zone.lat, zone.lon) if zone else (t.far.lat, t.far.lon))
         whole = reason is CloseReason.RETURNED_TO_ORIGIN and 0 < self.config.return_complete_m <= t.distance_m
-        closed = t.close(reason, at, name, here, arrived, partial=bool(verdict and verdict.reasons), whole=whole)
+        detour = bool(verdict and arrived and verdict.route.by_another_road(t.distance_m, self.config.detour_ratio))
+        partial = bool(verdict and verdict.reasons) and not detour
+        closed = t.close(reason, at, name, here, arrived, partial=partial, whole=whole)
         events = [
             {"type": "departed", "at": closed.trip["started_at"], "zone": t.start_zone},
             *(verdict.events if verdict else ()),
             {"type": "arrived" if arrived else "closed", "at": iso(at), "zone": name},
         ]
-        reasons = list(verdict.reasons) if verdict else ([] if arrived or whole else [reason.value])
+        reasons = list(verdict.reasons) if verdict and partial else ([] if arrived or whole else [reason.value])
         extra: dict[str, Any] = {"reasons": reasons, "arrival_odometer_m": odometer_m, "events": events}
         if verdict:
             extra |= {

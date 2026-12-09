@@ -14,7 +14,7 @@ from rada.core.geo import distance_m
 from rada.trips.engines import V2, TripEngine
 from rada.trips.events import CloseReason, NoiseKind
 from rada.trips.machine import MachineConfig
-from rada.trips.outings import LOOP_MAX_M, LOOP_MERGE_S, PARK_STAY_M, SERVICE_DWELL_S, NoiseConfig
+from rada.trips.outings import LOOP_MAX_M, LOOP_MERGE_S, PARK_MIN_S, PARK_STAY_M, SERVICE_DWELL_S, NoiseConfig
 from rada.trips.positions import Position
 from rada.trips.trip import iso, parse_time
 from tests.trips.scenarios.cbd import Outcome, stage_zones, through, v3
@@ -22,6 +22,7 @@ from tests.trips.tracks import Track
 
 PARK_RADIUS_M = 4000
 TIMEOUT_S = MachineConfig().timeout_fallback_s
+GAP_S = MachineConfig().max_gap_s
 
 
 def parked_after(north_m: float, stand_s: float = TIMEOUT_S + 1800) -> Track:
@@ -198,3 +199,46 @@ def test_the_terminus_passed_survives_a_batch_boundary():
     assert staying().run(None, before, stage_zones()).state["passed"]["zone"]["name"] == DAGORETTI
     assert "passed" not in staying(park_radius_m=0).run(None, before, stage_zones()).state
     assert in_two(before, after, staying) == through(staying(), track.positions, stage_zones())
+
+
+def asleep_after(north_m: float, stand_s: float = 900) -> Track:
+    """Out of the CBD stage `north_m` metres to where it parks, standing there `stand_s`, then the tracker falls silent
+    for longer than the gap allows and reports again from the same spot, as one that sleeps on parking does."""
+    return Track().dwell(300).drive(north_m=north_m).dwell(stand_s, step_s=60).gap(GAP_S + 600).dwell(600, step_s=60)
+
+
+def test_a_yard_move_the_tracker_falls_silent_on_once_parked_is_noise_not_a_gap_trip():
+    track = asleep_after(3000)
+    out = through(yard(), track.positions, stage_zones())
+    assert out.trips == [], "the gap no longer turns a yard move into a trip"
+    [run] = out.noise
+    assert (run["kind"], run["zone"], run["loops"]) == (NoiseKind.POSITIONING.value, "CBD Stage", 1)
+    assert parked_near(run["returned_at"], track), "it ends when the vehicle stopped, not when the tracker fell silent"
+
+
+def test_a_yard_move_still_open_where_its_positions_end_is_noise_when_cut():
+    track = Track().dwell(300).drive(north_m=3000).dwell(900, step_s=60)
+    out = through(yard(), track.positions, stage_zones())
+    assert out.trips == []
+    assert [r["kind"] for r in out.noise] == [NoiseKind.POSITIONING.value]
+
+
+def test_a_run_that_falls_silent_before_it_has_stood_parked_long_enough_closes_on_the_gap_as_before():
+    track = asleep_after(3000, stand_s=PARK_MIN_S / 2)
+    out = through(yard(), track.positions, stage_zones())
+    assert out.noise == []
+    assert [t["reason"] for t in out.trips] == [CloseReason.GAP.value]
+
+
+def test_a_run_beyond_the_radius_that_falls_silent_parked_still_closes_on_the_gap():
+    track = asleep_after(6000)
+    out = through(yard(), track.positions, stage_zones())
+    assert out.noise == []
+    assert [t["reason"] for t in out.trips] == [CloseReason.GAP.value]
+
+
+def test_with_the_radius_at_0_a_yard_move_that_falls_silent_closes_on_the_gap_as_before():
+    track = asleep_after(3000)
+    off = through(v3(), track.positions, stage_zones())
+    assert off.noise == [] and off.trips == through(V2(MachineConfig()), track.positions, stage_zones()).trips
+    assert [t["reason"] for t in off.trips] == [CloseReason.GAP.value]

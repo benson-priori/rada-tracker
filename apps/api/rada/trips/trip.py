@@ -202,9 +202,10 @@ class OpenTrip:
         }
         return Closed(trip, event)
 
-    def split_at_far(self, here: tuple[float, float], at: datetime) -> tuple[Closed, "OpenTrip"]:
+    def at_far(self) -> "OpenTrip":
+        """The trip as it stood when it got farthest from its origin."""
         far = self.far
-        head = replace(
+        return replace(
             self,
             last_time=far.time,
             distance_m=far.distance_m,
@@ -212,6 +213,10 @@ class OpenTrip:
             stops=far.stops,
             via=self.via[: far.via_len],
         )
+
+    def split_at_far(self, here: tuple[float, float], at: datetime) -> tuple[Closed, "OpenTrip"]:
+        far = self.far
+        head = self.at_far()
         closed = head.close(CloseReason.TURNED_BACK, far.time, None, (far.lat, far.lon), False)
         back = OpenTrip.depart(far.time, None, (far.lat, far.lon), here, self.zone_set_version)
         back.last_time = at

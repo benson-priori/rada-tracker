@@ -262,3 +262,33 @@ def test_checkpoint_progress_the_machine_cannot_read_starts_it_fresh_and_says_wh
     batch = run(good | {"progress": progress}, at_alpha().positions, both_ways())
     assert batch.reset == "state_invalid"
     assert batch.trips == [] and batch.state["state"] == "at_terminus" and batch.state["progress"] == []
+
+
+DETOUR = MachineConfig(detour_ratio=2.0)
+
+
+def test_a_run_that_misses_a_checkpoint_but_travels_about_the_routes_span_is_done_by_another_road():
+    one_off_the_road = route("r1", A, B, (1000, 0), (3000, 500), (6000, 0), (9000, 0))
+    trip = only_trip(to_bravo(), one_off_the_road, config=DETOUR)
+    assert verdict(trip) == ("done", "arrived", [], 3, 4)
+    assert [c["counted"] for c in trip["checkpoints"]] == [True, False, True, True]
+
+
+def test_a_run_far_longer_than_the_routes_span_stays_short():
+    short_route = route("r1", A, B, (1000, 0), (1500, 500), (2000, 0), (2500, 0))
+    trip = only_trip(to_bravo(), short_route, config=DETOUR)
+    assert verdict(trip) == ("short", "arrived", ["low_checkpoints"], 3, 4)
+
+
+def test_without_the_setting_a_run_by_another_road_stays_short():
+    one_off_the_road = route("r1", A, B, (1000, 0), (3000, 500), (6000, 0), (9000, 0))
+    assert verdict(only_trip(to_bravo(), one_off_the_road)) == ("short", "arrived", ["low_checkpoints"], 3, 4)
+    assert MachineConfig().detour_ratio == 0.0 and "detour_ratio" in MachineConfig.seeded
+
+
+def test_another_road_is_at_least_the_routes_span_and_at_most_the_ratio_times_it():
+    r = route("r1", A, B, (0, 0), (3000, 0), (3000, 4000))
+    assert r.span_m == pytest.approx(7000, rel=0.01)
+    span = r.span_m
+    assert [r.by_another_road(m, 2.0) for m in (span - 1, span, 2 * span, 2 * span + 1)] == [False, True, True, False]
+    assert not r.by_another_road(span, 0.0)

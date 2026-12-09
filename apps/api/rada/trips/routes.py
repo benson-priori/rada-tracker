@@ -6,9 +6,10 @@ checkpoints passed in that route's order judge it."""
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
+from itertools import pairwise
 from typing import Any
 
-from rada.core.geo import Disc, nearest_on_line, on_earth
+from rada.core.geo import Disc, distance_m, nearest_on_line, on_earth
 from rada.trips.trip import iso, parse_time
 
 LOW_CHECKPOINTS = "low_checkpoints"
@@ -63,6 +64,17 @@ class Route:
             tuple(Checkpoint(float(c["lat"]), float(c["lon"])) for c in r["checkpoints"]),
             float(r["confidence"]),
         )
+
+    @property
+    def span_m(self) -> float:
+        """The length of the route from its first checkpoint to its last, checkpoint to checkpoint."""
+        c = self.checkpoints
+        return sum(distance_m(a.lat, a.lon, b.lat, b.lon) for a, b in pairwise(c))
+
+    def by_another_road(self, travelled_m: float, detour_ratio: float) -> bool:
+        """A run between this route's ends of `travelled_m` is the same trip on another road when it is at least the
+        route's span and at most `detour_ratio` times it; 0 takes no other road."""
+        return detour_ratio > 0 and self.span_m <= travelled_m <= detour_ratio * self.span_m
 
     def near(self, lat: float, lon: float, radius_m: float) -> list[int]:
         """The checkpoints within `radius_m`, in route order."""
