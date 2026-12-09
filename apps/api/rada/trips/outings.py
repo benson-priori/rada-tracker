@@ -806,29 +806,46 @@ class OutingMachine(TripMachine):
         stayed. Of the two, the one it left last counts. Any other is a trip that ended at the park. One still standing
         at a terminus's edge arrived there. A vehicle still moving times out as on version 2."""
         trip, edge, radius = self._trip, self.edge, self.noise.park_radius_m
-        since = None if self.park is None else self.park[0]
-        parked = (
-            radius > 0
-            and since is not None
-            and since > trip.started_at
-            and (p.time - since).total_seconds() >= PARK_MIN_S
-        )
+        since = self._parked_since(p.time)
         passes = [x for x in (self.passed, self.skirted) if x is not None]
         passed = max(passes, key=lambda x: x.left_at, default=None)
         move = None if passed is None or since is None else passed.yard_move(since, trip.distance_m, radius)
-        if parked and since is not None and trip.start_zone and trip.far.m <= radius:
+        if since is not None and self._in_yard():
             self._excursion(since, NoiseKind.POSITIONING.value)
         elif edge is not None and edge.closed is not None:
             self._record_close(edge.closed)
-        elif parked and passed is not None and move is not None:
+        elif passed is not None and move is not None:
             self._record_close(passed.closed)
             self._record_excursion(move)
-        elif parked and since is not None:
+        elif since is not None:
             self._close(CloseReason.TIMEOUT, since, None, p.can_odometer_m, (p.lat, p.lon))
         else:
             super()._time_out(p)
             return
         self.state = State.UNKNOWN
+
+    def _lose_track(self, last: Position) -> None:
+        """A run the tracker falls silent on, or that a cut ends, while it stands parked on a yard move was noise, as
+        `_time_out` judges it at the last fix: the excursion ends when it parked. Any other closes as on version 2."""
+        en_route = self.pending is None and self.state is State.EN_ROUTE
+        since = self._parked_since(last.time) if en_route else None
+        if since is not None and self._in_yard():
+            self._excursion(since, NoiseKind.POSITIONING.value)
+            self.state = State.UNKNOWN
+        super()._lose_track(last)
+
+    def _parked_since(self, at: datetime) -> datetime | None:
+        """When the open run's vehicle parked, if it has stood parked since then up to `at`: fixes within
+        `PARK_STAY_M` of one place for `PARK_MIN_S` or more. It acts only while `park_radius_m` is on."""
+        since = None if self.park is None else self.park[0]
+        if self.noise.park_radius_m <= 0 or since is None or since <= self._trip.started_at:
+            return None
+        return since if (at - since).total_seconds() >= PARK_MIN_S else None
+
+    def _in_yard(self) -> bool:
+        """The open run left a terminus and never went beyond `park_radius_m` from it."""
+        trip = self._trip
+        return bool(trip.start_zone) and trip.far.m <= self.noise.park_radius_m
 
     def _record_excursion(self, record: dict[str, Any]) -> None:
         held, kind = self.held, record["kind"]
