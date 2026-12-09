@@ -1383,6 +1383,40 @@ test("BFF body parsing accepts empty deletes and rejects extra-large JSON", asyn
   });
   await assert.rejects(readJsonBody(request, 20), (error) => error.status === 413);
 });
+test("BFF body parsing takes a bodiless POST as Next.js streams it and still refuses undeclared bytes", async () => {
+  const streamed = (text, headers = {}) =>
+    new Request(baseUrl, {
+      method: "POST",
+      headers,
+      body: new ReadableStream({
+        start(controller) {
+          if (text) {
+            controller.enqueue(new TextEncoder().encode(text));
+          }
+          controller.close();
+        },
+      }),
+      duplex: "half",
+    });
+  assert.deepEqual(await readJsonBody(streamed("")), {});
+  assert.deepEqual(await readJsonBody(streamed("", { "content-length": "0" })), {});
+  assert.deepEqual(
+    await readJsonBody(streamed('{"a":1}', { "content-type": "application/json; charset=utf-8" })),
+    { a: 1 },
+  );
+  for (const [text, headers] of [
+    ['{"a":1}', {}],
+    ["a=1", { "content-type": "application/x-www-form-urlencoded" }],
+    ["", { "content-type": "text/plain" }],
+    ["", { "content-type": "" }],
+  ]) {
+    await assert.rejects(
+      readJsonBody(streamed(text, headers)),
+      (error) => error.status === 415 && error.code === "unsupported_media_type",
+      JSON.stringify([text, headers]),
+    );
+  }
+});
 test("BFF body parsing cancels a client that stalls mid-request", async () => {
   const body = new ReadableStream({
     start() {},
