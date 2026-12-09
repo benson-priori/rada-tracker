@@ -77,7 +77,7 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 | `email_missing` | RD400 | `identity.stepup_email_issue` | the user has no valid email address on file for email step-up |
 | `hash_invalid` | RD400 | every procedure taking a token, code, refresh or device-secret hash | not 64 lower-case hex characters (the app sends hex SHA-256) |
 | `secret_invalid` | RD400 | `identity.staff_totp_set` | encrypted secret not 16 to 256 bytes |
-| `lifetime_invalid` | RD400 | `identity.session_create`, `stepup_grant`, `staff_login_pending_create`, the code issuers | an expiry in the past, an idle timeout outside 60 s to 90 days, or a code ttl outside 1 minute to 1 hour |
+| `lifetime_invalid` | RD400 | `identity.session_create`, `stepup_grant`, `staff_login_pending_create`, `staff_password_link_issue` (more than 72 hours), the code issuers | an expiry in the past, an idle timeout outside 60 s to 90 days, or a code ttl outside 1 minute to 1 hour |
 | `kind_invalid` | RD400 | `identity.session_create`, `identity.user_create`, `tenancy.tenant_create`, `fleet.learned_place_observe` | unknown session kind, user kind or tenant kind, or a kind that does not fit the user; a learned place that is not a `turn` or a `stop` |
 | `role_invalid` | RD400 | `identity.user_create`, `identity.staff_role_set`, `tenancy.member_set_role`, `tenancy.invite_create` | role unknown for the kind, or a role nobody may be given directly (`owner`) |
 | `same_user` | RD400 | `identity.user_merge` | the two rows to merge are the same row, or one of them is null |
@@ -118,6 +118,8 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 | `last_super` | RD409 | `identity.user_set_status`, `identity.staff_role_set` | disabling or demoting the target would leave no active super admin |
 | `self_disable` | RD409 | `identity.user_set_status` | a staff actor tried to disable itself |
 | `password_missing` | RD409 | `identity.staff_password_only_set` | password-only sign-in turned on for a staff user with no password |
+| `password_set` | RD409 | `identity.staff_password_link_issue` | a first-password link asked for a staff user who already has a password |
+| `link_invalid` | RD404 | `identity.staff_password_link_peek`, `identity.staff_password_link_redeem` | the first-password link is unknown, used, voided or expired, or its user is no longer an active staff user without a password; one answer for all |
 | `device_exists` | RD409 | `identity.pin_device_register` | the device id is already registered |
 | `device_not_pending` | RD409 | `identity.pin_device_approve`, `identity.pin_device_decline` | approve: the device is `locked` (a PIN lockout, a decline, or another device was approved); decline: the device is `active`. Only a pending device is approved or declined |
 | `user_disabled` | RD409 | `identity.pin_device_approve`, `identity.phone_auto_approve_set` | the device's user (or the technician to auto-approve) is disabled; enable them first (declining a device still works) |

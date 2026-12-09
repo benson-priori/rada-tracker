@@ -3483,6 +3483,98 @@
         "title": "OtpVerifyIn",
         "type": "object"
       },
+      "PasswordLinkIn": {
+        "additionalProperties": false,
+        "properties": {
+          "token": {
+            "maxLength": 2000,
+            "pattern": "^rada_pl_[A-Za-z0-9_-]{43}$",
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "title": "PasswordLinkIn",
+        "type": "object"
+      },
+      "PasswordLinkOut": {
+        "additionalProperties": false,
+        "description": "The staff user an open first-password link is for.",
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "required": [
+          "email",
+          "name",
+          "expires_at"
+        ],
+        "title": "PasswordLinkOut",
+        "type": "object"
+      },
+      "PasswordLinkRedeemIn": {
+        "additionalProperties": false,
+        "properties": {
+          "password": {
+            "maxLength": 128,
+            "minLength": 12,
+            "title": "Password",
+            "type": "string"
+          },
+          "token": {
+            "maxLength": 2000,
+            "pattern": "^rada_pl_[A-Za-z0-9_-]{43}$",
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "password"
+        ],
+        "title": "PasswordLinkRedeemIn",
+        "type": "object"
+      },
+      "PasswordLinkSentOut": {
+        "additionalProperties": false,
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "sent_to": {
+            "title": "Sent To",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sent_to",
+          "expires_at"
+        ],
+        "title": "PasswordLinkSentOut",
+        "type": "object"
+      },
       "PaymentOut": {
         "additionalProperties": false,
         "properties": {
@@ -10043,6 +10135,103 @@
           }
         },
         "summary": "Staff Login Resend",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/staff/password-link/check": {
+      "post": {
+        "description": "Whom an open first-password link is for, so the page can name the account. A link that is unknown, used,\nvoided or expired, or whose user has a password or is no longer active staff, answers `404 link_invalid` alike.",
+        "operationId": "staff_password_link_check_auth_staff_password_link_check_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordLinkIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasswordLinkOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Staff Password Link Check",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/auth/staff/password-link/redeem": {
+      "post": {
+        "description": "Sets a staff user's first password and spends the link; signing in comes next, with the emailed code. A\npassword the policy refuses answers `400` with its reason (`password_too_short`, `password_contains_email`,\n`password_breached`, `password_not_checkable`) and leaves the link open; `503 breach_check_unavailable` sets\nnothing. Dead links answer `404 link_invalid` as at the check.",
+        "operationId": "staff_password_link_redeem_auth_staff_password_link_redeem_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasswordLinkRedeemIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Staff Password Link Redeem",
         "tags": [
           "auth"
         ]
@@ -18164,6 +18353,60 @@
           }
         },
         "summary": "Staff Alert Phone Set",
+        "tags": [
+          "staff"
+        ]
+      }
+    },
+    "/staff/users/{user_id}/password-link": {
+      "post": {
+        "description": "Emails a staff user who has no password a link to choose one, valid once for 24 hours; sending again voids the\nlast link. `409 password_set` when they already have one, `404 user_unknown` for anyone but an active staff user,\n`400 email_undeliverable`/`503 email_unavailable` when the email cannot go, `503 office_app_url_unset` when the\noffice address is not configured. The link itself never comes back to the sender.",
+        "operationId": "staff_password_link_send_staff_users__user_id__password_link_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasswordLinkSentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Staff Password Link Send",
         "tags": [
           "staff"
         ]

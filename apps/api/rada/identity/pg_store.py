@@ -32,6 +32,8 @@ from rada.identity.store import (
     SessionInfo,
     SessionKind,
     StaffCredentials,
+    StaffLinkHolder,
+    StaffLinkRecipient,
     StaffOtpVerified,
     StepUpCodeIssued,
     StepUpEmailIssued,
@@ -230,6 +232,19 @@ class PgIdentityStore:
         self, actor: UUID, user_id: UUID, password_hash: str, keep_session: UUID | None = None
     ) -> None:
         await self.db.call_value("identity.staff_password_set", actor, user_id, password_hash, keep_session)
+
+    async def staff_password_link_issue(
+        self, actor: UUID, user_id: UUID, token_hash: str, expires_at: datetime
+    ) -> StaffLinkRecipient:
+        row = await self.db.call_one("identity.staff_password_link_issue", actor, user_id, token_hash, expires_at)
+        return StaffLinkRecipient(row["email"], row["name"])
+
+    async def staff_password_link_peek(self, token_hash: str) -> StaffLinkHolder:
+        row = await self.db.call_one("identity.staff_password_link_peek", token_hash)
+        return StaffLinkHolder(row["user_id"], row["email"], row["name"], row["expires_at"])
+
+    async def staff_password_link_redeem(self, token_hash: str, password_hash: str) -> UUID:
+        return await self.db.call_value("identity.staff_password_link_redeem", token_hash, password_hash)
 
     async def staff_totp_set(self, actor: UUID, user_id: UUID, secret_enc: bytes) -> None:
         await self.db.call_value("identity.staff_totp_set", actor, user_id, secret_enc)

@@ -137,6 +137,7 @@ select is(
                         'identity.sessions_revoke_all', 'identity.staff_login_otp_create',
                         'identity.staff_login_otp_verify', 'identity.staff_login_pending_consume',
                         'identity.staff_login_pending_create', 'identity.staff_password_set',
+                        'identity.staff_password_link_peek', 'identity.staff_password_link_redeem',
                         'identity.staff_password_verify_end', 'identity.staff_totp_accept',
                         'identity.staff_totp_set', 'identity.stepup_code_issue', 'identity.stepup_code_verify',
                         'identity.stepup_email_issue', 'identity.stepup_grant', 'identity.user_get', 'identity.users_sync_role',

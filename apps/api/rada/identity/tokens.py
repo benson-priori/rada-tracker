@@ -4,8 +4,8 @@ import re
 import secrets
 
 PREFIX = "rada_"
-KINDS = {"at": "access", "rt": "refresh", "lt": "login", "ds": "device"}
-_TOKEN = re.compile(r"^rada_(at|rt|lt|ds)_([A-Za-z0-9_-]{43})$")
+KINDS = {"at": "access", "rt": "refresh", "lt": "login", "ds": "device", "pl": "password_link"}
+_TOKEN = re.compile(r"^rada_(at|rt|lt|ds|pl)_([A-Za-z0-9_-]{43})$")
 
 
 def new_token(kind: str) -> str:

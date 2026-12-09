@@ -5,6 +5,8 @@ import {
   matchOperation,
   MeSchema,
   OtpSendInputSchema,
+  PasswordLinkInSchema,
+  PasswordLinkRedeemInSchema,
   type SessionTokens,
   SessionTokensSchema,
   StaffCodeInputSchema,
@@ -306,6 +308,19 @@ export function handleAuth(request: Request, kind: PortalKind): Promise<Response
         headers: {
           "X-Rada-Server-Time": new Date().toUTCString(),
         },
+      });
+    }
+    if (path === "staff/password-link/check" && kind === "office") {
+      const input = PasswordLinkInSchema.parse(body);
+
+      return Response.json(await auth.checkStaffPasswordLink(input.token));
+    }
+    if (path === "staff/password-link/redeem" && kind === "office") {
+      const input = PasswordLinkRedeemInSchema.parse(body);
+      await auth.redeemStaffPasswordLink(input.token, input.password);
+
+      return Response.json({
+        password_set: true,
       });
     }
     if (path === "staff/totp" && kind === "office") {

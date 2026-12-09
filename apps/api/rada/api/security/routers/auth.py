@@ -10,6 +10,9 @@ from rada.api.security.models import (
     OtpSendIn,
     OtpSentOut,
     OtpVerifyIn,
+    PasswordLinkIn,
+    PasswordLinkOut,
+    PasswordLinkRedeemIn,
     PendingLoginOut,
     PinLockoutIn,
     PinResetIn,
@@ -147,6 +150,36 @@ async def staff_totp(body: StaffTotpIn, request: Request) -> TokenPairOut:
         body.login_token, body.code, ip=client_ip(request, rt.settings), user_agent=_ua(request)
     )
     return _pair_out(pair)
+
+
+@router.post(
+    "/auth/staff/password-link/check",
+    response_model=PasswordLinkOut,
+    dependencies=[Depends(rate_limited("password_link"))],
+)
+async def staff_password_link_check(body: PasswordLinkIn, request: Request) -> PasswordLinkOut:
+    """Whom an open first-password link is for, so the page can name the account. A link that is unknown, used,
+    voided or expired, or whose user has a password or is no longer active staff, answers `404 link_invalid` alike."""
+    rt = runtime(request)
+    await rt.limiter.enforce("password_link", {"link": key_hash(body.token)}, dimensions=frozenset({"link"}))
+    holder = await rt.identity.staff_password_link_check(body.token)
+    return PasswordLinkOut(email=holder.email, name=holder.name, expires_at=holder.expires_at)
+
+
+@router.post(
+    "/auth/staff/password-link/redeem",
+    status_code=204,
+    dependencies=[Depends(rate_limited("password_link"))],
+)
+async def staff_password_link_redeem(body: PasswordLinkRedeemIn, request: Request) -> Response:
+    """Sets a staff user's first password and spends the link; signing in comes next, with the emailed code. A
+    password the policy refuses answers `400` with its reason (`password_too_short`, `password_contains_email`,
+    `password_breached`, `password_not_checkable`) and leaves the link open; `503 breach_check_unavailable` sets
+    nothing. Dead links answer `404 link_invalid` as at the check."""
+    rt = runtime(request)
+    await rt.limiter.enforce("password_link", {"link": key_hash(body.token)}, dimensions=frozenset({"link"}))
+    await rt.identity.staff_password_link_redeem(body.token, body.password)
+    return Response(status_code=204)
 
 
 @router.post(

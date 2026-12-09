@@ -401,6 +401,12 @@ const bindings: readonly OperationDefinition[] = [
     confirmed: false,
   },
   {
+    key: "staffPasswordLink",
+    method: "POST",
+    path: "/staff/users/{userId}/password-link",
+    confirmed: true,
+  },
+  {
     key: "staffAlertPhone",
     method: "PUT",
     path: "/staff/users/{userId}/alert-phone",

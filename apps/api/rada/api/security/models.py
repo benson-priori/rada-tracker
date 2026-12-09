@@ -54,6 +54,7 @@ ShortText = Annotated[str, Field(min_length=1, max_length=200)]
 Name = Annotated[str, Field(min_length=1, max_length=80)]
 RefreshToken = Annotated[str, Field(pattern=r"^rada_rt_[A-Za-z0-9_-]{43}$")]
 LoginToken = Annotated[str, Field(pattern=r"^rada_lt_[A-Za-z0-9_-]{43}$")]
+PasswordLinkToken = Annotated[str, Field(pattern=r"^rada_pl_[A-Za-z0-9_-]{43}$")]
 DeviceSecret = Annotated[str, Field(pattern=r"^rada_ds_[A-Za-z0-9_-]{43}$")]
 Pin = Annotated[str, Field(pattern=PIN_PATTERN)]
 
@@ -83,6 +84,15 @@ class StaffTotpIn(StrictModel):
 
 class StaffLoginResendIn(StrictModel):
     login_token: LoginToken
+
+
+class PasswordLinkIn(StrictModel):
+    token: PasswordLinkToken
+
+
+class PasswordLinkRedeemIn(StrictModel):
+    token: PasswordLinkToken
+    password: Password
 
 
 class StepUpIn(StrictModel):
@@ -194,6 +204,20 @@ class StaffSignedInOut(TokenPairOut):
     """A password-only staff user's sign-in: the session itself, with no OTP step."""
 
     totp_required: Literal[False] = False
+
+
+class PasswordLinkOut(ResponseModel):
+    """The staff user an open first-password link is for."""
+
+    email: str
+    name: str | None
+    expires_at: datetime
+
+
+class PasswordLinkSentOut(ResponseModel):
+    sent_to: str
+    """The address the link went to, masked."""
+    expires_at: datetime
 
 
 class StepUpOut(ResponseModel):

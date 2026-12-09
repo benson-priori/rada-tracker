@@ -2,7 +2,7 @@
 
 import { can } from "@rada/access";
 import { ApiError } from "@rada/api-client";
-import type { Me, UserOut } from "@rada/contracts";
+import type { Me, PasswordLinkSentOut, UserOut } from "@rada/contracts";
 import type { StaffRole } from "@rada/identity";
 import { Button, Notice } from "@rada/ui-web";
 import { ErrorNotice, Modal, useMutation } from "@rada/ui-web/client";
@@ -87,6 +87,55 @@ function Guarded({
   );
 }
 
+export function PasswordLinkButton({
+  services,
+  staff,
+}: {
+  services: OfficeServices;
+  staff: UserOut;
+}) {
+  const [sent, setSent] = useState<PasswordLinkSentOut | null>(null);
+  const mutation = useMutation(
+    useCallback(() => services.userCommands.sendStaffPasswordLink(staff.id), [services, staff.id]),
+  );
+  const send = async () => {
+    const result = await mutation.run(undefined);
+    if (result.ok) {
+      setSent(result.value);
+    }
+  };
+
+  if (needsStepUp(mutation.error)) {
+    return (
+      <OfficeStepUp
+        services={services}
+        onVerified={() => void send()}
+        onCancel={() => mutation.reset()}
+      />
+    );
+  }
+
+  return (
+    <>
+      {sent ? (
+        <Notice tone="info">
+          Link sent to {sent.sent_to}. It works once and expires{" "}
+          {new Date(sent.expires_at).toLocaleString()}. Sending again replaces it.
+        </Notice>
+      ) : null}
+      {mutation.error ? (
+        <ErrorNotice
+          error={mutation.error}
+          retry={uncertain(mutation.error) ? () => void send() : undefined}
+        />
+      ) : null}
+      <Button className="compact" disabled={mutation.pending} onClick={() => void send()}>
+        {mutation.pending ? "Sending…" : sent ? "Send a new link" : "Email a password link"}
+      </Button>
+    </>
+  );
+}
+
 export function StaffActions({
   staff,
   services,
@@ -110,6 +159,15 @@ export function StaffActions({
   return (
     <div className="panel-section">
       <h3>Manage account</h3>
+      {!staff.has_password && !disabled ? (
+        <>
+          <Notice tone="warning">
+            {staff.name ?? "This person"} cannot sign in until they choose a password. Email them a
+            link to set it; it works once, for 24 hours.
+          </Notice>
+          <PasswordLinkButton services={services} staff={staff} />
+        </>
+      ) : null}
       <label>
         Role
         <select value={role} onChange={(event) => setRole(event.target.value as StaffRole)}>
@@ -210,11 +268,14 @@ export function AddStaff({
     return (
       <Modal title="Staff account created" onClose={onClose}>
         <Notice tone="warning">
-          {created.name} cannot sign in yet: they still need a password, which is set on the server.
-          Their sign-in codes are emailed to {created.email ?? "their email address"}. Send this to
-          a server admin:
+          {created.name} cannot sign in until they choose a password. Email them a link to set it:
+          it goes to {created.email ?? "their email address"}, works once and expires in 24 hours.
         </Notice>
-        <pre>{`radactl staff password --actor ${actorId} ${created.id}`}</pre>
+        <PasswordLinkButton services={services} staff={created} />
+        <p className="muted">
+          If email cannot reach them, a server admin can set it instead:{" "}
+          <code>{`radactl staff password --actor ${actorId} ${created.id}`}</code>
+        </p>
         <div className="form-actions">
           <Button onClick={onClose}>Done</Button>
         </div>

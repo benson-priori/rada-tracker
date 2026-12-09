@@ -1,4 +1,4 @@
-import type { UserOut } from "@rada/contracts";
+import type { PasswordLinkSentOut, UserOut } from "@rada/contracts";
 
 /** Office onboards a fleet owner with contact details; the owner signs in with a 6-digit email code. The API
  *  normalises the phone number (0712…, 254712… or +254712…) and refuses one already registered. */
@@ -24,6 +24,8 @@ export interface UserCommands {
   setStaffRole(userId: string, role: StaffRole): Promise<void>;
   /** `staff_manage` and a fresh step-up. E.164, like +254712345678. */
   setStaffAlertPhone(userId: string, phone: string): Promise<void>;
+  /** `staff_manage` and a fresh step-up. Emails a staff user without a password a single-use link to choose one. */
+  sendStaffPasswordLink(userId: string): Promise<PasswordLinkSentOut>;
   createOwner(input: OnboardOwner): Promise<UserOut>;
   /** Behind a fresh step-up on the API: disabling signs the user out everywhere. */
   setStatus(userId: string, status: UserOut["status"]): Promise<void>;

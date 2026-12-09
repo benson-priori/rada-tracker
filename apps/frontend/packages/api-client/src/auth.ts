@@ -6,6 +6,9 @@ import {
   OtpSendInputSchema,
   OtpSentSchema,
   OtpVerifyInputSchema,
+  PasswordLinkInSchema,
+  PasswordLinkOutSchema,
+  PasswordLinkRedeemInSchema,
   StaffLoginInputSchema,
   StaffLoginStartSchema,
   StaffTotpInputSchema,
@@ -67,6 +70,23 @@ export class AuthApi {
       body: StaffTotpInputSchema.parse({
         login_token: loginToken,
         code,
+      }),
+    });
+  }
+  checkStaffPasswordLink(token: string) {
+    return this.http.request("/auth/staff/password-link/check", PasswordLinkOutSchema, {
+      method: "POST",
+      body: PasswordLinkInSchema.parse({
+        token,
+      }),
+    });
+  }
+  redeemStaffPasswordLink(token: string, password: string) {
+    return this.http.request("/auth/staff/password-link/redeem", z.undefined(), {
+      method: "POST",
+      body: PasswordLinkRedeemInSchema.parse({
+        token,
+        password,
       }),
     });
   }

@@ -19,6 +19,30 @@ from rada.identity.store import IdentityStore
 from rada.identity.tokens import code_hash, new_code, new_token, token_hash, token_kind
 
 log = logging.getLogger("rada.identity.staff")
+
+
+async def vetted_password_hash(breach: BreachedPasswordChecker, password: str, email: str | None) -> str:
+    """The Argon2 hash of a staff password that meets the policy and is in no known breach. The breach check fails
+    closed: when it cannot answer, no password is stored."""
+    error = passwords.policy_error(password, email)
+    if error:
+        raise Invalid(code=error)
+    try:
+        breached = await breach.is_breached(passwords.normalise(password))
+    except (BreachCheckTemporary, BreachCheckIndeterminate) as e:
+        log.warning("breach_check_unavailable code=%s", e.code)
+        raise Unavailable(code="breach_check_unavailable") from e
+    except BreachCheckPermanent as e:
+        log.warning("breach_check_rejected code=%s", e.code)
+        raise Invalid(code="password_not_checkable") from e
+    except Exception:
+        log.exception("breach_check_failed")
+        raise
+    if breached:
+        raise Invalid(code="password_breached")
+    return await passwords.hash_password_async(password)
+
+
 ISSUER = "Rada"
 
 
@@ -163,24 +187,9 @@ class Staff:
     async def set_password(self, actor: Actor, user_id: UUID, password: str, email: str | None) -> None:
         if actor.user_id != user_id and not actor.can("staff_manage"):
             raise Forbidden(code="permission_denied")
-        error = passwords.policy_error(password, email)
-        if error:
-            raise Invalid(code=error)
-        try:
-            breached = await self.breach.is_breached(passwords.normalise(password))
-        except (BreachCheckTemporary, BreachCheckIndeterminate) as e:
-            log.warning("breach_check_unavailable code=%s", e.code)
-            raise Unavailable(code="breach_check_unavailable") from e
-        except BreachCheckPermanent as e:
-            log.warning("breach_check_rejected code=%s", e.code)
-            raise Invalid(code="password_not_checkable") from e
-        except Exception:
-            log.exception("breach_check_failed")
-            raise
-        if breached:
-            raise Invalid(code="password_breached")
+        hashed = await vetted_password_hash(self.breach, password, email)
         keep = actor.session_id if actor.user_id == user_id else None
-        await self.store.staff_password_set(actor.user_id, user_id, await passwords.hash_password_async(password), keep)
+        await self.store.staff_password_set(actor.user_id, user_id, hashed, keep)
 
     async def enrol_totp(self, actor: Actor, user_id: UUID, account: str) -> TotpEnrolment:
         if actor.user_id != user_id and not actor.can("staff_manage"):

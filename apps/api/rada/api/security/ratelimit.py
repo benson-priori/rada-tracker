@@ -11,7 +11,7 @@ from rada.identity.tokens import key_hash
 
 log = logging.getLogger("rada.api.security.ratelimit")
 
-Dimension = Literal["ip", "user", "tenant", "session", "phone", "email", "device", "login_token"]
+Dimension = Literal["ip", "user", "tenant", "session", "phone", "email", "device", "login_token", "link"]
 Level = Literal["normal", "elevated", "high", "blocked"]
 
 
@@ -38,6 +38,7 @@ CLASSES: dict[str, tuple[Rule, ...]] = {
         Rule("staff_login_resend_ip", 20, 3600, "ip"),
     ),
     "totp": (Rule("totp_token", 5, 300, "login_token"), Rule("totp_ip", 30, 300, "ip")),
+    "password_link": (Rule("password_link_token", 10, 600, "link"), Rule("password_link_ip", 30, 600, "ip")),
     "step_up": (Rule("step_up_session", 5, 300, "session"), Rule("step_up_ip", 30, 300, "ip")),
     "refresh": (Rule("refresh_session", 30, 3600, "session"), Rule("refresh_ip", 120, 3600, "ip")),
     "lockout": (Rule("lockout_device", 5, 3600, "device"), Rule("lockout_ip", 30, 3600, "ip")),
@@ -75,6 +76,7 @@ FAIL_CLOSED = frozenset(
         "login",
         "staff_login_resend",
         "totp",
+        "password_link",
         "step_up",
         "refresh",
         "lockout",
