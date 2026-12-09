@@ -241,6 +241,14 @@ def test_a_proposal_may_count_a_long_return_as_done():
     assert Proposal(3, 3, {}).engine(thresholds()).config.return_complete_m == 0.0
 
 
+def test_a_proposal_may_count_a_run_by_another_road_as_done():
+    overrides = {"detour_ratio": 2.0}
+    engine = Proposal.from_row({"version": 3, "engine_version": 3, "overrides": overrides}).engine(thresholds())
+
+    assert engine.config.detour_ratio == 2.0
+    assert Proposal(3, 3, {}).engine(thresholds()).config.detour_ratio == 0.0
+
+
 def test_a_proposal_naming_a_threshold_the_replay_does_not_know_is_refused():
     with pytest.raises(ValueError, match="proposal_invalid"):
         Proposal.from_row({"version": 2, "engine_version": 3, "overrides": {"min_sats": 5}})

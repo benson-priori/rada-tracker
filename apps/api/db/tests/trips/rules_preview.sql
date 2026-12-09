@@ -1,7 +1,7 @@
 -- The rules preview: the proposal in force and its termini, which fleets are due, the save (the built side copied from trips.trips,
 -- the proposed side's operating day, its refusals, the seven kept), the owner's reads (scope, another fleet, none
 -- yet) and the tenant rows under RLS.
-select plan(43);
+select plan(44);
 
 select tap.mk_tenant('Preview A') as a \gset
 select tap.mk_tenant('Preview B') as b \gset
@@ -89,6 +89,8 @@ select is((select format('%s %s', p.overrides ->> 'checkpoint_line_s', p.overrid
           'a line between fixes 30 s apart passes a checkpoint, and an arrival passes the route''s last');
 select is((select p.overrides ->> 'return_complete_m' from trips.rules_proposal_active() p), '15000',
           'a run of 15 km back to the stage it left is done');
+select is((select p.overrides ->> 'detour_ratio' from trips.rules_proposal_active() p), '2.0',
+          'an arrival by another road of up to twice the route''s span is done');
 select is((select string_agg(format('%s %s %s', name, kind, radius_m), ', ')
            from trips.rules_proposal_termini(:'a', 2)),
           'North Stage stage 150, South Stage stage 150',
