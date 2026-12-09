@@ -7,6 +7,7 @@ from rada.core.db import Db
 from rada.core.records import from_row, from_row_or_none, from_rows
 from rada.trips.models import (
     Expected,
+    RulesAdoption,
     RulesPreview,
     RulesPreviewDay,
     RulesPreviewSummary,
@@ -104,6 +105,15 @@ class TripsStore:
         """Moves one tenant between engine versions 2 and 3, or back; returns the version now in force. It
         applies from the worker's next pass and rebuilds nothing, so a switch can be watched first."""
         return await self.db.call_value("trips.engine_version_set", actor, tenant, version)
+
+    async def rules_adopt(self, actor: UUID, tenant: UUID, proposal: int | None, live_from: datetime) -> RulesAdoption:
+        """Builds the fleet's trips by `proposal` from `live_from`, the start of an operating day still to come, or by
+        the rules in force again when `proposal` is None. It never changes the engine and rebuilds nothing."""
+        return from_row(RulesAdoption, await self.db.call_one("trips.rules_adopt", actor, tenant, proposal, live_from))
+
+    async def rules_adoptions(self, actor: UUID, tenant: UUID) -> list[RulesAdoption]:
+        """The fleet's rules history, the latest start first."""
+        return from_rows(RulesAdoption, await self.db.call("trips.rules_adoptions_for", actor, tenant))
 
 
 class PgNorms:

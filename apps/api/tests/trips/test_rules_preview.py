@@ -12,7 +12,8 @@ import pytest
 from rada.adapters.clock.fake import FakeClock
 from rada.core.errors import DbUnavailable, Invalid
 from rada.trips.engines import V2, V3
-from rada.trips.rules_preview import Preview, PreviewRun, Proposal, RulesPreviewJob
+from rada.trips.evaluation.rules import Proposal
+from rada.trips.rules_preview import Preview, PreviewRun, RulesPreviewJob
 from rada.trips.zones import Zone
 from tests.trips.test_compare_configs import thresholds
 from tests.trips.tracks import ALPHA, MID, T0, Track, zones

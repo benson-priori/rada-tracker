@@ -1,4 +1,5 @@
 import json
+from collections.abc import Iterable, Mapping
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -6,9 +7,11 @@ from uuid import UUID
 from rada.core.db import Db
 from rada.core.records import from_row, from_row_or_none, from_rows
 from rada.trips.engine import Batch
+from rada.trips.evaluation.rules import Adoption, Proposal
 from rada.trips.machine import MachineConfig
 from rada.trips.models import Applied, EngineBehind, EngineState, EngineWork, LearningTrip, Refreshed
 from rada.trips.outings import NoiseConfig
+from rada.trips.zones import Zone
 
 
 class EngineStore:
@@ -51,6 +54,18 @@ class EngineStore:
         no tenant's engine."""
         return await self.db.call_value("trips.engine_version_for", tenant)
 
+    async def rules_in_force(self, tenant: UUID, at: datetime) -> Adoption | None:
+        """The proposal the fleet adopted for `at` (`trips.rules_in_force_for`) with the termini it adds, read together,
+        or none while the rules in force build its trips."""
+        row = await self.db.call_one("trips.rules_in_force_for", tenant, at)
+        if row is None:
+            return None
+        proposal = Proposal.from_row(
+            {"version": row["proposal_version"], "engine_version": row["engine_version"], "overrides": row["overrides"]}
+        )
+        termini = row["termini"]
+        return Adoption(proposal, _termini(json.loads(termini) if isinstance(termini, str) else termini))
+
     async def refresh_expected_takings(self, days: int = 28, min_n: int = 5, limit: int = 10_000) -> Refreshed:
         """Republishes what each route usually takes and stamps at most `limit` trips with it, so call it again
         while `stamped` equals `limit`."""
@@ -79,6 +94,15 @@ class EngineStore:
         page while a full page comes back."""
         rows = await self.db.call("trips.route_learning_trips", tenant, from_, to, after_started, after_id, limit)
         return from_rows(LearningTrip, rows)
+
+
+async def proposal_termini(db: Db, tenant: UUID, version: int) -> tuple[Zone, ...]:
+    """The termini proposal `version` adds for the fleet (`trips.rules_proposal_termini`), seen only by its runs."""
+    return _termini(await db.call("trips.rules_proposal_termini", tenant, version))
+
+
+def _termini(rows: Iterable[Mapping[str, Any]]) -> tuple[Zone, ...]:
+    return tuple(Zone(r["name"], r["lat"], r["lon"], r["radius_m"], True, r["kind"]) for r in rows)
 
 
 def _json(value: Any) -> str:

@@ -3,6 +3,7 @@ it: a tenant is on version 3 only after a staff super switches that tenant over 
 report. Three things hold that: `trips.tenant_engine` is empty after the migrations, `trips.engine_version_for`
 answers 2 for a tenant with no row, and no module builds `V3` without first reading that tenant's switch."""
 
+from datetime import date
 from pathlib import Path
 from uuid import uuid4
 
@@ -31,14 +32,22 @@ async def test_the_worker_builds_a_tenant_the_switch_leaves_alone_with_version_2
     async def unswitched(tenant) -> int:
         return 2
 
-    assert (await per_tenant(unswitched, thresholds)(uuid4())).version == 2
+    async def none_adopted(tenant, at):
+        return None
+
+    assert (await per_tenant(unswitched, thresholds, none_adopted)(uuid4(), date(2026, 12, 9))).version == 2
 
 
-REPLAY_ONLY = {"ops/trips_compare_cli.py", "trips/evaluation/rules.py", "trips/rules_preview.py"}
+REPLAY_ONLY = {"ops/trips_compare_cli.py", "trips/evaluation/rules.py"}
 """The compare tool runs version 3 beside version 2 in memory to make the diff report the switch is decided on. It
 reads no tenant switch because it changes none: it applies nothing, so it cannot put a tenant on version 3. The
 nightly rules preview replays the proposed rules the same way and saves what they would build in its own tables,
-never as trips; `trips/evaluation/rules.py` is where both build that candidate."""
+never as trips; `trips/evaluation/rules.py` is where both build that candidate. The worker builds a proposal a fleet
+adopted there too, but only through `engines.per_tenant`, which reads the switch first and uses the proposal only when
+it is for the engine the fleet is switched to."""
+
+REPLAYS = REPLAY_ONLY | {"trips/rules_preview.py"}
+"""The replays, the nightly preview among them, which builds through `trips/evaluation/rules.py`."""
 
 BUILDS_V3 = ("V3(", "candidate_engine(")
 """Building version 3 directly, or through the candidate builder both replays share."""
@@ -54,7 +63,7 @@ def test_version_3_is_built_only_where_a_tenants_switch_is_read():
 
 def test_the_replay_only_modules_apply_nothing():
     for rel, text in sources():
-        if rel in REPLAY_ONLY:
+        if rel in REPLAYS:
             assert ".apply(" not in text, f"{rel} writes what it replays, so it could put a tenant on version 3"
 
 

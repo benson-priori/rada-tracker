@@ -256,6 +256,8 @@ grant execute on function trips.noise_visibility_platform_set(uuid, jsonb) to ra
 grant execute on function trips.noise_visibility_fleet_set(uuid, uuid, jsonb) to rada_api;
 grant execute on function trips.noise_runs_for_day(uuid, uuid, uuid, date) to rada_api;
 grant execute on function trips.engine_version_set(uuid, uuid, integer) to rada_api;
+grant execute on function trips.rules_adopt(uuid, uuid, integer, timestamptz) to rada_api;
+grant execute on function trips.rules_adoptions_for(uuid, uuid) to rada_api;
 grant execute on function trips.route_norms_for(uuid, uuid, text) to rada_api;
 
 -- rada_api, payments: the webhook inbox, the owner's money screens and the manual corrections.
@@ -358,6 +360,7 @@ grant execute on function trips.rerun_apply(uuid, date, integer, timestamptz, ti
 grant execute on function trips.rerun_attempt_failed(uuid, date) to rada_worker;
 grant execute on function trips.thresholds_active() to rada_worker;
 grant execute on function trips.engine_version_for(uuid) to rada_worker;
+grant execute on function trips.rules_in_force_for(uuid, timestamptz) to rada_worker;
 grant execute on function trips.route_learning_trips(uuid, timestamptz, timestamptz, timestamptz, uuid, integer) to rada_worker;
 grant execute on function trips.route_norm_trips(uuid, timestamptz, timestamptz, timestamptz, uuid, integer) to rada_worker;
 grant execute on function trips.route_norms_apply(uuid, jsonb) to rada_worker;

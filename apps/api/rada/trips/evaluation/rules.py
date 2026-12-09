@@ -2,13 +2,15 @@
 changed. `radactl trips compare` tries numbers from its flags; the nightly rules preview takes them from the proposal
 in force (`trips.rules_proposals`), so both build the candidate the same way."""
 
+import json
 from collections.abc import Mapping
-from dataclasses import fields, replace
+from dataclasses import dataclass, fields, replace
 from typing import Any
 
-from rada.trips.engines import V2, V3, TripEngine, noise
+from rada.trips.engines import V2, V3, TripEngine, WithTermini, noise
 from rada.trips.machine import MachineConfig
 from rada.trips.outings import NoiseConfig
+from rada.trips.zones import Zone
 
 STAY = ("arrive_min_stay_s", "arrive_stay_m", "stage_min_stay_s", "stage_queue_ratio", "stage_turn_m")
 OWN = ("loop_max_m", "loop_merge_s", "park_radius_m", "edge_m", "stage_hop_m")
@@ -68,3 +70,47 @@ def candidate_engine(engine: int, candidate: NoiseConfig) -> TripEngine:
     if engine == 3:
         return V3(candidate)
     return V2(MachineConfig(**{f.name: getattr(candidate, f.name) for f in fields(MachineConfig)}))
+
+
+@dataclass(frozen=True, slots=True)
+class Proposal:
+    """The rules on offer: an engine and the thresholds it changes on top of the version in force."""
+
+    version: int
+    engine_version: int
+    overrides: Mapping[str, float]
+
+    @classmethod
+    def from_row(cls, row: Mapping[str, Any]) -> "Proposal":
+        raw = row["overrides"]
+        overrides = json.loads(raw) if isinstance(raw, str) else dict(raw)
+        unknown = set(overrides) - set(TRIED)
+        if unknown:
+            raise ValueError(f"proposal_invalid: {sorted(unknown)}")
+        return cls(row["version"], row["engine_version"], {k: float(v) for k, v in overrides.items()})
+
+    def engine(self, thresholds: Mapping[str, Any]) -> TripEngine:
+        """The proposal on the stored thresholds, built the way the preview's side in force is."""
+        return self.on(configs(thresholds)[1])
+
+    def on(self, config: NoiseConfig) -> TripEngine:
+        """The proposal's engine on `config` with the proposal's changes, so it differs from `config` only by them."""
+        changed = {k: bool(v) if k == "last_checkpoint_on_arrival" else v for k, v in self.overrides.items()}
+        return candidate_engine(self.engine_version, replace(config, **changed))
+
+
+@dataclass(frozen=True, slots=True)
+class Adoption:
+    """A proposal a fleet adopted, with the termini it adds for that fleet."""
+
+    proposal: Proposal
+    termini: tuple[Zone, ...]
+
+    @property
+    def engine_version(self) -> int:
+        return self.proposal.engine_version
+
+    def engine(self, config: NoiseConfig) -> TripEngine:
+        """The proposal's engine on the thresholds in force, seeing its termini beside the zones in force."""
+        built = self.proposal.on(config)
+        return WithTermini(built, self.termini) if self.termini else built

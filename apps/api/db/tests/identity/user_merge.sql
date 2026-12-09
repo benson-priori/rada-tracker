@@ -108,7 +108,7 @@ select is_empty($$
         'tenancy.invites.invited_by', 'tenancy.memberships.user_id', 'tenancy.ownership_transfers.confirmed_by',
         'tenancy.ownership_transfers.from_user', 'tenancy.ownership_transfers.to_user',
         'tenancy.support_grants.granted_by', 'trips.engine_thresholds.created_by',
-        'trips.noise_visibility.updated_by', 'trips.tenant_engine.updated_by'])
+        'trips.noise_visibility.updated_by', 'trips.rules_adoptions.set_by', 'trips.tenant_engine.updated_by'])
 $$, 'user_merge lists every column that references identity.users; add a new one to the procedure and to this list');
 
 select * from finish();
