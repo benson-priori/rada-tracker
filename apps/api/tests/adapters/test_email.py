@@ -28,8 +28,9 @@ def test_render_password_link_email_escapes_and_carries_the_link_once_per_body()
     link = "https://office.rada.example/set-password#rada_pl_" + "a" * 43
     subject, text, html_body = render_password_link_email(link, name='<b onclick="x">Frank</b>', ttl_hours=24)
     assert "password" in subject.lower()
-    assert f"Set your password: {link}" in text and "expires in 24 hours" in text
-    assert html_body.count(f'href="{link}"') == 1
+    assert f"Set your Rada Office password: {link}" in text and "expires in 24 hours" in text
+    assert text.count(link) == 1 and len(text.split()) < 30
+    assert html_body.count(link) == 1 and html_body.count(f'href="{link}"') == 1
     assert "<b onclick" not in html_body and "&lt;b onclick=&quot;x&quot;&gt;Frank&lt;/b&gt;" in html_body
     assert "<img" not in html_body and "<script" not in html_body
     _, nameless, _ = render_password_link_email(link, name=None, ttl_hours=24)

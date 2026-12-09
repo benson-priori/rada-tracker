@@ -6,8 +6,7 @@ import { expect, type Page, test } from "@playwright/test";
 const office = "http://127.0.0.1:3001";
 const checkPath = "**/api/auth/staff/password-link/check";
 const redeemPath = "**/api/auth/staff/password-link/redeem";
-const deadWording =
-  "This link no longer works. It may have been used already, replaced by a newer link, or expired after 24 hours.";
+const deadWording = "This link has expired or was already used.";
 
 const linkToken = () => `rada_pl_${randomBytes(32).toString("base64url")}`;
 
@@ -47,10 +46,10 @@ test("a password link names the account, sets the password once and keeps the to
   await expect(page).toHaveURL(`${office}/set-password`);
   await expect(page.getByLabel("Email")).toHaveValue("frank@example.invalid");
   await page.getByLabel("New password").fill("a long first passphrase 2026");
-  await page.getByLabel("The same again").fill("a long first passphrase 2026");
+  await page.getByLabel("Confirm password").fill("a long first passphrase 2026");
   await page.getByRole("button", { name: "Set password", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Your password is set." })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Go to sign in", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Password set." })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
   expect(bodies).toEqual([{ token, password: "a long first passphrase 2026" }]);
   expect(seen.urls.filter((url) => url.includes(token))).toEqual([]);
   expect(
@@ -65,6 +64,29 @@ test("a password link names the account, sets the password once and keeps the to
   expect(seen.errors).toEqual([]);
 });
 
+test("the form shows at once and opens only when the link checks out", async ({ page }) => {
+  const seen = watch(page);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(checkPath, async (route) => {
+    await held;
+    await route.fulfill({
+      json: { email: "frank@example.invalid", name: "Frank", expires_at: "2026-12-10T10:00:00Z" },
+    });
+  });
+  await page.goto(`${office}/set-password#${linkToken()}`);
+  await expect(page.getByLabel("New password")).toBeVisible();
+  await expect(page.getByLabel("New password")).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Set password", exact: true })).toBeDisabled();
+  await expect(page.getByPlaceholder("Checking your link…")).toBeVisible();
+  release();
+  await expect(page.getByLabel("Email")).toHaveValue("frank@example.invalid");
+  await expect(page.getByLabel("New password")).toBeEnabled();
+  expect(seen.errors).toEqual([]);
+});
+
 test("a short or mismatched password is refused in the page and never sent", async ({ page }) => {
   const seen = watch(page);
   await stubCheck(page);
@@ -75,13 +97,13 @@ test("a short or mismatched password is refused in the page and never sent", asy
   });
   await page.goto(`${office}/set-password#${linkToken()}`);
   await page.getByLabel("New password").fill("too short");
-  await page.getByLabel("The same again").fill("too short");
+  await page.getByLabel("Confirm password").fill("too short");
   await page.getByRole("button", { name: "Set password", exact: true }).click();
-  await expect(page.getByText("Choose a password of at least 12 characters.")).toBeVisible();
+  await expect(page.getByText("Use at least 12 characters.")).toBeVisible();
   await page.getByLabel("New password").fill("a long first passphrase 2026");
-  await page.getByLabel("The same again").fill("a long first passphrase 2025");
+  await page.getByLabel("Confirm password").fill("a long first passphrase 2025");
   await page.getByRole("button", { name: "Set password", exact: true }).click();
-  await expect(page.getByText("The two passwords differ.")).toBeVisible();
+  await expect(page.getByText("Passwords don't match.")).toBeVisible();
   expect(writes).toBe(0);
   expect(seen.errors).toEqual([]);
 });

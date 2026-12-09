@@ -521,7 +521,6 @@ export function Staff({ services, actor }: { services: OfficeServices; actor: Me
       {adding ? (
         <AddStaff
           services={services}
-          actorId={actor.user_id}
           onClose={() => setAdding(false)}
           onAdded={() => setRevision((value) => value + 1)}
         />
