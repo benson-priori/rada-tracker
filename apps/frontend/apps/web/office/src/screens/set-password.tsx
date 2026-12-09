@@ -1,7 +1,7 @@
 "use client";
 
 import { PasswordLinkOutSchema } from "@rada/contracts";
-import { Button, Notice, Spinner } from "@rada/ui-web";
+import { Button, Notice } from "@rada/ui-web";
 import { browserClient, ErrorNotice, useMutation } from "@rada/ui-web/client";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
@@ -21,10 +21,10 @@ function takeToken(): string | null {
 
 export function passwordProblem(password: string, again: string): string | null {
   if (password.length < MIN_LENGTH) {
-    return `Choose a password of at least ${MIN_LENGTH} characters.`;
+    return `Use at least ${MIN_LENGTH} characters.`;
   }
   if (password !== again) {
-    return "The two passwords differ.";
+    return "Passwords don't match.";
   }
 
   return null;
@@ -96,30 +96,27 @@ export default function SetPassword() {
       <section className="auth-form-wrap">
         <form className="auth-card" noValidate onSubmit={(event) => void submit(event)}>
           <span className="eyebrow">RADA OFFICE</span>
-          <h2>{done ? "Your password is set." : "Choose your password."}</h2>
-          {token === undefined || check.pending ? <Spinner label="Checking your link" /> : null}
+          <h2>{done ? "Password set." : "Set your password."}</h2>
           {token === null ? (
-            <Notice tone="error">
-              Open the link from your email again. For your safety this page forgets the link once
-              it has read it.
-            </Notice>
+            <Notice tone="error">Open the link from your email again.</Notice>
           ) : null}
           {check.error ? <ErrorNotice error={check.error} /> : null}
           {done ? (
-            <>
-              <Notice tone="info">
-                Sign in with your email, this password and the code we email you each time.
-              </Notice>
-              <Button className="wide" onClick={() => window.location.assign("/")}>
-                Go to sign in
-              </Button>
-            </>
+            <Button className="wide" onClick={() => window.location.assign("/")}>
+              Sign in
+            </Button>
           ) : null}
-          {holder && !done ? (
-            <fieldset disabled={redeem.pending}>
+          {token !== null && !check.error && !done ? (
+            <fieldset disabled={!holder || redeem.pending}>
               <label>
                 Email
-                <input type="email" autoComplete="username" value={holder.email} readOnly />
+                <input
+                  type="email"
+                  autoComplete="username"
+                  placeholder="Checking your link…"
+                  value={holder?.email ?? ""}
+                  readOnly
+                />
               </label>
               <label>
                 New password
@@ -136,7 +133,7 @@ export default function SetPassword() {
                 />
               </label>
               <label>
-                The same again
+                Confirm password
                 <input
                   type="password"
                   autoComplete="new-password"
@@ -149,12 +146,11 @@ export default function SetPassword() {
                 />
               </label>
               <p className="muted">
-                At least {MIN_LENGTH} characters, without your email name. A password found in a
-                known data breach is refused. This link works once.
+                At least {MIN_LENGTH} characters. Not your email name or a leaked password.
               </p>
               {problem ? <Notice tone="error">{problem}</Notice> : null}
               {redeem.error ? <ErrorNotice error={redeem.error} /> : null}
-              <Button type="submit" className="wide" disabled={redeem.pending}>
+              <Button type="submit" className="wide" disabled={!holder || redeem.pending}>
                 {redeem.pending ? "Saving…" : "Set password"}
               </Button>
             </fieldset>

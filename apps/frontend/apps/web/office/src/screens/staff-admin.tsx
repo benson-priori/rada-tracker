@@ -87,6 +87,8 @@ function Guarded({
   );
 }
 
+const untilFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
 export function PasswordLinkButton({
   services,
   staff,
@@ -119,10 +121,11 @@ export function PasswordLinkButton({
     <>
       {sent ? (
         <Notice tone="info">
-          Link sent to {sent.sent_to}. It works once and expires{" "}
-          {new Date(sent.expires_at).toLocaleString()}. Sending again replaces it.
+          Sent to {sent.sent_to}. Valid until {untilFormat.format(new Date(sent.expires_at))}.
         </Notice>
-      ) : null}
+      ) : (
+        <Notice tone="warning">{staff.name ?? "This person"} has no password yet.</Notice>
+      )}
       {mutation.error ? (
         <ErrorNotice
           error={mutation.error}
@@ -160,13 +163,7 @@ export function StaffActions({
     <div className="panel-section">
       <h3>Manage account</h3>
       {!staff.has_password && !disabled ? (
-        <>
-          <Notice tone="warning">
-            {staff.name ?? "This person"} cannot sign in until they choose a password. Email them a
-            link to set it; it works once, for 24 hours.
-          </Notice>
-          <PasswordLinkButton services={services} staff={staff} />
-        </>
+        <PasswordLinkButton services={services} staff={staff} />
       ) : null}
       <label>
         Role
@@ -226,12 +223,10 @@ export function StaffActions({
 
 export function AddStaff({
   services,
-  actorId,
   onClose,
   onAdded,
 }: {
   services: OfficeServices;
-  actorId: string;
   onClose: () => void;
   onAdded: () => void;
 }) {
@@ -267,15 +262,7 @@ export function AddStaff({
   if (created) {
     return (
       <Modal title="Staff account created" onClose={onClose}>
-        <Notice tone="warning">
-          {created.name} cannot sign in until they choose a password. Email them a link to set it:
-          it goes to {created.email ?? "their email address"}, works once and expires in 24 hours.
-        </Notice>
         <PasswordLinkButton services={services} staff={created} />
-        <p className="muted">
-          If email cannot reach them, a server admin can set it instead:{" "}
-          <code>{`radactl staff password --actor ${actorId} ${created.id}`}</code>
-        </p>
         <div className="form-actions">
           <Button onClick={onClose}>Done</Button>
         </div>

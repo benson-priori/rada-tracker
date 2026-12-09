@@ -459,31 +459,31 @@ function errorMessage(status: number, code: string, outcome: FailureOutcome): st
     return "Email delivery is temporarily unavailable. Try again shortly.";
   }
   if (code === "link_invalid") {
-    return "This link no longer works. It may have been used already, replaced by a newer link, or expired after 24 hours. Ask your Rada administrator to send a new one.";
+    return "This link has expired or was already used. Ask your administrator for a new one.";
   }
   if (code === "password_set") {
-    return "This person already has a password. They can sign in with it.";
+    return "This person already has a password.";
   }
   if (code === "password_too_short") {
-    return "Choose a password of at least 12 characters.";
+    return "Use at least 12 characters.";
   }
   if (code === "password_too_long") {
-    return "Choose a password of at most 128 characters.";
+    return "Use at most 128 characters.";
   }
   if (code === "password_contains_email") {
-    return "Choose a password that does not contain your email name.";
+    return "Leave your email name out of the password.";
   }
   if (code === "password_breached") {
-    return "That password has appeared in a known data breach. Choose another.";
+    return "This password appears in a known data leak. Choose another.";
   }
   if (code === "password_not_checkable") {
-    return "That password cannot be checked. Choose another.";
+    return "Choose a different password.";
   }
   if (code === "breach_check_unavailable") {
-    return "Your password could not be checked just now, so it was not set. Try again shortly.";
+    return "We could not check your password just now. Try again shortly.";
   }
   if (code === "office_app_url_unset") {
-    return "Password links are not configured on this server yet. Ask a server admin to set the office address.";
+    return "Password links are not set up on this server yet.";
   }
   if (code === "too_many_attempts") {
     return "Too many wrong codes. Wait a moment, then request a new code.";
