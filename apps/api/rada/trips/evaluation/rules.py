@@ -15,7 +15,7 @@ from rada.trips.zones import Zone
 STAY = ("arrive_min_stay_s", "arrive_stay_m", "stage_min_stay_s", "stage_queue_ratio", "stage_turn_m")
 OWN = ("loop_max_m", "loop_merge_s", "park_radius_m", "edge_m", "stage_hop_m")
 CHECKPOINTS = ("checkpoint_line_s", "last_checkpoint_on_arrival")
-RETURNS = ("return_complete_m", "detour_ratio", "turn_reach_m")
+RETURNS = ("return_complete_m", "detour_ratio", "turn_reach_m", "late_arrival_m")
 TRIED = OWN + STAY + CHECKPOINTS + RETURNS
 
 
@@ -36,6 +36,7 @@ def configs(
     return_complete_m: float | None = None,
     detour_ratio: float | None = None,
     turn_reach_m: float | None = None,
+    late_arrival_m: float | None = None,
 ) -> tuple[MachineConfig, NoiseConfig]:
     """The engine in force and the candidate on the same thresholds, so only the engine differs, and the stay when one
     is tried. A threshold engine 3 adds that the row does not carry yet keeps its seed, which is what the staff panel
@@ -56,6 +57,8 @@ def configs(
         tried["detour_ratio"] = detour_ratio
     if turn_reach_m is not None:
         tried["turn_reach_m"] = turn_reach_m
+    if late_arrival_m is not None:
+        tried["late_arrival_m"] = late_arrival_m
     return base, replace(noise(replace(base, **tried)), **chosen)
 
 

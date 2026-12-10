@@ -108,6 +108,10 @@ class MachineConfig:
     """A trip that turns for home by `stage_turn_m` with its farthest point outside a terminus other than its origin but
     within this of its centre arrived there when it got farthest, and the vehicle departs from there; 0 leaves the run
     whole."""
+    late_arrival_m: float = 0.0
+    """A departure whose first checkpoint window ran out is still a trip when, without a gap in its fixes and within
+    `timeout_fallback_s` of leaving, it enters a terminus other than its origin having travelled at least this far; 0
+    drops it as noise when the window runs out."""
 
     loop_max_m: ClassVar[float] = 0.0
     """The loop radius every reader can count on, so route learning can read it off any config. Version 2 decides
@@ -123,6 +127,7 @@ class MachineConfig:
             "checkpoint_line_s",
             "last_checkpoint_on_arrival",
             "return_complete_m",
+            "late_arrival_m",
             "detour_ratio",
             "turn_reach_m",
         }
@@ -663,10 +668,26 @@ class TripMachine:
         return Line(before.lat, before.lon, before.time, p.lat, p.lon, p.time)
 
     def _candidate(self, p: Position, change: Change | None, zones: ZoneSet) -> None:
-        """Only a route's first checkpoint confirms: a vehicle that passes it is on a run its origin is known for."""
+        """Only a route's first checkpoint confirms: a vehicle that passes it is on a run its origin is known for. With
+        `late_arrival_m` on, one whose window ran out goes on as late: entering another terminus far enough from its
+        origin makes it a trip there, and anything else it does ends it as the noise it was when the window ran out."""
+        late = self._late(p.time)
         if change and change.zone:
-            self._excursion(change.time, self._excursion_kind(change.zone))
+            if late and self._arrives_late(change.zone):
+                self._trip.confirmed = True
+                self.state = State.EN_ROUTE
+                self._reach(p, change, change.zone, zones)
+                return
+            if late:
+                self._excursion(None)
+            else:
+                self._excursion(change.time, self._excursion_kind(change.zone))
             self._arrive_at(change.zone)
+            return
+        if late:
+            if (p.time - self._window_opened()).total_seconds() > self.config.timeout_fallback_s:
+                self._excursion(None)
+                self.state = State.UNKNOWN
             return
         if self._window_over(p.time):
             self._excursion(None)
@@ -688,6 +709,15 @@ class TripMachine:
     def _window_over(self, at: datetime) -> bool:
         """The candidate's first checkpoint window has run out by `at`."""
         return (at - self._window_opened()).total_seconds() > self.config.first_checkpoint_window_s
+
+    def _late(self, at: datetime) -> bool:
+        """The candidate's window has run out by `at` and `late_arrival_m` keeps it going."""
+        return self.config.late_arrival_m > 0 and self._window_over(at)
+
+    def _arrives_late(self, zone: Zone) -> bool:
+        """A late candidate entering `zone` arrived there: a terminus other than its origin, far enough along."""
+        trip = self._trip
+        return zone.name != trip.start_zone and not zone.service and trip.distance_m >= self.config.late_arrival_m
 
     def _reach(self, p: Position, change: Change, zone: Zone, zones: ZoneSet) -> None:
         """The open trip enters terminus `zone` at `p`, the fix that settled the entry. It arrives at once, or, when a
