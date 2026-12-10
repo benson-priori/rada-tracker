@@ -804,6 +804,8 @@ class OutingMachine(TripMachine):
         elif passed is not None and move is not None:
             self._record_close(passed.closed)
             self._record_excursion(move)
+        elif (home := self._home_closing(p, asleep=False)) is not None:
+            self._record_close(home)
         elif since is not None:
             self._close(CloseReason.TIMEOUT, since, None, p.can_odometer_m, (p.lat, p.lon))
         else:

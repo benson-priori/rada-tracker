@@ -122,6 +122,10 @@ class MachineConfig:
     overnight_start_m: float = 0.0
     """A run out of an overnight park that enters a terminus having travelled at least this far, without a gap in its
     fixes and within `timeout_fallback_s`, is a trip from the park; 0 starts trips at termini only."""
+    night_arrival: bool = False
+    """A trip that ends parked inside the zone of the vehicle's last overnight park arrived there when it parked, not
+    timed out or lost: parked is fixes within `PARK_STAY_M` of one place for `PARK_MIN_S`, or a tracker gone silent
+    there. Off leaves such a trip to the fallback."""
 
     loop_max_m: ClassVar[float] = 0.0
     """The loop radius every reader can count on, so route learning can read it off any config. Version 2 decides
@@ -140,6 +144,7 @@ class MachineConfig:
             "late_arrival_m",
             "overnight_park_s",
             "overnight_start_m",
+            "night_arrival",
             "detour_ratio",
             "turn_reach_m",
         }
@@ -487,6 +492,8 @@ class TripMachine:
         (`_keeps_park`). Positions decide it, never speed, so one fix with a speed blip does not move when the vehicle
         parked, and a silence between two fixes at the same place is time parked there."""
         self.night: NightRun | None = None
+        self.night_park: Zone | None = None
+        """The zone of the vehicle's last overnight park, kept only while `night_arrival` is on."""
         self.closed: list[Closed] = []
         self.excursions: list[dict[str, Any]] = []
 
@@ -578,8 +585,13 @@ class TripMachine:
             self._trip.pass_zone(here.name)
 
     def _time_out(self, p: Position) -> None:
-        """A trip that outlives the fallback ends where the fix that showed it was."""
-        self._close(CloseReason.TIMEOUT, p.time, None, p.can_odometer_m, (p.lat, p.lon))
+        """A trip that outlives the fallback ends where the fix that showed it was, or at the overnight park it stands
+        parked in."""
+        home = self._home_closing(p, asleep=False)
+        if home is None:
+            self._close(CloseReason.TIMEOUT, p.time, None, p.can_odometer_m, (p.lat, p.lon))
+        else:
+            self._record_close(home)
         self.state = State.UNKNOWN
 
     def take(self) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
@@ -627,6 +639,8 @@ class TripMachine:
             state["park"] = None if self.park is None else [iso(self.park[0]), self.park[1], self.park[2]]
         if self.night is not None:
             state["night"] = self.night.to_state()
+        if self.night_park is not None:
+            state["night_park"] = _zone_state(self.night_park)
         return state
 
     @classmethod
@@ -660,6 +674,7 @@ class TripMachine:
         park, night = s.get("park"), s.get("night")
         self.park = None if park is None else (parse_time(park[0]), float(park[1]), float(park[2]))
         self.night = None if night is None else NightRun.from_state(night)
+        self.night_park = _zone(s.get("night_park"))
         if self.night is not None and self.state is not State.UNKNOWN:
             raise ValueError("night_invalid")
         if s["schema"] == self.stay_schema:
@@ -733,8 +748,24 @@ class TripMachine:
         zone = zones.locate(park[1], park[2])
         if zone is None or zone.service or zones.is_terminus(zone.name):
             return
+        if c.night_arrival:
+            self.night_park = zone
         if c.overnight_start_m > 0 and self.state is State.UNKNOWN:
             self.night = NightRun.leave(zone, last, p, c.max_gap_s, zones.version)
+
+    def _home_closing(self, p: Position, asleep: bool) -> Closed | None:
+        """The open trip closed as arrived at the zone of the last overnight park when it parked there after it
+        started: parked once the fixes have stood within `PARK_STAY_M` for `PARK_MIN_S` up to `p`, or at all when the
+        tracker fell silent after `p`. None when `night_arrival` is off or the trip did not end so."""
+        home, park, trip = self.night_park, self.park, self.trip
+        if not self.config.night_arrival or home is None or park is None or trip is None:
+            return None
+        since, lat, lon = park
+        if since <= trip.started_at or distance_m(home.lat, home.lon, lat, lon) > home.radius_m:
+            return None
+        if not asleep and (p.time - since).total_seconds() < PARK_MIN_S:
+            return None
+        return self._closing(CloseReason.ARRIVED, since, home, p.can_odometer_m, (lat, lon))
 
     def _lose_track(self, last: Position) -> None:
         """A tracker that fell silent while its arrival waited on a stay was still in the terminus as far as the zone
@@ -744,7 +775,11 @@ class TripMachine:
         if self.pending is not None:
             self._confirm()
         if self.state is State.EN_ROUTE:
-            self._close(CloseReason.GAP, last.time, None, last.can_odometer_m, (last.lat, last.lon))
+            home = self._home_closing(last, asleep=True)
+            if home is None:
+                self._close(CloseReason.GAP, last.time, None, last.can_odometer_m, (last.lat, last.lon))
+            else:
+                self._record_close(home)
             self.state = State.UNKNOWN
         elif self.state is State.CANDIDATE:
             self._excursion(None)
