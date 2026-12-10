@@ -61,6 +61,10 @@ MAX_STAY_FIXES = 400
 """The most fixes a pending arrival keeps. A stay is at most 300 s (`trips.engine_thresholds`, and the stage stay a
 rules proposal tries), so a tracker reporting every second needs fewer; the bound keeps the state small whatever a
 tracker sends, and dropping the oldest can only make a stay harder to show, never easier."""
+PARK_STAY_M = 100.0
+"""How far the fixes of a parked vehicle may wander from where it stopped: a yard's GPS noise, not a move."""
+PARK_MIN_S = 600.0
+"""How long the fixes must have stood still for a run that times out to have parked rather than still be moving."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,6 +116,12 @@ class MachineConfig:
     """A departure whose first checkpoint window ran out is still a trip when, without a gap in its fixes and within
     `timeout_fallback_s` of leaving, it enters a terminus other than its origin having travelled at least this far; 0
     drops it as noise when the window runs out."""
+    overnight_park_s: float = 0.0
+    """How long the fixes must stand within `PARK_STAY_M` of one place, inside a zone that is not a terminus, for the
+    vehicle to have parked there overnight; 0 never takes a place for an overnight park."""
+    overnight_start_m: float = 0.0
+    """A run out of an overnight park that enters a terminus having travelled at least this far, without a gap in its
+    fixes and within `timeout_fallback_s`, is a trip from the park; 0 starts trips at termini only."""
 
     loop_max_m: ClassVar[float] = 0.0
     """The loop radius every reader can count on, so route learning can read it off any config. Version 2 decides
@@ -128,6 +138,8 @@ class MachineConfig:
             "last_checkpoint_on_arrival",
             "return_complete_m",
             "late_arrival_m",
+            "overnight_park_s",
+            "overnight_start_m",
             "detour_ratio",
             "turn_reach_m",
         }
@@ -417,6 +429,37 @@ class PendingArrival:
         )
 
 
+@dataclass(slots=True)
+class NightRun:
+    """A run out of `zone`, where the vehicle parked overnight, which is no trip until it enters a terminus: `trip` as
+    it would be from there, and `exit`, where and when it moved off the park."""
+
+    zone: Zone
+    exit: Change
+    trip: OpenTrip
+
+    @classmethod
+    def leave(cls, zone: Zone, last: Position, here: Position, max_gap_s: float, zone_set_version: int) -> "NightRun":
+        """The vehicle stood at `last` and is now at `here`. It moved off halfway between the two, or, when the
+        tracker was silent in between, at `here`, as the time it was last parked is not when it left."""
+        gap = here.time - last.time
+        at = last.time + gap / 2 if gap.total_seconds() <= max_gap_s else here.time
+        exit_ = Change(None, at, last.can_odometer_m, last.lat, last.lon)
+        trip = OpenTrip.depart(at, zone.name, (zone.lat, zone.lon), (last.lat, last.lon), zone_set_version)
+        trip.advance(here.time, here.lat, here.lon, here.speed, distance_m(last.lat, last.lon, here.lat, here.lon))
+        return cls(zone, exit_, trip)
+
+    def to_state(self) -> dict[str, Any]:
+        return {"zone": _zone_state(self.zone), "exit": _change_state(self.exit), "trip": self.trip.to_state()}
+
+    @classmethod
+    def from_state(cls, s: dict[str, Any]) -> "NightRun":
+        zone = _zone(s["zone"])
+        if zone is None:
+            raise ValueError("night_invalid")
+        return cls(zone, _change(s["exit"]), OpenTrip.from_state(s["trip"]))
+
+
 class TripMachine:
     schema: ClassVar[int] = STATE_SCHEMA_BEFORE_STAY
     """The state shape this machine writes and reads. A version that holds more than version 2 gives itself its own
@@ -439,6 +482,11 @@ class TripMachine:
         self.fixes = FixFilter(config)
         self.still_since: datetime | None = None
         self.pending: PendingArrival | None = None
+        self.park: tuple[datetime, float, float] | None = None
+        """Since when, and where, the fixes have stayed within `PARK_STAY_M`, kept only while a rule reads it
+        (`_keeps_park`). Positions decide it, never speed, so one fix with a speed blip does not move when the vehicle
+        parked, and a silence between two fixes at the same place is time parked there."""
+        self.night: NightRun | None = None
         self.closed: list[Closed] = []
         self.excursions: list[dict[str, Any]] = []
 
@@ -452,19 +500,21 @@ class TripMachine:
             self._lose_track(last)
         moving = self._moving(p)
         self._track_stop(p, moving)
+        moved = last is not None and (moving or self._moving(last))
+        segment = distance_m(last.lat, last.lon, p.lat, p.lon) if moved and last else 0.0
         if self.trip:
-            moved = last is not None and (moving or self._moving(last))
-            segment = distance_m(last.lat, last.lon, p.lat, p.lon) if moved and last else 0.0
             self.trip.advance(p.time, p.lat, p.lon, p.speed, segment)
             self._pass_checkpoints(p, zones)
+        elif self.night is not None:
+            self.night.trip.advance(p.time, p.lat, p.lon, p.speed, segment)
+        self._stand(p, zones)
         here = zones.locate(p.lat, p.lon)
         terminus = self._settled(here, zones)
         if self.state is State.AT_TERMINUS and not moving:
             terminus = self.zone
         change = self.tracker.see(p, terminus)
         if self.state is State.UNKNOWN:
-            if change and change.zone:
-                self._arrive_at(change.zone)
+            self._unknown(p, change, zones)
         elif self.state is State.AT_TERMINUS:
             if change:
                 self._move_on(p, change, zones)
@@ -472,6 +522,23 @@ class TripMachine:
             self._candidate(p, change, zones)
         else:
             self._en_route(p, here, terminus, change, zones)
+
+    def _unknown(self, p: Position, change: Change | None, zones: ZoneSet) -> None:
+        """Outside every terminus with no trip, the vehicle is at the terminus it enters. A run out of an overnight park
+        that enters one having gone `overnight_start_m`, within the fallback of moving off, was a trip from the park."""
+        night, c = self.night, self.config
+        if night is not None and (p.time - night.exit.time).total_seconds() > c.timeout_fallback_s:
+            self.night = night = None
+        if not (change and change.zone):
+            return
+        self.night = None
+        if night is None or night.trip.distance_m < c.overnight_start_m:
+            self._arrive_at(change.zone)
+            return
+        self.trip, self.exit, self.zone, self.progress = night.trip, night.exit, night.zone, Progress()
+        self._trip.confirmed = True
+        self.state = State.EN_ROUTE
+        self._reach(p, change, change.zone, zones)
 
     def _move_on(self, p: Position, change: Change, zones: ZoneSet) -> None:
         """The vehicle at its terminus changes zone at `change`: onto the road it departs, into another terminus it is
@@ -535,18 +602,32 @@ class TripMachine:
 
     def to_state(self) -> dict[str, Any]:
         pending = {} if self.pending is None else {"pending": self.pending.to_state()}
-        return pending | {
-            "schema": self.schema if self.pending is None else self.stay_schema,
-            "state": self.state.value,
-            "zone": _zone_state(self.zone),
-            "trip": None if self.trip is None else self.trip.to_state(),
-            "exit": None if self.exit is None else _change_state(self.exit),
-            "progress": self.progress.to_state(),
-            "tracker": self.tracker.to_state(),
-            "last": _position_state(self.fixes.last),
-            "jumps": self.fixes.jumps,
-            "still_since": None if self.still_since is None else iso(self.still_since),
-        }
+        return (
+            pending
+            | {
+                "schema": self.schema if self.pending is None else self.stay_schema,
+                "state": self.state.value,
+                "zone": _zone_state(self.zone),
+                "trip": None if self.trip is None else self.trip.to_state(),
+                "exit": None if self.exit is None else _change_state(self.exit),
+                "progress": self.progress.to_state(),
+                "tracker": self.tracker.to_state(),
+                "last": _position_state(self.fixes.last),
+                "jumps": self.fixes.jumps,
+                "still_since": None if self.still_since is None else iso(self.still_since),
+            }
+            | self._park_state()
+        )
+
+    def _park_state(self) -> dict[str, Any]:
+        """Each part written only while it is kept, so a state with the overnight rules off is the one written before
+        they existed."""
+        state: dict[str, Any] = {}
+        if self._keeps_park():
+            state["park"] = None if self.park is None else [iso(self.park[0]), self.park[1], self.park[2]]
+        if self.night is not None:
+            state["night"] = self.night.to_state()
+        return state
 
     @classmethod
     def from_state(
@@ -576,6 +657,11 @@ class TripMachine:
         self.tracker.restore(s["tracker"])
         self.fixes = FixFilter(self.config, _position(s["last"]), int(s["jumps"]))
         self.still_since = None if s["still_since"] is None else parse_time(s["still_since"])
+        park, night = s.get("park"), s.get("night")
+        self.park = None if park is None else (parse_time(park[0]), float(park[1]), float(park[2]))
+        self.night = None if night is None else NightRun.from_state(night)
+        if self.night is not None and self.state is not State.UNKNOWN:
+            raise ValueError("night_invalid")
         if s["schema"] == self.stay_schema:
             self.pending = PendingArrival.from_state(s["pending"])
             if self.state not in self.waits_in:
@@ -619,9 +705,36 @@ class TripMachine:
             self.still_since = self.still_since or p.time
             return
         since, self.still_since = self.still_since, None
-        t = self.trip
+        t = self.trip or (self.night.trip if self.night else None)
         if since and t and since >= t.started_at and (p.time - since).total_seconds() >= self.config.stop_min_s:
             t.count_stop()
+
+    def _keeps_park(self) -> bool:
+        """Whether a rule reads `park`, so it is kept."""
+        return self.config.overnight_park_s > 0
+
+    def _stand(self, p: Position, zones: ZoneSet) -> None:
+        """`p` farther than `PARK_STAY_M` from where the fixes have stood starts a new stand there, and ends the one
+        before."""
+        park, last = self.park, self.fixes.previous
+        if not self._keeps_park() or (park and distance_m(park[1], park[2], p.lat, p.lon) <= PARK_STAY_M):
+            return
+        self.park = (p.time, p.lat, p.lon)
+        if park is not None and last is not None:
+            self._stood(park, last, p, zones)
+
+    def _stood(self, park: tuple[datetime, float, float], last: Position, p: Position, zones: ZoneSet) -> None:
+        """The vehicle stood at `park` up to `last` and has moved off to `p`. A stand of `overnight_park_s` inside a
+        zone that is not a terminus was an overnight park there, and with no trip open the run off it is watched for
+        reaching a terminus."""
+        c, since = self.config, park[0]
+        if c.overnight_park_s <= 0 or (last.time - since).total_seconds() < c.overnight_park_s:
+            return
+        zone = zones.locate(park[1], park[2])
+        if zone is None or zone.service or zones.is_terminus(zone.name):
+            return
+        if c.overnight_start_m > 0 and self.state is State.UNKNOWN:
+            self.night = NightRun.leave(zone, last, p, c.max_gap_s, zones.version)
 
     def _lose_track(self, last: Position) -> None:
         """A tracker that fell silent while its arrival waited on a stay was still in the terminus as far as the zone
@@ -636,6 +749,7 @@ class TripMachine:
         elif self.state is State.CANDIDATE:
             self._excursion(None)
             self.state = State.UNKNOWN
+        self.night = None
         self.still_since = None
         self.tracker.forget_last()
 

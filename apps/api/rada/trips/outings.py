@@ -39,6 +39,7 @@ from rada.trips.machine import (
     LOOP_MAX_M,
     LOOP_MERGE_S,
     MAX_CLOSES,
+    PARK_MIN_S,
     Arrival,
     Change,
     MachineConfig,
@@ -66,10 +67,6 @@ one holding none is written as `STATE_SCHEMA_BEFORE_STAY`, as version 2 does wit
 STATE_SCHEMA_BEFORE_STAY = 3
 SERVICE_DWELL_S = 120.0
 """The seed stay that tells a service visit from passing a service place."""
-PARK_STAY_M = 100.0
-"""How far the fixes of a parked vehicle may wander from where it stopped: a yard's GPS noise, not a move."""
-PARK_MIN_S = 600.0
-"""How long the fixes must have stood still for a run that times out to have parked rather than still be moving."""
 GROUP_GAP_M = 200.0
 """The seed link between termini a vehicle drives round as one place: Nairobi's Ronald Ngala, Kencom and Odeon circles
 lie 104 to 139 m apart edge to edge."""
@@ -269,9 +266,6 @@ class OutingMachine(TripMachine):
         """How it left that terminus, which the trip starts from if the run out of the place confirms."""
         self.waiting: tuple[str, datetime] | None = None
         """The service zone the candidate has been standing in, and since when."""
-        self.park: tuple[datetime, float, float] | None = None
-        """Since when, and where, the fixes have stayed within `PARK_STAY_M`, kept only while `park_radius_m` is on.
-        Positions decide it, never speed, so one fix with a speed blip does not move when the vehicle parked."""
         self.passed: PassedTerminus | None = None
         """The terminus the open trip last drove through without staying, kept only while `park_radius_m` is on: a run
         that parks near it ends the trip there, and the drive on to the park is a yard move."""
@@ -331,7 +325,6 @@ class OutingMachine(TripMachine):
         existed."""
         state: dict[str, Any] = {}
         if self.noise.park_radius_m > 0:
-            state["park"] = None if self.park is None else [iso(self.park[0]), self.park[1], self.park[2]]
             state["passed"] = None if self.passed is None else self.passed.to_state()
         if self.noise.edge_m > 0:
             state["edge"] = None if self.edge is None else self.edge.to_state()
@@ -360,8 +353,6 @@ class OutingMachine(TripMachine):
         self.waiting = None if waiting is None else (str(waiting[0]), parse_time(waiting[1]))
         if (self.from_zone is None) != (self.left is None) or (self.service_out and self.from_zone is None):
             raise ValueError("service_invalid")
-        park = s.get("park")
-        self.park = None if park is None else (parse_time(park[0]), float(park[1]), float(park[2]))
         passed = s.get("passed")
         self.passed = None if passed is None else PassedTerminus.from_state(passed)
         if self.passed is not None and self.state is not State.EN_ROUTE:
@@ -387,12 +378,8 @@ class OutingMachine(TripMachine):
         if self.group is not None and self.state is not State.EN_ROUTE:
             raise ValueError("group_invalid")
 
-    def _track_stop(self, p: Position, moving: bool) -> None:
-        super()._track_stop(p, moving)
-        if self.noise.park_radius_m <= 0:
-            return
-        if self.park is None or distance_m(self.park[1], self.park[2], p.lat, p.lon) > PARK_STAY_M:
-            self.park = (p.time, p.lat, p.lon)
+    def _keeps_park(self) -> bool:
+        return super()._keeps_park() or self.noise.park_radius_m > 0
 
     def _settled(self, here: Zone | None, zones: ZoneSet) -> Zone | None:
         """A service place is not a zone a trip starts or ends at, so the tracker ignores one until the visit has been

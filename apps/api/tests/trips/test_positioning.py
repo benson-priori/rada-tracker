@@ -13,8 +13,8 @@ import pytest
 from rada.core.geo import distance_m
 from rada.trips.engines import V2, TripEngine
 from rada.trips.events import CloseReason, NoiseKind
-from rada.trips.machine import MachineConfig
-from rada.trips.outings import LOOP_MAX_M, LOOP_MERGE_S, PARK_MIN_S, PARK_STAY_M, SERVICE_DWELL_S, NoiseConfig
+from rada.trips.machine import PARK_MIN_S, PARK_STAY_M, MachineConfig
+from rada.trips.outings import LOOP_MAX_M, LOOP_MERGE_S, SERVICE_DWELL_S, NoiseConfig
 from rada.trips.positions import Position
 from rada.trips.trip import iso, parse_time
 from tests.trips.scenarios.cbd import Outcome, stage_zones, through, v3
