@@ -16,7 +16,10 @@ STAY = ("arrive_min_stay_s", "arrive_stay_m", "stage_min_stay_s", "stage_queue_r
 OWN = ("loop_max_m", "loop_merge_s", "park_radius_m", "edge_m", "stage_hop_m")
 CHECKPOINTS = ("checkpoint_line_s", "last_checkpoint_on_arrival")
 RETURNS = ("return_complete_m", "detour_ratio", "turn_reach_m", "late_arrival_m")
-TRIED = OWN + STAY + CHECKPOINTS + RETURNS
+NIGHT = ("overnight_park_s", "overnight_start_m", "night_arrival")
+TRIED = OWN + STAY + CHECKPOINTS + RETURNS + NIGHT
+FLAGS = frozenset(f.name for f in fields(MachineConfig) if f.type in (bool, "bool"))
+"""Rules that are on or off, which a proposal stores as numbers like every other threshold."""
 
 
 def configs(
@@ -37,6 +40,9 @@ def configs(
     detour_ratio: float | None = None,
     turn_reach_m: float | None = None,
     late_arrival_m: float | None = None,
+    overnight_park_s: float | None = None,
+    overnight_start_m: float | None = None,
+    night_arrival: float | None = None,
 ) -> tuple[MachineConfig, NoiseConfig]:
     """The engine in force and the candidate on the same thresholds, so only the engine differs, and the stay when one
     is tried. A threshold engine 3 adds that the row does not carry yet keeps its seed, which is what the staff panel
@@ -46,19 +52,19 @@ def configs(
     flags = zip(OWN, (loop_max_m, loop_merge_s, park_radius_m, edge_m, stage_hop_m), strict=True)
     chosen |= {name: v for name, v in flags if v is not None}
     stays = (arrive_min_stay_s, arrive_stay_m, stage_min_stay_s, stage_queue_ratio, stage_turn_m)
+    rules = (
+        checkpoint_line_s,
+        last_checkpoint_on_arrival,
+        return_complete_m,
+        detour_ratio,
+        turn_reach_m,
+        late_arrival_m,
+        overnight_park_s,
+        overnight_start_m,
+        night_arrival,
+    )
     tried: dict[str, Any] = {n: v for n, v in zip(STAY, stays, strict=True) if v is not None}
-    if checkpoint_line_s is not None:
-        tried["checkpoint_line_s"] = checkpoint_line_s
-    if last_checkpoint_on_arrival is not None:
-        tried["last_checkpoint_on_arrival"] = bool(last_checkpoint_on_arrival)
-    if return_complete_m is not None:
-        tried["return_complete_m"] = return_complete_m
-    if detour_ratio is not None:
-        tried["detour_ratio"] = detour_ratio
-    if turn_reach_m is not None:
-        tried["turn_reach_m"] = turn_reach_m
-    if late_arrival_m is not None:
-        tried["late_arrival_m"] = late_arrival_m
+    tried |= _typed({n: v for n, v in zip(CHECKPOINTS + RETURNS + NIGHT, rules, strict=True) if v is not None})
     return base, replace(noise(replace(base, **tried)), **chosen)
 
 
@@ -98,8 +104,7 @@ class Proposal:
 
     def on(self, config: NoiseConfig) -> TripEngine:
         """The proposal's engine on `config` with the proposal's changes, so it differs from `config` only by them."""
-        changed = {k: bool(v) if k == "last_checkpoint_on_arrival" else v for k, v in self.overrides.items()}
-        return candidate_engine(self.engine_version, replace(config, **changed))
+        return candidate_engine(self.engine_version, replace(config, **_typed(self.overrides)))
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,3 +122,8 @@ class Adoption:
         """The proposal's engine on the thresholds in force, seeing its termini beside the zones in force."""
         built = self.proposal.on(config)
         return WithTermini(built, self.termini) if self.termini else built
+
+
+def _typed(values: Mapping[str, float]) -> dict[str, Any]:
+    """Thresholds as the engine takes them: a rule that is on or off as a flag."""
+    return {k: bool(v) if k in FLAGS else v for k, v in values.items()}

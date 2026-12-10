@@ -258,6 +258,18 @@ def test_a_proposal_may_end_a_run_at_a_turn_near_a_terminus():
     assert Proposal(3, 3, {}).engine(thresholds()).config.turn_reach_m == 0.0
 
 
+def test_a_proposal_may_confirm_a_late_arrival_and_start_and_end_trips_at_the_overnight_park():
+    overrides = {"late_arrival_m": 5000, "overnight_park_s": 14400, "overnight_start_m": 3000, "night_arrival": 1}
+    tried = Proposal.from_row({"version": 3, "engine_version": 3, "overrides": overrides}).engine(thresholds()).config
+    live = Proposal(3, 3, {}).engine(thresholds()).config
+
+    def rules(c):
+        return c.late_arrival_m, c.overnight_park_s, c.overnight_start_m, c.night_arrival
+
+    assert rules(tried) == (5000.0, 14400.0, 3000.0, True)
+    assert rules(live) == (0, 0, 0, False)
+
+
 def test_a_proposal_naming_a_threshold_the_replay_does_not_know_is_refused():
     with pytest.raises(ValueError, match="proposal_invalid"):
         Proposal.from_row({"version": 2, "engine_version": 3, "overrides": {"min_sats": 5}})
