@@ -1,7 +1,7 @@
 -- The rules preview: the proposal in force and its termini, which fleets are due, the save (the built side copied from trips.trips,
 -- the proposed side's operating day, its refusals, the seven kept), the owner's reads (scope, another fleet, none
 -- yet) and the tenant rows under RLS.
-select plan(45);
+select plan(48);
 
 select tap.mk_tenant('Preview A') as a \gset
 select tap.mk_tenant('Preview B') as b \gset
@@ -93,6 +93,11 @@ select is((select p.overrides ->> 'detour_ratio' from trips.rules_proposal_activ
           'an arrival by another road of up to twice the route''s span is done');
 select is((select p.overrides ->> 'turn_reach_m' from trips.rules_proposal_active() p), '700',
           'a turn for home within 700 m of a terminus arrives there');
+select is((select format('%s %s %s %s', p.overrides ->> 'late_arrival_m', p.overrides ->> 'overnight_park_s',
+                         p.overrides ->> 'overnight_start_m', p.overrides ->> 'night_arrival')
+           from trips.rules_proposal_active() p), '5000 14400 3000 1',
+          'a late arrival 5 km out is a trip, 4 hours parked is the overnight park, a run of 3 km from it to a terminus '
+          'is a trip, and a trip that ends there arrived');
 select is((select string_agg(format('%s %s %s', name, kind, radius_m), ', ')
            from trips.rules_proposal_termini(:'a', 2)),
           'North Stage stage 150, South Stage stage 150',
@@ -225,5 +230,13 @@ select is((select string_agg(name, ', ') from trips.rules_proposal_termini), 'Ot
           'and only its own proposal termini');
 reset role;
 select set_config('app.tenant_id', '', true);
+
+select lives_ok($$update trips.rules_proposals
+                     set overrides = overrides || '{"late_arrival_m": 5000, "overnight_park_s": 14400,
+                                                    "overnight_start_m": 3000, "night_arrival": 1}'::jsonb
+                   where version = 3$$,
+                'a proposal may try a late arrival and starting and ending trips at the overnight park');
+select throws_ok($$update trips.rules_proposals set overrides = overrides || '{"home_m": 1}'::jsonb where version = 3$$,
+                 '23514', null, 'and still names no threshold the replay does not know');
 
 select * from finish();

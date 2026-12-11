@@ -21,9 +21,9 @@ from uuid import UUID
 from rada.adapters.clock.port import Clock
 from rada.core.errors import RadaError, error_code
 from rada.core.opday import operating_day, operating_day_bounds
-from rada.trips.engines import TripEngine
+from rada.trips.engine_store import proposal_termini
 from rada.trips.evaluation import CompareSide, PgCompare, Setup, Window
-from rada.trips.evaluation.rules import TRIED, candidate_engine, configs, in_force_engine
+from rada.trips.evaluation.rules import Proposal, in_force_engine
 from rada.trips.runner import outage
 from rada.trips.zones import Zone
 
@@ -34,28 +34,6 @@ BUILT, SKIPPED, FAILED, TIMEOUT = "built", "skipped", "failed", "timeout"
 OUTCOMES = (BUILT, SKIPPED, FAILED, TIMEOUT)
 CURRENT, PROPOSED = "current", "proposed"
 SAVED = ("vehicle_id", "started_at", "ended_at", "start_zone", "end_zone", "status", "distance_m")
-
-
-@dataclass(frozen=True, slots=True)
-class Proposal:
-    """The rules on offer: an engine and the thresholds it changes on top of the version in force."""
-
-    version: int
-    engine_version: int
-    overrides: Mapping[str, float]
-
-    @classmethod
-    def from_row(cls, row: Mapping[str, Any]) -> "Proposal":
-        raw = row["overrides"]
-        overrides = json.loads(raw) if isinstance(raw, str) else dict(raw)
-        unknown = set(overrides) - set(TRIED)
-        if unknown:
-            raise ValueError(f"proposal_invalid: {sorted(unknown)}")
-        return cls(row["version"], row["engine_version"], {k: float(v) for k, v in overrides.items()})
-
-    def engine(self, thresholds: Mapping[str, Any]) -> TripEngine:
-        _, candidate = configs(thresholds, **self.overrides)
-        return candidate_engine(self.engine_version, candidate)
 
 
 class PreviewStore(CompareSide, Protocol):
@@ -205,8 +183,7 @@ class PgRulesPreview(PgCompare):
         return Proposal.from_row(await self.db.call_one("trips.rules_proposal_active"))
 
     async def termini(self, tenant: UUID, version: int) -> tuple[Zone, ...]:
-        rows = await self.db.call("trips.rules_proposal_termini", tenant, version)
-        return tuple(Zone(r["name"], r["lat"], r["lon"], r["radius_m"], True, r["kind"]) for r in rows)
+        return await proposal_termini(self.db, tenant, version)
 
     async def thresholds(self) -> Mapping[str, Any]:
         return dict(await self.db.call_one("trips.thresholds_active"))

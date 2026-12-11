@@ -78,6 +78,9 @@ async def test_every_api_call_is_on_the_contract_and_every_api_procedure_is_wrap
     assert (await s.rules_preview(ACTOR, TENANT)).preview is not None
     await s.rules_preview_day(ACTOR, TENANT, VEHICLE, AT.date())
     assert db.args_of("trips.rules_preview_day") == (ACTOR, TENANT, VEHICLE, AT.date())
+    await s.rules_adopt(ACTOR, TENANT, 1, AT)
+    assert db.args_of("trips.rules_adopt") == (ACTOR, TENANT, 1, AT)
+    await s.rules_adoptions(ACTOR, TENANT)
     assert {fn for fn, _ in db.calls} == granted("rada_api")
 
 
@@ -91,6 +94,13 @@ async def test_every_worker_call_is_on_the_contract_and_every_worker_procedure_i
             "trips.rerun_window": {**window, "zones": "[]", "trips": "[]", "routes": "[]"},
             "trips.rules_proposal_active": proposal,
             "trips.rules_proposal_termini": terminus,
+            "trips.rules_in_force_for": {
+                "proposal_version": 1,
+                "engine_version": 3,
+                "overrides": "{}",
+                "live_from": AT,
+                "termini": "[]",
+            },
         },
     )
     s = EngineStore(db)
@@ -104,6 +114,7 @@ async def test_every_worker_call_is_on_the_contract_and_every_worker_procedure_i
     await s.engine_behind(timedelta(minutes=30), 100)
     await s.thresholds()
     await s.engine_version(TENANT)
+    assert (await s.rules_in_force(TENANT, AT)) is not None
     await s.route_learning_trips(TENANT, AT - timedelta(days=28), AT)
     await s.route_learning_trips(TENANT, AT - timedelta(days=28), AT, AT - timedelta(days=3), TRIP, 100)
     norms = PgNorms(db)

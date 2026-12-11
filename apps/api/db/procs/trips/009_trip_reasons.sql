@@ -5,9 +5,10 @@
 -- closes a trip for version 2's reasons and so takes version 2's rules), p_trip (the engine's trip object: status,
 -- reason, and for versions 2 and 3 reasons, an array of strings).
 -- Raises: RD400 trips_invalid (an unknown version, a closed trip without a reason its version knows, reasons that
--- are not distinct known strings, reasons on a version 1 or a Completed trip, a version 2 or 3 Completed trip that did
--- not arrive, or a version 2 or 3 Partial that does not say why).
--- Invariants: the same rules as the trips table's checks (migrations 0053 and 0064), raised here as trips_invalid
+-- are not distinct known strings, reasons on a version 1 or a Completed trip, a version 2 Completed trip that did not
+-- arrive, a version 3 Completed trip that neither arrived nor returned to its origin (0092), or a version 2 or 3
+-- Partial that does not say why).
+-- Invariants: the same rules as the trips table's checks (migrations 0053, 0064 and 0092), raised here as trips_invalid
 -- before the write so the worker gets a hint instead of a constraint name. A live trip has no reason and no reasons.
 create or replace function trips.trip_reasons(p_engine_version integer, p_trip jsonb)
 returns text[]
@@ -52,7 +53,8 @@ begin
     if v_reasons <> '{}' and (v_rules = 1 or v_status <> 'short') then
         raise exception 'only a version 2 or 3 Partial trip has reasons' using errcode = 'RD400', hint = 'trips_invalid';
     end if;
-    if v_rules = 2 and v_status = 'done' and v_reason <> 'arrived' then
+    if v_rules = 2 and v_status = 'done' and v_reason <> 'arrived'
+       and not (p_engine_version = 3 and v_reason = 'returned_to_origin') then
         raise exception 'a Completed trip arrived' using errcode = 'RD400', hint = 'trips_invalid';
     end if;
     if v_rules = 2 and v_status = 'short'

@@ -12,7 +12,8 @@ import pytest
 from rada.adapters.clock.fake import FakeClock
 from rada.core.errors import DbUnavailable, Invalid
 from rada.trips.engines import V2, V3
-from rada.trips.rules_preview import Preview, PreviewRun, Proposal, RulesPreviewJob
+from rada.trips.evaluation.rules import Proposal
+from rada.trips.rules_preview import Preview, PreviewRun, RulesPreviewJob
 from rada.trips.zones import Zone
 from tests.trips.test_compare_configs import thresholds
 from tests.trips.tracks import ALPHA, MID, T0, Track, zones
@@ -255,6 +256,18 @@ def test_a_proposal_may_end_a_run_at_a_turn_near_a_terminus():
 
     assert engine.config.turn_reach_m == 700.0
     assert Proposal(3, 3, {}).engine(thresholds()).config.turn_reach_m == 0.0
+
+
+def test_a_proposal_may_confirm_a_late_arrival_and_start_and_end_trips_at_the_overnight_park():
+    overrides = {"late_arrival_m": 5000, "overnight_park_s": 14400, "overnight_start_m": 3000, "night_arrival": 1}
+    tried = Proposal.from_row({"version": 3, "engine_version": 3, "overrides": overrides}).engine(thresholds()).config
+    live = Proposal(3, 3, {}).engine(thresholds()).config
+
+    def rules(c):
+        return c.late_arrival_m, c.overnight_park_s, c.overnight_start_m, c.night_arrival
+
+    assert rules(tried) == (5000.0, 14400.0, 3000.0, True)
+    assert rules(live) == (0, 0, 0, False)
 
 
 def test_a_proposal_naming_a_threshold_the_replay_does_not_know_is_refused():

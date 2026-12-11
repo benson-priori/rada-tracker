@@ -252,3 +252,16 @@ class RulesPreviewSummary:
         if preview is None:
             return cls(None, [])
         return cls(preview, [d for d in days if d.preview_id == preview.preview_id])
+
+
+@dataclass(frozen=True, slots=True)
+class RulesAdoption:
+    """One change to which rules build a fleet's trips: proposal `proposal_version` from `live_from`, or the rules in
+    force again when it is None."""
+
+    id: int
+    tenant_id: UUID
+    proposal_version: int | None
+    live_from: datetime
+    set_by: UUID
+    set_at: datetime

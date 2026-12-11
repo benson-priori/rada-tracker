@@ -145,6 +145,7 @@ begin
     update tenancy.support_grants set granted_by = p_keep where granted_by = p_drop;
     update trips.engine_thresholds set created_by = p_keep where created_by = p_drop;
     update trips.noise_visibility set updated_by = p_keep where updated_by = p_drop;
+    update trips.rules_adoptions set set_by = p_keep where set_by = p_drop;
     update trips.tenant_engine set updated_by = p_keep where updated_by = p_drop;
 
     insert into identity.user_roles(user_id, kind, role)

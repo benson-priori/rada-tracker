@@ -251,9 +251,10 @@ class RerunJob:
     timed out, not failed, so ops can alert on it: were it left to the caller's timeout, the cancel would skip the
     set-aside and the day would head the list on every call. An outage raises, as the trip runner's does, so the loop
     backs off. A page in which no day was rebuilt is not `more`, so days that cannot be rebuilt cannot keep the loop
-    hot. A day is re-run under its tenant's engine (`engines.per_tenant` in the worker), asked once per tenant per
-    page, so every day of one tenant in a page runs under the same engine and settings, a switch applies from the next
-    page, and the re-run never rewrites a tenant's trips under another version than the live engine's."""
+    hot. A day is re-run under its tenant's engine (`engines.per_tenant` in the worker), asked once per tenant and day
+    per page as of the start of that day, so a day is rebuilt by the rules the fleet had adopted when it began, a
+    switch applies from the next page, and the re-run never rewrites a tenant's trips under another version than the
+    live engine's."""
 
     def __init__(
         self,
@@ -276,7 +277,7 @@ class RerunJob:
         work = await self.store.work(self.limit, self.settle)
         if not work:
             return RerunRun(0)
-        chosen: dict[UUID, TripEngine] = {}
+        chosen: dict[tuple[UUID, date], TripEngine] = {}
         outcomes: Counter[str] = Counter()
         applied = Applied()
         for vehicle, day, tenant in work:
@@ -285,9 +286,9 @@ class RerunJob:
             fields = {"vehicle_id": str(vehicle), "day": day.isoformat()}
             try:
                 async with asyncio.timeout(self.budget.total_seconds()) as within:
-                    if tenant not in chosen:
-                        chosen[tenant] = await self.engines(tenant)
-                    done = await rerun(self.store, vehicle, day, chosen[tenant])
+                    if (tenant, day) not in chosen:
+                        chosen[tenant, day] = await self.engines(tenant, day)
+                    done = await rerun(self.store, vehicle, day, chosen[tenant, day])
             except Exception as e:
                 if within.expired():
                     outcome = _over_budget(self.budget, fields)

@@ -121,7 +121,7 @@ def compose(
         billing=BillingJobs(db),
         statements=statements,
         identity=IdentityJobs(db),
-        engines=per_tenant(engine_store.engine_version, engine_store.thresholds),
+        engines=per_tenant(engine_store.engine_version, engine_store.thresholds, engine_store.rules_in_force),
         push=push,
     )
     geocoder = geocoder or geocoders.select(s, clock=clock, store=svc.places)

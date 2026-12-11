@@ -1233,6 +1233,31 @@ called by `radactl trips engine`: moves one tenant and returns the version now i
 `engine_thresholds` (RD403), is audited, applies from the worker's next pass and rebuilds nothing. RD400
 `engine_version_invalid`, RD404 `tenant_not_found`.
 
+### Which rules build a tenant's trips from which day (0092)
+
+A reviewed proposal goes live for one tenant from the start of an operating day (00:00 UTC, 03:00 in Nairobi). The
+history in `trips.rules_adoptions` is append-only: the row with the latest `live_from` at or before a time is in force
+then, and of two rows for the same day the later one. A row with no proposal returns the tenant to the rules in force.
+No row is written by a deploy, so nothing changes until staff act.
+
+- `trips.rules_adopt(p_actor uuid, p_tenant uuid, p_proposal integer, p_live_from timestamptz) returns
+  trips.rules_adoptions`, granted to `rada_api`, called by `radactl trips go-live`. Staff permission
+  `engine_thresholds` (RD403); audited as `trips.rules_adopt`. `p_proposal` null switches the proposal off. RD404
+  `tenant_not_found`, `rules_proposal_unknown`; RD400 `rules_live_from_invalid` (null, already begun, or not 00:00
+  UTC); RD409 `rules_engine_mismatch` (the proposal's engine is not the tenant's, so this never changes the engine).
+- `trips.rules_adoptions_for(p_actor uuid, p_tenant uuid) returns setof trips.rules_adoptions`, granted to
+  `rada_api`: the tenant's history, the latest `live_from` first, at most 100. Same permission.
+- `trips.rules_in_force_for(p_tenant uuid, p_at timestamptz) returns table(proposal_version integer, engine_version
+  integer, overrides jsonb, live_from timestamptz, termini jsonb)`, granted to `rada_worker`: one row while a proposal
+  builds the tenant's trips at `p_at`, none while the rules in force do. `termini` is the proposal's
+  `trips.rules_proposal_termini` rows for the tenant as a JSON array by name, so the runner waits on one read. The runner asks at the start of the operating day of
+  each batch's positions and a re-run at the start of the day it rebuilds, so a day is built and rebuilt by the same
+  rules. The engine is then
+  `Proposal.engine` over the active thresholds, with those termini added to the zone set, exactly what the rules preview replays.
+
+Since 0092 an engine 3 trip may also be `done` with `close_reason` `returned_to_origin` and no reasons (proposal 3's
+long return). Engine 2 keeps its rule that a Completed trip arrived; `trips.trip_reasons` and the table agree.
+
 ### Runs that are not trips, and who sees them (0062)
 
 Noise runs (`loop`, `garage`, `car_wash`, `fuel`, and since 0080 `positioning`) are never trips and are never paid,
