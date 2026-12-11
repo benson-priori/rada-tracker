@@ -14,7 +14,8 @@ from rada.trips import rerun
 from rada.trips.engine import cut, run
 from rada.trips.engines import V2
 from rada.trips.trip import iso, parse_time
-from tests.trips.tracks import ALPHA, T0, Track, zones
+from tests.trips.scenarios.cbd import v2, v3
+from tests.trips.tracks import ALPHA, MID, T0, Track, zones
 
 VEHICLE = uuid4()
 TENANT = uuid4()
@@ -41,15 +42,15 @@ def as_stored(trip) -> rerun.Stored:
 
 
 class FakeSide:
-    def __init__(self, positions, stored=()):
-        self.all = positions
+    def __init__(self, positions, stored=(), from_at=T0):
+        self.all, self.from_at = positions, from_at
         self.stored = list(stored)
         self.applied: list[rerun.Plan] = []
         self.reads: list[tuple] = []
 
     async def window(self, vehicle, day):
         until = self.all[-1].time + timedelta(seconds=1)
-        return rerun.Window(IMEI, day, T0, until, zones(), tuple(self.stored), T0, 1)
+        return rerun.Window(IMEI, day, self.from_at, until, zones(), tuple(self.stored), self.from_at, 1)
 
     async def positions(self, vehicle, after, until, limit):
         self.reads.append((after, until))
@@ -79,7 +80,10 @@ async def test_the_rerun_takes_in_the_late_chunk_and_rebuilds_the_day_as_if_it_h
     rebuilt = [{k: v for k, v in t.items() if k != "id"} for t in side.applied[0].trips]
     assert rebuilt == closed(track.positions)
     assert (got.positions, got.trips, got.kept, got.gone) == (len(track.positions), 1, 1, len(live) - 1)
-    assert all(after >= T0 and until == track.positions[-1].time + timedelta(seconds=1) for after, until in side.reads)
+    assert all(
+        after >= T0 - rerun.LEAD_IN and until == track.positions[-1].time + timedelta(seconds=1)
+        for after, until in side.reads
+    )
 
 
 async def test_version_2_rebuilds_the_windows_excursions_and_leaves_the_one_still_out_to_the_live_engine():
@@ -100,6 +104,47 @@ async def test_two_reruns_of_one_day_give_identical_trips_and_the_second_keeps_e
     assert [{**t, "id": None} for t in first.trips] == [{**t, "id": None} for t in second.trips]
     assert [t["id"] for t in second.trips] == first_ids
     assert (again.kept, again.gone, second.gone) == (1, 0, ())
+
+
+NIGHT = {"overnight_park_s": 4 * 3600.0, "overnight_start_m": 3000.0, "night_arrival": True}
+
+
+def night_out_and_home() -> Track:
+    """A night parked at Mid, a stage that is not a terminus, a run to Bravo and a wait there, then home to Mid."""
+    return (
+        Track(here=MID)
+        .dwell(8 * 3600, step_s=600)
+        .drive(east_m=5000)
+        .dwell(900, step_s=30)
+        .drive(east_m=-5000)
+        .dwell(6 * 3600, step_s=600)
+    )
+
+
+def legs(plan: rerun.Plan) -> list[tuple]:
+    return [(t["start_zone"], t["end_zone"], t["started_at"], t["ended_at"]) for t in plan.trips]
+
+
+async def rebuilt_from(from_at, engine) -> list[tuple]:
+    side = FakeSide(night_out_and_home().positions, from_at=from_at)
+    await rerun.rerun(side, VEHICLE, T0.date(), engine(**NIGHT))
+    return legs(side.applied[0])
+
+
+@pytest.mark.parametrize("engine", [v2, v3], ids=["v2", "v3"])
+@pytest.mark.parametrize("starts", ["during the overnight park", "after the run out of it"])
+async def test_a_window_starting_after_the_park_began_rebuilds_what_a_replay_of_the_whole_night_gives(engine, starts):
+    night = await rebuilt_from(T0 - timedelta(seconds=1), engine)
+    assert [leg[:2] for leg in night] == [("Mid", "Bravo Terminus"), ("Bravo Terminus", "Mid")]
+    from_at = T0 + timedelta(hours=6) if starts == "during the overnight park" else parse_time(night[0][3])
+
+    assert await rebuilt_from(from_at, engine) == [leg for leg in night if parse_time(leg[2]) > from_at]
+
+
+async def test_read_from_its_start_alone_a_window_in_the_overnight_park_sees_too_short_a_park(monkeypatch):
+    monkeypatch.setattr(rerun, "LEAD_IN", timedelta(0))
+    rebuilt = await rebuilt_from(T0 + timedelta(hours=6), v3)
+    assert [leg[:2] for leg in rebuilt] == [("Bravo Terminus", None)]
 
 
 def stored_trip(start_min: float, end_min: float) -> rerun.Stored:
