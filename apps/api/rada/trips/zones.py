@@ -128,6 +128,17 @@ class ZoneSet:
     def routes_from(self, origin: str | None) -> tuple[Route, ...]:
         return tuple(r for r in self.routes if r.origin == origin)
 
+    def straight(self, routes: Iterable[Route], span_ratio: float) -> tuple[Route, ...]:
+        """The routes among `routes` that do not wind beyond `span_ratio` times the line between the centres of their
+        ends; a route with an end this set no longer has is kept, as nothing measures it."""
+        at = {z.name: z for z in self.zones}
+
+        def winds(r: Route) -> bool:
+            a, b = at.get(r.origin), at.get(r.destination)
+            return bool(a and b) and r.winds(distance_m(a.lat, a.lon, b.lat, b.lon), span_ratio)
+
+        return tuple(r for r in routes if span_ratio <= 0 or not winds(r))
+
     def routes_judge(self, name: str) -> bool:
         """Whether the routes can judge an arrival at terminus `name`: not when it is unlearned."""
         return name not in self.unlearned

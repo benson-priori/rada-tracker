@@ -618,14 +618,16 @@ class OutingMachine(TripMachine):
         """A return to the origin that never left its loop radius is a holding loop, however far round it drove and
         whatever checkpoint it passed. A hop from one stage up to the next is a positioning run: the vehicle moved to
         load there, and its trip starts when it leaves. A route of the origin's town judges what the origin's own
-        routes would call off route. Anything else is version 2's close."""
+        routes would call off route, unless it winds beyond `route_span_ratio`: then it only names the arrival.
+        Anything else is version 2's close."""
         trip = self._trip
         if zone.name == trip.start_zone and not self._gone_out():
             return Arrival(zone, excursion=self._excursion_record(change.time, NoiseKind.LOOP.value))
         if self._hop(zone, zones):
             return Arrival(zone, excursion=self._excursion_record(change.time, NoiseKind.POSITIONING.value))
         if ending := self._judged_in_group(zone, zones):
-            closed = self._closing(CloseReason.ARRIVED, change.time, zone, change.odometer_m, judged_by=ending)
+            judged_by = zones.straight(ending, self.config.route_span_ratio)
+            closed = self._closing(CloseReason.ARRIVED, change.time, zone, change.odometer_m, judged_by=judged_by)
             return Arrival(zone, closed=closed)
         return super()._arrival(change, zone, zones)
 

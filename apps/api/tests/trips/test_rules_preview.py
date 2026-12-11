@@ -270,6 +270,13 @@ def test_a_proposal_may_confirm_a_late_arrival_and_start_and_end_trips_at_the_ov
     assert rules(live) == (0, 0, 0, False)
 
 
+def test_a_proposal_may_stop_a_route_that_winds_from_judging():
+    overrides = {"route_span_ratio": 3}
+    tried = Proposal.from_row({"version": 3, "engine_version": 3, "overrides": overrides}).engine(thresholds()).config
+    assert tried.route_span_ratio == 3.0
+    assert Proposal(3, 3, {}).engine(thresholds()).config.route_span_ratio == 0.0
+
+
 def test_a_proposal_naming_a_threshold_the_replay_does_not_know_is_refused():
     with pytest.raises(ValueError, match="proposal_invalid"):
         Proposal.from_row({"version": 2, "engine_version": 3, "overrides": {"min_sats": 5}})

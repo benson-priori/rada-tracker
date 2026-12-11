@@ -29,6 +29,7 @@ P3 = {
     "overnight_start_m": 3000.0,
     "park_radius_m": 4000.0,
     "return_complete_m": 15000.0,
+    "route_span_ratio": 3.0,
     "stage_hop_m": 3000.0,
     "stage_min_stay_s": 300.0,
     "stage_queue_ratio": 1.5,

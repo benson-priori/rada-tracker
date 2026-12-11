@@ -76,6 +76,11 @@ class Route:
         route's span and at most `detour_ratio` times it; 0 takes no other road."""
         return detour_ratio > 0 and self.span_m <= travelled_m <= detour_ratio * self.span_m
 
+    def winds(self, ends_m: float, span_ratio: float) -> bool:
+        """This route runs more than `span_ratio` times `ends_m`, the straight line between its ends: it was learned
+        from a run that went the long way round, so it cannot judge a run straight between them; 0 lets it judge."""
+        return span_ratio > 0 and self.span_m > span_ratio * ends_m
+
     def near(self, lat: float, lon: float, radius_m: float) -> list[int]:
         """The checkpoints within `radius_m`, in route order."""
         disc = Disc.around(lat, lon, radius_m)
