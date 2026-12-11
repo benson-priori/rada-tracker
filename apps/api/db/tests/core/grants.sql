@@ -252,6 +252,7 @@ insert into expected(role, fn) values
     ('rada_api', 'trips.noise_runs_for_day(uuid,uuid,uuid,date)'),
     ('rada_api', 'trips.engine_version_set(uuid,uuid,integer)'),
     ('rada_api', 'trips.rules_adopt(uuid,uuid,integer,timestamp with time zone)'),
+    ('rada_api', 'trips.rules_adopt_back(uuid,uuid,integer,timestamp with time zone)'),
     ('rada_api', 'trips.rules_adoptions_for(uuid,uuid)'),
     ('rada_api', 'trips.route_norms_for(uuid,uuid,text)'),
     ('rada_worker', 'trips.engine_state_get(uuid)'),

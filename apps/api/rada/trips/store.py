@@ -111,6 +111,15 @@ class TripsStore:
         the rules in force again when `proposal` is None. It never changes the engine and rebuilds nothing."""
         return from_row(RulesAdoption, await self.db.call_one("trips.rules_adopt", actor, tenant, proposal, live_from))
 
+    async def rules_adopt_back(
+        self, actor: UUID, tenant: UUID, proposal: int | None, live_from: datetime
+    ) -> tuple[RulesAdoption, int]:
+        """The same change from `live_from`, the start of an operating day that has begun (within the last 90), with
+        every day since of each of the fleet's vehicles queued for the re-run in the same transaction, so the trips
+        already built are rebuilt by it; returns the row and the vehicle-days queued."""
+        row = await self.db.call_one("trips.rules_adopt_back", actor, tenant, proposal, live_from)
+        return from_row(RulesAdoption, row), int(row["queued"])
+
     async def rules_adoptions(self, actor: UUID, tenant: UUID) -> list[RulesAdoption]:
         """The fleet's rules history, the latest start first."""
         return from_rows(RulesAdoption, await self.db.call("trips.rules_adoptions_for", actor, tenant))

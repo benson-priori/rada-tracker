@@ -2,7 +2,8 @@
 -- operating day at a time, so the worker rebuilds them under the engine and thresholds now in force.
 
 -- trips.rerun_enqueue_days: queue the last p_days operating days, today included, each bounded to its day.
--- Callers: trips.rerun_back_fill, trips.thresholds_set and fleet.zone_routes_auto_publish; no role.
+-- Callers: trips.rerun_back_fill, trips.rules_adopt_back, trips.thresholds_set and fleet.zone_routes_auto_publish;
+-- no role.
 -- Parameters: p_days, checked by the callers; p_tenant, one tenant's vehicles only (null for every tenant).
 -- Returns: the rows inserted or updated.
 -- Invariants: active vehicles of active tenants with an engine state, the ones trips.rerun_work_list serves; a day is

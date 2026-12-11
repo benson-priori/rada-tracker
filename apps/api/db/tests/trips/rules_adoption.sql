@@ -1,6 +1,7 @@
 -- The go-live switch (0092): who may put a proposal live and from which day, the history, the rules in force at a time
--- (so a re-run rebuilds a day by the rules that built it), and the long return engine 3 may now complete.
-select plan(31);
+-- (so a re-run rebuilds a day by the rules that built it), the long return engine 3 may now complete, and the switch
+-- from a day already begun that queues the fleet's days since to be rebuilt.
+select plan(47);
 
 select tap.mk_tenant('Go-live A') as a \gset
 select tap.mk_tenant('Go-live B') as b \gset
@@ -98,5 +99,61 @@ select is((select trips_written from trips.engine_apply(:'v1', '{}', :'t1'::time
           1, 'and the engine''s write of one is saved');
 select throws_ok(format($$update trips.trips set engine_version = 2 where vehicle_id = %L$$, :'v1'),
                  '23514', null, 'the table still refuses the same close from engine 2');
+
+select (core.operating_day_bounds(core.operating_day(now()))).start_at as today0 \gset
+select core.operating_day(now()) as today \gset
+update fleet.vehicle_devices set effective_from = :'today0'::timestamptz - interval '40 days' where vehicle_id = :'v1';
+insert into trips.engine_states(vehicle_id, tenant_id, cursor_time, cursor_seq) values (:'v1', :'a', now(), 1)
+on conflict do nothing;
+select tap.luhn_imei('35400239619101') as db1 \gset
+select tap.mk_device(:'db1', :'b');
+insert into fleet.vehicles(tenant_id, plate) values (:'b', 'KGL 002G') returning id as vb \gset
+insert into fleet.vehicle_devices(tenant_id, vehicle_id, imei, effective_from, effective_to)
+values (:'b', :'vb', :'db1', :'today0'::timestamptz - interval '40 days', null);
+insert into trips.engine_states(vehicle_id, tenant_id, cursor_time, cursor_seq) values (:'vb', :'b', now(), 1);
+
+create function pg_temp.back(p_actor uuid, p_tenant uuid, p_proposal integer, p_from timestamptz) returns text
+language sql as $$
+    select format('select trips.rules_adopt_back(%L, %L, %L, %L)', p_actor, p_tenant, p_proposal, p_from)
+$$;
+
+select tap.throws_hint(pg_temp.back(:'ops', :'a', 3, :'today0'::timestamptz - interval '9 days'), 'RD403',
+                       'permission_denied', 'only a staff with engine_thresholds rebuilds a fleet''s past by rules');
+select tap.throws_hint(pg_temp.back(:'sup', :'a', 3, :'d2'), 'RD400', 'rules_live_from_invalid',
+                       'the rebuild starts on a day that has begun; a day to come is the plain switch''s');
+select tap.throws_hint(pg_temp.back(:'sup', :'a', 3, :'today0'::timestamptz - interval '90 days'), 'RD400',
+                       'rules_live_from_invalid', 'and within the last 90 operating days, today''s included');
+select tap.throws_hint(pg_temp.back(:'sup', :'a', 3, :'today0'::timestamptz - interval '5 days' + interval '3 hours'),
+                       'RD400', 'rules_live_from_invalid', 'from the start of that operating day');
+select tap.throws_hint(pg_temp.back(:'sup', :'a', 90, :'today0'::timestamptz - interval '9 days'), 'RD409',
+                       'rules_engine_mismatch', 'with the same engine check as the plain switch');
+select is((select row((select count(*) from trips.rules_adoptions), (select count(*) from trips.rerun_queue))::text),
+          row(3, 0)::text, 'a refused rebuild writes nothing and queues nothing');
+
+select is((select queued from trips.rules_adopt_back(:'sup', :'a', 3, :'today0'::timestamptz - interval '9 days')), 10,
+          'from a day nine back, the fleet''s vehicle has ten operating days queued, today''s included');
+select is(array(select q.day from trips.rerun_queue q where q.vehicle_id = :'v1' and q.day_bounded order by q.day),
+          array(select :'today'::date - k from generate_series(9, 0, -1) k),
+          'each of them bounded to its day');
+select is((select count(*) from trips.rerun_queue q where q.vehicle_id = :'vb'), 0::bigint,
+          'and another fleet''s vehicles are not queued');
+select is((select meta from audit.log where what = 'trips.rules_adopt_back' order by id desc limit 1),
+          jsonb_build_object('proposal', 3, 'live_from', :'today0'::timestamptz - interval '9 days', 'days', 10,
+                             'rows', 10),
+          'the rebuild is audited with its days and rows');
+select is((select proposal_version from trips.rules_in_force_for(:'a', :'today0'::timestamptz - interval '9 days')), 3,
+          'so the re-run of that day rebuilds it by the proposal');
+select is((select count(*) from trips.rules_in_force_for(:'a', :'today0'::timestamptz - interval '9 days'
+                                                                - interval '1 second')), 0::bigint,
+          'and of the day before by the rules in force');
+
+select is((select queued from trips.rules_adopt_back(:'sup', :'a', null, :'today0'::timestamptz - interval '89 days')),
+          41, 'switching off from the oldest day it may queues every day the vehicle had a tracker');
+select is((select proposal_version from trips.rules_in_force_for(:'a', :'today0'::timestamptz - interval '9 days')), 3,
+          'while a later change still wins from its own day');
+select is((select count(*) from trips.rules_in_force_for(:'a', :'today0'::timestamptz - interval '20 days')), 0::bigint,
+          'and the days before it are rebuilt by the rules in force');
+select is((select count(*) from trips.rerun_queue q where q.vehicle_id = :'vb'), 0::bigint,
+          'still for that fleet alone');
 
 select * from finish();

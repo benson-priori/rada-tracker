@@ -80,6 +80,8 @@ async def test_every_api_call_is_on_the_contract_and_every_api_procedure_is_wrap
     assert db.args_of("trips.rules_preview_day") == (ACTOR, TENANT, VEHICLE, AT.date())
     await s.rules_adopt(ACTOR, TENANT, 1, AT)
     assert db.args_of("trips.rules_adopt") == (ACTOR, TENANT, 1, AT)
+    await s.rules_adopt_back(ACTOR, TENANT, 1, AT)
+    assert db.args_of("trips.rules_adopt_back") == (ACTOR, TENANT, 1, AT)
     await s.rules_adoptions(ACTOR, TENANT)
     assert {fn for fn, _ in db.calls} == granted("rada_api")
 

@@ -257,6 +257,7 @@ grant execute on function trips.noise_visibility_fleet_set(uuid, uuid, jsonb) to
 grant execute on function trips.noise_runs_for_day(uuid, uuid, uuid, date) to rada_api;
 grant execute on function trips.engine_version_set(uuid, uuid, integer) to rada_api;
 grant execute on function trips.rules_adopt(uuid, uuid, integer, timestamptz) to rada_api;
+grant execute on function trips.rules_adopt_back(uuid, uuid, integer, timestamptz) to rada_api;
 grant execute on function trips.rules_adoptions_for(uuid, uuid) to rada_api;
 grant execute on function trips.route_norms_for(uuid, uuid, text) to rada_api;
 

@@ -10,7 +10,9 @@ rewritten.
 `radactl trips go-live` builds one fleet's trips by a reviewed proposal from the start of an operating day still to
 come, or with `--off` by the rules in force again. Without `--yes` it shows the fleet's history and what it would
 add; with it, it adds the change. It never changes the engine and rebuilds nothing, and days before the change keep
-the rules they were built by, a re-run of them included."""
+the rules they were built by, a re-run of them included. With `--rebuild` the day is one that has begun, within the
+last 90, and the change also queues every day since of each of the fleet's vehicles for the re-run job, so the trips
+already built are rebuilt by it; a later change still wins from its own day."""
 
 import argparse
 import sys
@@ -51,7 +53,10 @@ GO_LIVE_REFUSALS = {
     "permission_denied": "the --actor may not set a fleet's rules; that needs engine_thresholds, which super holds",
     "tenant_not_found": "no such tenant; nothing was changed",
     "rules_proposal_unknown": "no such proposal; nothing was changed",
-    "rules_live_from_invalid": "--from must be an operating day that has not started yet; nothing was changed",
+    "rules_live_from_invalid": (
+        "--from must be an operating day that has not started yet, or with --rebuild one that has, within the last 90; "
+        "nothing was changed"
+    ),
     "rules_engine_mismatch": (
         "the proposal is for another engine than the one building this fleet's trips, and this never changes the "
         "engine; nothing was changed"
@@ -70,7 +75,7 @@ def preview(days: int, out: TextIO) -> None:
 async def back_fill(store: TripsStore, actor: UUID, days: int, out: TextIO) -> int:
     queued = await store.rerun_back_fill(actor, days)
     out.write(
-        f"queued {queued} vehicle-{'day' if queued == 1 else 'days'} over the last {_days(days)}; the worker's re-run "
+        f"queued {_vehicle_days(queued)} over the last {_days(days)}; the worker's re-run "
         "job rebuilds them in turn and logs each as trips.rerun_applied\n"
     )
     return 0
@@ -78,6 +83,10 @@ async def back_fill(store: TripsStore, actor: UUID, days: int, out: TextIO) -> i
 
 def _days(n: int) -> str:
     return "operating day" if n == 1 else f"{n} operating days"
+
+
+def _vehicle_days(n: int) -> str:
+    return f"{n} vehicle-{'day' if n == 1 else 'days'}"
 
 
 def cmd_back_fill(args: argparse.Namespace) -> int:
@@ -145,11 +154,32 @@ async def go_live(
     return 0
 
 
+async def go_live_rebuild(
+    store: TripsStore, actor: UUID, tenant: UUID, proposal: int | None, day: date, yes: bool, out: TextIO
+) -> int:
+    if not yes:
+        history(await store.rules_adoptions(actor, tenant), out)
+        out.write(
+            f"would build tenant {tenant}'s trips by {_rules(proposal)} from the start of {_day(day)} and queue every "
+            "day since, today's included, of each of its vehicles to be rebuilt by it; a later change still wins from "
+            "its own day\npreview only, nothing was changed or queued: --yes sets it and queues them\n"
+        )
+        return 0
+    row, queued = await store.rules_adopt_back(actor, tenant, proposal, operating_day_bounds(day)[0])
+    out.write(
+        f"tenant {tenant}'s trips are built by {_rules(row.proposal_version)} from the start of {_day(day)}; queued "
+        f"{_vehicle_days(queued)} for the worker's re-run job to rebuild by it, each logged as trips.rerun_applied; "
+        "the engine is unchanged\n"
+    )
+    return 0
+
+
 def cmd_go_live(args: argparse.Namespace) -> int:
     proposal = None if args.off else args.proposal
+    switch = go_live_rebuild if args.rebuild else go_live
 
     async def connected(a: argparse.Namespace, db: Db, s: Settings) -> int:
-        return await go_live(TripsStore(db), a.actor, a.tenant, proposal, a.from_day, a.yes, sys.stdout)
+        return await switch(TripsStore(db), a.actor, a.tenant, proposal, a.from_day, a.yes, sys.stdout)
 
     return run(connected, GO_LIVE_REFUSALS)(args)
 
@@ -183,7 +213,15 @@ def add_trips_commands(sub: argparse._SubParsersAction, handlers: dict) -> None:
         dest="from_day",
         type=date.fromisoformat,
         required=True,
-        help="the operating day it starts, YYYY-MM-DD; it starts at 03:00 Nairobi and must not have started yet",
+        help=(
+            "the operating day it starts, YYYY-MM-DD; it starts at 03:00 Nairobi and must not have started yet, "
+            "unless --rebuild"
+        ),
+    )
+    gl.add_argument(
+        "--rebuild",
+        action="store_true",
+        help="from a day that has begun, within the last 90, and queue every day since to be rebuilt by it",
     )
     gl.add_argument("--yes", action="store_true", help="set it; without it, show the history and change nothing")
     handlers[("trips", "go-live")] = cmd_go_live
