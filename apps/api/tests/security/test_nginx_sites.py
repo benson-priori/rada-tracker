@@ -105,10 +105,12 @@ def test_the_web_sites_leave_the_nonce_csp_to_the_app(name):
     assert "Content-Security-Policy" not in SERVERS[name]
 
 
-def test_listen_lines_carry_no_option_that_would_change_the_other_application():
+def test_listen_lines_carry_only_the_options_every_site_on_the_shared_port_carries():
     for text in (HTTP, API, WEB):
         for line in re.findall(r"(?m)^\s*listen ([^;]+);", text):
-            assert line in ("80", "[::]:80", "443 ssl", "[::]:443 ssl"), line
+            assert line in ("80", "[::]:80", "443 ssl http2", "[::]:443 ssl http2"), line
+    for text in (API, WEB):
+        assert "listen 443 ssl http2;" in text and "listen [::]:443 ssl http2;" in text
 
 
 def test_the_log_keeps_no_query_string():
