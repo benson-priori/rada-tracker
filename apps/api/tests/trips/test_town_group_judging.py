@@ -131,3 +131,30 @@ def test_a_state_saved_mid_run_judges_the_run_as_one_pass_does():
     trips = [t for t in first.trips + second.trips if t["status"] != "live"] + closed
     assert trips == through(engine, track.positions, zones).trips
     assert verdict(trips[0]) == (NEAR, OUT, "arrived", 3, 3)
+
+
+THE_LONG_WAY = Route(
+    "the long way",
+    MIDDLE,
+    OUT,
+    tuple(
+        Checkpoint(*offset(BASE, east_m=e, north_m=n))
+        for e, n in ((13000, 0), (13000, 20000), (19000, 20000), (19000, 0))
+    ),
+    0.9,
+)
+"""A route of the town learned from a run far north and back: its checkpoints span over four times the line between
+its ends."""
+
+
+def test_a_town_route_that_winds_names_the_arrival_but_does_not_judge_it():
+    zones = towns(HOMEWARD, THE_LONG_WAY)
+    [trip] = through(proposal(route_span_ratio=3), short_at_middle().positions, zones).trips
+    assert verdict(trip) == (NEAR, OUT, "arrived", None, None)
+    assert (trip["status"], trip["reasons"]) == ("done", [])
+
+
+def test_without_the_span_ratio_the_winding_town_route_judges_the_run_short():
+    zones = towns(HOMEWARD, THE_LONG_WAY)
+    [trip] = through(proposal(), short_at_middle().positions, zones).trips
+    assert (trip["reason"], trip["status"], trip["checkpoints_total"]) == ("arrived", "short", 4)

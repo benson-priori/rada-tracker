@@ -292,3 +292,41 @@ def test_another_road_is_at_least_the_routes_span_and_at_most_the_ratio_times_it
     span = r.span_m
     assert [r.by_another_road(m, 2.0) for m in (span - 1, span, 2 * span, 2 * span + 1)] == [False, True, True, False]
     assert not r.by_another_road(span, 0.0)
+
+
+SPAN = MachineConfig(route_span_ratio=3.0)
+THE_LONG_WAY = ((1000, 0), (1000, 15000), (9000, 15000), (9000, 0))
+"""A route from Alpha to Bravo learned from a run out 15 km north and back, nearly four times the line between them."""
+
+
+def test_a_route_that_winds_far_beyond_the_line_between_its_ends_does_not_judge_a_run_straight_between_them():
+    trip = only_trip(to_bravo(), route("r1", A, B, *THE_LONG_WAY), config=SPAN)
+    assert verdict(trip)[:3] == ("done", "arrived", [])
+    assert not trip.get("checkpoints_total")
+
+
+def test_without_the_setting_the_route_the_long_way_judges_and_the_run_stays_short():
+    trip = only_trip(to_bravo(), route("r1", A, B, *THE_LONG_WAY))
+    assert verdict(trip) == ("short", "arrived", ["low_checkpoints"], 2, 4)
+    assert MachineConfig().route_span_ratio == 0.0 and "route_span_ratio" in MachineConfig.seeded
+
+
+def test_a_route_within_the_ratio_still_judges_a_run_that_misses_its_checkpoints():
+    one_off_the_road = route("r1", A, B, (1000, 0), (3000, 500), (6000, 0), (9000, 0))
+    assert verdict(only_trip(to_bravo(), one_off_the_road, config=SPAN)) == (
+        "short",
+        "arrived",
+        ["low_checkpoints"],
+        3,
+        4,
+    )
+
+
+def test_a_route_winds_when_its_span_is_more_than_the_ratio_times_the_line_between_its_ends():
+    r = route("r1", A, B, (0, 0), (3000, 0), (3000, 4000))
+    span = r.span_m
+    assert [r.winds(span / 3 + 1, 3.0), r.winds(span / 3 - 1, 3.0), r.winds(1, 0.0)] == [False, True, False]
+    gone = route("r2", A, "Gone Stage", *THE_LONG_WAY)
+    long_way = route("r3", A, B, *THE_LONG_WAY)
+    assert with_routes().straight([gone, long_way], 3.0) == (gone,)
+    assert with_routes().straight([gone, long_way], 0.0) == (gone, long_way)

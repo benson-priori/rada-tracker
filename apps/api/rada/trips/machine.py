@@ -126,6 +126,9 @@ class MachineConfig:
     """A trip that ends parked inside the zone of the vehicle's last overnight park arrived there when it parked, not
     timed out or lost: parked is fixes within `PARK_STAY_M` of one place for `PARK_MIN_S`, or a tracker gone silent
     there. Off leaves such a trip to the fallback."""
+    route_span_ratio: float = 0.0
+    """A route whose span is more than this many times the straight line between the centres of its ends was learned
+    from a run the long way round and does not judge an arrival; 0 lets every route judge."""
 
     loop_max_m: ClassVar[float] = 0.0
     """The loop radius every reader can count on, so route learning can read it off any config. Version 2 decides
@@ -147,6 +150,7 @@ class MachineConfig:
             "night_arrival",
             "detour_ratio",
             "turn_reach_m",
+            "route_span_ratio",
         }
     )
     """Settings the thresholds row has no column for, which keep the seed they are declared with."""
@@ -880,7 +884,8 @@ class TripMachine:
     def _arrival(self, change: Change, zone: Zone, zones: ZoneSet) -> Arrival:
         """What entering terminus `zone` makes of the open trip, worked out without changing it. The routes from its
         origin that end there judge an arrival; with none learned from its origin, or at a terminus the routes cannot
-        judge, any other terminus is an arrival, as before routes were learned."""
+        judge, any other terminus is an arrival, as before routes were learned. A route that winds beyond
+        `route_span_ratio` still names where it ends but does not judge."""
         origin = self._trip.start_zone
         routes = zones.routes_from(origin)
         ending = tuple(r for r in routes if r.destination == zone.name)
@@ -890,7 +895,8 @@ class TripMachine:
             reason = CloseReason.OFF_ROUTE_END
         else:
             reason = CloseReason.ARRIVED
-        return Arrival(zone, closed=self._closing(reason, change.time, zone, change.odometer_m, judged_by=ending))
+        judged_by = zones.straight(ending, self.config.route_span_ratio)
+        return Arrival(zone, closed=self._closing(reason, change.time, zone, change.odometer_m, judged_by=judged_by))
 
     def _settle(self, arrival: Arrival) -> None:
         if arrival.excursion is not None:

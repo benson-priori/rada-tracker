@@ -15,7 +15,7 @@ from rada.trips.zones import Zone
 STAY = ("arrive_min_stay_s", "arrive_stay_m", "stage_min_stay_s", "stage_queue_ratio", "stage_turn_m")
 OWN = ("loop_max_m", "loop_merge_s", "park_radius_m", "edge_m", "stage_hop_m")
 CHECKPOINTS = ("checkpoint_line_s", "last_checkpoint_on_arrival")
-RETURNS = ("return_complete_m", "detour_ratio", "turn_reach_m", "late_arrival_m")
+RETURNS = ("return_complete_m", "detour_ratio", "turn_reach_m", "late_arrival_m", "route_span_ratio")
 NIGHT = ("overnight_park_s", "overnight_start_m", "night_arrival")
 TRIED = OWN + STAY + CHECKPOINTS + RETURNS + NIGHT
 FLAGS = frozenset(f.name for f in fields(MachineConfig) if f.type in (bool, "bool"))
@@ -40,6 +40,7 @@ def configs(
     detour_ratio: float | None = None,
     turn_reach_m: float | None = None,
     late_arrival_m: float | None = None,
+    route_span_ratio: float | None = None,
     overnight_park_s: float | None = None,
     overnight_start_m: float | None = None,
     night_arrival: float | None = None,
@@ -59,6 +60,7 @@ def configs(
         detour_ratio,
         turn_reach_m,
         late_arrival_m,
+        route_span_ratio,
         overnight_park_s,
         overnight_start_m,
         night_arrival,
