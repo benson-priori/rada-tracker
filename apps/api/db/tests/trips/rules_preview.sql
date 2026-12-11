@@ -1,7 +1,7 @@
 -- The rules preview: the proposal in force and its termini, which fleets are due, the save (the built side copied from trips.trips,
 -- the proposed side's operating day, its refusals, the seven kept), the owner's reads (scope, another fleet, none
 -- yet) and the tenant rows under RLS.
-select plan(48);
+select plan(49);
 
 select tap.mk_tenant('Preview A') as a \gset
 select tap.mk_tenant('Preview B') as b \gset
@@ -98,6 +98,8 @@ select is((select format('%s %s %s %s', p.overrides ->> 'late_arrival_m', p.over
            from trips.rules_proposal_active() p), '5000 14400 3000 1',
           'a late arrival 5 km out is a trip, 4 hours parked is the overnight park, a run of 3 km from it to a terminus '
           'is a trip, and a trip that ends there arrived');
+select is((select p.overrides ->> 'route_span_ratio' from trips.rules_proposal_active() p), '3',
+          'a route more than 3 times the line between its ends does not judge an arrival');
 select is((select string_agg(format('%s %s %s', name, kind, radius_m), ', ')
            from trips.rules_proposal_termini(:'a', 2)),
           'North Stage stage 150, South Stage stage 150',
