@@ -3,10 +3,10 @@ engine never saw it. The window runs from a quiet point at or before the late re
 it, or the start of its operating day) to the next quiet point the live engine has passed (the start of its open
 trip, or its cursor), so no open trip crosses either end and the live engine's state stays as it is.
 
-The window is replayed through a fresh engine, as history is (`history.replay`), and its trips are replaced in one
-transaction. A rebuilt trip keeps the id of the stored trip that started when it did, else of the one it overlaps
-most, so payments, assignments and alerts stay joined when a late record moves a start, and the same positions always
-give the same trips with the same ids."""
+The window is replayed through a fresh engine, as history is (`history.replay`), from `LEAD_IN` before it, and the
+trips and excursions leaving inside it replace the stored ones in one transaction. A rebuilt trip keeps the id of the
+stored trip that started when it did, else of the one it overlaps most, so payments, assignments and alerts stay
+joined when a late record moves a start, and the same positions always give the same trips with the same ids."""
 
 import asyncio
 import json
@@ -33,6 +33,10 @@ log = logging.getLogger("rada.trips.rerun")
 
 REBUILT, SKIPPED, FAILED, TIMEOUT = "rebuilt", "skipped", "failed", "timeout"
 OUTCOMES = (REBUILT, SKIPPED, FAILED, TIMEOUT)
+LEAD_IN = timedelta(days=1)
+"""How far before the window the fresh engine starts reading, so it holds what the live engine held at the window's
+start: where the vehicle has stood since before it, so a park across the day start is one overnight park and not two
+short ones, and the last overnight park. What leaves before the window is the stored trips' and is not rebuilt."""
 STAGE = timedelta(minutes=30)
 """How long before a departure a fare paid at the stage still belongs to it: `payments.job_process_inbox`'s default,
 so a gone trip's payments are placed again as the inbox placed them."""
@@ -150,16 +154,18 @@ async def rerun(side: RerunSide, vehicle: UUID, day: date, engine: TripEngine | 
 
 
 class _WindowSide:
-    """The window as `history.replay` reads a span: positions after a time, never past the window's end."""
+    """The window led in by `LEAD_IN`, as `history.replay` reads a span: positions after a time, never past the
+    window's end."""
 
     def __init__(self, side: RerunSide, window: Window):
         self.side, self.w = side, window
+        self.from_at = window.from_at - LEAD_IN
 
     async def plan(self, vehicle: UUID) -> HistoryPlan:
-        return HistoryPlan(self.w.imei, self.w.from_at, self.w.until, self.w.zones)
+        return HistoryPlan(self.w.imei, self.from_at, self.w.until, self.w.zones)
 
     async def positions(self, vehicle: UUID, after: datetime | None, limit: int) -> list[Position]:
-        return await self.side.positions(vehicle, after or self.w.from_at, self.w.until, limit)
+        return await self.side.positions(vehicle, after or self.from_at, self.w.until, limit)
 
     async def apply(self, vehicle: UUID, trips: list[dict[str, Any]], engine_version: int) -> int:
         raise NotImplementedError
