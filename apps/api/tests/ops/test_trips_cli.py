@@ -1,6 +1,7 @@
 """`radactl trips back-fill`: without --yes it says what it would queue and never reaches the database; with --yes it
 queues as the actor on the API connection, says how many vehicle-days, and a refusal reads as a sentence. `trips
-go-live` reads the fleet's history without --yes and adds a change from the start of the operating day with it."""
+go-live` reads the fleet's history without --yes and adds a change from the start of the operating day with it, and
+with --rebuild adds it from a day begun and says how many vehicle-days it queued."""
 
 import io
 from datetime import UTC, date, datetime
@@ -85,6 +86,12 @@ def queued(monkeypatch) -> Calls:
             if calls.refuse is not None:
                 raise calls.refuse
             return adoption(proposal, live_from)
+
+        async def rules_adopt_back(self, actor, tenant, proposal, live_from):
+            calls.append(("back", actor, tenant, proposal, live_from))
+            if calls.refuse is not None:
+                raise calls.refuse
+            return adoption(proposal, live_from), calls.rows
 
     monkeypatch.setattr(trips_cli, "TripsStore", Store)
     return calls
@@ -253,7 +260,8 @@ def test_go_live_takes_exactly_one_of_a_proposal_or_off(no_database, which):
         ),
         (
             Invalid("x", code="rules_live_from_invalid"),
-            "--from must be an operating day that has not started yet; nothing was changed (rules_live_from_invalid)",
+            "--from must be an operating day that has not started yet, or with --rebuild one that has, within the "
+            "last 90; nothing was changed (rules_live_from_invalid)",
         ),
         (
             NotFound("x", code="rules_proposal_unknown"),
@@ -269,6 +277,52 @@ def test_a_refused_go_live_reads_as_a_sentence_and_fails(queued, capsys, refuse,
 
     assert capsys.readouterr().err == f"error: {said}\n"
     assert set(GO_LIVE_REFUSALS) >= {"actor_unknown", "actor_disabled", "not_staff", "permission_denied"}
+
+
+def test_without_yes_go_live_rebuild_shows_the_history_and_what_it_would_queue(queued, capsys):
+    queued.adoptions = [adoption(3, datetime(2026, 12, 12, tzinfo=UTC))]
+
+    assert go_live("--proposal", "3", "--from", "2026-10-17", "--rebuild") == 0
+
+    assert (queued, Db.dsns, Db.closed) == ([("history", ACTOR, TENANT)], ["api"], 1)
+    assert capsys.readouterr().out == (
+        "changes so far, the latest first:\n"
+        f"  proposal 3 from 2026-12-12 00:00 UTC, set 2026-12-09 10:12 UTC by {ACTOR}\n"
+        f"would build tenant {TENANT}'s trips by proposal 3 from the start of operating day 2026-10-17 (03:00 "
+        "Nairobi) and queue every day since, today's included, of each of its vehicles to be rebuilt by it; a later "
+        "change still wins from its own day\npreview only, nothing was changed or queued: --yes sets it and queues "
+        "them\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("which", "proposal", "rows", "said"),
+    [(["--proposal", "3"], 3, 280, "280 vehicle-days"), (["--off"], None, 1, "1 vehicle-day")],
+)
+def test_with_yes_go_live_rebuild_adds_the_change_and_says_what_it_queued(queued, capsys, which, proposal, rows, said):
+    queued.rows = rows
+
+    assert go_live(*which, "--from", "2026-10-17", "--rebuild", "--yes") == 0
+
+    assert (queued, Db.dsns, Db.closed) == ([("back", ACTOR, TENANT, proposal, OCT_17)], ["api"], 1)
+    rules = "the rules in force" if proposal is None else "proposal 3"
+    assert capsys.readouterr().out == (
+        f"tenant {TENANT}'s trips are built by {rules} from the start of operating day 2026-10-17 (03:00 Nairobi); "
+        f"queued {said} for the worker's re-run job to rebuild by it, each logged as trips.rerun_applied; the engine "
+        "is unchanged\n"
+    )
+
+
+def test_a_refused_go_live_rebuild_reads_as_a_sentence_and_fails(queued, capsys):
+    queued.refuse = Invalid("x", code="rules_live_from_invalid")
+
+    assert go_live("--proposal", "3", "--from", "2026-12-14", "--rebuild", "--yes") == 1
+
+    assert queued == [("back", ACTOR, TENANT, 3, START)]
+    assert "with --rebuild one that has, within the last 90" in capsys.readouterr().err
+
+
+OCT_17 = datetime(2026, 10, 17, tzinfo=UTC)
 
 
 def adoption_row(proposal):
@@ -295,3 +349,12 @@ async def test_go_live_calls_the_published_procedures_as_the_api():
         ("trips.rules_adoptions_for", (ACTOR, TENANT)),
         ("trips.rules_adopt", (ACTOR, TENANT, None, START)),
     ]
+
+
+async def test_go_live_rebuild_calls_the_published_procedure_as_the_api():
+    db = RecordingDb("rada_api", {"trips.rules_adopt_back": [{**adoption_row(3), "queued": 280}]})
+    out = io.StringIO()
+    await trips_cli.go_live_rebuild(TripsStore(db), ACTOR, TENANT, 3, date(2026, 10, 17), True, out)
+
+    assert db.calls == [("trips.rules_adopt_back", (ACTOR, TENANT, 3, OCT_17))]
+    assert "queued 280 vehicle-days" in out.getvalue()

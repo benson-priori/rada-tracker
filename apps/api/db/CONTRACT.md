@@ -1245,6 +1245,14 @@ No row is written by a deploy, so nothing changes until staff act.
   `engine_thresholds` (RD403); audited as `trips.rules_adopt`. `p_proposal` null switches the proposal off. RD404
   `tenant_not_found`, `rules_proposal_unknown`; RD400 `rules_live_from_invalid` (null, already begun, or not 00:00
   UTC); RD409 `rules_engine_mismatch` (the proposal's engine is not the tenant's, so this never changes the engine).
+- `trips.rules_adopt_back(p_actor uuid, p_tenant uuid, p_proposal integer, p_live_from timestamptz) returns
+  table(id bigint, tenant_id uuid, proposal_version integer, live_from timestamptz, set_by uuid, set_at timestamptz,
+  queued integer)`, granted to `rada_api`, called by `radactl trips go-live --rebuild`: the same change from an
+  operating day that has begun (today's or one of the 89 before it), and in the same transaction every day since of
+  each of the tenant's vehicles queued for the re-run (`trips.rerun_enqueue_days` for that tenant), so the trips
+  already built are rebuilt by it; `queued` is the vehicle-days queued or bumped. A later row still wins from its own
+  day. Same permission and refusals as `trips.rules_adopt`, except RD400 `rules_live_from_invalid` is a day to come
+  or more than 89 days before today's; audited as `trips.rules_adopt_back` with the days and the rows.
 - `trips.rules_adoptions_for(p_actor uuid, p_tenant uuid) returns setof trips.rules_adoptions`, granted to
   `rada_api`: the tenant's history, the latest `live_from` first, at most 100. Same permission.
 - `trips.rules_in_force_for(p_tenant uuid, p_at timestamptz) returns table(proposal_version integer, engine_version
