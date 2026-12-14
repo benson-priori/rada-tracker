@@ -47,9 +47,15 @@ export function normaliseEmail(value: string): string | null {
 
 export const VerificationCode = z.string().regex(/^\d{6}$/);
 
+/** Which app a sign-in is for. The API sends a code only to an account that can use it, and emails anyone else a
+ * notice instead, so the screen reads the same either way. */
+export const SignInApp = z.enum(["owner", "fundi"]);
+export type SignInApp = z.infer<typeof SignInApp>;
+
 export const OtpSendInputSchema = z
   .object({
     email: EmailAddress,
+    app: SignInApp.optional(),
   })
   .strict();
 
@@ -65,6 +71,7 @@ export const OtpVerifyInputSchema = z
     email: EmailAddress,
     code: VerificationCode,
     client: z.enum(["web", "mobile"]),
+    app: SignInApp.optional(),
     trusted: z.literal(false),
     device_id: Uuid.optional(),
     device_secret: z

@@ -9,6 +9,7 @@ import {
   PasswordLinkInSchema,
   PasswordLinkOutSchema,
   PasswordLinkRedeemInSchema,
+  type SignInApp,
   StaffLoginInputSchema,
   StaffLoginStartSchema,
   StaffTotpInputSchema,
@@ -17,11 +18,12 @@ import {
 
 export class AuthApi {
   constructor(private readonly http: ApiTransport) {}
-  sendOtp(email: string) {
+  sendOtp(email: string, app: SignInApp) {
     return this.http.request("/auth/otp/send", OtpSentSchema, {
       method: "POST",
       body: OtpSendInputSchema.parse({
         email,
+        app,
       }),
     });
   }
@@ -29,6 +31,7 @@ export class AuthApi {
     email: string,
     code: string,
     client: "web" | "mobile",
+    app: SignInApp,
     device?: {
       device_id: string;
       device_secret: string;
@@ -40,6 +43,7 @@ export class AuthApi {
         email,
         code,
         client,
+        app,
         trusted: false,
         ...device,
       }),

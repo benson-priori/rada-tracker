@@ -212,7 +212,7 @@ export function LoginCard({
           <p>
             {flow.stage === "code"
               ? mode === "owner"
-                ? `If ${flow.email} is registered, we sent it a six digit code by email.`
+                ? `We emailed ${flow.email}. If it can use Rada, the email has a six digit code; if not, it says why.`
                 : `Enter the six digit code sent to ${flow.email}.`
               : mode === "owner"
                 ? "Sign in with the email address registered to your account."

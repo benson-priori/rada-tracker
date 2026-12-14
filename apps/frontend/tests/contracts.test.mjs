@@ -765,9 +765,10 @@ test("invalid login input and unenrolled mobile login never consume an OTP reque
       assert.fail("Input should be rejected locally");
     },
   });
-  assert.throws(() => auth.sendOtp("not-an-email"));
-  assert.throws(() => auth.verifyOtp("owner@example.invalid", "123", "web"));
-  assert.throws(() => auth.verifyOtp("owner@example.invalid", "123456", "mobile"));
+  assert.throws(() => auth.sendOtp("not-an-email", "owner"));
+  assert.throws(() => auth.sendOtp("owner@example.invalid", "office"));
+  assert.throws(() => auth.verifyOtp("owner@example.invalid", "123", "web", "owner"));
+  assert.throws(() => auth.verifyOtp("owner@example.invalid", "123456", "mobile", "owner"));
   assert.throws(() => auth.completeStaffLogin("not-a-pending-token", "123456"));
   assert.throws(() => auth.startStaffLogin("staff@example.invalid", "x".repeat(129)));
   assert.equal(calls, 0);
@@ -788,12 +789,13 @@ test("mobile OTP requests send enrolled credentials without client-defined ident
     device_id: "00000000-0000-4000-8000-000000000900",
     device_secret: `rada_ds_${"c".repeat(43)}`,
   };
-  await auth.verifyOtp("owner@example.invalid", "123456", "mobile", device);
+  await auth.verifyOtp("owner@example.invalid", "123456", "mobile", "fundi", device);
   assert.equal(captured.route, "/auth/otp/verify");
   assert.deepEqual(captured.body, {
     email: "owner@example.invalid",
     code: "123456",
     client: "mobile",
+    app: "fundi",
     trusted: false,
     ...device,
   });

@@ -209,3 +209,55 @@ def render_password_link_email(link: str, *, name: str | None, ttl_hours: int) -
         "</table></td></tr></table></body></html>"
     )
     return subject, body_text, body_html
+
+
+_APP_NAMES = {"owner": "the Rada owner app", "fundi": "the Rada Fundi app"}
+
+
+def render_no_app_access_email(app: str, *, office_url: str | None) -> tuple[str, str, str]:
+    """Return `(subject, body_text, body_html)` for a sign-in code asked for at an app this address cannot use.
+
+    Sent in place of the code, so the person learns why at once instead of after typing a code that cannot work, and
+    the answer on screen stays the same as for any address. It carries no code and no link that signs anyone in;
+    `office_url` is the platform's own office address, shown for staff. Inline styles only, every interpolated value
+    HTML-escaped.
+    """
+    app_name = _APP_NAMES[app]
+    subject = "Rada — No sign-in code sent"
+    heading = "No code was sent"
+    lines = [
+        f"Someone asked to sign in to {app_name} with this email address. This address does not have access to it, "
+        "so no code was sent.",
+        "If you need access, ask whoever runs your Rada account, or Rada support, to add it.",
+    ]
+    if office_url:
+        lines.append(f"Rada staff sign in to the office at {office_url}.")
+    footer = "If you did not ask to sign in, you can ignore this email. Nothing has changed on your account."
+    body_text = "\n\n".join((heading, *lines, footer)) + "\n"
+    paragraphs = "".join(
+        f'<p style="margin:0 0 16px;font-size:14px;line-height:1.5;color:#475569;">{escape_html(line)}</p>'
+        for line in lines
+    )
+    body_html = (
+        '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width,initial-scale=1">'
+        f"<title>{escape_html(subject)}</title></head>"
+        '<body style="margin:0;padding:0;background:#F4F5F7;color:#0F172A;'
+        'font-family:Inter,Arial,Helvetica,sans-serif;">'
+        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F4F5F7;">'
+        '<tr><td align="center" style="padding:24px 12px;">'
+        '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" '
+        'style="max-width:480px;background:#FFFFFF;border:1px solid #E5E7EB;border-radius:10px;">'
+        '<tr><td style="padding:20px 28px;border-bottom:3px solid #0F172A;">'
+        '<span style="font-size:20px;font-weight:800;letter-spacing:1px;color:#0F172A;">rada</span>'
+        "</td></tr>"
+        '<tr><td style="padding:28px;">'
+        f'<h2 style="margin:0 0 16px;font-size:22px;color:#0F172A;">{escape_html(heading)}</h2>'
+        f"{paragraphs}"
+        f'<p style="margin:24px 0 0;font-size:13px;line-height:1.5;color:#64748B;">{escape_html(footer)}</p>'
+        "</td></tr>"
+        '<tr><td style="padding:16px 28px;border-top:1px solid #E5E7EB;font-size:12px;color:#94A3B8;'
+        'text-align:center;">This is an automatic message from Rada.</td></tr>'
+        "</table></td></tr></table></body></html>"
+    )
+    return subject, body_text, body_html

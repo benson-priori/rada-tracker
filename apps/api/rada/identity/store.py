@@ -15,6 +15,10 @@ StaffOtpOutcome = Literal["ok", "wrong", "invalid", "locked"]
 PhoneChangeBeginOutcome = Literal["sent", "limited", "phone_in_use"]
 PhoneChangeOutcome = Literal["ok", "wrong", "expired", "locked", "phone_in_use"]
 APP_KINDS = frozenset({"owner_user", "technician"})
+App = Literal["owner", "fundi"]
+"""Which app a sign-in is for: the owner app and site, or the Fundi (technician) app."""
+APP_KIND: dict[str, str] = {"owner": "owner_user", "fundi": "technician"}
+"""The kind an account must hold to use each app."""
 SessionKind = Literal["web", "mobile", "staff"]
 PinTryOutcome = Literal["check", "invalid_device", "phone_pending", "phone_locked", "no_pin", "locked"]
 
@@ -170,6 +174,15 @@ class Contact:
         """Whether the account may open a web or mobile session: it holds the owner or technician kind, as
         identity.session_create requires. A staff-only account signs in on the office site."""
         return not APP_KINDS.isdisjoint(self.kinds or (self.kind,))
+
+    def can_use(self, app: App | None) -> bool:
+        """Whether the account may sign in to `app`: the owner app needs the owner kind, the Fundi app the technician
+        kind. None is a client too old to name its app, which keeps the old rule (`uses_the_apps`)."""
+        if self.status != "active":
+            return False
+        if app is None:
+            return self.uses_the_apps()
+        return APP_KIND[app] in (self.kinds or (self.kind,))
 
 
 @dataclass(frozen=True, slots=True)

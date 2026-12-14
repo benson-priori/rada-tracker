@@ -70,6 +70,8 @@ const SIGN_IN_ERRORS: Readonly<Record<string, string>> = {
   pin_locked: "Too many wrong PINs. Sign-in is paused for a while.",
   pin_not_set: "Your account has no PIN yet. Tap Forgot PIN? to set one with a code sent by email.",
   invalid_code: "That code is not right or has expired. Check your email or send a new code.",
+  app_access_missing:
+    "This account does not have access to the owner app. Ask whoever runs your Rada account, or Rada support, to add it.",
   email_invalid: "Enter a valid email address.",
   email_missing: "This account does not have an email address yet. Contact the Rada office.",
   email_undeliverable: "We could not deliver a code to that email address.",

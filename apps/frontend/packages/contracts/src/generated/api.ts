@@ -684,6 +684,7 @@ export const NoiseRunsOutSchema = z.object({
 export type NoiseRunsOut = z.infer<typeof NoiseRunsOutSchema>;
 
 export const OtpSendInSchema = z.strictObject({
+  app: z.enum(["owner", "fundi"]).nullable().optional(),
   email: z.string().max(254),
 });
 export type OtpSendIn = z.infer<typeof OtpSendInSchema>;
@@ -695,6 +696,7 @@ export const OtpSentOutSchema = z.object({
 export type OtpSentOut = z.infer<typeof OtpSentOutSchema>;
 
 export const OtpVerifyInSchema = z.strictObject({
+  app: z.enum(["owner", "fundi"]).nullable().optional(),
   client: z.enum(["web", "mobile"]).optional(),
   code: z.string().max(2000).regex(new RegExp("^\\d{6}$")),
   device_id: z.guid().nullable().optional(),

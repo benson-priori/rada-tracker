@@ -506,6 +506,9 @@ function errorMessage(status: number, code: string, outcome: FailureOutcome): st
   if (code === "role_held") {
     return "This account already has that access.";
   }
+  if (code === "app_access_missing") {
+    return "This account does not have access to this app. Ask whoever runs your Rada account, or Rada support, to add it.";
+  }
   if (code === "staff_account") {
     return "This email belongs to a Rada staff account. Staff sign in on the Rada office site, not here.";
   }

@@ -253,7 +253,7 @@ export function handleAuth(request: Request, kind: PortalKind): Promise<Response
     if (path === "otp/send" && kind === "owner") {
       const input = OtpSendInputSchema.parse(body);
 
-      return Response.json(await auth.sendOtp(input.email), {
+      return Response.json(await auth.sendOtp(input.email, "owner"), {
         status: 202,
         headers: {
           "X-Rada-Server-Time": new Date().toUTCString(),
@@ -262,7 +262,7 @@ export function handleAuth(request: Request, kind: PortalKind): Promise<Response
     }
     if (path === "otp/verify" && kind === "owner") {
       const input = WebOtpInputSchema.parse(body);
-      await signIn(session, await auth.verifyOtp(input.email, input.code, "web"), "web");
+      await signIn(session, await auth.verifyOtp(input.email, input.code, "web", "owner"), "web");
 
       return Response.json({
         authenticated: true,
