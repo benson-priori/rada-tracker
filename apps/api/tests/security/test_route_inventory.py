@@ -80,6 +80,7 @@ STEP_UP = {
     ("POST", "/staff/users"): "by_kind",
     ("POST", "/staff/users/{user_id}/status"): "required",
     ("PUT", "/staff/users/{user_id}/role"): "required",
+    ("POST", "/staff/users/{user_id}/roles"): "required",
     ("PUT", "/staff/users/{user_id}/alert-phone"): "required",
     ("POST", "/staff/users/{user_id}/password-link"): "required",
     ("PUT", "/staff/alert-rules"): "required",

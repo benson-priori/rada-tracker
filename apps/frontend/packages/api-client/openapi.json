@@ -8439,6 +8439,39 @@
         "title": "UserOut",
         "type": "object"
       },
+      "UserRoleGrantIn": {
+        "additionalProperties": false,
+        "description": "One more kind for an existing user: null `role` for owner_user, `in_house` or `contractor` for a technician,\n`super`, `ops`, `finance` or `support` for staff. The procedure checks the pairing.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "owner_user",
+              "technician",
+              "staff"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "UserRoleGrantIn",
+        "type": "object"
+      },
       "UserStatusIn": {
         "additionalProperties": false,
         "properties": {
@@ -18463,6 +18496,63 @@
           }
         },
         "summary": "Staff Role Set",
+        "tags": [
+          "staff"
+        ]
+      }
+    },
+    "/staff/users/{user_id}/roles": {
+      "post": {
+        "description": "Adds a kind to an existing user, so one account can sign in to the office and the owner or fundi app. Always\nbehind a step-up: it widens what an account can reach. The procedure picks the permission by kind\n(`customers_edit`, `technicians_edit`, `staff_manage`) and answers `400 phone_invalid` when an owner or technician\nkind is asked for an account with no phone, `400 email_invalid` when staff is asked for one with no email,\n`409 role_held` when the user already holds the kind.",
+        "operationId": "user_role_grant_staff_users__user_id__roles_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserRoleGrantIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "User Role Grant",
         "tags": [
           "staff"
         ]

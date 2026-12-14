@@ -6,6 +6,7 @@ import {
   StaffRoleInSchema,
   UserCreateInSchema,
   UserOutSchema,
+  UserRoleGrantInSchema,
   UserStatusInSchema,
 } from "@rada/contracts";
 import { z } from "zod";
@@ -51,6 +52,12 @@ export function createUserCommands(http: ApiTransport): UserCommands {
         operationPath("staffRole", { userId: z.string().uuid().parse(userId) }),
         z.undefined(),
         { method: "PUT", body: StaffRoleInSchema.parse({ role }) },
+      ),
+    grantOwnerAccess: (userId) =>
+      http.request(
+        operationPath("userRoleGrant", { userId: z.string().uuid().parse(userId) }),
+        z.undefined(),
+        { method: "POST", body: UserRoleGrantInSchema.parse({ kind: "owner_user", role: null }) },
       ),
     setStaffAlertPhone: (userId, phone) =>
       http.request(

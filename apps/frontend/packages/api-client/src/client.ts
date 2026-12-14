@@ -503,6 +503,9 @@ function errorMessage(status: number, code: string, outcome: FailureOutcome): st
   if (code === "invalid_code") {
     return "That code is not right. Check it and try again.";
   }
+  if (code === "role_held") {
+    return "This account already has that access.";
+  }
   if (code === "staff_account") {
     return "This email belongs to a Rada staff account. Staff sign in on the Rada office site, not here.";
   }

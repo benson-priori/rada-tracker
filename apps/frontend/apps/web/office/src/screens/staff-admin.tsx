@@ -184,6 +184,27 @@ export function StaffActions({
         run={() => commands.setStaffRole(staff.id, role)}
         onDone={onDone}
       />
+      {staff.kinds.includes("owner_user") ? (
+        <Notice tone="info">
+          {staff.name ?? "This person"} can also sign in to the owner app with this email.
+        </Notice>
+      ) : can(actor, "customers_edit") ? (
+        <>
+          {!staff.phone && !disabled ? (
+            <p className="muted">
+              Set an alert phone first: owner app access needs a phone on the account.
+            </p>
+          ) : null}
+          <Guarded
+            services={services}
+            label="Give owner app access"
+            warning={`${staff.name ?? "This person"} can also sign in to the owner app with this email. It needs a phone on the account (set the alert phone first), and they see a fleet only once they are added to it.`}
+            disabled={disabled || !staff.phone}
+            run={() => commands.grantOwnerAccess(staff.id)}
+            onDone={onDone}
+          />
+        </>
+      ) : null}
       <label>
         Alert phone
         <input

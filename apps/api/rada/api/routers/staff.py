@@ -19,6 +19,7 @@ from rada.api.models import (
     TransfersOut,
     UserCreateIn,
     UserOut,
+    UserRoleGrantIn,
     UsersOut,
     UserStatusIn,
 )
@@ -94,6 +95,19 @@ async def staff_role_set(
     user_id: UUID, body: StaffRoleIn, actor: Actor = Depends(current_actor), svc: Services = Depends(services)
 ) -> Response:
     await svc.users.staff_role_set(actor.user_id, user_id, body.role)
+    return Response(status_code=204)
+
+
+@router.post("/users/{user_id}/roles", status_code=204, dependencies=[Depends(requires_step_up)])
+async def user_role_grant(
+    user_id: UUID, body: UserRoleGrantIn, actor: Actor = Depends(current_actor), svc: Services = Depends(services)
+) -> Response:
+    """Adds a kind to an existing user, so one account can sign in to the office and the owner or fundi app. Always
+    behind a step-up: it widens what an account can reach. The procedure picks the permission by kind
+    (`customers_edit`, `technicians_edit`, `staff_manage`) and answers `400 phone_invalid` when an owner or technician
+    kind is asked for an account with no phone, `400 email_invalid` when staff is asked for one with no email,
+    `409 role_held` when the user already holds the kind."""
+    await svc.users.user_role_grant(actor.user_id, user_id, body.kind, body.role)
     return Response(status_code=204)
 
 
