@@ -130,6 +130,41 @@ label:has(> input:is([type="radio"], [type="checkbox"])) {
 form {
   margin: 0;
 }
+.password-input {
+  position: relative;
+  display: block;
+}
+.password-input > input {
+  width: 100%;
+  padding-right: 44px;
+}
+.password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 6px;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--rada-muted);
+  cursor: pointer;
+}
+.password-toggle:hover {
+  color: var(--rada-night);
+}
+.password-toggle:focus-visible {
+  outline: 2px solid var(--rada-night);
+  outline-offset: 1px;
+}
+.password-toggle:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
 fieldset {
   min-width: 0;
   margin: 0;
@@ -1365,4 +1400,8 @@ legend {
     animation: none !important;
     transition: none !important;
   }
+}
+.next-icon {
+  flex: none;
+  vertical-align: -3px;
 }

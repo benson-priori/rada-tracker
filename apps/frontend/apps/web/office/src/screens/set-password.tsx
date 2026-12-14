@@ -2,7 +2,7 @@
 
 import { PasswordLinkOutSchema } from "@rada/contracts";
 import { Button, Notice } from "@rada/ui-web";
-import { browserClient, ErrorNotice, useMutation } from "@rada/ui-web/client";
+import { browserClient, ErrorNotice, PasswordInput, useMutation } from "@rada/ui-web/client";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 import { z } from "zod";
 
@@ -120,8 +120,7 @@ export default function SetPassword() {
               </label>
               <label>
                 New password
-                <input
-                  type="password"
+                <PasswordInput
                   autoComplete="new-password"
                   minLength={MIN_LENGTH}
                   maxLength={128}
@@ -134,8 +133,7 @@ export default function SetPassword() {
               </label>
               <label>
                 Confirm password
-                <input
-                  type="password"
+                <PasswordInput
                   autoComplete="new-password"
                   maxLength={128}
                   value={again}

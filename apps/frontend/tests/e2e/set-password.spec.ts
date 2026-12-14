@@ -136,3 +136,31 @@ test("a page opened without a link asks for the email's link and never posts", a
   expect(posts).toBe(0);
   expect(seen.errors).toEqual([]);
 });
+
+test("the eye button shows and hides a password without submitting the form", async ({ page }) => {
+  await stubCheck(page);
+  let redeemed = false;
+  await page.route(redeemPath, async (route) => {
+    redeemed = true;
+    await route.fulfill({ json: { password_set: true } });
+  });
+  await page.goto(`${office}/set-password#${linkToken()}`);
+  await expect(page.getByLabel("Email")).toHaveValue("frank@example.invalid");
+  const field = page.getByLabel("New password");
+  await field.fill("a long first passphrase 2026");
+  await expect(field).toHaveAttribute("type", "password");
+
+  const show = page.getByRole("button", { name: "Show password" }).first();
+  await show.click();
+  await expect(field).toHaveAttribute("type", "text");
+  await expect(field).toHaveValue("a long first passphrase 2026");
+  await expect(page.getByRole("button", { name: "Hide password" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+
+  await page.getByRole("button", { name: "Hide password" }).click();
+  await expect(field).toHaveAttribute("type", "password");
+  await expect(page.getByLabel("Confirm password")).toHaveAttribute("type", "password");
+  expect(redeemed).toBe(false);
+});

@@ -9,6 +9,7 @@ import {
   DetailList,
   EmptyState,
   Metric,
+  NextIcon,
   PageTitle,
   Panel,
   Spinner,
@@ -62,7 +63,9 @@ export function Overview({ services }: { services: OfficeServices }) {
         <Panel>
           <div className="panel-heading">
             <h2>Customer accounts</h2>
-            <a href="/customers">All customers →</a>
+            <a href="/customers">
+              All customers <NextIcon />
+            </a>
           </div>
           {customers.loading ? (
             <div className="loading-area">
@@ -92,7 +95,9 @@ export function Overview({ services }: { services: OfficeServices }) {
         <Panel>
           <div className="panel-heading">
             <h2>Tracker follow-up</h2>
-            <a href="/devices">Open inventory →</a>
+            <a href="/devices">
+              Open inventory <NextIcon />
+            </a>
           </div>
           {trackers.loading ? (
             <div className="loading-area">
