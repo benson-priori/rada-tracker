@@ -26,7 +26,7 @@ test("a password-only office user signs in without the code step", async ({ page
 
   await world.attach(page, "office", "/customers");
   await page.getByLabel("Staff email").fill("office@example.invalid");
-  await page.getByLabel("Password").fill(randomUUID());
+  await page.getByLabel("Password", { exact: true }).fill(randomUUID());
   await page.getByRole("button", { name: "Continue", exact: true }).click();
 
   await expect(page.getByRole("button", { name: "Onboard customer", exact: true })).toBeVisible();
@@ -58,7 +58,7 @@ test("office onboards a fleet and assigns it a tracker; its owner links it, publ
 
   await world.attach(page, "office", "/customers");
   await page.getByLabel("Staff email").fill("office@example.invalid");
-  await page.getByLabel("Password").fill(randomUUID());
+  await page.getByLabel("Password", { exact: true }).fill(randomUUID());
   await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByLabel("Six digit code").fill("123456");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
