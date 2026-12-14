@@ -2,6 +2,13 @@ import type { Me, ProfileOut, SessionOut, SessionsOut } from "@rada/contracts";
 import { brand } from "@rada/design-tokens";
 import { formatDate } from "@rada/format";
 import { useNativeMutation, useNativeQuery } from "@rada/native-runtime";
+import {
+  BriefcaseBusiness,
+  type LucideIcon,
+  Monitor,
+  ShieldCheck,
+  Smartphone,
+} from "lucide-react-native";
 import { memo, type ReactNode, useCallback, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -60,10 +67,10 @@ function SectionHeader({
   );
 }
 
-function IconCircle({ bg, fg, label }: { bg: string; fg: string; label: string }) {
+function IconCircle({ bg, fg, icon: Icon }: { bg: string; fg: string; icon: LucideIcon }) {
   return (
     <View style={[styles.iconCircle, { backgroundColor: bg }]}>
-      <Text style={[styles.iconGlyph, { color: fg }]}>{label}</Text>
+      <Icon color={fg} size={16} strokeWidth={2.2} />
     </View>
   );
 }
@@ -86,7 +93,7 @@ const SessionRow = memo(function SessionRow({
       <IconCircle
         bg={row.current ? brand.liveSoft : brand.navySoft}
         fg={row.current ? brand.live : brand.navy}
-        label={row.kind === "mobile" ? "M" : "W"}
+        icon={row.kind === "mobile" ? Smartphone : Monitor}
       />
       <View style={styles.sessionBody}>
         <View style={styles.sessionTitleRow}>
@@ -340,7 +347,7 @@ export function NativeAccount({
         <SectionHeader title="ACCESS" />
         <NativeCard>
           <View style={styles.infoRow}>
-            <IconCircle bg={brand.navySoft} fg={brand.navy} label="R" />
+            <IconCircle bg={brand.navySoft} fg={brand.navy} icon={BriefcaseBusiness} />
             <View style={styles.sessionBody}>
               <Text style={styles.rowTitle}>Workspace role</Text>
               <Text style={styles.rowSub}>
@@ -353,7 +360,7 @@ export function NativeAccount({
             </View>
           </View>
           <View style={[styles.infoRow, styles.rowDivider]}>
-            <IconCircle bg={brand.cream} fg={brand.orange} label="V" />
+            <IconCircle bg={brand.cream} fg={brand.orange} icon={ShieldCheck} />
             <View style={styles.sessionBody}>
               <Text style={styles.rowTitle}>Verification</Text>
               <Text style={styles.rowSub}>
@@ -551,7 +558,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  iconGlyph: { fontSize: 13, fontWeight: "800" },
   sessionBody: { flex: 1, gap: 2 },
   sessionTitleRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   rowTitle: { color: brand.navy, fontSize: 14, fontWeight: "700", flexShrink: 1 },

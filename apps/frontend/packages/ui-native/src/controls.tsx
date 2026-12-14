@@ -1,4 +1,5 @@
 import { brand } from "@rada/design-tokens";
+import { ChevronRight, Download, type LucideIcon, RefreshCw } from "lucide-react-native";
 import { type PropsWithChildren, useEffect, useRef } from "react";
 import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
 
@@ -44,45 +45,19 @@ export function NativeSectionHeader({ title, badge }: { title: string; badge?: s
 }
 
 export function RefreshIcon({ color = brand.navy, size = 16 }: { color?: string; size?: number }) {
-  const ring = size - 2;
-
-  return (
-    <View style={[styles.iconBox, { width: size, height: size }]}>
-      <View
-        style={[
-          styles.refreshRing,
-          {
-            width: ring,
-            height: ring,
-            borderRadius: ring / 2,
-            borderColor: color,
-            borderRightColor: "transparent",
-          },
-        ]}
-      />
-      <View style={[styles.refreshHead, { borderLeftColor: color }]} />
-    </View>
-  );
+  return <RefreshCw color={color} size={size} strokeWidth={2.2} />;
 }
 
 export function DownloadIcon({ color = brand.navy, size = 16 }: { color?: string; size?: number }) {
-  return (
-    <View style={[styles.iconBox, { width: size, height: size }]}>
-      <View style={styles.dlArrowGroup}>
-        <View style={[styles.dlStem, { backgroundColor: color }]} />
-        <View style={[styles.dlHead, { borderTopColor: color }]} />
-      </View>
-      <View style={[styles.dlTray, { borderColor: color }]} />
-    </View>
-  );
+  return <Download color={color} size={size} strokeWidth={2.2} />;
 }
 
-export function ChevronIcon({ color = brand.muted, size = 7 }: { color?: string; size?: number }) {
-  return <View style={[styles.chevron, { width: size, height: size, borderColor: color }]} />;
+export function ChevronIcon({ color = brand.muted, size = 16 }: { color?: string; size?: number }) {
+  return <ChevronRight color={color} size={size} strokeWidth={2.2} />;
 }
 
 export function NativeActionRow({
-  glyph,
+  icon: Icon,
   title,
   subtitle,
   onPress,
@@ -90,7 +65,7 @@ export function NativeActionRow({
   tone = "default",
   showChevron = true,
 }: {
-  glyph: string;
+  icon: LucideIcon;
   title: string;
   subtitle?: string;
   onPress: () => void;
@@ -114,9 +89,7 @@ export function NativeActionRow({
           danger ? styles.actionCircleDanger : styles.actionCircleDefault,
         ]}
       >
-        <Text style={[styles.actionGlyph, { color: danger ? brand.danger : brand.navy }]}>
-          {glyph}
-        </Text>
+        <Icon color={danger ? brand.danger : brand.navy} size={16} strokeWidth={2.3} />
       </View>
       <View style={styles.actionBody}>
         <Text style={[styles.actionTitle, { color: danger ? brand.danger : brand.navy }]}>
@@ -225,11 +198,6 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: "600",
   },
-  chevron: {
-    borderTopWidth: 2,
-    borderRightWidth: 2,
-    transform: [{ rotate: "45deg" }],
-  },
   actionRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -248,10 +216,6 @@ const styles = StyleSheet.create({
   },
   actionCircleDanger: {
     backgroundColor: brand.dangerSoft,
-  },
-  actionGlyph: {
-    fontSize: 13,
-    fontWeight: "800",
   },
   actionBody: {
     flex: 1,
@@ -288,52 +252,5 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.18,
     shadowRadius: 2,
     elevation: 2,
-  },
-  iconBox: {
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  refreshRing: {
-    borderWidth: 1.8,
-    transform: [{ rotate: "-20deg" }],
-  },
-  refreshHead: {
-    position: "absolute",
-    top: 0,
-    right: 1,
-    width: 0,
-    height: 0,
-    borderLeftWidth: 5,
-    borderTopWidth: 3.5,
-    borderBottomWidth: 3.5,
-    borderTopColor: "transparent",
-    borderBottomColor: "transparent",
-    transform: [{ rotate: "35deg" }],
-  },
-  dlArrowGroup: {
-    alignItems: "center",
-  },
-  dlStem: {
-    width: 2,
-    height: 6,
-    borderRadius: 1,
-  },
-  dlHead: {
-    width: 0,
-    height: 0,
-    borderLeftWidth: 4,
-    borderRightWidth: 4,
-    borderTopWidth: 4.5,
-    borderLeftColor: "transparent",
-    borderRightColor: "transparent",
-  },
-  dlTray: {
-    width: 13,
-    height: 4.5,
-    marginTop: 1.5,
-    borderWidth: 1.8,
-    borderTopWidth: 0,
-    borderBottomLeftRadius: 2.5,
-    borderBottomRightRadius: 2.5,
   },
 });

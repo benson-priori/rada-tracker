@@ -15,8 +15,9 @@ import {
   type NavigationState,
 } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
+import { ClipboardList, UserRound } from "lucide-react-native";
 import { useEffect, useState } from "react";
-import { Alert, StyleSheet, Text, View } from "react-native";
+import { Alert, StyleSheet, Text } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
 
 import { AccountScreen } from "./src/account";
@@ -25,68 +26,6 @@ import { JobScreen } from "./src/job";
 import { JobsScreen } from "./src/jobs";
 const Stack = createNativeStackNavigator<JobRoutes>();
 const Tab = createBottomTabNavigator<TechnicianTabParams>();
-
-function JobsTabIcon({ color }: { color: string }) {
-  return (
-    <View style={iconStyles.box}>
-      <View style={[iconStyles.barLong, { backgroundColor: color }]} />
-      <View style={[iconStyles.barMedium, { backgroundColor: color }]} />
-      <View style={[iconStyles.barShort, { backgroundColor: color }]} />
-    </View>
-  );
-}
-
-function AccountTabIcon({ color }: { color: string }) {
-  return (
-    <View style={iconStyles.box}>
-      <View style={[iconStyles.head, { borderColor: color }]} />
-      <View style={[iconStyles.shoulders, { borderColor: color }]} />
-    </View>
-  );
-}
-
-const iconStyles = StyleSheet.create({
-  box: {
-    width: 22,
-    height: 22,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 3,
-  },
-  barLong: {
-    width: 16,
-    height: 2.5,
-    borderRadius: 1.5,
-  },
-  barMedium: {
-    width: 12,
-    height: 2.5,
-    borderRadius: 1.5,
-    alignSelf: "flex-start",
-    marginLeft: 3,
-  },
-  barShort: {
-    width: 9,
-    height: 2.5,
-    borderRadius: 1.5,
-    alignSelf: "flex-start",
-    marginLeft: 3,
-  },
-  head: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    borderWidth: 2,
-  },
-  shoulders: {
-    width: 14,
-    height: 7,
-    borderTopLeftRadius: 7,
-    borderTopRightRadius: 7,
-    borderWidth: 2,
-    borderBottomWidth: 0,
-  },
-});
 
 function TechnicianTabs() {
   return (
@@ -110,7 +49,9 @@ function TechnicianTabs() {
         component={JobsScreen}
         options={{
           tabBarLabel: "Jobs",
-          tabBarIcon: ({ color }) => <JobsTabIcon color={color} />,
+          tabBarIcon: ({ color, focused }) => (
+            <ClipboardList color={color} size={22} strokeWidth={focused ? 2.4 : 1.9} />
+          ),
         }}
       />
       <Tab.Screen
@@ -118,7 +59,9 @@ function TechnicianTabs() {
         component={AccountScreen}
         options={{
           tabBarLabel: "Account",
-          tabBarIcon: ({ color }) => <AccountTabIcon color={color} />,
+          tabBarIcon: ({ color, focused }) => (
+            <UserRound color={color} size={22} strokeWidth={focused ? 2.4 : 1.9} />
+          ),
         }}
       />
     </Tab.Navigator>
