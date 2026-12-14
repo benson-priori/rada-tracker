@@ -109,7 +109,7 @@ test("office onboards a fleet and assigns it a tracker; its owner links it, publ
   await owner.getByLabel("Email address").fill("other@example.invalid");
   await owner.getByRole("button", { name: "Send code", exact: true }).click();
   await expect(
-    owner.getByText("If other@example.invalid is registered", { exact: false }),
+    owner.getByText("We emailed other@example.invalid.", { exact: false }),
   ).toBeVisible();
   await owner.getByRole("button", { name: "Change email", exact: true }).click();
   await owner.getByLabel("Email address").fill("wanjiru@example.invalid");
