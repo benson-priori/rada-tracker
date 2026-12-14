@@ -10,6 +10,7 @@ import {
 } from "@rada/tenancy";
 import { Button, EmptyState, Notice, PageTitle, Panel, scopedPath, Spinner } from "@rada/ui-web";
 import { ErrorNotice, Modal, useMutation, useResource } from "@rada/ui-web/client";
+import Link from "next/link";
 import { type FormEvent, useCallback, useMemo, useState } from "react";
 
 import type { OwnerServices } from "../services";
@@ -257,9 +258,9 @@ export default function OwnershipTransfersPage({ services }: { services: OwnerSe
           title="No fleet is being handed to you"
           detail="When an owner starts handing you a fleet, it appears here to accept."
           action={
-            <a className="rada-button" href="/dashboard">
+            <Link className="rada-button" href="/dashboard">
               Open overview
-            </a>
+            </Link>
           }
         />
       )}
@@ -313,9 +314,9 @@ function IncomingTransfer({
               : "Accepted. The fleet becomes yours once the Rada office confirms."}
           </Notice>
           {done ? (
-            <a className="rada-button" href={scopedPath("/dashboard", accepted.tenant_id)}>
+            <Link className="rada-button" href={scopedPath("/dashboard", accepted.tenant_id)}>
               Open the fleet
-            </a>
+            </Link>
           ) : null}
         </div>
       </Panel>

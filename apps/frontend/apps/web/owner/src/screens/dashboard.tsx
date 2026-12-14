@@ -18,6 +18,7 @@ import {
 } from "@rada/ui-web";
 import { DataTable, ErrorNotice, LiveMap, usePolling, useResource } from "@rada/ui-web/client";
 import { RefreshCw, TriangleAlert } from "lucide-react";
+import Link from "next/link";
 import { useCallback } from "react";
 
 import type { OwnerServices } from "../services";
@@ -120,7 +121,7 @@ export default function Dashboard({
     <>
       {handedToYou ? (
         <Notice>
-          A fleet is being handed to you. <a href="/ownership-transfers">Review it</a>
+          A fleet is being handed to you. <Link href="/ownership-transfers">Review it</Link>
         </Notice>
       ) : null}
       <PageTitle
@@ -131,9 +132,9 @@ export default function Dashboard({
         <Button className="ghost" onClick={refresh}>
           <RefreshCw size={16} aria-hidden="true" /> Refresh
         </Button>
-        <a className="rada-button" href={scopedPath("/fleet", actor.tenant_id)}>
+        <Link className="rada-button" href={scopedPath("/fleet", actor.tenant_id)}>
           View vehicles <NextIcon />
-        </a>
+        </Link>
       </PageTitle>
       {days.error ? <ErrorNotice error={days.error} retry={days.reload} /> : null}
       <div className="metric-grid">
@@ -198,9 +199,9 @@ export default function Dashboard({
                   <h2>On the road now</h2>
                   <span>Trips under way, from their start zone</span>
                 </div>
-                <a href={scopedPath("/trips", actor.tenant_id)}>
+                <Link href={scopedPath("/trips", actor.tenant_id)}>
                   All trips <NextIcon />
-                </a>
+                </Link>
               </div>
               {liveTrips.error && !liveTrips.data ? (
                 <ErrorNotice error={liveTrips.error} retry={liveTrips.reload} />
@@ -228,9 +229,9 @@ export default function Dashboard({
                 <h2>Needs your attention</h2>
                 <span>Open alerts for your fleet</span>
               </div>
-              <a href={scopedPath("/alerts", actor.tenant_id)}>
+              <Link href={scopedPath("/alerts", actor.tenant_id)}>
                 View all <NextIcon />
-              </a>
+              </Link>
             </div>
             {!alertsAvailable ? (
               <EmptyState
@@ -269,9 +270,9 @@ export default function Dashboard({
             <h2>Your vehicles</h2>
             <span>Latest position reports · up to 100 vehicles</span>
           </div>
-          <a href={scopedPath("/fleet", actor.tenant_id)}>
+          <Link href={scopedPath("/fleet", actor.tenant_id)}>
             Open fleet <NextIcon />
-          </a>
+          </Link>
         </div>
         {positions.data?.items.length ? (
           <DataTable

@@ -5,6 +5,7 @@ import type { MembershipOut } from "@rada/contracts";
 import { inviteTokenFrom } from "@rada/tenancy";
 import { Button, EmptyState, PageTitle, Panel, scopedPath, StatusPill } from "@rada/ui-web";
 import { ErrorNotice } from "@rada/ui-web/client";
+import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import type { OwnerServices } from "../services";
@@ -65,9 +66,9 @@ export default function Invite({ services }: { services: OwnerServices }) {
             <p>
               Your role: <StatusPill status={joined.role} />
             </p>
-            <a className="rada-button" href={scopedPath("/dashboard", joined.tenant_id)}>
+            <Link className="rada-button" href={scopedPath("/dashboard", joined.tenant_id)}>
               Open the fleet
-            </a>
+            </Link>
           </div>
         </Panel>
       </>
@@ -79,9 +80,9 @@ export default function Invite({ services }: { services: OwnerServices }) {
         title="No invitation to accept"
         detail="Open the link in your invitation SMS on this device. Each link works once, for the phone number it was sent to."
         action={
-          <a className="rada-button" href="/dashboard">
+          <Link className="rada-button" href="/dashboard">
             Open overview
-          </a>
+          </Link>
         }
       />
     );
@@ -101,7 +102,7 @@ export default function Invite({ services }: { services: OwnerServices }) {
           {spent(error) ? (
             <p>
               If you accepted this invitation before, the fleet is already in your account.{" "}
-              <a href="/dashboard">Open overview</a>
+              <Link href="/dashboard">Open overview</Link>
             </p>
           ) : null}
           <Button disabled={pending || spent(error)} onClick={() => void accept()}>

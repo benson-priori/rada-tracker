@@ -2,6 +2,7 @@
 
 import { ApiError } from "@rada/api-client";
 import { normaliseEmail, OtpSentSchema, VerificationCode } from "@rada/contracts";
+import Link from "next/link";
 import { type FormEvent, useCallback, useState } from "react";
 import { z } from "zod";
 
@@ -183,10 +184,10 @@ export function LoginCard({
   return (
     <main className="auth-layout">
       <section className="auth-story">
-        <a className="rada-brand" href="/">
+        <Link className="rada-brand" href="/">
           <i aria-hidden="true" />
           rada<span>{mode === "office" ? "Office" : "for your fleet"}</span>
-        </a>
+        </Link>
         <div>
           <span className="eyebrow">EVERY TRIP. EVERY SHILLING.</span>
           <h1>
