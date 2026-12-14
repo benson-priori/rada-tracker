@@ -310,12 +310,11 @@ async def test_a_malformed_invite_token_gets_the_same_answer_as_an_unknown_one(w
 async def test_staff_grant_a_staff_user_the_owner_kind_so_one_account_uses_both_apps(world):
     tester = await staff_user(world, "ops")
     path = f"/staff/users/{tester}/roles"
-    boss = await staff_user(world, "super")
 
-    world.act_as(staff(boss, "super"))
+    world.act_as(staff(BOOTSTRAP, "super"))
     refused(await world.client.post(path, json={"kind": "owner_user"}), 403, "step_up_required")
 
-    world.act_as(staff(boss, "super", step_up=True))
+    world.act_as(staff(BOOTSTRAP, "super", step_up=True))
     refused(await world.client.post(path, json={"kind": "owner_user"}), 400, "phone_invalid")
     assert (
         await world.client.put(f"/staff/users/{tester}/alert-phone", json={"phone": new_phone()})
