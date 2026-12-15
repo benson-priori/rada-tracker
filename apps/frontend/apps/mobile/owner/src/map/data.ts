@@ -8,7 +8,7 @@ import { useIsFocused } from "@react-navigation/native";
 import { useCallback, useMemo } from "react";
 
 import { useOwnerSession } from "../context";
-import { canOpenMoney } from "./routes";
+import { canNamePlaces, canOpenMoney } from "./routes";
 
 export function useTrackingServices() {
   const { http } = useOwnerSession();
@@ -46,6 +46,15 @@ export function useOperationQuery<T>(
   );
 
   return { ...query, missing: !offered };
+}
+
+export const placeNamingOffered = (): boolean =>
+  isOperationAvailable("areaName") && isOperationAvailable("zoneNames");
+
+export function useCanNamePlaces(): boolean {
+  const { actor, demo } = useOwnerSession();
+
+  return canNamePlaces(actor?.permissions ?? [], placeNamingOffered(), demo);
 }
 
 export function useCanOpenMoney(): boolean {

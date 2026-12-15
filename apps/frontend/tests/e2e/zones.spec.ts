@@ -10,6 +10,7 @@ const DRAFT_ID = "00000000-0000-4000-8000-000000000360";
 interface Zone {
   id: string;
   name: string;
+  aliases: string[];
   lat: number;
   lon: number;
   radius_m: number;
@@ -69,7 +70,11 @@ test("an owner drafts a terminus on the zones screen and publishes it after a te
       opened = true;
       await route.fulfill({ json: draft() });
     } else if (path === "/fleet/zones/draft/zones") {
-      const zone = { id: "00000000-0000-4000-8000-000000000320", ...(body as Omit<Zone, "id">) };
+      const zone = {
+        id: "00000000-0000-4000-8000-000000000320",
+        aliases: [],
+        ...(body as Omit<Zone, "id" | "aliases">),
+      };
       zones.push(zone);
       revision += 1;
       await route.fulfill({ status: 201, json: zone });
@@ -82,6 +87,7 @@ test("an owner drafts a terminus on the zones screen and publishes it after a te
         lon: 36.823,
         radius_m: 200,
         main: false,
+        aliases: [],
       });
       revision += 1;
       await route.fulfill({

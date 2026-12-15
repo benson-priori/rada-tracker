@@ -23,8 +23,8 @@ begin
         insert into fleet.zone_sets(tenant_id, created_by, based_on) values (p_tenant, p_actor, v_published)
         returning id into v_draft;
         if v_published is not null then
-            insert into fleet.zones(tenant_id, zone_set_id, name, lat, lon, radius_m, main, auto_key)
-            select p_tenant, v_draft, z.name, z.lat, z.lon, z.radius_m, z.main, z.auto_key
+            insert into fleet.zones(tenant_id, zone_set_id, name, aliases, lat, lon, radius_m, main, auto_key)
+            select p_tenant, v_draft, z.name, z.aliases, z.lat, z.lon, z.radius_m, z.main, z.auto_key
             from fleet.zones z where z.zone_set_id = v_published;
         end if;
         perform audit.record(p_actor, p_tenant, 'fleet.zone_set_created',

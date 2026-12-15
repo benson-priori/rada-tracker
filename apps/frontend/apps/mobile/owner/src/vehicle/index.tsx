@@ -16,7 +16,7 @@ import { pinLine, vehiclePins, zoneMarks } from "../map/layers";
 import { useOpen } from "../map/open";
 import { Card, Flag, look, Note, Section, StatGrid, StatusDot, TripRow } from "../map/parts";
 import { WATCHED_MAP_REFRESH_MS } from "../map/refresh";
-import { fullMapTarget, moneyTarget, tripTarget } from "../map/routes";
+import { followTarget, moneyTarget, tripTarget } from "../map/routes";
 import { idleFlag, idleQuery, TRACKER_SILENT_TEXT } from "./flags";
 
 const VehicleParams = z.object({ vehicleId: z.guid() });
@@ -148,10 +148,10 @@ export function VehicleScreen() {
         {vehicle?.position ? (
           <Pressable
             accessibilityRole="button"
-            onPress={() => open(fullMapTarget(vehicleId))}
+            onPress={() => open(followTarget(vehicleId))}
             style={look.button}
           >
-            <Text style={look.buttonText}>Full map</Text>
+            <Text style={look.buttonText}>Track live</Text>
           </Pressable>
         ) : null}
       </Card>

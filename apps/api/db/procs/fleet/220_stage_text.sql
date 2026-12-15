@@ -30,7 +30,7 @@ begin
 end $$;
 
 -- fleet.named_stage_aliases: the other names of a stage as they are kept.
--- Callers: procedures only (named_stage_create, named_stage_update, stage_suggestion_approve).
+-- Callers: procedures only (named_stage_create, named_stage_update, stage_suggestion_approve, zone_names_set).
 -- Parameters: p_name (the stage's name, already checked), p_aliases (up to 10, each 1 to 60 characters).
 -- Raises: RD400 aliases_invalid.
 -- Invariants: each alias passes fleet.stage_text; a blank alias is refused rather than dropped, so a form never loses

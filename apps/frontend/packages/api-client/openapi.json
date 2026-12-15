@@ -371,6 +371,56 @@
         "title": "AlertsOut",
         "type": "object"
       },
+      "AreaIn": {
+        "additionalProperties": false,
+        "description": "One area named from the ground and published at once. Trips start and end there unless vehicles park there for\nthe night, which `overnight` says; null is \"not sure\", and the fleet's own night parking answers it.",
+        "properties": {
+          "lat": {
+            "maximum": 90.0,
+            "minimum": -90.0,
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "maximum": 180.0,
+            "minimum": -180.0,
+            "title": "Lon",
+            "type": "number"
+          },
+          "name": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "overnight": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Overnight"
+          },
+          "radius_m": {
+            "maximum": 20000.0,
+            "minimum": 20.0,
+            "title": "Radius M",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "name",
+          "lat",
+          "lon",
+          "radius_m",
+          "overnight"
+        ],
+        "title": "AreaIn",
+        "type": "object"
+      },
       "AssignIn": {
         "additionalProperties": false,
         "description": "The trip the vehicle was on when the payment was made; the reason is audited.",
@@ -9401,9 +9451,44 @@
         "title": "ZoneIn",
         "type": "object"
       },
+      "ZoneNamesIn": {
+        "additionalProperties": false,
+        "description": "All the names of one place: the one every screen shows and the others people call it, which replace those it\nhas. Both are required, so a name is never dropped by leaving it out.",
+        "properties": {
+          "aliases": {
+            "items": {
+              "maxLength": 60,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 10,
+            "title": "Aliases",
+            "type": "array"
+          },
+          "name": {
+            "maxLength": 60,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "aliases"
+        ],
+        "title": "ZoneNamesIn",
+        "type": "object"
+      },
       "ZoneOut": {
         "additionalProperties": false,
         "properties": {
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Aliases",
+            "type": "array"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -9436,7 +9521,8 @@
           "lat",
           "lon",
           "radius_m",
-          "main"
+          "main",
+          "aliases"
         ],
         "title": "ZoneOut",
         "type": "object"
@@ -11516,6 +11602,56 @@
         "tags": [
           "fleet"
         ]
+      },
+      "post": {
+        "description": "One area, live at once as the next version; a draft left open is not published and gains it too. Sending the\nsame area again returns the one already there. 409 `zone_name_taken` when another zone keeps the name,\n`zone_set_too_large` past 200 zones, `main_zone_required` for overnight parking in a fleet with no terminus.",
+        "operationId": "area_name_fleet_zones_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AreaIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZoneOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Area Name",
+        "tags": [
+          "fleet"
+        ]
       }
     },
     "/fleet/zones/draft": {
@@ -11787,6 +11923,70 @@
           }
         },
         "summary": "Zone Replace",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/fleet/zones/{zone_id}/names": {
+      "put": {
+        "description": "What one published place is called, live at once as the next version; where it is and what it does stay. Sending\nthe same names again changes nothing. 409 `zone_names_changed` when somebody else renamed it since it was shown,\n`zone_name_taken` when another place goes by one of the names.",
+        "operationId": "zone_names_fleet_zones__zone_id__names_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "zone_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Zone Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ZoneNamesIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ZoneOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An input was refused"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "Zone Names",
         "tags": [
           "fleet"
         ]

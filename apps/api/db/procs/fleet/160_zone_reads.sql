@@ -42,7 +42,7 @@ begin
         where s.tenant_id = p_tenant and s.status = 'published' order by s.version desc limit 1;
     end if;
     return query
-        select z.id, z.zone_set_id, z.name, z.lat, z.lon, z.radius_m, z.main
+        select z.id, z.zone_set_id, z.name, z.lat, z.lon, z.radius_m, z.main, z.aliases
         from fleet.zones z
         where z.zone_set_id = v_id
         order by z.main desc, z.name;

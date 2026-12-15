@@ -56,7 +56,8 @@ end $$;
 -- Parameters: p_tenant.
 -- Raises: nothing.
 -- Invariants: zero rows when the tenant has never published; zones is a JSON array of
--- {"id", "name", "lat", "lon", "radius_m", "main", "kind"}, where kind is terminus, stage, night, garage, car_wash
+-- {"id", "name", "aliases", "lat", "lon", "radius_m", "main", "kind"}, where aliases are its other names, so a trip
+-- open while it was renamed still knows it, and kind is terminus, stage, night, garage, car_wash
 -- or fuel (0062), so the engine can end a run that enters a service place as that kind of noise; routes is the
 -- set's learned routes (fleet.zone_routes_json),
 -- and version is what a trip records so it stays explainable.
@@ -74,7 +75,8 @@ begin
     perform set_config('app.bypass_rls', 'on', true);
     return query
         select s.id, s.version,
-               coalesce((select jsonb_agg(jsonb_build_object('id', z.id, 'name', z.name, 'lat', z.lat, 'lon', z.lon,
+               coalesce((select jsonb_agg(jsonb_build_object('id', z.id, 'name', z.name, 'aliases', z.aliases,
+                                                             'lat', z.lat, 'lon', z.lon,
                                                              'radius_m', z.radius_m, 'main', z.main,
                                                              'kind', z.kind)
                                           order by z.main desc, z.name)

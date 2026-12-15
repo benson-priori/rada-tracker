@@ -11,7 +11,11 @@ const load = (source) =>
 const contracts = await load("packages/contracts/src/index.ts");
 const fleet = await load("features/fleet/src/index.ts");
 const trips = await load("features/trips/src/index.ts");
-const { fitRegion } = await load("packages/ui-native/src/map-region.ts");
+const { between, fitRegion, glides } = await load("packages/ui-native/src/map-region.ts");
+const area = await load("apps/mobile/owner/src/map/area.ts");
+const { AreaStart } = await load("apps/mobile/owner/src/map/area-start.ts");
+const naming = await load("apps/mobile/owner/src/map/name-place.ts");
+const follow = await load("apps/mobile/owner/src/map/follow.ts");
 const routes = await load("apps/mobile/owner/src/map/routes.ts");
 const layers = await load("apps/mobile/owner/src/map/layers.ts");
 const { statusColors } = await load("packages/design-tokens/src/index.ts");
@@ -23,9 +27,12 @@ const flags = await load("apps/mobile/owner/src/vehicle/flags.ts");
 const { ApiError } = await load("packages/api-client/src/client.ts");
 const { pollDelayAfter } = await load("packages/api-client/src/polling.ts");
 const { LiveRefresh } = await load("packages/native-runtime/src/refresh.ts");
-const { GLANCE_MAP_REFRESH_MS, WATCHED_MAP_REFRESH_MS } = await load(
-  "apps/mobile/owner/src/map/refresh.ts",
-);
+const {
+  FOLLOWED_BUS_REFRESH_MS,
+  FOLLOWED_TRIP_REFRESH_MS,
+  GLANCE_MAP_REFRESH_MS,
+  WATCHED_MAP_REFRESH_MS,
+} = await load("apps/mobile/owner/src/map/refresh.ts");
 const source = (file) => fs.readFileSync(path.join(process.env.RADA_SOURCE_ROOT, file), "utf8");
 
 const examples = contracts.ownerTrackExamples;
@@ -370,7 +377,7 @@ test("trips as shown name their zone sets only when they differ from the preview
   assert.equal(trips.shownZonesNote([19, 21], 21), "on zones v19, v21");
 });
 
-test("Full map opened for one bus centres on it, and Money opens only where navigation offers it", () => {
+test("a followed bus is centred on, and Money opens only where navigation offers it", () => {
   const pins = layers.vehiclePins(status.items);
   assert.deepEqual(layers.focusOn(pins, stopped.vehicle_id), {
     lat: stopped.position.lat,
@@ -378,11 +385,11 @@ test("Full map opened for one bus centres on it, and Money opens only where navi
   });
   assert.equal(layers.focusOn(pins, unshared.vehicle_id), null);
   assert.equal(layers.focusOn(pins, null), null);
-  assert.deepEqual(routes.fullMapTarget(stopped.vehicle_id), {
-    screen: "FullMap",
+  assert.deepEqual(routes.followTarget(stopped.vehicle_id), {
+    screen: "Follow",
     params: { vehicleId: stopped.vehicle_id },
   });
-  assert.deepEqual(routes.fullMapTarget(), { screen: "FullMap", params: undefined });
+  assert.deepEqual(routes.fullMapTarget, { screen: "FullMap", params: undefined });
   assert.equal(routes.canOpenMoney(["payments_view"], true, false), true);
   assert.equal(routes.canOpenMoney(["payments_view"], false, false), false);
   assert.equal(routes.canOpenMoney(["payments_view"], false, true), true);
@@ -550,6 +557,9 @@ test("watching a map for a working day stays well inside the live maps' daily po
   assert.ok(GLANCE_MAP_REFRESH_MS >= WATCHED_MAP_REFRESH_MS);
   const eightHours = (8 * 3_600_000) / WATCHED_MAP_REFRESH_MS;
   assert.ok(eightHours <= budget * 0.75, `${eightHours} of ${budget}`);
+  const followed =
+    (8 * 3_600_000) / FOLLOWED_BUS_REFRESH_MS + (8 * 3_600_000) / FOLLOWED_TRIP_REFRESH_MS;
+  assert.ok(followed <= budget * 0.5, `${followed} of ${budget}`);
 });
 
 test("a refresh moves each bus's own pin, and the map follows only until the owner moves it", () => {
@@ -566,12 +576,70 @@ test("a refresh moves each bus's own pin, and the map follows only until the own
   );
   assert.ok(after.every((pin, index) => pin.lat !== before[index].lat));
   const map = source("packages/ui-native/src/map.tsx");
-  assert.match(map, /<Marker\s+key=\{pin\.key\}/);
+  assert.match(map, /<PinMarker\s+key=\{pin\.key\}/);
   assert.match(map, /!movedByHand\.current && !sameView\(shown\.current, region\)/);
   assert.match(map, /details\?\.isGesture[\s\S]{0,80}movedByHand\.current = true/);
 });
 
-test("only the full map, the vehicle map and Home's map refresh, quietly, and only their live positions", () => {
+test("a followed bus leaves one line behind it and says how fast, how long and how far", () => {
+  const at = (time, lat) => ({ lat, lon: 36.8, heading: null, speed_kmh: 25, time });
+  const first = at("2026-12-15T07:50:00Z", -1.25);
+  const second = at("2026-12-15T07:50:10Z", -1.251);
+  const trail = follow.extendTrail(follow.extendTrail([], first), second);
+  assert.equal(trail.length, 2);
+  assert.equal(follow.extendTrail(trail, second), trail, "a repeated fix adds nothing");
+  assert.equal(follow.extendTrail(trail, first), trail, "nor does an older one");
+  assert.equal(follow.extendTrail(trail, null), trail);
+  const points = [
+    { lat: -1.24, lon: 36.8, time: "2026-12-15T07:40:00Z" },
+    { lat: -1.25, lon: 36.8, time: "2026-12-15T07:50:00Z" },
+  ];
+  assert.deepEqual(
+    follow.followLine({ points }, trail).map((point) => point.lat),
+    [-1.24, -1.25, -1.251],
+  );
+  assert.equal(follow.followLine(null, trail).length, 2);
+
+  const now = Date.parse("2026-12-15T07:53:00Z");
+  const trip = { started_at: "2026-12-15T07:40:00Z", start_zone: "Mirema", distance_m: 8380 };
+  const moving = { status: "live", position: second };
+  const figures = follow.followFigures(moving, trip, now);
+  assert.deepEqual(
+    figures.items.map((item) => item.value),
+    ["25 km/h", "13 min", "8.4 km"],
+  );
+  assert.match(figures.trip, /^Trip started from Mirema at 10:40/);
+  const parked = follow.followFigures(moving, null, now);
+  assert.deepEqual(
+    parked.items.map((item) => item.value),
+    ["25 km/h", "–", "–"],
+  );
+  assert.equal(
+    follow.followFigures({ ...moving, status: "offline" }, null, now).items[0].value,
+    "–",
+    "a silent tracker's last speed is not shown as its speed now",
+  );
+  assert.equal(follow.tripTime("2026-12-15T06:40:00Z", now), "1 h 13 min");
+  assert.equal(follow.agoLine("2026-12-15T07:52:50Z", now), "Updated just now");
+  assert.equal(follow.agoLine("2026-12-15T07:53:20Z", now), "Updated just now");
+  assert.equal(follow.agoLine("2026-12-15T07:52:20Z", now), "Updated 40 s ago");
+  assert.equal(follow.agoLine("2026-12-15T07:43:00Z", now), "Updated 10 min ago");
+  assert.match(follow.agoLine("2026-12-15T05:53:00Z", now), /^Last seen at 08:53/);
+  assert.equal(new URL(follow.directionsUrl(first)).searchParams.get("destination"), "-1.25,36.8");
+});
+
+test("a followed pin glides along a drive and jumps over a silence", () => {
+  const from = { lat: -1.25, lon: 36.8 };
+  const near = { lat: -1.251, lon: 36.802 };
+  assert.equal(glides(from, near), true);
+  assert.equal(glides(from, from), false);
+  assert.equal(glides(from, { lat: -1.35, lon: 36.8 }), false);
+  assert.deepEqual(between(from, near, 0), from);
+  assert.deepEqual(between(from, near, 2), between(from, near, 1));
+  assert.ok(Math.abs(between(from, near, 0.5).lat - -1.2505) < 1e-9);
+});
+
+test("only the full map, the followed bus, the vehicle map and Home's map refresh, quietly, and only their live positions", () => {
   const screens = {
     "apps/mobile/owner/src/map/index.tsx": "WATCHED_MAP_REFRESH_MS",
     "apps/mobile/owner/src/vehicle/index.tsx": "WATCHED_MAP_REFRESH_MS",
@@ -584,6 +652,15 @@ test("only the full map, the vehicle map and Home's map refresh, quietly, and on
     assert.match(refreshed[0], /"liveStatus"/);
     assert.match(refreshed[0], new RegExp(`\\{ refreshEveryMs: ${cadence} \\}`));
   }
+  const followed = source("apps/mobile/owner/src/map/follow-screen.tsx");
+  const reads = followed.match(/useOperationQuery\([^;]*?\n {2}\);/g) ?? [];
+  assert.deepEqual(
+    reads
+      .filter((call) => call.includes("refreshEveryMs"))
+      .map((call) => /"(\w+)"/.exec(call)?.[1]),
+    ["liveStatus", "liveTrips"],
+    "both are charged to the live maps' pool; the track is read once a trip",
+  );
   const owner = path.join(process.env.RADA_SOURCE_ROOT, "apps/mobile/owner/src");
   const polling = fs
     .readdirSync(owner, { recursive: true })
@@ -594,10 +671,249 @@ test("only the full map, the vehicle map and Home's map refresh, quietly, and on
   assert.deepEqual(polling, [
     "home/index.tsx",
     "map/data.ts",
+    "map/follow-screen.tsx",
     "map/index.tsx",
     "vehicle/index.tsx",
   ]);
   const query = source("packages/native-runtime/src/query.ts");
   assert.match(query, /if \(!silent\) \{\s*setState/);
   assert.match(query, /refresh\?\.watch\(!paused && front\)/);
+});
+
+test("a stretch becomes one circle that holds both of its ends", () => {
+  const start = { lat: -1.28, lon: 36.82 };
+  const end = { lat: -1.28, lon: 36.829 };
+  const whole = area.stretchArea(start, end);
+
+  assert.equal(whole.lat, -1.28);
+  assert.ok(Math.abs(whole.lon - 36.8245) < 1e-9);
+  assert.equal(whole.radiusM % 10, 0);
+  for (const point of [start, end]) {
+    assert.ok(area.metresBetween(whole, point) + 25 < whole.radiusM);
+  }
+  assert.equal(area.stretchArea(start, start).radiusM, 50);
+});
+
+test("a stretch longer than two kilometres is refused before it is saved", () => {
+  const start = { lat: -1.28, lon: 36.82 };
+
+  assert.equal(area.stretchProblem(start, { lat: -1.28, lon: 36.8375 }), null);
+  assert.match(area.stretchProblem(start, { lat: -1.28, lon: 36.84 }), /2\.2 km apart/);
+});
+
+test("a rough phone position and the places already there are said before saving", () => {
+  const spot = { lat: -1.28, lon: 36.82, radiusM: 100 };
+
+  assert.equal(area.roughFixLine(null, 100), null);
+  assert.equal(area.roughFixLine(40, 100), null);
+  assert.match(area.roughFixLine(180.4, 100), /about 180 m/);
+  assert.equal(
+    area.touchedLine(spot, [
+      { name: "Near", lat: -1.2812, lon: 36.82, radiusM: 60 },
+      { name: "Far", lat: -1.29, lon: 36.82, radiusM: 60 },
+    ]),
+    "This overlaps Near.",
+  );
+  assert.equal(area.touchedLine(spot, []), null);
+});
+
+test("the saved line says whether trips can end at the place", () => {
+  assert.match(area.savedLine({ name: "Depot", main: true }), /trips can start and end there/);
+  assert.match(area.savedLine({ name: "Yard", main: false }), /will not start or end a trip/);
+});
+
+test("a renamed place keeps its old name, unless another place goes by it", () => {
+  const here = { id: "a", name: "Odeon", aliases: ["Town"], lat: -1.28, lon: 36.82, radiusM: 100 };
+  const twin = { ...here, id: "b", name: "odeon", aliases: ["CBD"], lat: -1.2805, radiusM: 400 };
+  const full = { ...here, aliases: Array.from({ length: 10 }, (_, at) => `Name ${at}`) };
+
+  assert.equal(area.placeAt({ lat: -1.2801, lon: 36.82 }, [twin, here]), here);
+  assert.equal(area.placeAt({ lat: -1.3, lon: 36.82 }, [twin, here]), null);
+  assert.equal(area.placeCalled(" cbd ", [here, twin]), twin);
+  assert.equal(area.placeCalled("Odeon", [here], "a"), null);
+  assert.deepEqual(area.renamedTo(here, " town ", [here]), { name: "town", aliases: ["Odeon"] });
+  assert.deepEqual(area.renamedTo(here, "Stage", [here, twin]).aliases, ["Town"]);
+  assert.deepEqual(area.renamedTo(here, "ODEON", [here]), { name: "ODEON", aliases: ["Town"] });
+  assert.deepEqual(area.renamedTo(full, "Stage", [full]).aliases, full.aliases);
+  assert.deepEqual(area.alsoCalled(here, "Stage"), { name: "Odeon", aliases: ["Town", "Stage"] });
+  assert.equal(area.alsoCalled(here, "town"), null);
+  assert.equal(area.alsoCalled(full, "Stage"), null);
+});
+
+test("a place is renamed by its id, and the demo answers as the API does", async () => {
+  const { createDemoZones } = await load("packages/demo-data/src/zones.ts");
+  const id = "00000000-0000-4000-8000-000000000300";
+  const spot = { lat: -1.28, lon: 36.82, radius_m: 100, main: true };
+  const demo = createDemoZones([
+    { ...spot, id, name: "Odeon" },
+    { ...spot, id: id.replace(/300$/, "301"), name: "CBD", aliases: ["Town"] },
+  ]);
+  const calls = [];
+  const editor = fleet.createZoneEditor({
+    async request(path, decoder, { method, body }) {
+      calls.push({ path, method, body });
+
+      return decoder.parse(demo.respond("zoneNames", path, body));
+    },
+  });
+  const names = { name: "Stage", aliases: ["Odeon"] };
+
+  const zone = await editor.setNames(id, names);
+  assert.deepEqual(calls, [{ path: `/fleet/zones/${id}/names`, method: "PUT", body: names }]);
+  assert.deepEqual({ name: zone.name, aliases: zone.aliases, id: zone.id }, { ...names, id });
+  await assert.rejects(
+    editor.setNames(id, { name: "town", aliases: [] }),
+    (error) => error instanceof ApiError && error.code === "zone_name_taken",
+  );
+});
+
+test("the start of a stretch outlives a lock, for one account and two hours", () => {
+  const starts = new AreaStart();
+  const point = { lat: -1.28, lon: 36.82 };
+  starts.keep("one", point, 0);
+
+  assert.deepEqual(starts.read("one", 7_199_999), point);
+  assert.equal(starts.read("two", 1), null);
+  assert.equal(starts.read("one", 7_200_000), null);
+  starts.forget();
+  assert.equal(starts.read("one", 1), null);
+});
+
+const odeon = { id: "a", name: "Odeon", aliases: ["Town"], lat: -1.28, lon: 36.82, radiusM: 100 };
+const cbd = { ...odeon, id: "b", name: "CBD", aliases: [] };
+const full = { ...odeon, aliases: Array.from({ length: 10 }, (_, n) => `Name ${n}`) };
+const form = {
+  name: " Stage ",
+  area: { lat: -1.3, lon: 36.8, radiusM: 150 },
+  overnight: false,
+  known: null,
+  choice: null,
+  places: [odeon, cbd],
+};
+const nothing = { change: null, problem: null, note: null };
+
+test("a new place is saved only once its name, area and nights are answered", () => {
+  assert.deepEqual(naming.planPlace({ ...form, name: "  " }), nothing);
+  assert.deepEqual(naming.planPlace({ ...form, area: null }), nothing);
+  assert.deepEqual(naming.planPlace({ ...form, overnight: undefined }), nothing);
+  assert.deepEqual(naming.planPlace(form), {
+    change: {
+      kind: "area",
+      input: { name: "Stage", lat: -1.3, lon: 36.8, radius_m: 150, overnight: false },
+    },
+    problem: null,
+    note: null,
+  });
+  assert.equal(
+    naming.planPlace({ ...form, overnight: null }).change.input.overnight,
+    null,
+    "a person who does not know says so, and the server decides",
+  );
+  const taken = naming.planPlace({ ...form, name: "town" });
+  assert.equal(taken.change, null);
+  assert.match(taken.problem, /already goes by town/);
+});
+
+test("a pin inside a named place asks first, then renames it, adds a name or makes another", () => {
+  const at = (known, choice, name = "Stage", places = [known, cbd]) =>
+    naming.planPlace({ ...form, known, choice, name, places, overnight: undefined });
+
+  assert.deepEqual(at(odeon, null), nothing);
+  assert.deepEqual(at(odeon, "rename"), {
+    change: { kind: "names", zoneId: "a", names: { name: "Stage", aliases: ["Town", "Odeon"] } },
+    problem: null,
+    note: null,
+  });
+  assert.deepEqual(at(odeon, "also").change.names, { name: "Odeon", aliases: ["Town", "Stage"] });
+  assert.deepEqual(at(odeon, "new"), nothing, "a different place still needs its nights answered");
+  assert.match(at(odeon, "rename", "Odeon").problem, /its name already/);
+  assert.match(at(odeon, "also", "town").problem, /goes by that name already/);
+  assert.match(at(odeon, "rename", "cbd").problem, /Another place already goes by cbd/);
+  assert.match(at(full, "also").problem, /10 other names/);
+});
+
+test("a rename that cannot keep the old name says so before it is saved", () => {
+  const renamed = (known, places) =>
+    naming.planPlace({ ...form, known, choice: "rename", places, overnight: undefined });
+
+  const crowded = renamed(full, [full]);
+  assert.deepEqual(crowded.change.names, { name: "Stage", aliases: full.aliases });
+  assert.match(crowded.note, /Odeon will not be kept .* already has 10 other names/);
+  const twin = { ...cbd, aliases: ["Odeon"] };
+  const shared = renamed(odeon, [odeon, twin]);
+  assert.deepEqual(shared.change.names.aliases, ["Town"]);
+  assert.match(shared.note, /a different place uses it too/);
+});
+
+test("a place is saved only after the PIN is confirmed, and a refused PIN saves nothing", async () => {
+  const calls = [];
+  const session = { stepUp: async () => void calls.push("stepUp") };
+  const zones = {
+    nameArea: async (input) => {
+      calls.push(["nameArea", input]);
+
+      return { ...input, kind: "stage", aliases: [] };
+    },
+    setNames: async (id, names) => {
+      calls.push(["setNames", id, names]);
+
+      return { id, ...names };
+    },
+  };
+  const { change } = naming.planPlace(form);
+  const names = { name: "Stage", aliases: ["Odeon"] };
+
+  assert.match(await naming.savePlace(session, zones, change), /Stage/);
+  assert.equal(
+    await naming.savePlace(session, zones, { kind: "names", zoneId: "a", names }),
+    "This place is now called Stage. People also call it Odeon.",
+  );
+  assert.deepEqual(calls, [
+    "stepUp",
+    ["nameArea", change.input],
+    "stepUp",
+    ["setNames", "a", names],
+  ]);
+
+  calls.length = 0;
+  const refused = { stepUp: () => Promise.reject(new ApiError(403, "step_up_required")) };
+  await assert.rejects(naming.savePlace(refused, zones, change), { code: "step_up_required" });
+  assert.deepEqual(calls, []);
+});
+
+test("a phone that times out is told it could not be found, and other faults pass through", () => {
+  assert.equal(
+    naming.fixProblem(new ApiError(408, "request_timeout")).code,
+    "location_unavailable",
+  );
+  const refused = new ApiError(400, "location_permission_required");
+  assert.equal(naming.fixProblem(refused), refused);
+});
+
+test("the map widens to show the whole area, and knows every place by all its names", () => {
+  assert.equal(area.mapSpan(null), 0.006);
+  assert.equal(area.mapSpan({ ...form.area, radiusM: 100 }), 0.006);
+  const wide = area.mapSpan({ ...form.area, radiusM: 1_000 });
+  assert.ok(wide * 111_320 > 2_000, "both edges of the circle fit");
+
+  assert.deepEqual(layers.namedPlaces(null), []);
+  const { radiusM, ...zone } = odeon;
+  assert.deepEqual(layers.namedPlaces({ zones: [{ ...zone, radius_m: radiusM }], routes: [] }), [
+    odeon,
+  ]);
+});
+
+test("only a member who may edit places is shown the way to name one", () => {
+  assert.deepEqual(routes.nameAreaTarget, { screen: "NameArea", params: undefined });
+  assert.equal(routes.canNamePlaces(["zones_edit"], true, false), true);
+  assert.equal(routes.canNamePlaces(["zones_edit"], false, false), false);
+  assert.equal(routes.canNamePlaces(["zones_edit"], false, true), true);
+  assert.equal(routes.canNamePlaces(["fleet_view"], true, true), false);
+
+  const navigation = source("apps/mobile/owner/src/navigation/index.tsx");
+  assert.match(navigation, /naming: fleet && canNamePlaces\(/);
+  assert.match(navigation, /access\.naming \? \(\s*<Stack\.Screen\s+name="NameArea"/);
+  assert.equal(navigation.match(/name="NameArea"/g).length, 1);
+  const map = source("apps/mobile/owner/src/map/index.tsx");
+  assert.match(map, /canName \? \(\s*<Pressable[^>]*onPress=\{nameHere\}/);
 });

@@ -417,7 +417,19 @@ function errorMessage(status: number, code: string, outcome: FailureOutcome): st
     return "Allow camera access to capture installation evidence.";
   }
   if (code === "location_permission_required") {
-    return "Allow foreground location access to verify this installation.";
+    return "Allow Rada to use this phone's location, then try again.";
+  }
+  if (code === "location_unavailable") {
+    return "This phone could not find where it is. Move into the open and try again.";
+  }
+  if (code === "zone_name_taken") {
+    return "Another place already has that name. Choose a different one.";
+  }
+  if (code === "zone_names_changed") {
+    return "Someone changed this place's names while you were here. Check the names, then try again.";
+  }
+  if (code === "name_invalid" || code === "aliases_invalid") {
+    return "Use a name of up to 60 characters, without a phone number in it.";
   }
   if (code === "invalid_image") {
     return "Use a JPEG or PNG photograph under 5 MB.";

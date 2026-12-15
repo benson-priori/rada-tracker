@@ -85,7 +85,7 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 | `phone_not_held` | RD400 | `identity.user_merge` | the number asked for belongs to neither of the two rows, so a merge cannot set it |
 | `vehicle_scope_empty` | RD400 | `tenancy.member_set_role`, `tenancy.invite_create` | a vehicle scope with no plate in it; null means every vehicle |
 | `status_invalid` | RD400 | `identity.user_set_status`, `tenancy.tenant_set_status`, `fleet.named_stage_set_status` | status outside the table's vocabulary |
-| `name_invalid` | RD400 | `identity.user_create`, `identity.pin_device_register`, `tenancy.tenant_create`, `tenancy.customer_update`, `fleet.learned_place_observe`, `fleet.learned_place_rename`, `fleet.learned_place_promote`, `fleet.named_stage_create`, `fleet.named_stage_update`, `fleet.stage_suggest`, `fleet.stage_suggestion_approve` | empty after trimming or over the column limit; a learned place's name over 80 characters, with a control, line-break or bidi character or a phone number, a blank rename, or promoting an unnamed place |
+| `name_invalid` | RD400 | `identity.user_create`, `identity.pin_device_register`, `tenancy.tenant_create`, `tenancy.customer_update`, `fleet.learned_place_observe`, `fleet.learned_place_rename`, `fleet.learned_place_promote`, `fleet.zone_names_set`, `fleet.named_stage_create`, `fleet.named_stage_update`, `fleet.stage_suggest`, `fleet.stage_suggestion_approve` | empty after trimming or over the column limit; a learned place's name over 80 characters, with a control, line-break or bidi character or a phone number, a blank rename, or promoting an unnamed place |
 | `platform_invalid` | RD400 | `identity.pin_device_register` | platform not `android` or `ios` |
 | `self_transfer` | RD400 | `tenancy.ownership_transfer_start` | the target is the current owner |
 | `until_invalid` | RD400 | `tenancy.support_grant_create`, `identity.phone_auto_approve_set` | grant end not inside the next 24 hours; auto-approval end not in the future |
@@ -152,12 +152,14 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 | `effective_from_invalid` | RD400 | `fleet.vehicle_set_payment_target`, `fleet.link_device` | an effective date in the past; history is never rewritten |
 | `cooling_period` | RD403 | `fleet.vehicle_set_payment_target`, `identity.phone_change_begin` | the actor changed phone or device less than 24 hours ago |
 | `device_in_use` | RD409 | `fleet.link_device` (so both link paths) | that device is on another vehicle |
-| `zone_invalid` | RD400 | `fleet.zone_upsert` | name, latitude, longitude or a radius outside 20 to 20000 m |
-| `zone_not_found` | RD404 | `fleet.zone_upsert`, `fleet.stage_suggest`, `fleet.stage_candidates` | no such zone in the tenant's draft |
+| `zone_invalid` | RD400 | `fleet.zone_upsert`, `fleet.zone_publish_one` | name, latitude, longitude or a radius outside 20 to 20000 m |
+| `zone_not_found` | RD404 | `fleet.zone_upsert`, `fleet.zone_names_set`, `fleet.stage_suggest`, `fleet.stage_candidates` | no such zone in the tenant's draft, or (in `zone_names_set`) none published, or one whose place left the published set |
 | `zone_set_published` | RD409 | `fleet.zone_upsert`, `fleet.zone_delete` | that zone belongs to a published set, which is immutable |
 | `zone_set_empty` | RD409 | `fleet.zone_set_publish`, `fleet.zone_set_auto_publish` | there is no draft, or the draft holds no zones; for the automatic publish, nothing was learned and nothing was drawn |
-| `zone_set_too_large` | RD409 | `fleet.zone_set_publish`, `fleet.zone_upsert` | more than 200 zones in one set |
-| `main_zone_required` | RD409 | `fleet.zone_set_publish`, `fleet.zone_set_auto_publish` | a set must have at least one main zone (a terminus), where an arriving trip closes as done; a learned terminus where a vehicle parks for the night does not count |
+| `zone_name_taken` | RD409 | `fleet.zone_publish_one`, `fleet.zone_names_set` | another zone of the published set or the open draft goes by that name, as its name or an other name, in any case; the message names it |
+| `zone_names_changed` | RD409 | `fleet.zone_names_set` | the names of the zone changed since it was shown; read it again |
+| `zone_set_too_large` | RD409 | `fleet.zone_set_publish`, `fleet.zone_publish_one`, `fleet.zone_names_set`, `fleet.zone_upsert` | more than 200 zones in one set |
+| `main_zone_required` | RD409 | `fleet.zone_set_publish`, `fleet.zone_publish_one`, `fleet.zone_names_set`, `fleet.zone_set_auto_publish` | a set must have at least one main zone (a terminus), where an arriving trip closes as done; a learned terminus where a vehicle parks for the night does not count |
 | `catalogue_invalid` | RD400 | `fleet.stage_catalogue_load` | a key not 1 to 40 of `[a-z0-9-]`, or meta without title 1..120, licence 1..40 and attribution 1..500, a source_url over 300, a data_date not `YYYY-MM-DD`, or an active that is not a boolean |
 | `stages_invalid` | RD400 | `fleet.stage_catalogue_load` | not 1 to 6000 stages, an id not 1 to 40 printable ASCII without a space, a repeated id, a name not 1..200, a point off the earth or at 0,0, or a radius not a whole 15..150 m |
 | `routes_invalid` | RD400 | `fleet.stage_catalogue_load` | over 1000 routes, a repeated or malformed id, a bad name, short name, direction or headsign, a route with not 2 to 300 stages, a stage that is not in the same load, or over 100000 stage references in all |
@@ -172,7 +174,7 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 | `place_promoted` | RD409 | `fleet.learned_place_dismiss` | the place was promoted and its zone exists |
 | `same_tenant` | RD400 | `fleet.vehicle_reassign` | the vehicle is already in the destination fleet |
 | `trip_live` | RD409 | `fleet.vehicle_reassign` | the vehicle has a live trip; close it first |
-| `aliases_invalid` | RD400 | `fleet.named_stage_create`, `fleet.named_stage_update`, `fleet.stage_suggestion_approve` | more than 10 other names, or one that is blank, over 60 characters, holds a control or bidi character, or a phone number |
+| `aliases_invalid` | RD400 | `fleet.named_stage_create`, `fleet.named_stage_update`, `fleet.stage_suggestion_approve`, `fleet.zone_names_set` | more than 10 other names, or one that is blank, over 60 characters, holds a control or bidi character, or a phone number |
 | `stop_unknown` | RD400 | `fleet.named_stage_create` | a catalogue stop that does not exist, or only one of catalogue and stop id given |
 | `stage_exists` | RD409 | `fleet.named_stage_create`, `fleet.named_stage_update`, `fleet.named_stage_set_status`, `fleet.stage_suggestion_approve` | an active stage of the same name, ignoring case, already covers this place; edit that stage, or approve onto it |
 | `stage_not_found` | RD404 | `fleet.named_stage_update`, `fleet.named_stage_set_status`, `fleet.named_stage_get`, `fleet.named_stage_history`, `fleet.stage_suggestion_approve` | no such named stage |

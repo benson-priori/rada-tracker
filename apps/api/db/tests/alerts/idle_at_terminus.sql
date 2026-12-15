@@ -2,12 +2,14 @@
 -- alerts.settings, one raise per wait with the vehicle, the trip, the place and since, nothing for a stage, a terminus
 -- with too few waits, a fix outside the zone or older than the trip, a silent tracker, a live trip, a sold vehicle
 -- or the alerts feature off, nothing outside the day window or for a wait that began before it, the resolve on a new
--- trip or on leaving the zone (acknowledged too), every error code and the wrong role. The waits are minutes old, so
+-- trip or on leaving the zone (acknowledged too), a place drawn by hand or named from the phone as much as a learned
+-- terminus, the usual wait kept across a rename, nothing for an overnight place, a garage or a car wash, every error
+-- code and the wrong role. The waits are minutes old, so
 -- the file needs an hour of today (Nairobi) behind it and skips before 01:00.
-select plan(22);
+select plan(24);
 select (now() at time zone 'Africa/Nairobi')::time < time '01:00' as too_early \gset
 \if :too_early
-select skip('the waits start before 01:00 Nairobi', 22);
+select skip('the waits start before 01:00 Nairobi', 24);
 \else
 
 select tap.mk_tenant('Idle A') as a \gset
@@ -15,10 +17,16 @@ select tap.mk_user('owner_user') as owner \gset
 select tap.mk_member(:'a', :'owner', 'owner');
 insert into fleet.zone_sets(tenant_id, version, status, published_at) values (:'a', 1, 'published', now())
 returning id as zs \gset
-insert into fleet.zones(tenant_id, zone_set_id, name, lat, lon, radius_m, kind) values
-    (:'a', :'zs', 'Kencom', -1.2864, 36.8250, 100, 'terminus'),
-    (:'a', :'zs', 'Githurai', -1.2000, 36.9000, 100, 'terminus'),
-    (:'a', :'zs', 'Stage X', -1.3000, 36.8000, 100, 'stage');
+insert into fleet.zones(tenant_id, zone_set_id, name, lat, lon, radius_m, main, kind) values
+    (:'a', :'zs', 'Kencom', -1.2864, 36.8250, 100, true, 'terminus'),
+    (:'a', :'zs', 'Githurai', -1.2000, 36.9000, 100, true, 'terminus'),
+    (:'a', :'zs', 'Stage X', -1.3000, 36.8000, 100, false, 'stage'),
+    (:'a', :'zs', 'Night Park', -1.3100, 36.8000, 100, true, 'night'),
+    (:'a', :'zs', 'Garage', -1.3200, 36.8000, 100, true, 'garage'),
+    (:'a', :'zs', 'Wash', -1.3300, 36.8000, 100, true, 'car_wash');
+insert into fleet.zones(tenant_id, zone_set_id, name, aliases, lat, lon, radius_m, main) values
+    (:'a', :'zs', 'Drawn', '{}', -1.3400, 36.8000, 100, true),
+    (:'a', :'zs', 'New Name', '{Old Name}', -1.3500, 36.8000, 100, true);
 
 create temp table ctx as select :'owner'::uuid as owner, :'a'::uuid as tenant;
 create function pg_temp.vehicle(p_plate text) returns uuid
@@ -183,6 +191,31 @@ select is((select string_agg(v.plate || ':' || a.resolution_note, ',' order by v
           'a new trip or a fix outside the zone resolves the alert, acknowledged or not, with no actor');
 select is((select a.status from alerts.alerts a where a.kind = 'idle_at_terminus' and a.vehicle_id = :'v11'),
           'open', 'a vehicle still standing keeps its alert');
+
+create function pg_temp.waited(p_plate text, p_zone text) returns void
+language sql as $$
+    with v as materialized (select pg_temp.vehicle(p_plate) as id)
+    select pg_temp.trip(v.id, 'Githurai', p_zone, pg_temp.noon(k) - interval '1 hour', pg_temp.noon(k)),
+           pg_temp.trip(v.id, p_zone, 'Githurai', pg_temp.noon(k) + interval '10 minutes',
+                        pg_temp.noon(k) + interval '1 hour')
+    from v, generate_series(1, 5) k
+$$;
+select pg_temp.waited('KDI 020A', 'Night Park'), pg_temp.waited('KDI 021A', 'Garage'),
+       pg_temp.waited('KDI 022A', 'Wash'), pg_temp.waited('KDI 023A', 'Drawn'),
+       pg_temp.waited('KDI 024A', 'Old Name');
+select pg_temp.at_stand('KDI 030A', '356307042442030', 'Night Park', '45 minutes', -1.3100, 36.8000),
+       pg_temp.at_stand('KDI 031A', '356307042442031', 'Garage', '45 minutes', -1.3200, 36.8000),
+       pg_temp.at_stand('KDI 032A', '356307042442032', 'Wash', '45 minutes', -1.3300, 36.8000),
+       pg_temp.at_stand('KDI 033A', '356307042442033', 'Drawn', '45 minutes', -1.3400, 36.8000),
+       pg_temp.at_stand('KDI 034A', '356307042442034', 'New Name', '45 minutes', -1.3500, 36.8000);
+set role rada_worker;
+select is((select row(raised, considered, resolved)::text from alerts.job_idle_at_terminus()), '(2,2,0)',
+          'a place trips end at raises however it was made; an overnight place, a garage and a car wash do not');
+reset role;
+select is((select string_agg(a.title || ':' || (a.payload ->> 'samples'), ',' order by a.title)
+           from alerts.alerts a where a.kind = 'idle_at_terminus' and a.status = 'open' and a.title ~ '03.A'),
+          'KDI 033A idle at Drawn:5,KDI 034A idle at New Name:5',
+          'the one with no learned kind, and the renamed one on the waits seen under its old name');
 
 set role rada_api;
 select throws_ok('select * from alerts.job_idle_at_terminus()', '42501', null, 'the API role cannot run the job');

@@ -20,7 +20,9 @@ export type RootParams = {
   Tabs: NavigatorScreenParams<TabParams> | undefined;
   Vehicle: { vehicleId: string };
   Trip: { tripId: string; vehicleId: string };
-  FullMap: { vehicleId?: string } | undefined;
+  FullMap: undefined;
+  Follow: { vehicleId: string };
+  NameArea: undefined;
   Money: undefined;
   ChangePin: undefined;
 };

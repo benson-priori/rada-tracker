@@ -12,6 +12,10 @@ import { useOwnerSession } from "../context";
 import { FleetScreen } from "../fleet";
 import { HomeScreen } from "../home";
 import { FullMapScreen } from "../map";
+import { placeNamingOffered } from "../map/data";
+import { FollowScreen } from "../map/follow-screen";
+import { NameAreaScreen } from "../map/name-area-screen";
+import { canNamePlaces } from "../map/routes";
 import { ReportsScreen } from "../reports";
 import { MoneyScreen } from "../screens";
 import { TripScreen } from "../trip";
@@ -28,6 +32,7 @@ export function ownerAccess(actor: Me | null, demo: boolean) {
   return {
     fleet,
     alerts: fleet && (demo || isOperationAvailable("alerts")),
+    naming: fleet && canNamePlaces(actor?.permissions ?? [], placeNamingOffered(), demo),
     money: can(actor, "payments_view") && (demo || isOperationAvailable("hesabu")),
   };
 }
@@ -86,7 +91,15 @@ export function OwnerNavigator() {
           <Stack.Screen name="Vehicle" component={VehicleScreen} options={{ title: "" }} />
           <Stack.Screen name="Trip" component={TripScreen} options={{ title: "Trip" }} />
           <Stack.Screen name="FullMap" component={FullMapScreen} options={{ headerShown: false }} />
+          <Stack.Screen name="Follow" component={FollowScreen} options={{ title: "Live" }} />
         </>
+      ) : null}
+      {access.naming ? (
+        <Stack.Screen
+          name="NameArea"
+          component={NameAreaScreen}
+          options={{ title: "Name this place" }}
+        />
       ) : null}
       {access.money ? (
         <Stack.Screen name="Money" component={MoneyScreen} options={{ title: "M-Pesa" }} />

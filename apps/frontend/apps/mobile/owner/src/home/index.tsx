@@ -160,7 +160,7 @@ export function HomeScreen() {
           />
           <Pressable
             accessibilityRole="button"
-            onPress={() => open(fullMapTarget())}
+            onPress={() => open(fullMapTarget)}
             style={look.button}
           >
             <Text style={look.buttonText}>Full map</Text>

@@ -132,6 +132,19 @@ class FleetStore:
     async def zone_set_publish(self, actor: UUID, tenant: UUID) -> ZoneSet:
         return from_row(ZoneSet, await self.db.call_one("fleet.zone_set_publish", actor, tenant))
 
+    async def zone_publish_one(
+        self, actor: UUID, tenant: UUID, name: str, lat: float, lon: float, radius_m: int, overnight: bool | None
+    ) -> Zone:
+        """Live at once, without the draft. `overnight` None lets the fleet's night parking answer."""
+        row = await self.db.call_one(
+            "fleet.zone_publish_one", actor, tenant, name, float(lat), float(lon), radius_m, overnight
+        )
+        return from_row(Zone, row)
+
+    async def zone_names_set(self, actor: UUID, tenant: UUID, zone: UUID, name: str, aliases: Sequence[str]) -> Zone:
+        row = await self.db.call_one("fleet.zone_names_set", actor, tenant, zone, name, list(aliases))
+        return from_row(Zone, row)
+
     async def zone_set_current(self, actor: UUID, tenant: UUID, include_draft: bool = False) -> ZoneSet | None:
         row = await self.db.call_one("fleet.zone_set_current", actor, tenant, include_draft)
         return from_row_or_none(ZoneSet, row)

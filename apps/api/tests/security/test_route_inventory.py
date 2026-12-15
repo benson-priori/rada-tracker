@@ -106,6 +106,8 @@ STEP_UP = {
     ("DELETE", "/fleet/vehicles/{vehicle_id}/tracker"): "required",
     ("PUT", "/fleet/vehicles/{vehicle_id}/members"): "required",
     ("POST", "/staff/vehicles/{vehicle_id}/reassign"): "required",
+    ("POST", "/fleet/zones"): "required",
+    ("PUT", "/fleet/zones/{zone_id}/names"): "required",
     ("POST", "/fleet/zones/draft"): "never",
     ("POST", "/fleet/zones/draft/zones"): "never",
     ("PUT", "/fleet/zones/draft/zones/{zone_id}"): "never",

@@ -4,6 +4,8 @@ import { splitByMap, whereLine } from "@rada/fleet";
 import { formatTime } from "@rada/format";
 import type { MapPin, MapZoneMark } from "@rada/ui-native/map";
 
+import type { NamedPlace } from "./area";
+
 /** One line for a vehicle on the map: where it is and, when known, since when. */
 export function pinLine(vehicle: Pick<FleetVehicleStatus, "status" | "place_name" | "since">) {
   const where = whereLine(vehicle);
@@ -45,6 +47,17 @@ export function zoneMarks(layers: MapLayers | null): MapZoneMark[] {
     name: zone.name,
     radiusM: zone.radius_m,
     main: zone.main,
+  }));
+}
+
+export function namedPlaces(layers: MapLayers | null): NamedPlace[] {
+  return (layers?.zones ?? []).map((zone) => ({
+    id: zone.id,
+    name: zone.name,
+    aliases: zone.aliases,
+    lat: zone.lat,
+    lon: zone.lon,
+    radiusM: zone.radius_m,
   }));
 }
 

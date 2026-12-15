@@ -20,8 +20,8 @@ declare
 begin
     v_p := fleet.visible_learned_place(p_actor, p_tenant, p_place, 'zones_edit');
     if v_p.status = 'promoted' and v_p.zone_id is not null then
-        select z.id, z.zone_set_id, z.name, z.lat, z.lon, z.radius_m, z.main into v_z
-        from fleet.zones z where z.id = v_p.zone_id;
+        select r.* into v_z
+        from fleet.zones z, fleet.zone_row(z) r where z.id = v_p.zone_id;
         return v_z;
     end if;
     if v_p.name is null then

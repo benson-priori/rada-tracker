@@ -1147,6 +1147,7 @@ test("the zones adapter reads the published set whole and sends no paging", asyn
     name: "CBD",
     lat: -1.286,
     lon: 36.817,
+    aliases: [],
     radius_m: 250,
     main: true,
   };

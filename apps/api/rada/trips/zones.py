@@ -33,6 +33,8 @@ class Zone:
     main: bool
     kind: str = ""
     """Left empty by a caller that does not know it yet: `main` then says terminus, and anything else is a stage."""
+    aliases: tuple[str, ...] = field(default=(), compare=False)
+    """Its other names. They are not compared: a place that gains one is the same place."""
     disc: Disc = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
@@ -108,6 +110,7 @@ class ZoneSet:
                     int(z["radius_m"]),
                     bool(z["main"]),
                     str(z.get("kind") or ""),
+                    tuple(map(str, z.get("aliases") or ())),
                 )
                 for z in rows
             ),
@@ -124,6 +127,17 @@ class ZoneSet:
         own = {z.name for z in self.zones if self.is_terminus(z.name)}
         kept = tuple(z for z in self.zones if z.name not in added)
         return replace(self, zones=kept + tuple(added.values()), unlearned=self.unlearned | (added.keys() - own))
+
+    def called_now(self, name: str, lat: float, lon: float) -> str:
+        """What the zone that was called `name`, its centre at the point, is called in this set: `name` while a zone has
+        it, else the one zone that keeps it as an other name, else the zone that stands at that centre, else `name`."""
+        if any(z.name == name for z in self.zones):
+            return name
+        listed = [z.name for z in self.zones if name in z.aliases]
+        if len(listed) == 1:
+            return listed[0]
+        here = self.locate(lat, lon)
+        return here.name if here else name
 
     def routes_from(self, origin: str | None) -> tuple[Route, ...]:
         return tuple(r for r in self.routes if r.origin == origin)

@@ -12,7 +12,9 @@ export type TrackingRoutes = {
   Account: undefined;
   Vehicle: { vehicleId: string };
   Trip: { tripId: string; vehicleId: string };
-  FullMap: { vehicleId?: string } | undefined;
+  FullMap: undefined;
+  Follow: { vehicleId: string };
+  NameArea: undefined;
   Money: undefined;
 };
 
@@ -35,10 +37,23 @@ export const tripTarget = (trip: Pick<TripOut, "id" | "vehicle_id">): Target => 
   params: { tripId: trip.id, vehicleId: trip.vehicle_id },
 });
 
-export const fullMapTarget = (vehicleId?: string): Target => ({
-  screen: "FullMap",
-  params: vehicleId ? { vehicleId } : undefined,
+export const fullMapTarget: Target = { screen: "FullMap", params: undefined };
+
+export const followTarget = (vehicleId: string): Target => ({
+  screen: "Follow",
+  params: { vehicleId },
 });
+
+export const nameAreaTarget: Target = { screen: "NameArea", params: undefined };
+
+/** Naming a place is registered only for a member who may edit places while the API offers both saves it can end in. */
+export function canNamePlaces(
+  permissions: readonly string[],
+  offered: boolean,
+  demo: boolean,
+): boolean {
+  return permissions.includes("zones_edit") && (demo || offered);
+}
 
 export const moneyTarget: Target = { screen: "Money", params: undefined };
 

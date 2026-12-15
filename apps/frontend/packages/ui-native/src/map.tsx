@@ -5,6 +5,7 @@ import { Platform, type StyleProp, StyleSheet, Text, View, type ViewStyle } from
 import MapView, {
   Circle,
   type Details,
+  type MapPressEvent,
   type MapStyleElement,
   Marker,
   Polyline,
@@ -12,7 +13,7 @@ import MapView, {
   type Region,
 } from "react-native-maps";
 
-import { fitRegion, type LatLon, type MapRegion } from "./map-region";
+import { between, fitRegion, glides, type LatLon, type MapRegion } from "./map-region";
 
 export interface MapPin extends LatLon {
   key: string;
@@ -20,6 +21,7 @@ export interface MapPin extends LatLon {
   title: string;
   description?: string;
   onPress?: () => void;
+  glideMs?: number;
 }
 
 export interface MapZoneMark extends LatLon {
@@ -83,6 +85,47 @@ function sameView(was: MapRegion | null, next: MapRegion): boolean {
   );
 }
 
+const GLIDE_STEP_MS = 100;
+
+/** Where a pin is drawn: at its position, or on the way there when it glides, so a followed bus drives along. */
+function useGlide({ lat, lon, glideMs }: MapPin): LatLon {
+  const [drawn, setDrawn] = useState<LatLon>({ lat, lon });
+  const last = useRef<LatLon>({ lat, lon });
+  useEffect(() => {
+    if (!glideMs) {
+      return undefined;
+    }
+    const from = last.current;
+    const to = { lat, lon };
+    const took = glides(from, to) ? glideMs : 0;
+    const began = Date.now();
+    const timer = setInterval(() => {
+      const share = took ? (Date.now() - began) / took : 1;
+      last.current = between(from, to, share);
+      setDrawn(last.current);
+      if (share >= 1) {
+        clearInterval(timer);
+      }
+    }, GLIDE_STEP_MS);
+
+    return () => clearInterval(timer);
+  }, [lat, lon, glideMs]);
+
+  return glideMs ? drawn : { lat, lon };
+}
+
+function PinMarker({ pin }: { pin: MapPin }) {
+  return (
+    <Marker
+      coordinate={at(useGlide(pin))}
+      pinColor={pin.color}
+      title={pin.title}
+      {...(pin.description ? { description: pin.description } : {})}
+      {...(pin.onPress ? { onPress: pin.onPress } : {})}
+    />
+  );
+}
+
 /**
  * Google's map on both platforms, drawing only what Rada's server gives: the buses' last positions, the fleet's
  * zones and checkpoints, and a bus's own track. It calls no Directions, Geocoding or Roads service. With nothing
@@ -97,6 +140,10 @@ export function NativeMap({
   interactive = true,
   minSpan,
   focus,
+  traffic = false,
+  viewKey = 0,
+  onMovedByHand,
+  onPress,
   emptyText,
   style,
 }: {
@@ -108,6 +155,11 @@ export function NativeMap({
   interactive?: boolean;
   minSpan?: number;
   focus?: LatLon | null;
+  traffic?: boolean;
+  /** Change it to take the view back after the person has moved the map. */
+  viewKey?: number;
+  onMovedByHand?: () => void;
+  onPress?: (point: LatLon) => void;
   emptyText: string;
   style?: StyleProp<ViewStyle>;
 }) {
@@ -128,6 +180,10 @@ export function NativeMap({
   const movedByHand = useRef(false);
   const [regionDelta, setRegionDelta] = useState<number>(region?.latitudeDelta ?? 1);
   useEffect(() => {
+    movedByHand.current = false;
+    shown.current = null;
+  }, [viewKey]);
+  useEffect(() => {
     // Every refresh builds a new region object even when the buses have barely moved, and animating to it redraws
     // the map and its labels each time. Only a move worth seeing is followed, so a map that is already right stays
     // still instead of swimming on every poll. Once the person pans or zooms, the view is theirs: the pins keep
@@ -137,7 +193,7 @@ export function NativeMap({
       setRegionDelta(region.latitudeDelta);
       mapRef.current?.animateToRegion(region, 250);
     }
-  }, [region]);
+  }, [region, viewKey]);
 
   if (!region) {
     return (
@@ -167,9 +223,16 @@ export function NativeMap({
         // Google's map says which moves were the person's; Apple's does not, so there it keeps following.
         if (details?.isGesture) {
           movedByHand.current = true;
+          onMovedByHand?.();
         }
         setRegionDelta(next.latitudeDelta);
       }}
+      {...(onPress
+        ? {
+            onPress: ({ nativeEvent: { coordinate } }: MapPressEvent) =>
+              onPress({ lat: coordinate.latitude, lon: coordinate.longitude }),
+          }
+        : {})}
       accessibilityLabel={label}
       liteMode={!interactive && Platform.OS === "android"}
       scrollEnabled={interactive}
@@ -179,7 +242,7 @@ export function NativeMap({
       toolbarEnabled={false}
       showsPointsOfInterests={false}
       showsBuildings={false}
-      showsTraffic={false}
+      showsTraffic={traffic}
     >
       {inView.map((zone) => (
         <Circle
@@ -227,14 +290,7 @@ export function NativeMap({
         />
       ) : null}
       {pins.map((pin) => (
-        <Marker
-          key={pin.key}
-          coordinate={at(pin)}
-          pinColor={pin.color}
-          title={pin.title}
-          {...(pin.description ? { description: pin.description } : {})}
-          {...(pin.onPress ? { onCalloutPress: pin.onPress } : {})}
-        />
+        <PinMarker key={pin.key} pin={pin} />
       ))}
     </MapView>
   );

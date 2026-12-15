@@ -83,6 +83,8 @@ async def exercise_store(db: RecordingDb) -> None:
     await s.zone_upsert(ACTOR, TENANT, ZONE, "Ngong", -1, 36, 120)
     await s.zone_delete(ACTOR, TENANT, ZONE)
     await s.zone_set_publish(ACTOR, TENANT)
+    await s.zone_publish_one(ACTOR, TENANT, "Yard", -1, 36, 120, None)
+    await s.zone_names_set(ACTOR, TENANT, ZONE, "Yard", ["Depot"])
     await s.zone_set_current(ACTOR, TENANT)
     await s.zone_set_current(ACTOR, TENANT, include_draft=True)
     await s.zones_list(ACTOR, TENANT)

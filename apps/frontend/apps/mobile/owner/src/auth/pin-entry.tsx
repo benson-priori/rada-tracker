@@ -13,6 +13,8 @@ const FINGERPRINT = "fingerprint";
 export function PinEntry({
   session,
   email,
+  heading = "Welcome",
+  lead = email ? `Enter your Rada PIN for ${email}.` : "Enter your Rada PIN.",
   onSignedIn,
   onForgot,
   onNoPin,
@@ -20,10 +22,12 @@ export function PinEntry({
 }: {
   session: NativeSession;
   email: string | null;
+  heading?: string;
+  lead?: string;
   onSignedIn: (pin: string, viaGlance: boolean) => void;
-  onForgot: () => void;
+  onForgot?: () => void;
   onNoPin: () => void;
-  onChangeEmail: () => void;
+  onChangeEmail?: () => void;
 }) {
   const [pin, setPin] = useState("");
   const [error, setError] = useState<unknown>(null);
@@ -113,8 +117,8 @@ export function PinEntry({
 
   return (
     <>
-      <Heading>Welcome</Heading>
-      <Body>{email ? `Enter your Rada PIN for ${email}.` : "Enter your Rada PIN."}</Body>
+      <Heading>{heading}</Heading>
+      <Body>{lead}</Body>
       <PinPad value={pin} onKey={onKey} glanceLabel={glanceLabel} disabled={busy} />
       {voided ? (
         <Notice>
@@ -123,8 +127,10 @@ export function PinEntry({
         </Notice>
       ) : null}
       <Problem error={error} />
-      <LinkButton label="Forgot PIN?" onPress={onForgot} disabled={busy} />
-      <LinkButton label="Change email" onPress={onChangeEmail} disabled={busy} />
+      {onForgot ? <LinkButton label="Forgot PIN?" onPress={onForgot} disabled={busy} /> : null}
+      {onChangeEmail ? (
+        <LinkButton label="Change email" onPress={onChangeEmail} disabled={busy} />
+      ) : null}
     </>
   );
 }

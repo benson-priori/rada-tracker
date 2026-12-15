@@ -1,13 +1,25 @@
 """A fleet's zones, from inside the fleet (`X-Rada-Tenant` picks which). Every member reads the published set the trip
 engine measures trips against. A member with `zones_edit` edits a draft, which starts as a copy of the published set,
-and publishes it as the next version. The procedures keep every published set as history and decide each zone rule,
-so a zone of another fleet answers 404 `zone_not_found`, as if it did not exist."""
+and publishes it as the next version, or names one area, or
+renames one, and publishes it alone. The procedures keep every published set
+as history and decide each zone rule, so a zone of another fleet answers 404 `zone_not_found`, as if it did not
+exist."""
 
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Response
 
-from rada.api.models_zones import ZoneDraftOut, ZoneIn, ZoneOut, ZonePublishIn, ZoneSetOut, ZonesOut, draft_tag
+from rada.api.models_zones import (
+    AreaIn,
+    ZoneDraftOut,
+    ZoneIn,
+    ZoneNamesIn,
+    ZoneOut,
+    ZonePublishIn,
+    ZoneSetOut,
+    ZonesOut,
+    draft_tag,
+)
 from rada.api.security.deps import current_actor, rate_limited, requires, requires_step_up, tenant_scope
 from rada.api.services import Services, services
 from rada.core.errors import Conflict, NotFound
@@ -41,6 +53,36 @@ async def zones_list(
         return ZonesOut(zone_set=None, items=[])
     zones = await svc.fleet.zones_list(actor.user_id, tenant, current.id)
     return ZonesOut(zone_set=ZoneSetOut.of(current), items=[ZoneOut.of(z) for z in zones])
+
+
+@router.post("", status_code=201, response_model=ZoneOut, dependencies=PUBLISH)
+async def area_name(
+    body: AreaIn,
+    actor: Actor = Depends(current_actor),
+    tenant: UUID = Depends(tenant_scope),
+    svc: Services = Depends(services),
+) -> ZoneOut:
+    """One area, live at once as the next version; a draft left open is not published and gains it too. Sending the
+    same area again returns the one already there. 409 `zone_name_taken` when another zone keeps the name,
+    `zone_set_too_large` past 200 zones, `main_zone_required` for overnight parking in a fleet with no terminus."""
+    named = await svc.fleet.zone_publish_one(
+        actor.user_id, tenant, body.name, body.lat, body.lon, body.radius_m, body.overnight
+    )
+    return ZoneOut.of(named)
+
+
+@router.put("/{zone_id}/names", response_model=ZoneOut, dependencies=PUBLISH)
+async def zone_names(
+    zone_id: UUID,
+    body: ZoneNamesIn,
+    actor: Actor = Depends(current_actor),
+    tenant: UUID = Depends(tenant_scope),
+    svc: Services = Depends(services),
+) -> ZoneOut:
+    """What one published place is called, live at once as the next version; where it is and what it does stay. Sending
+    the same names again changes nothing. 409 `zone_names_changed` when somebody else renamed it since it was shown,
+    `zone_name_taken` when another place goes by one of the names."""
+    return ZoneOut.of(await svc.fleet.zone_names_set(actor.user_id, tenant, zone_id, body.name, body.aliases))
 
 
 @router.get("/draft", response_model=ZoneDraftOut, dependencies=EDIT)
