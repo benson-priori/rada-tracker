@@ -14,6 +14,7 @@ interface Reply {
 interface Zone {
   id: string;
   name: string;
+  aliases: string[];
   lat: number;
   lon: number;
   radius_m: number;
@@ -570,6 +571,7 @@ export class GoalWorld {
     const zone = (id: string): Zone => ({
       id,
       name: String(body.name),
+      aliases: [],
       lat: Number(body.lat),
       lon: Number(body.lon),
       radius_m: Number(body.radius_m),

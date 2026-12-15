@@ -16,6 +16,27 @@ const onEarth = (point: LatLon) =>
   Math.abs(point.lat) <= 90 &&
   Math.abs(point.lon) <= 180;
 
+const GLIDE_MAX_DEG = 0.02;
+
+/** Whether a move is a drive to show, not a jump: a bus back after a silence goes straight to where it is now. */
+export function glides(from: LatLon, to: LatLon): boolean {
+  return (
+    Math.abs(from.lat - to.lat) < GLIDE_MAX_DEG &&
+    Math.abs(from.lon - to.lon) < GLIDE_MAX_DEG &&
+    (from.lat !== to.lat || from.lon !== to.lon)
+  );
+}
+
+/** The point a share of the way from one to the other, held between the two. */
+export function between(from: LatLon, to: LatLon, share: number): LatLon {
+  const part = Math.min(1, Math.max(0, share));
+
+  return {
+    lat: from.lat + (to.lat - from.lat) * part,
+    lon: from.lon + (to.lon - from.lon) * part,
+  };
+}
+
 /** The smallest region that shows every point with a margin; null when there is nothing real to show. */
 export function fitRegion(
   points: readonly LatLon[],

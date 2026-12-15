@@ -122,8 +122,24 @@ export const ownerTrackExamples = {
   mapLayers: {
     zone_set_version: 3,
     zones: [
-      { id: Z1, name: "Example terminus", lat: -1.2205, lon: 36.8877, radius_m: 150, main: true },
-      { id: Z2, name: "Example town", lat: -1.2833, lon: 36.8167, radius_m: 300, main: true },
+      {
+        id: Z1,
+        name: "Example terminus",
+        aliases: [],
+        lat: -1.2205,
+        lon: 36.8877,
+        radius_m: 150,
+        main: true,
+      },
+      {
+        id: Z2,
+        name: "Example town",
+        aliases: [],
+        lat: -1.2833,
+        lon: 36.8167,
+        radius_m: 300,
+        main: true,
+      },
     ],
     routes: [
       {

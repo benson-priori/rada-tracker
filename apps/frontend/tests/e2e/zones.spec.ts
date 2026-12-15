@@ -10,6 +10,7 @@ const DRAFT_ID = "00000000-0000-4000-8000-000000000360";
 interface Zone {
   id: string;
   name: string;
+  aliases: string[];
   lat: number;
   lon: number;
   radius_m: number;

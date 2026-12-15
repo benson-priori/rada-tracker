@@ -490,6 +490,8 @@ export const operations: readonly OperationDefinition[] = (
     { key: "phoneVerify", method: "POST", path: "/me/phone/verify", confirmed: true },
     { key: "pushTokenSet", method: "PUT", path: "/me/push-token", confirmed: true },
     { key: "pushTokenClear", method: "DELETE", path: "/me/push-token", confirmed: true },
+    { key: "areaName", method: "POST", path: "/fleet/zones", confirmed: true },
+    { key: "zoneNames", method: "PUT", path: "/fleet/zones/{zoneId}/names", confirmed: true },
     { key: "zoneDraft", method: "GET", path: "/fleet/zones/draft", confirmed: true },
     { key: "zoneDraftOpen", method: "POST", path: "/fleet/zones/draft", confirmed: true },
     { key: "zoneAdd", method: "POST", path: "/fleet/zones/draft/zones", confirmed: true },

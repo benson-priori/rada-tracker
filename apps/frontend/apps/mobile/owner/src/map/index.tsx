@@ -1,29 +1,24 @@
+import { brand, brandFonts } from "@rada/design-tokens";
 import { offMapLine, splitByMap } from "@rada/fleet";
 import { NativeError } from "@rada/ui-native";
 import { NativeMap } from "@rada/ui-native/map";
-import { useRoute } from "@react-navigation/native";
-import { useCallback, useMemo } from "react";
-import { StyleSheet, Text, View } from "react-native";
-import { z } from "zod";
+import { useFocusEffect } from "@react-navigation/native";
+import { useCallback, useMemo, useRef } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
-const FullMapParams = z.object({ vehicleId: z.guid().optional() }).optional();
-
-import { brand, brandFonts } from "@rada/design-tokens";
-
-import { useOperationQuery, useTrackingServices } from "./data";
-import { checkpoints, focusOn, vehiclePins, zoneMarks } from "./layers";
+import { useCanNamePlaces, useOperationQuery, useTrackingServices } from "./data";
+import { checkpoints, vehiclePins, zoneMarks } from "./layers";
 import { useOpen } from "./open";
+import { look } from "./parts";
 import { WATCHED_MAP_REFRESH_MS } from "./refresh";
-import { vehicleTarget } from "./routes";
+import { followTarget, nameAreaTarget } from "./routes";
 
-/**
- * The whole fleet on one map, with every vehicle that has no reported position named below it. Opened for one bus,
- * it starts centred on that bus.
- */
+/** The whole fleet on one map, with every vehicle that has no reported position named below it. */
 export function FullMapScreen() {
-  const focusId = FullMapParams.safeParse(useRoute().params).data?.vehicleId ?? null;
   const services = useTrackingServices();
   const open = useOpen();
+  const canName = useCanNamePlaces();
+  const wentToName = useRef(false);
   const status = useOperationQuery(
     "liveStatus",
     useCallback((signal: AbortSignal) => services.live.status(signal), [services]),
@@ -33,15 +28,30 @@ export function FullMapScreen() {
     "liveLayers",
     useCallback((signal: AbortSignal) => services.live.layers(signal), [services]),
   );
+  const { reload } = layers;
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!wentToName.current) {
+        return;
+      }
+      wentToName.current = false;
+      reload();
+    }, [reload]),
+  );
+
+  const nameHere = () => {
+    wentToName.current = true;
+    open(nameAreaTarget);
+  };
   const items = useMemo(() => status.data?.items ?? [], [status.data]);
   const pins = useMemo(
-    () => vehiclePins(items, (vehicleId) => open(vehicleTarget(vehicleId))),
+    () => vehiclePins(items, (vehicleId) => open(followTarget(vehicleId))),
     [items, open],
   );
   const zones = useMemo(() => zoneMarks(layers.data), [layers.data]);
   const marks = useMemo(() => checkpoints(layers.data), [layers.data]);
   const offMap = offMapLine(splitByMap(items).offMap);
-  const focus = useMemo(() => focusOn(pins, focusId), [pins, focusId]);
 
   return (
     <View style={styles.screen}>
@@ -50,7 +60,6 @@ export function FullMapScreen() {
         pins={pins}
         zones={zones}
         checkpoints={marks}
-        focus={focus}
         emptyText={
           status.loading
             ? "Loading the map…"
@@ -65,11 +74,15 @@ export function FullMapScreen() {
         <NativeError error={layers.error} />
         {status.data ? (
           <Text style={styles.line}>
-            {pins.length} of {items.length} vehicles on the map. Tap a pin, then its label, to open
-            the vehicle.
+            {pins.length} of {items.length} vehicles on the map. Tap one to track it live.
           </Text>
         ) : null}
         {offMap ? <Text style={styles.offMap}>{offMap}</Text> : null}
+        {canName ? (
+          <Pressable accessibilityRole="button" onPress={nameHere} style={look.button}>
+            <Text style={look.buttonText}>Name this place</Text>
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );

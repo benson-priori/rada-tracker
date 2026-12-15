@@ -11,6 +11,7 @@ import {
   RETURN_REASON_MAX,
 } from "@rada/install";
 import { useAppLocked, useNativeMutation, useNativeQuery } from "@rada/native-runtime";
+import { currentPhoneFix } from "@rada/native-runtime/location";
 import { NativeButton, NativeCard, NativeError, NativeLabel } from "@rada/ui-native";
 import { usePreventRemove } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
@@ -29,7 +30,7 @@ import {
 } from "react-native";
 
 import { type JobRoutes, useTechnicianSession } from "./context";
-import { captureEvidence, currentPhoneFix } from "./evidence";
+import { captureEvidence } from "./evidence";
 import { TrackerPanel } from "./tracker-live";
 const labels = {
   power: "Power & connection",

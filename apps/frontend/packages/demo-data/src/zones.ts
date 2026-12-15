@@ -11,6 +11,8 @@ interface Draft {
 
 const KEYS = new Set([
   "zones",
+  "areaName",
+  "zoneNames",
   "zoneDraft",
   "zoneDraftOpen",
   "zoneAdd",
@@ -22,6 +24,11 @@ const KEYS = new Set([
 const ordered = (zones: readonly Row[]) =>
   [...zones].sort(
     (a, b) => Number(b.main) - Number(a.main) || String(a.name).localeCompare(String(b.name)),
+  );
+
+const goesBy = (zone: Row, name: string) =>
+  [zone.name, ...(zone.aliases as string[])].some(
+    (known) => String(known).toLowerCase() === name.toLowerCase(),
   );
 
 /** The fleet's published zones and its one draft, in memory, answering as the API does. */
@@ -56,10 +63,12 @@ export function createDemoZones(seed: readonly Row[]) {
 
     return draft;
   };
-  const zoneOf = (id: string, body: Row) => {
-    const { name, lat, lon, radius_m, main } = body;
+  const zoneOf = (id: string, body: Row, known: readonly string[] = []) => {
+    const { lat, lon, radius_m, main } = body;
+    const name = String(body.name).trim();
+    const aliases = known.filter((alias) => alias.toLowerCase() !== name.toLowerCase());
 
-    return { id, name: String(name).trim(), lat, lon, radius_m, main };
+    return { id, name, aliases, lat, lon, radius_m, main };
   };
   const indexIn = (current: Draft | null, zoneId: string) => {
     const index = current?.zones.findIndex((zone) => zone.id === zoneId) ?? -1;
@@ -88,6 +97,47 @@ export function createDemoZones(seed: readonly Row[]) {
     return { id: setId, version, published_at: publishedAt, zones: published.length };
   };
 
+  const nameArea = (body: Row) => {
+    const area = zoneOf(crypto.randomUUID(), { ...body, main: body.overnight !== true });
+    if ([...published, ...(draft?.zones ?? [])].some((zone) => goesBy(zone, area.name))) {
+      throw new ApiError(409, "zone_name_taken");
+    }
+    published = [...published, area];
+    version += 1;
+    publishedAt = new Date().toISOString();
+    if (draft) {
+      draft.zones.push({ ...area, id: crypto.randomUUID() });
+      draft.revision += 1;
+    }
+
+    return area;
+  };
+  const setNames = (zoneId: string, body: Row) => {
+    const zone = published.find((item) => item.id === zoneId);
+    if (!zone) {
+      throw new ApiError(404, "not_found");
+    }
+    const name = String(body.name).trim();
+    const aliases = body.aliases as string[];
+    if (
+      published.some((item) => item !== zone && [name, ...aliases].some((n) => goesBy(item, n)))
+    ) {
+      throw new ApiError(409, "zone_name_taken");
+    }
+    const renamed = { ...zone, name, aliases };
+    published = published.map((item) => (item === zone ? renamed : item));
+    version += 1;
+    publishedAt = new Date().toISOString();
+    if (draft) {
+      draft.zones = draft.zones.map((item) =>
+        item.name === zone.name ? { ...item, name, aliases } : item,
+      );
+      draft.revision += 1;
+    }
+
+    return renamed;
+  };
+
   return {
     handles: (key: string) => KEYS.has(key),
     respond(key: string, path: string, body: Row): unknown {
@@ -99,6 +149,12 @@ export function createDemoZones(seed: readonly Row[]) {
             : null,
           items: ordered(published),
         };
+      }
+      if (key === "areaName") {
+        return nameArea(body);
+      }
+      if (key === "zoneNames") {
+        return setNames(path.split("/").at(-2) ?? "", body);
       }
       if (key === "zoneDraftOpen") {
         open();
@@ -124,7 +180,7 @@ export function createDemoZones(seed: readonly Row[]) {
 
         return undefined;
       }
-      const zone = zoneOf(zoneId, body);
+      const zone = zoneOf(zoneId, body, current.zones[index]?.aliases as string[]);
       current.zones[index] = zone;
 
       return zone;
