@@ -108,6 +108,25 @@ async def test_a_staff_only_account_hears_it_is_staff_only_after_a_right_code(cl
     assert not [s for s in world.store.sessions.values() if s.user_id == world.staff]
 
 
+async def test_naming_the_app_sends_a_staff_only_account_a_notice_and_the_same_202(client, world):
+    sent_before = len(world.email.sent)
+    r = await client.post("/auth/otp/send", json={"email": STAFF_EMAIL, "app": "owner"})
+    unknown = await client.post("/auth/otp/send", json={"email": "nobody@rada.example", "app": "owner"})
+    assert r.status_code == unknown.status_code == 202 and r.json() == unknown.json()
+    notice = world.email.sent[sent_before:]
+    assert len(notice) == 1 and notice[0].subject == "Rada — No sign-in code sent"
+
+
+async def test_naming_the_app_refuses_a_code_for_another_app_at_the_session_step(client, world):
+    assert (await client.post("/auth/otp/send", json={"email": STAFF_EMAIL})).status_code == 202
+    code = email_code(world)
+    r = await client.post("/auth/otp/verify", json={"email": STAFF_EMAIL, "code": code, "app": "fundi"})
+    assert r.status_code == 403 and r.json()["error"]["code"] == "app_access_missing"
+    assert not [s for s in world.store.sessions.values() if s.user_id == world.staff]
+    bad = await client.post("/auth/otp/send", json={"email": STAFF_EMAIL, "app": "office"})
+    assert bad.status_code == 400
+
+
 async def test_a_staff_account_that_also_owns_signs_in_to_the_owner_app(client, world):
     world.store.seed_user(
         "staff",

@@ -8,6 +8,14 @@ class StaffOnlyAccount(Forbidden):
     code = "staff_account"
 
 
+class AppAccessMissing(Forbidden):
+    """The account does not hold the kind the app it signed in to serves (owner_user for the owner app, technician
+    for Fundi). A client that names its app is normally told at send time, by an email in place of the code; this is
+    the same check again when the session opens. Told only after the code is right, like StaffOnlyAccount."""
+
+    code = "app_access_missing"
+
+
 class Unauthenticated(RadaError):
     http_status = 401
     code = "unauthenticated"

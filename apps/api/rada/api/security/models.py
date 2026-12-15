@@ -59,14 +59,20 @@ DeviceSecret = Annotated[str, Field(pattern=r"^rada_ds_[A-Za-z0-9_-]{43}$")]
 Pin = Annotated[str, Field(pattern=PIN_PATTERN)]
 
 
+AppName = Literal["owner", "fundi"]
+"""The app signing in. Omitted by clients built before it existed, which keep the old owner-or-technician rule."""
+
+
 class OtpSendIn(StrictModel):
     email: Email
+    app: AppName | None = None
 
 
 class OtpVerifyIn(StrictModel):
     email: Email
     code: OtpCode
     client: Literal["web", "mobile"] = "web"
+    app: AppName | None = None
     trusted: bool = False
     device_id: UUID | None = None
     device_secret: DeviceSecret | None = None

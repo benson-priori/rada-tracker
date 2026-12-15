@@ -177,7 +177,7 @@ export function NativeAuthScreen({ title, actions }: { title: string; actions: A
           <Text style={styles.description}>
             {flow.stage === "email"
               ? "Use the email address registered to your account."
-              : "If your email is registered, enter the six digit code we sent to your inbox."}
+              : "Enter the six digit code from the email we sent. If the email says this app is not available to you, it says what to do."}
           </Text>
           {flow.stage === "email" ? (
             <View>

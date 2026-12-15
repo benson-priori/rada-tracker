@@ -79,7 +79,7 @@ def _ua(request: Request) -> str:
 async def otp_send(body: OtpSendIn, request: Request, background: BackgroundTasks) -> OtpSentOut:
     rt = runtime(request)
     await rt.limiter.enforce("otp_send", {"email": body.email}, dimensions=frozenset({"email"}))
-    result = await rt.identity.otp_send(body.email, client_ip(request, rt.settings))
+    result = await rt.identity.otp_send(body.email, client_ip(request, rt.settings), body.app)
     if result.send is not None:
         background.add_task(result.send)
     return OtpSentOut(code=result.code)
@@ -91,7 +91,9 @@ async def otp_verify(body: OtpVerifyIn, request: Request) -> TokenPairOut:
     also proves the phone with its device id and secret. An unknown phone, another person's phone or a wrong secret
     answers `401 invalid_device`. To the phone's own user holding its own secret, a phone still waiting for the
     office answers `401 phone_pending`, and a locked one (declined by the office, retired when another phone was
-    approved, or a PIN lockout) `401 phone_locked`, so the app can keep the first and forget the second. An account
+    approved, or a PIN lockout) `401 phone_locked`, so the app can keep the first and forget the second. With `app`
+    named, an account without that app's kind (owner_user for owner, technician for fundi) answers
+    `403 app_access_missing`; it was normally emailed a no-access notice instead of a code. Without `app`, an account
     that holds only the staff kind answers `403 staff_account`, since staff sign in on the office site. A correct
     code is spent even when the phone or the account is refused."""
     rt = runtime(request)
@@ -106,6 +108,7 @@ async def otp_verify(body: OtpVerifyIn, request: Request) -> TokenPairOut:
             device_id=body.device_id,
             device_secret=body.device_secret,
             trusted=body.trusted,
+            app=body.app,
         )
     return _pair_out(pair)
 

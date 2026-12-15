@@ -13,7 +13,7 @@ from rada.identity import policy
 from rada.identity.actor import Actor
 from rada.identity.deletion import AccountDeletion
 from rada.identity.devices import DeviceRegistration, Devices
-from rada.identity.errors import StaffOnlyAccount
+from rada.identity.errors import AppAccessMissing, StaffOnlyAccount
 from rada.identity.otp import Otp, OtpSendResult
 from rada.identity.phone_change import PhoneChange, PhoneChangeStarted
 from rada.identity.phones import normalise_phone
@@ -24,7 +24,7 @@ from rada.identity.sessions import Sessions, TokenPair
 from rada.identity.staff import PendingLogin, Staff
 from rada.identity.staff_links import LinkSent, StaffPasswordLinks
 from rada.identity.stepup import Method, StepUp, StepUpGrant
-from rada.identity.store import IdentityStore, Profile, SessionActor, SessionInfo, StaffLinkHolder, SupportGrant
+from rada.identity.store import App, IdentityStore, Profile, SessionActor, SessionInfo, StaffLinkHolder, SupportGrant
 from rada.identity.support import Support
 
 Client = Literal["web", "mobile"]
@@ -104,6 +104,7 @@ class Identity:
             pepper,
             on_screen,
             on_screen_all=settings.otp_on_screen_all,
+            office_app_url=settings.office_app_url,
         )
         self.devices = Devices(store)
         self.deletion = AccountDeletion(store)
@@ -148,8 +149,8 @@ class Identity:
             lock_seconds=settings.pin_lock_seconds,
         )
 
-    async def otp_send(self, email: str, ip: str) -> OtpSendResult:
-        return await self.otp.send(email, ip)
+    async def otp_send(self, email: str, ip: str, app: App | None = None) -> OtpSendResult:
+        return await self.otp.send(email, ip, app)
 
     async def otp_verify(
         self,
@@ -162,11 +163,14 @@ class Identity:
         device_id: UUID | None = None,
         device_secret: str | None = None,
         trusted: bool = False,
+        app: App | None = None,
     ) -> TokenPair:
+        """`app` names the app signing in; the account must hold its kind (`403 app_access_missing`). A client too
+        old to name one keeps the old rule, owner or technician, and a staff-only account is `403 staff_account`."""
         verified = await self.otp.verify(email, code, ip, user_agent)
         contact = await self.store.user_contact(verified.user_id)
-        if contact is not None and not contact.uses_the_apps():
-            raise StaffOnlyAccount()
+        if contact is not None and not contact.can_use(app):
+            raise AppAccessMissing() if app is not None else StaffOnlyAccount()
         if client == "mobile":
             await self.devices.admit(verified.user_id, device_id, device_secret)
             return await self.sessions.create(

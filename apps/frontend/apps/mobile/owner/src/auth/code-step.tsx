@@ -58,7 +58,7 @@ export function CodeStep({
     <>
       <Heading>Enter the code</Heading>
       <Body>
-        {`We sent a six digit code by email to ${email}. It expires in ${CODE_LIFETIME_MINUTES} minutes.`}
+        {`We emailed ${email}. If it can use this app, the email has a six digit code that expires in ${CODE_LIFETIME_MINUTES} minutes; if not, it says why.`}
       </Body>
       <CodeField value={code} onChange={setCode} onSubmit={submit} />
       <Problem error={error} />

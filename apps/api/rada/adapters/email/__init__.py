@@ -12,6 +12,7 @@ from rada.adapters.email.port import (
     EmailTemporary,
     OtpPurpose,
     recipient_hash,
+    render_no_app_access_email,
     render_otp_email,
     render_password_link_email,
 )
@@ -37,6 +38,7 @@ __all__ = [
     "SesEmailGateway",
     "recipient_hash",
     "registry",
+    "render_no_app_access_email",
     "render_otp_email",
     "render_password_link_email",
     "select",

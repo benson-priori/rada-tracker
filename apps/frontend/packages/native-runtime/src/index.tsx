@@ -7,6 +7,7 @@ import {
   MeSchema,
   operationPath,
   SessionTokensSchema,
+  type SignInApp,
   StepUpInSchema,
   StepUpOutSchema,
   type TokenPair,
@@ -175,6 +176,7 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
   const reloading = useRef(0);
   const push = useNativePush(runtime.push, actor?.user_id ?? null);
   const expectedKind = kind === "owner" ? "owner_user" : "technician";
+  const app: SignInApp = kind === "owner" ? "owner" : "fundi";
   /** An owner on no fleet yet acts for their first one, which takes a second read of the account. */
   const inTenant = useCallback(
     async (me: Me): Promise<Me> => {
@@ -316,9 +318,9 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
   );
   const sendCode = useCallback(
     async (email: string) => {
-      await runtime.auth.sendOtp(EmailAddress.parse(email));
+      await runtime.auth.sendOtp(EmailAddress.parse(email), app);
     },
-    [runtime],
+    [runtime, app],
   );
   /** PIN or code checked, the new session is installed and the account read once, then the old session is closed in
    *  the background. It used to read the account twice and wait for the close: four or five round trips on a slow
@@ -377,7 +379,7 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
   const enrolDevice = useCallback(
     async (email: string, code: string): Promise<DeviceEnrolment> => {
       const target = EmailAddress.parse(email);
-      const bootstrap = await runtime.auth.verifyOtp(target, code, "web");
+      const bootstrap = await runtime.auth.verifyOtp(target, code, "web", app);
       if (bootstrap.kind !== "web") {
         throw new ApiError(502, "invalid_response");
       }
@@ -444,7 +446,7 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
         throw caught;
       }
     },
-    [runtime, expectedKind],
+    [runtime, expectedKind, app],
   );
   const verifyCode = useCallback(
     async (email: string, code: string) => {
@@ -452,7 +454,7 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
       const existing = await runtime.devices.read();
       if (existing?.email === target) {
         await signInWithDevice((device, http) =>
-          new AuthApi(http).verifyOtp(target, code, "mobile", {
+          new AuthApi(http).verifyOtp(target, code, "mobile", app, {
             device_id: device.device_id,
             device_secret: device.device_secret,
           }),
@@ -471,7 +473,7 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
         pending: enrolment.pending,
       };
     },
-    [runtime, signInWithDevice, enrolDevice],
+    [runtime, signInWithDevice, enrolDevice, app],
   );
   const device = useCallback(() => runtime.devices.read(), [runtime]);
   const logout = useCallback(async () => {
