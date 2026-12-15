@@ -6,14 +6,17 @@
 -- Returns raised (new alerts), considered (waits over their threshold on this call's page) and resolved.
 -- Raises: RD400 limit_invalid.
 -- Invariants:
---  1. A wait: the vehicle is active, its newest trip is closed (done or short) and ended in a zone of kind terminus
---     (the zone of that name in the published set the trip was built with, else the newest), its linked tracker has
+--  1. A wait: the vehicle is active, its newest trip is closed (done or short) and ended in a main zone, one
+--     trips start and end at however it was made (learned, drawn by hand or named from the phone), that is not an
+--     overnight place, a garage, a car wash or a petrol station (the zone of that name in the published set the trip
+--     was built with, else the newest), its linked tracker has
 --     reported since the trip ended, from inside that zone, and was heard within the tracker_silent window (a silent
 --     tracker is tracker_silent's alert, not this one). The device is the tenant's, neither quarantined nor retired,
 --     and the tenant is active with the alerts feature.
 --  2. The usual wait at a terminus is learned from the fleet's own trips: for each closed trip that ended there over
 --     the last idle_lookback_days operating days, the time until the same vehicle's next trip, when that trip left
---     from the same zone on the same operating day. The median of those waits is the usual wait; with fewer than
+--     from the same zone on the same operating day. Trips saved under one of the zone's other names count, so a
+--     renamed terminus keeps its usual wait. The median of those waits is the usual wait; with fewer than
 --     idle_min_samples of them the terminus has no usual wait and nothing is raised there, never a guess.
 --  3. A wait is raised once it lasts longer than idle_factor_pct percent of the usual wait and at least
 --     idle_min_minutes, only while Nairobi time is between idle_day_start and idle_day_end, and only for a trip that
@@ -83,7 +86,7 @@ begin
     for v_c in
         with candidate as materialized (
             select v.id as vehicle_id, v.tenant_id, v.plate, t.id as trip_id, t.end_zone, t.ended_at,
-                   z.lat, z.lon, z.radius_m
+                   z.names, z.lat, z.lon, z.radius_m
             from fleet.vehicles v
             join fleet.vehicle_devices vd on vd.vehicle_id = v.id and vd.effective_to is null
             join devices.devices d on d.imei = vd.imei
@@ -91,14 +94,14 @@ begin
             cross join lateral (select t.id, t.status, t.end_zone, t.ended_at, t.zone_set_version
                                 from trips.trips t where t.vehicle_id = v.id
                                 order by t.started_at desc limit 1) t
-            cross join lateral (select z.lat, z.lon, z.radius_m
+            cross join lateral (select z.name || z.aliases as names, z.lat, z.lon, z.radius_m
                                 from fleet.zones z
                                 where z.zone_set_id = (select s.id from fleet.zone_sets s
                                                        where s.tenant_id = v.tenant_id and s.status = 'published'
                                                          and (t.zone_set_version is null
                                                               or s.version <= t.zone_set_version)
                                                        order by s.version desc limit 1)
-                                  and z.name = t.end_zone and z.kind = 'terminus'
+                                  and z.name = t.end_zone and z.main and z.kind in ('terminus', 'stage')
                                 order by z.radius_m, z.id limit 1) z
             where v.status = 'active'
               and d.tenant_id = v.tenant_id and not d.quarantined and d.status <> 'retired'
@@ -115,26 +118,26 @@ begin
             where tn.id in (select c.tenant_id from candidate c) and tn.status = 'active'
               and coalesce(billing.feature_enabled(tn.id, 'alerts'), false)
         ), usual as materialized (
-            select k.tenant_id, k.end_zone, count(*)::integer as samples,
+            select k.tenant_id, k.names, count(*)::integer as samples,
                    percentile_cont(0.5) within group (order by extract(epoch from n.started_at - p.ended_at))
                        as usual_s
-            from (select distinct c.tenant_id, c.end_zone from candidate c join gated g on g.id = c.tenant_id) k
-            join trips.trips p on p.tenant_id = k.tenant_id and p.end_zone = k.end_zone
+            from (select distinct c.tenant_id, c.names from candidate c join gated g on g.id = c.tenant_id) k
+            join trips.trips p on p.tenant_id = k.tenant_id and p.end_zone = any(k.names)
                               and p.operating_day >= core.operating_day(now()) - v_r.idle_lookback_days
                               and p.status in ('done', 'short') and p.ended_at is not null
             cross join lateral (select n.started_at, n.start_zone, n.operating_day
                                 from trips.trips n
                                 where n.vehicle_id = p.vehicle_id and n.started_at >= p.ended_at
                                 order by n.started_at limit 1) n
-            where n.operating_day = p.operating_day and n.start_zone = k.end_zone
-            group by k.tenant_id, k.end_zone
+            where n.operating_day = p.operating_day and n.start_zone = any(k.names)
+            group by k.tenant_id, k.names
         )
         select c.vehicle_id, c.tenant_id, c.plate, c.trip_id, c.end_zone, c.ended_at, c.lat, c.lon, c.radius_m,
                u.samples, round(u.usual_s / 60)::integer as usual_minutes,
                floor(extract(epoch from now() - c.ended_at) / 60)::integer as idle_minutes
         from candidate c
         join gated g on g.id = c.tenant_id
-        join usual u on u.tenant_id = c.tenant_id and u.end_zone = c.end_zone
+        join usual u on u.tenant_id = c.tenant_id and u.names = c.names
         where u.samples >= v_r.idle_min_samples
           and extract(epoch from now() - c.ended_at)
               > greatest(u.usual_s * v_r.idle_factor_pct / 100.0, v_r.idle_min_minutes * 60)

@@ -37,8 +37,8 @@ with s as (
     select $1, coalesce(max(z.version), 0) + 1, 'published', now() from fleet.zone_sets z where z.tenant_id = $1
     returning id
 )
-insert into fleet.zones(tenant_id, zone_set_id, name, lat, lon, radius_m, kind)
-select $1, s.id, 'Kencom', -1.3, 36.8, 150, 'terminus' from s
+insert into fleet.zones(tenant_id, zone_set_id, name, lat, lon, radius_m, main, kind)
+select $1, s.id, 'Kencom', -1.3, 36.8, 150, true, 'terminus' from s
 """
 USUAL_WAITS = """
 insert into trips.trips(tenant_id, vehicle_id, status, started_at, ended_at, start_zone, end_zone, route_key,

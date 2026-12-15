@@ -2860,7 +2860,8 @@ resolves those whose vehicle has moved on. Every threshold is read from `alerts.
 each call, never passed. A wait is a vehicle that:
 - is `active`, with a device linked now that is the tenant's, neither quarantined nor `retired`, and heard within
   `tracker_silent_minutes` (a silent tracker is `tracker_silent`'s alert);
-- has as its newest trip a closed one (`done` or `short`) that ended in a zone of kind `terminus` (the zone of that
+- has as its newest trip a closed one (`done` or `short`) that ended in a `main` zone of kind `terminus` or
+  `stage`, so learned, drawn and phone-named places alike, never a night spot or a service place (the zone of that
   name in the published set the trip was built with, else the newest published set), at least `idle_min_minutes`
   ago and after today's `idle_day_start` (Nairobi), so a vehicle parked overnight raises nothing in the morning;
 - has reported since the trip ended, from inside that zone;
@@ -2868,7 +2869,8 @@ each call, never passed. A wait is a vehicle that:
 
 The usual wait at a terminus is learned from the fleet's own trips: for each closed trip that ended there over the
 last `idle_lookback_days` operating days, the time until the same vehicle's next trip, when that trip left from the
-same zone on the same operating day. Their median is the usual wait; with fewer than `idle_min_samples` the terminus
+same zone on the same operating day. Trips saved under one of the zone's `aliases` count, so a renamed terminus keeps
+its usual wait. Their median is the usual wait; with fewer than `idle_min_samples` the terminus
 has none and nothing is raised there. A wait is raised once it exceeds `idle_factor_pct` percent of the usual wait
 and `idle_min_minutes`, and only while Nairobi time is between `idle_day_start` and `idle_day_end`.
 
