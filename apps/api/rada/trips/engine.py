@@ -6,6 +6,7 @@ from typing import Any
 from rada.core.geo import distance_m
 from rada.trips.events import CloseReason, StateReset
 from rada.trips.positions import Position
+from rada.trips.renames import renamed
 from rada.trips.trip import Closed, OpenTrip, iso, parse_time
 from rada.trips.zones import ZoneSet
 
@@ -275,7 +276,7 @@ def run(
     """One batch over `positions`, oldest first. It ends early once it has closed `MAX_CLOSES` trips, at the end of
     that position's time group and never inside one: the next read starts after the cursor's time, so the rest of a
     split group would be lost. The positions it did not reach are read again for the next batch."""
-    engine = VehicleEngine.from_state(state, config or EngineConfig(), cursor)
+    engine = VehicleEngine.from_state(renamed(state, zones), config or EngineConfig(), cursor)
     full_at: datetime | None = None
     for p in positions:
         if full_at is not None and p.time > full_at:

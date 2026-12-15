@@ -39,6 +39,7 @@ from rada.core.geo import distance_m
 from rada.trips.engine import Batch
 from rada.trips.events import CloseReason, NoiseKind, StateReset
 from rada.trips.positions import Position
+from rada.trips.renames import renamed
 from rada.trips.routes import Line, Progress, Route
 from rada.trips.trip import Closed, OpenTrip, iso, parse_time
 from rada.trips.zones import Zone, ZoneKind, ZoneSet
@@ -1075,7 +1076,7 @@ def run(
     """One batch over `positions`, oldest first. It ends early once it holds `MAX_CLOSES` closes and excursions, at
     the end of that position's time group and never inside one: the next read starts after the cursor's time, so the
     rest of a split group would be lost. The positions it did not reach are read again for the next batch."""
-    machine = TripMachine.from_state(state, config or MachineConfig(), cursor)
+    machine = TripMachine.from_state(renamed(state, zones), config or MachineConfig(), cursor)
     full_at: datetime | None = None
     for p in positions:
         if full_at is not None and p.time > full_at:

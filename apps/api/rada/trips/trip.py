@@ -39,6 +39,12 @@ def route_key(start_zone: str | None, tail: str | None) -> str:
     return f"{slug(start_zone, 'outside')}{SEPARATOR}{tail}"
 
 
+def rekeyed(key: str, start_zone: str | None, end_zone: str | None) -> str:
+    """The route key of the trip that had `key`, its ends now called `start_zone` and `end_zone`; one with no end zone
+    keeps the engine word it closed on."""
+    return route_key(start_zone, slug(end_zone, "outside") if end_zone else key.split(SEPARATOR, 1)[-1])
+
+
 def iso(t: datetime) -> str:
     return t.astimezone(UTC).isoformat(timespec="microseconds")
 

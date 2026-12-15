@@ -48,7 +48,7 @@ changelog at the end.
 | `fleet.payment_target_t` | `id uuid, vehicle_id uuid, kind text, till text, paybill text, account_ref text, effective_from timestamptz, effective_to timestamptz, set_by uuid, created_at timestamptz` |
 | `fleet.vehicle_device_t` | `id uuid, vehicle_id uuid, imei text, effective_from timestamptz, effective_to timestamptz, linked_by uuid, created_at timestamptz` |
 | `fleet.zone_set_t` | `id uuid, tenant_id uuid, version integer, status text, zones integer, published_at timestamptz, created_at timestamptz` |
-| `fleet.zone_t` | `id uuid, zone_set_id uuid, name text, lat double precision, lon double precision, radius_m integer, main boolean` |
+| `fleet.zone_t` | `id uuid, zone_set_id uuid, name text, lat double precision, lon double precision, radius_m integer, main boolean, aliases text[]` |
 | `fleet.learned_place_t` | `id uuid, tenant_id uuid, kind text, name text, name_source text, lat double precision, lon double precision, visits integer, visits_7d integer, first_seen timestamptz, last_seen timestamptz, status text, zone_id uuid, inside_zone text` |
 | `fleet.named_stage_t` | `id uuid, name text, aliases text[], lat double precision, lon double precision, radius_m integer, source text, catalogue text, stop_id text, status text, version integer, created_at timestamptz, updated_at timestamptz, updated_by_name text` |
 | `fleet.stage_suggestion_t` | `id uuid, tenant_id uuid, tenant_name text, zone_id uuid, zone_name text, lat double precision, lon double precision, name text, note text, status text, suggested_at timestamptz, suggested_by_name text, decided_at timestamptz, decision_note text, stage_id uuid, stage_name text` |
@@ -1163,6 +1163,31 @@ then the draft's automatic zones are rebuilt from the layer and the checks run o
 automatic layer publishes exactly its draft.
 Errors in order: `actor_unknown`, `actor_disabled`, `not_a_member`, `tenant_inactive`, `permission_denied`,
 `zone_set_empty`, `zone_set_too_large`, `main_zone_required`.
+
+### `fleet.zone_publish_one(p_actor uuid, p_tenant uuid, p_name text, p_lat double precision, p_lon double precision, p_radius_m integer, p_overnight boolean default null) returns fleet.zone_t`
+Member with `zones_edit`. Names one area and makes it live at once: the next version is the published set's manual
+zones and this one, filled and checked as `zone_set_publish` does. The zone is main, so trips start and end there,
+unless vehicles sleep there (`p_overnight`; null asks the tenant's night spots). A draft left open is not published
+and gains the zone, so publishing it later keeps the area. The same name, point and radius again returns the zone
+already there and publishes nothing. Audit and event `fleet.zone_set_published`, the audit row with `added`, `name`,
+`main` and `draft_id`.
+Errors in order: `actor_unknown`, `actor_disabled`, `not_a_member`, `tenant_inactive`, `permission_denied`,
+`zone_invalid`, `zone_name_taken` (`RD409`: another zone of the published set or the open draft keeps the name; an
+automatic zone centred inside the area gives its name up), `zone_set_too_large`, `main_zone_required`.
+
+### `fleet.zone_names_set(p_actor uuid, p_tenant uuid, p_zone uuid, p_name text, p_aliases text[]) returns fleet.zone_t`
+Member with `zones_edit`. Changes what one published place is called, live at once as the next version, without the
+draft. `p_name` is the name every screen, trip and alert shows; `p_aliases` is all its other names, at most 10, which
+replace those it has (one equal to the name is dropped). The point, radius, main flag and kind stay. `p_zone` may be of
+an older version: the zone that stands for it now is changed, unless its names are no longer those of `p_zone`
+(`RD409 zone_names_changed`). The same names again return the zone and publish nothing. An automatic zone is kept as
+edited by the owner; an open draft's copy takes the names unless the draft renamed it. Learned routes are carried over.
+Trips already closed keep the name they were recorded with, and the usual time of a route starts again under its new
+name, until the trips are rebuilt. Audit and event `fleet.zone_set_published`, the audit row with `renamed`, `from`,
+`name`, `aliases` and `draft_id`.
+Errors in order: `actor_unknown`, `actor_disabled`, `not_a_member`, `tenant_inactive`, `permission_denied`,
+`name_invalid`, `aliases_invalid`, `zone_not_found`, `zone_names_changed`, `zone_name_taken`, `zone_set_too_large`,
+`main_zone_required`.
 
 ### `fleet.zone_set_current(p_actor uuid, p_tenant uuid, p_include_draft boolean default false) returns fleet.zone_set_t`
 Member with `fleet_view`. The published set with the highest version, or the draft when asked for it.
@@ -4159,3 +4184,14 @@ transaction left behind (`db/REVIEW.md`, enforced by `db/tests/core/conventions.
   fleet set and copied none; 0085 copies them with `app.bypass_rls` on for its own transaction and keeps a fleet's
   proposal 3 terminus of the same name. A migration that reads tenant rows across fleets sets `app.bypass_rls`
   itself. No signature, grant or return change.
+- 2026-12-15 (an area named from the phone): `fleet.zone_publish_one` for rada_api, and the internal
+  `fleet.zone_set_release`, `fleet.zone_shape_check` and `fleet.night_spot_meets` it shares with
+  `fleet.zone_set_publish`, `fleet.zone_upsert` and `fleet.auto_zones_fill`, whose behaviour is unchanged. New hint
+  `zone_name_taken` (RD409). No migration.
+- 2026-12-15 (a place's names, migration 0097): `fleet.zones` and `fleet.zone_overrides` gain `aliases`, `fleet.zone_t`
+  its last attribute `aliases`, and each zone of `fleet.zone_set_for_engine` `aliases`. New `fleet.zone_names_set` for
+  rada_api and hint `zone_names_changed`. `zone_name_taken` now counts other names too. Every publish and the draft copy
+  keep the other names, and the routes of a renamed place are carried (`fleet.zone_route_end`). An automatic place where a
+  vehicle sleeps stays of kind `night` when the owner edits it. The trip engines read a saved state in the names of the
+  set they run on (`rada/trips/renames.py`), so a trip open across a rename, from the phone, the web or the worker, keeps
+  its origin.

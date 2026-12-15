@@ -164,6 +164,8 @@ insert into expected(role, fn) values
     ('rada_api', 'fleet.zone_upsert(uuid,uuid,uuid,text,double precision,double precision,integer,boolean)'),
     ('rada_api', 'fleet.zone_delete(uuid,uuid,uuid)'),
     ('rada_api', 'fleet.zone_set_publish(uuid,uuid)'),
+    ('rada_api', 'fleet.zone_publish_one(uuid,uuid,text,double precision,double precision,integer,boolean)'),
+    ('rada_api', 'fleet.zone_names_set(uuid,uuid,uuid,text,text[])'),
     ('rada_api', 'fleet.zone_set_current(uuid,uuid,boolean)'),
     ('rada_api', 'fleet.zones_list(uuid,uuid,uuid)'),
     ('rada_api', 'fleet.zone_routes_list(uuid,uuid,uuid)'),

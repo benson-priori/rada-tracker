@@ -55,6 +55,7 @@ from rada.trips.machine import (
     _zone_state,
 )
 from rada.trips.positions import Position
+from rada.trips.renames import renamed
 from rada.trips.routes import Route
 from rada.trips.trip import Closed, iso, parse_time
 from rada.trips.zones import Zone, ZoneGroup, ZoneKind, ZoneSet
@@ -895,7 +896,7 @@ def run(
     cursor: tuple[datetime, int] | None = None,
 ) -> Batch:
     """One batch over `positions`, oldest first, as version 2's `run` is, ending early on `MAX_CLOSES`."""
-    machine = OutingMachine.from_state(state, config or NoiseConfig(), cursor)
+    machine = OutingMachine.from_state(renamed(state, zones), config or NoiseConfig(), cursor)
     full_at: datetime | None = None
     for p in positions:
         if full_at is not None and p.time > full_at:

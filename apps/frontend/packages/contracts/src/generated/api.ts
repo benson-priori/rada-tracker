@@ -72,6 +72,15 @@ export const AlertsOutSchema = z.object({
 });
 export type AlertsOut = z.infer<typeof AlertsOutSchema>;
 
+export const AreaInSchema = z.strictObject({
+  lat: z.number().min(-90).max(90),
+  lon: z.number().min(-180).max(180),
+  name: z.string().min(1).max(60),
+  overnight: z.boolean().nullable(),
+  radius_m: z.int().min(20).max(20000),
+});
+export type AreaIn = z.infer<typeof AreaInSchema>;
+
 export const AssignInSchema = z.strictObject({
   reason: z.string().min(1).max(200),
   trip_id: z.guid(),
@@ -599,6 +608,7 @@ export const MapRouteOutSchema = z.object({
 export type MapRouteOut = z.infer<typeof MapRouteOutSchema>;
 
 export const ZoneOutSchema = z.object({
+  aliases: z.array(z.string()),
   id: z.guid(),
   lat: z.number(),
   lon: z.number(),
@@ -1736,6 +1746,12 @@ export const ZoneInSchema = z.strictObject({
 });
 export type ZoneIn = z.infer<typeof ZoneInSchema>;
 
+export const ZoneNamesInSchema = z.strictObject({
+  aliases: z.array(z.string().min(1).max(60)).max(10),
+  name: z.string().min(1).max(60),
+});
+export type ZoneNamesIn = z.infer<typeof ZoneNamesInSchema>;
+
 export const ZonePublishInSchema = z.strictObject({
   tag: z.string().max(2000).regex(new RegExp("^[0-9a-f]{32}$")),
 });
@@ -2420,6 +2436,19 @@ export const apiRoutes = [
     }
   },
   {
+    "operationId": "area_name_fleet_zones_post",
+    "method": "POST",
+    "path": "/fleet/zones",
+    "pathParams": [],
+    "query": [],
+    "body": "AreaIn",
+    "responses": {
+      "201": "ZoneOut",
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
     "operationId": "draft_get_fleet_zones_draft_get",
     "method": "GET",
     "path": "/fleet/zones/draft",
@@ -2495,6 +2524,21 @@ export const apiRoutes = [
     "body": null,
     "responses": {
       "204": null,
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "zone_names_fleet_zones__zone_id__names_put",
+    "method": "PUT",
+    "path": "/fleet/zones/{zone_id}/names",
+    "pathParams": [
+      "zone_id"
+    ],
+    "query": [],
+    "body": "ZoneNamesIn",
+    "responses": {
+      "200": "ZoneOut",
       "400": "ErrorEnvelope",
       "default": "ErrorEnvelope"
     }

@@ -38,7 +38,7 @@ async def test_only_the_published_set_is_shown_with_its_version(world):
     assert shown == [("Town", True, 150), ("Allsops", False, 300)]
     assert body["items"][0]["lat"] == -1.28333 and body["items"][0]["lon"] == 36.81667
     assert set(body["zone_set"]) == {"id", "version", "published_at", "zones"}
-    assert set(body["items"][0]) == {"id", "name", "lat", "lon", "radius_m", "main"}
+    assert set(body["items"][0]) == {"id", "name", "lat", "lon", "radius_m", "main", "aliases"}
 
     draft = await store.zone_set_create(owner, tenant)
     renamed = next(z for z in await store.zones_list(owner, tenant, draft.id) if z.name == "Town")
@@ -92,7 +92,7 @@ async def test_an_editor_drafts_zones_and_publishes_them_as_the_next_version(wor
     r = await world.client.post(f"{DRAFT}/zones", json=zone("Town", main=True))
     assert r.status_code == 201, r.text
     town = r.json()
-    assert set(town) == {"id", "name", "lat", "lon", "radius_m", "main"}
+    assert set(town) == {"id", "name", "lat", "lon", "radius_m", "main", "aliases"}
     await world.client.post(f"{DRAFT}/zones", json=zone("  Allsops ", 300, lat=-1.24, lon=36.85))
     draft = (await world.client.get(DRAFT)).json()
     assert set(draft["zone_set"]) == {"id", "zones", "created_at", "tag"}
@@ -249,3 +249,130 @@ async def test_a_manager_scoped_to_some_plates_reads_the_zones_but_never_edits_t
     refused(await world.client.post(f"{DRAFT}/publish", json={"tag": "0" * 32}), 403, "permission_denied")
     world.act_as(member(owner, tenant, "owner"))
     assert (await world.client.get(DRAFT)).json() == {"zone_set": None, "items": []}
+
+
+def area(name: str = "Kahawa Stage", radius_m: int = 120, *, overnight: bool | None = False, **at: float) -> dict:
+    return {"name": name, "lat": -1.19, "lon": 36.93, "radius_m": radius_m, "overnight": overnight, **at}
+
+
+async def test_an_area_is_named_and_live_at_once_without_publishing_the_open_draft(world):
+    owner, tenant = await fleet(world)
+    world.act_as(member(owner, tenant, "manager"))
+    r = await world.client.post(ZONES, json=area(" Kahawa Stage "))
+    assert r.status_code == 201, r.text
+    named = r.json()
+    assert (named["name"], named["radius_m"], named["main"]) == ("Kahawa Stage", 120, True)
+    assert set(named) == {"id", "name", "lat", "lon", "radius_m", "main", "aliases"}
+    assert (await world.client.post(ZONES, json=area())).json() == named
+    assert (await world.client.get(ZONES)).json()["zone_set"]["version"] == 1
+
+    await world.client.post(f"{DRAFT}/zones", json=zone("Not Ready", main=True))
+    yard = await world.client.post(ZONES, json=area("Yard", overnight=True, lat=-1.21))
+    assert (yard.status_code, yard.json()["main"]) == (201, False), yard.text
+    shown = (await world.client.get(ZONES)).json()
+    assert (shown["zone_set"]["version"], [z["name"] for z in shown["items"]]) == (2, ["Kahawa Stage", "Yard"])
+    draft = (await world.client.get(DRAFT)).json()
+    assert [z["name"] for z in draft["items"]] == ["Kahawa Stage", "Not Ready", "Yard"]
+    for taken in ("YARD", "Not Ready"):
+        refused(await world.client.post(ZONES, json=area(taken, lat=-1.25)), 409, "zone_name_taken")
+
+
+async def test_naming_an_area_needs_a_step_up_and_a_member_who_edits_the_whole_fleets_zones(world):
+    owner, tenant = await fleet(world)
+    _, other = await fleet(world)
+    scoped = dataclasses.replace(member(owner, tenant, "manager"), vehicle_scope=frozenset(["KAA 001A"]))
+    for actor, status, code in [
+        (member(owner, tenant, "owner", step_up=False), 403, "step_up_required"),
+        (scoped, 403, "permission_denied"),
+        (member(owner, tenant, "viewer"), 403, "permission_denied"),
+        (member(owner, tenant, "member"), 403, "permission_denied"),
+        (member(owner, other, "owner"), 403, "not_a_member"),
+        (staff(await staff_user(world, "support"), "support", step_up=True), 403, "permission_denied"),
+        (None, 401, "unauthenticated"),
+    ]:
+        world.act_as(actor)
+        refused(await world.client.post(ZONES, json=area()), status, code)
+    world.act_as(member(owner, tenant, "owner"))
+    assert (await world.client.get(ZONES)).json() == {"zone_set": None, "items": []}
+
+
+async def test_an_area_is_checked_like_a_zone_and_cannot_set_what_rada_decides(world):
+    owner, tenant = await fleet(world)
+    world.act_as(member(owner, tenant, "owner"))
+    for field, value, kind in [
+        ("lat", 90.5, "less_than_equal"),
+        ("lon", -181, "greater_than_equal"),
+        ("radius_m", 19, "greater_than_equal"),
+        ("radius_m", 20001, "less_than_equal"),
+        ("name", "   ", "string_too_short"),
+        ("name", f"Town{chr(0x202E)}gate", "value_error"),
+        ("overnight", "maybe", "bool_parsing"),
+    ]:
+        invalid(await world.client.post(ZONES, json={**area(), field: value}), f"body.{field}", kind)
+    for extra in ("main", "tenant_id", "zone_set_id", "id"):
+        invalid(await world.client.post(ZONES, json={**area(), extra: True}), f"body.{extra}", "extra_forbidden")
+    silent = {k: v for k, v in area().items() if k != "overnight"}
+    invalid(await world.client.post(ZONES, json=silent), "body.overnight", "missing")
+    assert (await world.client.get(ZONES)).json() == {"zone_set": None, "items": []}
+
+
+async def test_a_place_is_renamed_live_at_once_and_keeps_the_name_it_had(world):
+    owner, tenant = await fleet(world)
+    world.act_as(member(owner, tenant, "manager"))
+    named = (await world.client.post(ZONES, json=area("Githurai 44"))).json()
+    assert named["aliases"] == []
+    names = {"name": " Roundabout ", "aliases": ["Githurai 44"]}
+    r = await world.client.put(f"{ZONES}/{named['id']}/names", json=names)
+    assert r.status_code == 200, r.text
+    saved = r.json()
+    assert saved == {**named, "id": saved["id"], "name": "Roundabout", "aliases": ["Githurai 44"]}
+    assert (await world.client.put(f"{ZONES}/{named['id']}/names", json=names)).json() == saved
+    shown = (await world.client.get(ZONES)).json()
+    assert (shown["zone_set"]["version"], shown["items"]) == (2, [saved])
+    stale = {"name": "Circle", "aliases": []}
+    refused(await world.client.put(f"{ZONES}/{named['id']}/names", json=stale), 409, "zone_names_changed")
+    refused(await world.client.post(ZONES, json=area("GITHURAI 44", lat=-1.25)), 409, "zone_name_taken")
+
+
+async def test_renaming_a_place_needs_a_step_up_and_a_member_who_edits_the_whole_fleets_zones(world):
+    owner, tenant = await fleet(world)
+    stranger, other = await fleet(world)
+    world.act_as(member(owner, tenant, "owner"))
+    named = (await world.client.post(ZONES, json=area())).json()
+    path, names = f"{ZONES}/{named['id']}/names", {"name": "Other", "aliases": []}
+    scoped = dataclasses.replace(member(owner, tenant, "manager"), vehicle_scope=frozenset(["KAA 001A"]))
+    for actor, status, code in [
+        (member(owner, tenant, "owner", step_up=False), 403, "step_up_required"),
+        (scoped, 403, "permission_denied"),
+        (member(owner, tenant, "viewer"), 403, "permission_denied"),
+        (member(owner, tenant, "member"), 403, "permission_denied"),
+        (member(owner, other, "owner"), 403, "not_a_member"),
+        (member(stranger, other, "owner"), 404, "zone_not_found"),
+        (None, 401, "unauthenticated"),
+    ]:
+        world.act_as(actor)
+        refused(await world.client.put(path, json=names), status, code)
+    world.act_as(member(owner, tenant, "owner"))
+    assert (await world.client.get(ZONES)).json()["items"] == [named]
+
+
+async def test_the_names_of_a_place_are_all_sent_and_nothing_else_is(world):
+    owner, tenant = await fleet(world)
+    world.act_as(member(owner, tenant, "owner"))
+    named = (await world.client.post(ZONES, json=area())).json()
+    path, names = f"{ZONES}/{named['id']}/names", {"name": "Kahawa", "aliases": ["Wendani"]}
+    for body, field, kind in [
+        ({"name": "Kahawa"}, "body.aliases", "missing"),
+        ({"aliases": []}, "body.name", "missing"),
+        ({**names, "name": " "}, "body.name", "string_too_short"),
+        ({**names, "aliases": [" "]}, "body.aliases.0", "string_too_short"),
+        ({**names, "aliases": [f"Town{chr(0x202E)}gate"]}, "body.aliases.0", "value_error"),
+        ({**names, "aliases": [f"Name {i}" for i in range(11)]}, "body.aliases", "too_long"),
+        *(
+            ({**names, extra: 1}, f"body.{extra}", "extra_forbidden")
+            for extra in ("lat", "radius_m", "main", "tenant_id")
+        ),
+    ]:
+        invalid(await world.client.put(path, json=body), field, kind)
+    refused(await world.client.put(path, json={**names, "name": "Call 0712345678"}), 400, "name_invalid")
+    assert (await world.client.get(ZONES)).json()["items"] == [named]

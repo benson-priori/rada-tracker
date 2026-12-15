@@ -1,3 +1,19 @@
+-- fleet.night_spot_meets: whether a circle meets a place where one of the tenant's vehicles sleeps.
+-- Callers: procedures only (fleet.auto_zones_fill, fleet.zone_publish_one), with the tenant's rows readable.
+-- Security invoker, so no role reaches the table through it.
+-- Parameters: p_tenant, p_lat, p_lon, p_radius_m.
+-- Raises: nothing.
+create or replace function fleet.night_spot_meets(p_tenant uuid, p_lat double precision, p_lon double precision,
+                                                  p_radius_m integer)
+returns boolean
+language sql stable
+security invoker set search_path = pg_catalog, fleet
+as $$
+    select exists (select 1 from fleet.auto_night_spots n
+                   where n.tenant_id = p_tenant
+                     and fleet.distance_m(n.lat, n.lon, p_lat, p_lon) <= p_radius_m + n.radius_m)
+$$;
+
 -- fleet.auto_zones_fill: add a tenant's automatic zones to a zone set that holds only its manual ones.
 -- Callers: procedures only (fleet.zone_set_publish, fleet.zone_set_auto_publish), under the tenant's zone set lock
 -- and with the tenant's rows readable. Security invoker, so it runs as its definer caller under the RLS context that
@@ -12,13 +28,14 @@
 --     zone, so an automatic zone never doubles one the owner drew.
 --  2. Layer zones fill what is left of 200, termini first, then the most recently seen, then by key; the owner is
 --     never refused room because of the layer.
---  3. A layer name already in the set, in any case, takes " 2", " 3" and so on, cut to fit 60 characters. An owner's
+--  3. A layer name a zone of the set already goes by, in any case, takes " 2", " 3" and so on, cut to fit 60 characters. An owner's
 --     name is never changed.
 --  4. A layer terminus whose circle meets one of the tenant's night spots goes in as an ordinary zone of kind
 --     night: a trip must never end as done where the vehicle parks for the night. A terminus the owner set is never
 --     demoted.
 --  5. A zone's kind (0062) comes from the layer; a zone the owner edited takes the kind of the key it overrides,
---     because the owner names and moves a zone but does not say what it is (Rada classifies places itself).
+--     because the owner names and moves a zone but does not say what it is (Rada classifies places itself); one that
+--     is not main where the layer has a terminus and a vehicle sleeps is a night spot still.
 create or replace function fleet.auto_zones_fill(p_tenant uuid, p_set uuid)
 returns table(zones integer, main integer, demoted integer, capped integer)
 language plpgsql volatile
@@ -34,9 +51,12 @@ declare
 begin
     demoted := 0;
     capped := 0;
-    insert into fleet.zones(tenant_id, zone_set_id, name, lat, lon, radius_m, main, auto_key, kind)
-    select p_tenant, p_set, o.name, o.lat, o.lon, o.radius_m, o.main, o.auto_key,
-           coalesce((select a.kind from fleet.auto_zones a
+    insert into fleet.zones(tenant_id, zone_set_id, name, aliases, lat, lon, radius_m, main, auto_key, kind)
+    select p_tenant, p_set, o.name, o.aliases, o.lat, o.lon, o.radius_m, o.main, o.auto_key,
+           coalesce((select case when a.main and not o.main
+                                     and fleet.night_spot_meets(p_tenant, o.lat, o.lon, o.radius_m)
+                                then 'night' else a.kind end
+                     from fleet.auto_zones a
                      where a.tenant_id = o.tenant_id and a.auto_key = o.auto_key),
                     case when o.main then 'terminus' else 'stage' end)
     from fleet.zone_overrides o
@@ -63,14 +83,13 @@ begin
         v_name := btrim(v_r.name);
         v_n := 1;
         while exists (select 1 from fleet.zones z
-                      where z.zone_set_id = p_set and lower(btrim(z.name)) = lower(v_name)) loop
+                      where z.zone_set_id = p_set
+                        and (lower(btrim(z.name)) = lower(v_name)
+                             or exists (select 1 from unnest(z.aliases) n where lower(n) = lower(v_name)))) loop
             v_n := v_n + 1;
             v_name := rtrim(left(btrim(v_r.name), 60 - char_length(' ' || v_n::text))) || ' ' || v_n::text;
         end loop;
-        v_main := v_r.main and not exists (
-            select 1 from fleet.auto_night_spots n
-            where n.tenant_id = p_tenant
-              and fleet.distance_m(n.lat, n.lon, v_r.lat, v_r.lon) <= v_r.radius_m + n.radius_m);
+        v_main := v_r.main and not fleet.night_spot_meets(p_tenant, v_r.lat, v_r.lon, v_r.radius_m);
         if v_r.main and not v_main then
             demoted := demoted + 1;
         end if;
@@ -275,8 +294,8 @@ begin
     insert into fleet.zone_sets(tenant_id, version, status, origin, based_on, created_by, published_at)
     values (p_tenant, v_version, 'published', 'auto', v_prev, null, now())
     returning id into v_set;
-    insert into fleet.zones(tenant_id, zone_set_id, name, lat, lon, radius_m, main, kind)
-    select p_tenant, v_set, z.name, z.lat, z.lon, z.radius_m, z.main, z.kind
+    insert into fleet.zones(tenant_id, zone_set_id, name, aliases, lat, lon, radius_m, main, kind)
+    select p_tenant, v_set, z.name, z.aliases, z.lat, z.lon, z.radius_m, z.main, z.kind
     from fleet.zones z where z.zone_set_id = v_prev and z.auto_key is null;
     select * into v_fill from fleet.auto_zones_fill(p_tenant, v_set);
     if v_fill.zones = 0 then
@@ -288,16 +307,16 @@ begin
     select * into v_carry from fleet.zone_routes_carry(v_prev, v_set);
 
     if v_prev is not null and not exists (
-           (select z.auto_key, z.name, z.lat, z.lon, z.radius_m, z.main, z.kind
+           (select z.auto_key, z.name, z.aliases, z.lat, z.lon, z.radius_m, z.main, z.kind
             from fleet.zones z where z.zone_set_id = v_set
             except all
-            select z.auto_key, z.name, z.lat, z.lon, z.radius_m, z.main, z.kind
+            select z.auto_key, z.name, z.aliases, z.lat, z.lon, z.radius_m, z.main, z.kind
             from fleet.zones z where z.zone_set_id = v_prev)
            union all
-           (select z.auto_key, z.name, z.lat, z.lon, z.radius_m, z.main, z.kind
+           (select z.auto_key, z.name, z.aliases, z.lat, z.lon, z.radius_m, z.main, z.kind
             from fleet.zones z where z.zone_set_id = v_prev
             except all
-            select z.auto_key, z.name, z.lat, z.lon, z.radius_m, z.main, z.kind
+            select z.auto_key, z.name, z.aliases, z.lat, z.lon, z.radius_m, z.main, z.kind
             from fleet.zones z where z.zone_set_id = v_set)) then
         delete from fleet.zone_sets s where s.id = v_set;
         select s.id, s.version into zone_set_id, version from fleet.zone_sets s where s.id = v_prev;

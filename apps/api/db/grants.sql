@@ -180,6 +180,8 @@ grant execute on function fleet.zone_set_create(uuid, uuid) to rada_api;
 grant execute on function fleet.zone_upsert(uuid, uuid, uuid, text, double precision, double precision, integer, boolean) to rada_api;
 grant execute on function fleet.zone_delete(uuid, uuid, uuid) to rada_api;
 grant execute on function fleet.zone_set_publish(uuid, uuid) to rada_api;
+grant execute on function fleet.zone_publish_one(uuid, uuid, text, double precision, double precision, integer, boolean) to rada_api;
+grant execute on function fleet.zone_names_set(uuid, uuid, uuid, text, text[]) to rada_api;
 grant execute on function fleet.zone_set_current(uuid, uuid, boolean) to rada_api;
 grant execute on function fleet.zones_list(uuid, uuid, uuid) to rada_api;
 grant execute on function fleet.zone_routes_list(uuid, uuid, uuid) to rada_api;

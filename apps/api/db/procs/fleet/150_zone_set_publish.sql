@@ -23,14 +23,8 @@ as $$
 declare
     v_draft uuid;
     v_base uuid;
-    v_zones integer;
-    v_main integer;
-    v_version integer;
     v_removed integer := 0;
     v_edited integer := 0;
-    v_fill record;
-    v_prev uuid;
-    v_carry record;
 begin
     perform tenancy.assert_member(p_actor, p_tenant, 'zones_edit');
     perform pg_advisory_xact_lock(hashtextextended('fleet.zone_set:' || p_tenant::text, 0));
@@ -40,54 +34,32 @@ begin
         raise exception 'there is no draft to publish' using errcode = 'RD409', hint = 'zone_set_empty';
     end if;
     if v_base is not null then
-        insert into fleet.zone_overrides as o(tenant_id, auto_key, kind, name, lat, lon, radius_m, main, zone_set_id,
+        insert into fleet.zone_overrides as o(tenant_id, auto_key, kind, name, aliases, lat, lon, radius_m, main, zone_set_id,
                                               decided_by)
-        select p_tenant, b.auto_key, 'removed', null, b.lat, b.lon, b.radius_m, b.main, v_draft, p_actor
+        select p_tenant, b.auto_key, 'removed', null, '{}', b.lat, b.lon, b.radius_m, b.main, v_draft, p_actor
         from fleet.zones b
         where b.zone_set_id = v_base and b.auto_key is not null
           and not exists (select 1 from fleet.zones d where d.zone_set_id = v_draft and d.auto_key = b.auto_key)
         on conflict (tenant_id, auto_key) do update
-            set kind = excluded.kind, name = null, lat = excluded.lat, lon = excluded.lon,
+            set kind = excluded.kind, name = null, aliases = '{}', lat = excluded.lat, lon = excluded.lon,
                 radius_m = excluded.radius_m, main = excluded.main, zone_set_id = excluded.zone_set_id,
                 decided_by = excluded.decided_by, decided_at = now();
         get diagnostics v_removed = row_count;
-        insert into fleet.zone_overrides as o(tenant_id, auto_key, kind, name, lat, lon, radius_m, main, zone_set_id,
+        insert into fleet.zone_overrides as o(tenant_id, auto_key, kind, name, aliases, lat, lon, radius_m, main, zone_set_id,
                                               decided_by)
-        select p_tenant, d.auto_key, 'edited', d.name, d.lat, d.lon, d.radius_m, d.main, v_draft, p_actor
+        select p_tenant, d.auto_key, 'edited', d.name, d.aliases, d.lat, d.lon, d.radius_m, d.main, v_draft, p_actor
         from fleet.zones d
         join fleet.zones b on b.zone_set_id = v_base and b.auto_key = d.auto_key
         where d.zone_set_id = v_draft
-          and (d.name, d.lat, d.lon, d.radius_m, d.main) is distinct from (b.name, b.lat, b.lon, b.radius_m, b.main)
+          and (d.name, d.aliases, d.lat, d.lon, d.radius_m, d.main)
+              is distinct from (b.name, b.aliases, b.lat, b.lon, b.radius_m, b.main)
         on conflict (tenant_id, auto_key) do update
-            set kind = excluded.kind, name = excluded.name, lat = excluded.lat, lon = excluded.lon,
-                radius_m = excluded.radius_m, main = excluded.main, zone_set_id = excluded.zone_set_id,
+            set kind = excluded.kind, name = excluded.name, aliases = excluded.aliases, lat = excluded.lat,
+                lon = excluded.lon, radius_m = excluded.radius_m, main = excluded.main, zone_set_id = excluded.zone_set_id,
                 decided_by = excluded.decided_by, decided_at = now();
         get diagnostics v_edited = row_count;
     end if;
     delete from fleet.zones z where z.zone_set_id = v_draft and z.auto_key is not null;
-    select * into v_fill from fleet.auto_zones_fill(p_tenant, v_draft);
-    v_zones := v_fill.zones;
-    v_main := v_fill.main;
-    if v_zones = 0 then
-        raise exception 'the draft holds no zones' using errcode = 'RD409', hint = 'zone_set_empty';
-    end if;
-    if v_zones > 200 then
-        raise exception 'a zone set holds at most 200 zones' using errcode = 'RD409', hint = 'zone_set_too_large';
-    end if;
-    if v_main < 1 then
-        raise exception 'at least one zone must be a terminus' using errcode = 'RD409', hint = 'main_zone_required';
-    end if;
-    select s.id into v_prev from fleet.zone_sets s
-    where s.tenant_id = p_tenant and s.status = 'published' order by s.version desc limit 1;
-    select coalesce(max(s.version), 0) + 1 into v_version from fleet.zone_sets s where s.tenant_id = p_tenant;
-    update fleet.zone_sets s set status = 'published', version = v_version, published_at = now() where s.id = v_draft;
-    select * into v_carry from fleet.zone_routes_carry(v_prev, v_draft);
-    perform audit.record(p_actor, p_tenant, 'fleet.zone_set_published',
-                         jsonb_build_object('zone_set_id', v_draft, 'version', v_version, 'zones', v_zones,
-                                            'removed', v_removed, 'edited', v_edited, 'capped', v_fill.capped,
-                                            'routes', v_carry.carried, 'routes_dropped', v_carry.dropped));
-    perform core.events_append('tenant:' || p_tenant::text, 'fleet.zone_set_published',
-                               jsonb_build_object('tenant_id', p_tenant, 'zone_set_id', v_draft,
-                                                  'version', v_version, 'zones', v_zones, 'origin', 'owner'));
-    return fleet.zone_set_row(v_draft);
+    return fleet.zone_set_release(p_actor, p_tenant, v_draft,
+                                  jsonb_build_object('removed', v_removed, 'edited', v_edited));
 end $$;

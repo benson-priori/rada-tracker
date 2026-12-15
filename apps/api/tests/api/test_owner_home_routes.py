@@ -110,8 +110,8 @@ async def test_the_day_is_shaped_as_the_contract_says_and_hidden_money_stays_hid
 class Fleet:
     def __init__(self):
         self.set = ZoneSet(uuid4(), uuid4(), 4, "published", 2, datetime.now(UTC), datetime.now(UTC))
-        self.origin = Zone(uuid4(), self.set.id, "Mirema", -1.2155, 36.8902, 150, True)
-        self.end = Zone(uuid4(), self.set.id, "Kencom", -1.2853, 36.8253, 120, True)
+        self.origin = Zone(uuid4(), self.set.id, "Mirema", -1.2155, 36.8902, 150, True, [])
+        self.end = Zone(uuid4(), self.set.id, "Kencom", -1.2853, 36.8253, 120, True, [])
         self.read: list[object] = []
 
     async def zone_set_current(self, actor, tenant, include_draft=False):

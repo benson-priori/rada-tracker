@@ -70,6 +70,7 @@ class Zone:
     lon: float
     radius_m: int
     main: bool
+    aliases: list[str]
 
 
 @dataclass(frozen=True, slots=True)

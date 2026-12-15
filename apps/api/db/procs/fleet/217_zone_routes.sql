@@ -22,10 +22,11 @@ as $$
 $$;
 
 -- fleet.zone_route_end: the zone of a set that stands for a zone of an older set.
--- Callers: fleet.zone_routes_carry. Security invoker, so it reads under its caller's RLS context.
+-- Callers: fleet.zone_routes_carry, fleet.zone_names_set. Security invoker, so it reads under its caller's RLS context.
 -- Parameters: p_set, p_zone (a zone of another set of the same tenant).
 -- Returns the zone of p_set with p_zone's automatic key, else the only zone of p_set with its name (trimmed, any
--- case), else null.
+-- case), else the only one that has its name among its other names, else the only one with its centre, else null: the
+-- last two are p_zone renamed.
 create or replace function fleet.zone_route_end(p_set uuid, p_zone uuid)
 returns uuid
 language sql stable
@@ -38,6 +39,15 @@ as $$
         (select (array_agg(n.id))[1] from fleet.zones o
          join fleet.zones n on n.zone_set_id = p_set and lower(btrim(n.name)) = lower(btrim(o.name))
          where o.id = p_zone
+         having count(*) = 1),
+        (select (array_agg(n.id))[1] from fleet.zones o
+         join fleet.zones n on n.zone_set_id = p_set
+                               and exists (select 1 from unnest(n.aliases) a where lower(a) = lower(btrim(o.name)))
+         where o.id = p_zone
+         having count(*) = 1),
+        (select (array_agg(n.id))[1] from fleet.zones o
+         join fleet.zones n on n.zone_set_id = p_set and n.lat = o.lat and n.lon = o.lon
+         where o.id = p_zone
          having count(*) = 1))
 $$;
 
@@ -48,7 +58,7 @@ $$;
 -- Returns the routes carried and the routes dropped.
 -- Invariants: each end goes to the zone of p_to that stands for it (fleet.zone_route_end). A route is carried only
 -- when both ends land on two different main zones, with its confidence, counts, learned_at and checkpoints unchanged.
--- A route whose end was removed, renamed or made an ordinary zone is dropped until the learning finds it again.
+-- A route whose end was removed or made an ordinary zone is dropped until the learning finds it again.
 create or replace function fleet.zone_routes_carry(p_from uuid, p_to uuid)
 returns table(carried integer, dropped integer)
 language plpgsql volatile
@@ -183,11 +193,12 @@ begin
     values (p_tenant, v_version, 'published', 'routes', v_prev, null, now())
     returning id into v_set;
     with m as (
-        select z.id as old_id, gen_random_uuid() as new_id, z.name, z.lat, z.lon, z.radius_m, z.main, z.auto_key
+        select z.id as old_id, gen_random_uuid() as new_id, z.name, z.aliases, z.lat, z.lon, z.radius_m, z.main,
+               z.auto_key
         from fleet.zones z where z.zone_set_id = v_prev
     ), new_zones as (
-        insert into fleet.zones(id, tenant_id, zone_set_id, name, lat, lon, radius_m, main, auto_key)
-        select m.new_id, p_tenant, v_set, m.name, m.lat, m.lon, m.radius_m, m.main, m.auto_key from m
+        insert into fleet.zones(id, tenant_id, zone_set_id, name, aliases, lat, lon, radius_m, main, auto_key)
+        select m.new_id, p_tenant, v_set, m.name, m.aliases, m.lat, m.lon, m.radius_m, m.main, m.auto_key from m
     ), r as (
         select gen_random_uuid() as id, e, o.new_id as origin_zone, d.new_id as destination_zone
         from jsonb_array_elements(p_routes) e

@@ -67,6 +67,8 @@ do $$ begin
         main boolean
     );
 exception when duplicate_object then null; end $$;
+do $$ begin alter type fleet.zone_t add attribute aliases text[];
+exception when duplicate_column then null; end $$;
 
 -- stale marks a vehicle whose device has not reported for more than 10 minutes, so the live map can grey it out
 -- without every client inventing its own threshold.
