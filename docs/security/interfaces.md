@@ -42,7 +42,7 @@ async def hesabu_for(actor: Actor, day: date) -> list[Row]:
 ## 2. `rada.identity.policy`
 
 ```python
-from rada.identity.policy import PERMISSIONS, STEP_UP, COOLING, permissions_for, can_add_super_admin
+from rada.identity.policy import PERMISSIONS, STEP_UP, COOLING, permissions_for
 ```
 
 | Name | Type | Meaning |
@@ -54,7 +54,6 @@ from rada.identity.policy import PERMISSIONS, STEP_UP, COOLING, permissions_for,
 | `COOLING` | `frozenset[str]` | permissions blocked during the cooling period |
 | `UNSCOPED_ONLY` | `frozenset[str]` | permissions a member with a vehicle scope never holds (`payments_assign`): `Actor.permissions` drops them, and the database refuses the same member with `RD403 permission_denied` |
 | `permissions_for(kind, role)` | `frozenset[str]` | the cell of the matrix; raises `ValueError` for an unknown pair |
-| `MAX_SUPER_ADMINS` | `int` (2) | enforced by `can_add_super_admin(current_count)` |
 
 Tenant permissions: `alerts_manage audit_view audit_view_own billing_manage cash_record commands_send devices_view
 export fleet_view ownership_transfer payment_target_edit payments_assign payments_view phone_change support_grant

@@ -3,12 +3,11 @@
 -- Parameters: p_actor (staff_manage for a staff user, technicians_edit for a technician, customers_edit for an
 -- owner user), p_user, p_status (active | disabled).
 -- Raises: RD403 actor_unknown, actor_disabled, not_staff, permission_denied; RD400 status_invalid; RD404 user_unknown;
--- RD409 self_disable, last_super, super_admin_cap.
+-- RD409 self_disable, last_super.
 -- Invariants: a disabled user loses every session, grant and pending login in the same transaction; audited. A
 -- staff user set active from disabled restarts its 72 hours (identity.users_trust_reset) and raises the security
--- alert staff_trust_reset. At least one active super admin always remains and at most two exist: both are checked
--- under the advisory lock staff_role_set and user_create take, before the row lock, so two supers disabling each
--- other at once cannot leave none.
+-- alert staff_trust_reset. At least one active super admin always remains: it is checked under the advisory lock
+-- staff_role_set takes, before the row lock, so two supers disabling each other at once cannot leave none.
 create or replace function identity.user_set_status(p_actor uuid, p_user uuid, p_status text)
 returns void
 language plpgsql volatile
@@ -27,7 +26,7 @@ begin
     if p_status not in ('active', 'disabled') then
         raise exception 'status must be active or disabled' using errcode = 'RD400', hint = 'status_invalid';
     end if;
-    perform pg_advisory_xact_lock(hashtext('identity:super_cap'));
+    perform pg_advisory_xact_lock(hashtext('identity:supers'));
     select case when identity.holds_kind(u.id, array['staff']) then 'staff' else u.kind end,
            (select r.role from identity.user_roles r where r.user_id = u.id and r.kind = 'staff'), u.status
     into v_kind, v_role, v_was from identity.users u where u.id = p_user for update;
@@ -44,12 +43,6 @@ begin
             where u.status = 'active'
                        and u.id <> p_user) then
         raise exception 'the last active super admin' using errcode = 'RD409', hint = 'last_super';
-    end if;
-    if v_kind = 'staff' and v_role = 'super' and v_was <> 'active' and p_status = 'active'
-       and (select count(*) from identity.users u join identity.user_roles r on r.user_id = u.id and r.kind = 'staff' and r.role = 'super'
-            where u.status = 'active'
-            and u.id <> p_user) >= 2 then
-        raise exception 'at most two super admins' using errcode = 'RD409', hint = 'super_admin_cap';
     end if;
     update identity.users u set status = p_status, updated_at = now() where u.id = p_user
     returning u.trusted_from into v_trusted;

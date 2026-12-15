@@ -397,10 +397,9 @@ unaffected.
 #### `identity.user_create(p_actor uuid, p_kind text, p_phone text, p_email text, p_name text, p_role text) returns uuid`
 Staff. `owner_user` needs `customers_edit` (phone required, E.164 `+254` and 9 digits); `technician`
 needs `technicians_edit` (phone required, `p_role` `in_house` or `contractor`); `staff` needs
-`staff_manage` (email required, lower-cased, `p_role` `super ops finance support`, `RD409
-super_admin_cap` when a third `super` would exist). Audit `identity.user_created`.
+`staff_manage` (email required, lower-cased, `p_role` `super ops finance support`). Audit `identity.user_created`.
 Errors in order: `actor_unknown`, `actor_disabled`, `not_staff`, `permission_denied`, `kind_invalid`,
-`role_invalid`, `phone_invalid`, `email_invalid`, `name_invalid`, `phone_in_use`, `email_in_use`, `super_admin_cap`.
+`role_invalid`, `phone_invalid`, `email_invalid`, `name_invalid`, `phone_in_use`, `email_in_use`.
 
 #### `identity.user_get(p_actor uuid, p_user uuid) returns identity.user_t`
 Self, or staff `customers_view`. `RD404 user_unknown`. Never a hash or secret. A read of another user writes one
@@ -424,11 +423,10 @@ question as the list; a refused call writes none.
 Staff: `staff_manage` for a staff user, `technicians_edit` for a technician, `customers_edit` for an
 owner user. `p_status` is `active` or `disabled`. Disabling revokes every session, step-up grant and
 pending login of the user. A `super` cannot disable itself. The last active `super` cannot be disabled
-(`RD409 last_super`), and a disabled `super` cannot be enabled again while two are active (`RD409 super_admin_cap`);
-both are checked under the same advisory lock as `staff_role_set` and `user_create`, so two supers disabling each
+(`RD409 last_super`), checked under the same advisory lock as `staff_role_set`, so two supers disabling each
 other at once leave one. The bootstrap actor counts as a `super` while it is active. Audit `identity.user_status_set`.
 Errors in order: `actor_unknown`, `actor_disabled`, `not_staff`, `status_invalid`, `user_unknown`,
-`permission_denied`, `self_disable`, `last_super`, `super_admin_cap`.
+`permission_denied`, `self_disable`, `last_super`.
 
 #### `identity.user_contact(p_user uuid) returns table(phone text, email text, kind text, status text, roles text[])`
 Zero rows when the user does not exist.
@@ -587,8 +585,8 @@ hours, a first set from null does not. The same number again changes nothing and
 
 #### `identity.staff_role_set(p_actor uuid, p_user uuid, p_role text) returns void`
 Staff `staff_manage`. `RD400 role_invalid`, `RD404 user_unknown` (not a staff user),
-`RD409 super_admin_cap` (a third `super`), `RD409 last_super` (demoting the last active `super`). The database is
-the arbiter. The actor's `staff_manage` is read under the `super_admin_cap` advisory lock, so an actor demoted by a
+`RD409 last_super` (demoting the last active `super`). There is no limit on how many supers are active. The database
+is the arbiter. The actor's `staff_manage` is read under an advisory lock, so an actor demoted by a
 concurrent call is refused `permission_denied`. Audit `identity.staff_role_set`.
 
 ### Mobile devices
@@ -4197,3 +4195,6 @@ transaction left behind (`db/REVIEW.md`, enforced by `db/tests/core/conventions.
   vehicle sleeps stays of kind `night` when the owner edits it. The trip engines read a saved state in the names of the
   set they run on (`rada/trips/renames.py`), so a trip open across a rename, from the phone, the web or the worker, keeps
   its origin.
+- 2026-12-15: no limit on super admins, by the user's decision. `identity.user_create`, `identity.user_role_grant`,
+  `identity.staff_role_set` and `identity.user_set_status` no longer raise RD409 `super_admin_cap`. One active super
+  always remains (`last_super`). No signature, grant or return change.

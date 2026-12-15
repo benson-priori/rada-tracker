@@ -34,8 +34,8 @@ database leak without revealing codes.
    a leading version byte for key rotation. A database leak yields neither passwords nor TOTP secrets.
 7. **Pending login.** After a correct password the server issues a 2-minute single-use `rada_lt_` token that
    the TOTP step consumes; a session exists only after both factors.
-8. **Two super admins maximum**, checked in `policy.can_add_super_admin` and enforced by the database
-   (`RD409 super_admin_cap`).
+8. **At least one active super admin**, enforced by the database (`RD409 last_super`). The first version also
+   allowed two at most; that limit was removed on 2026-12-15.
 
 ## Alternatives considered
 

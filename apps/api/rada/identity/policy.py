@@ -125,8 +125,6 @@ COOLING = frozenset({"payment_target_edit", "ownership_transfer"})
 
 UNSCOPED_ONLY = frozenset({"payments_assign", "zones_edit"})
 
-MAX_SUPER_ADMINS = 2
-
 _BY_KIND: Mapping[str, Mapping[str, frozenset[str]]] = {
     "owner_user": TENANT_ROLES,
     "staff": STAFF_ROLES,
@@ -147,10 +145,6 @@ def roles_for(kind: str) -> tuple[str, ...]:
     if kind == "support_grant":
         return ()
     return tuple(_BY_KIND[kind])
-
-
-def can_add_super_admin(current_count: int) -> bool:
-    return current_count < MAX_SUPER_ADMINS
 
 
 def seed_rows() -> list[tuple[str, str, str]]:

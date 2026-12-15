@@ -40,7 +40,7 @@ select ok(not identity.staff_totp_accept(:'super', 57000000), 'the same counter 
 
 select tap.throws_hint(format('select identity.staff_role_set(%L, %L, %L)', :'ops', :'super', 'ops'),
                        'RD403', 'permission_denied', 'only staff_manage changes roles');
-select tap.throws_hint(format('select identity.staff_role_set(%L, %L, %L)', :'super', :'ops', 'super'),
-                       'RD409', 'super_admin_cap', 'a third super admin is refused');
+select lives_ok(format('select identity.staff_role_set(%L, %L, %L)', :'super', :'ops', 'super'),
+                'a super promotes another, however many there are');
 
 select * from finish();

@@ -135,12 +135,6 @@ def test_unknown_pairs_raise():
         policy.permissions_for("staff", None)
 
 
-def test_super_admin_cap():
-    assert policy.MAX_SUPER_ADMINS == 2
-    assert policy.can_add_super_admin(0) and policy.can_add_super_admin(1)
-    assert not policy.can_add_super_admin(2) and not policy.can_add_super_admin(5)
-
-
 def test_seed_rows_match_matrix():
     rows = policy.seed_rows()
     assert len(rows) == len(set(rows))

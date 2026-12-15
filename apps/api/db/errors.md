@@ -114,7 +114,6 @@ those strings itself; they are listed per procedure in `db/CONTRACT.md`, not her
 | `phone_in_use` | RD409 | `identity.user_create`, `identity.staff_phone_set`, `tenancy.invite_create`, `tenancy.ownership_transfer_start_by_phone` | the number belongs to another user (or to a staff or technician user) |
 | `email_in_use` | RD409 | `identity.user_create`, `tenancy.customer_update` | the address belongs to another user |
 | `role_held` | RD409 | `identity.user_role_grant` | the user already holds that kind, so there is nothing to grant |
-| `super_admin_cap` | RD409 | `identity.user_create`, `identity.staff_role_set`, `identity.user_set_status` | a third active super admin would exist (created, promoted or enabled again) |
 | `last_super` | RD409 | `identity.user_set_status`, `identity.staff_role_set` | disabling or demoting the target would leave no active super admin |
 | `self_disable` | RD409 | `identity.user_set_status` | a staff actor tried to disable itself |
 | `password_missing` | RD409 | `identity.staff_password_only_set` | password-only sign-in turned on for a staff user with no password |

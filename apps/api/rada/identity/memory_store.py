@@ -764,9 +764,6 @@ class MemoryIdentityStore:
             raise Forbidden(code="permission_denied")
         if role not in policy.STAFF_ROLES:
             raise Conflict(code="role_unknown")
-        supers = sum(1 for u in self.users.values() if u.role_in("staff") == "super" and u.user_id != user_id)
-        if role == "super" and not policy.can_add_super_admin(supers):
-            raise Conflict(code="super_admin_cap")
         target = self.users[user_id]
         target.set_role(role, "staff")
         self._record(actor, "identity.staff_role_set", {"user_id": str(user_id), "role": role})

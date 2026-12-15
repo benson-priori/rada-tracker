@@ -103,7 +103,7 @@ is a control that now exists or a request filed with its owner; the test column 
 | 14 | Mobile refresh requires the device secret issued at registration (`X-Device-Secret`), so a leaked refresh token alone is useless | track C, DB | done, requested | `tests/identity/test_sessions.py` |
 | 15 | Revoke-all also drops step-up grants and pending staff login tokens | track C | done | `tests/identity/test_sessions.py` |
 | 16 | Webhook secret comparison is constant time and rejects are logged without the body | track C | done | `tests/security/test_webhooks.py` |
-| 17 | Two super admins maximum is enforced in `policy.py` and requested as a DB constraint | track C, DB | done, requested | `tests/security/test_policy_matrix.py` |
+| 17 | At least one active super admin always remains (`last_super`); the limit of two was removed on 2026-12-15 | DB | done | `db/tests/identity/super_guard.sql` |
 | 18 | A per-principal daily action budget exists from day one, not in week 6 | track C | done | `tests/security/test_budgets.py` |
 
 ### Red-team vectors still open (ranked)

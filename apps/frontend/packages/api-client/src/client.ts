@@ -509,9 +509,6 @@ function errorMessage(status: number, code: string, outcome: FailureOutcome): st
   if (code === "self_disable") {
     return "You can't disable your own account. Ask another super admin to do it.";
   }
-  if (code === "super_admin_cap") {
-    return "Rada already has two active super admins. Disable or demote one of them first.";
-  }
   if (code === "invalid_code") {
     return "That code is not right. Check it and try again.";
   }

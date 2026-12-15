@@ -20,7 +20,7 @@ export type StaffRole = "super" | "ops" | "finance" | "support";
 export interface UserCommands {
   /** Creates the account only: the password is set on the server with radactl. */
   createStaff(input: NewStaff): Promise<UserOut>;
-  /** `staff_manage` and a fresh step-up. At most two super admins, never none active. */
+  /** `staff_manage` and a fresh step-up. Any number of super admins, never none active. */
   setStaffRole(userId: string, role: StaffRole): Promise<void>;
   /** A fresh step-up. Gives an existing account one more kind, so one person can use the office and the owner
    * app. Owner access needs a phone on the account; `customers_edit` for owner, `staff_manage` for staff. */

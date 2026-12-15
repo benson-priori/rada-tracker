@@ -82,8 +82,8 @@ class IdentityUsers:
         await self.db.call_value("identity.staff_phone_set", actor, user, phone)
 
     async def staff_role_set(self, actor: UUID, user: UUID, role: str) -> None:
-        """`staff_manage` only: super, ops, finance or support. At most two supers, never none active; a change either
-        way restarts the user's 72 hours."""
+        """`staff_manage` only: super, ops, finance or support. Any number of supers, never none active; a change
+        either way restarts the user's 72 hours."""
         await self.db.call_value("identity.staff_role_set", actor, user, role)
 
     async def user_role_grant(self, actor: UUID, user: UUID, kind: UserKind, role: str | None) -> None:
