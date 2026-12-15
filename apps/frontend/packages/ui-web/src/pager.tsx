@@ -8,6 +8,7 @@ import {
   pageLinks,
   pageRange,
 } from "@rada/contracts";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useCallback, useState } from "react";
 
 import { Button } from "./index";
@@ -129,7 +130,7 @@ export function Pager({
           disabled={busy || page <= 1}
           onClick={() => onPage(page - 1)}
         >
-          ←
+          <ChevronLeft size={16} aria-hidden="true" />
         </Button>
         {pageLinks(page, last).map((link, index) =>
           link === "gap" ? (
@@ -155,7 +156,7 @@ export function Pager({
           disabled={busy || page >= last}
           onClick={() => onPage(page + 1)}
         >
-          →
+          <ChevronRight size={16} aria-hidden="true" />
         </Button>
       </div>
     </nav>

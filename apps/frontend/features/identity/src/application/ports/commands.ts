@@ -22,6 +22,9 @@ export interface UserCommands {
   createStaff(input: NewStaff): Promise<UserOut>;
   /** `staff_manage` and a fresh step-up. At most two super admins, never none active. */
   setStaffRole(userId: string, role: StaffRole): Promise<void>;
+  /** A fresh step-up. Gives an existing account one more kind, so one person can use the office and the owner
+   * app. Owner access needs a phone on the account; `customers_edit` for owner, `staff_manage` for staff. */
+  grantOwnerAccess(userId: string): Promise<void>;
   /** `staff_manage` and a fresh step-up. E.164, like +254712345678. */
   setStaffAlertPhone(userId: string, phone: string): Promise<void>;
   /** `staff_manage` and a fresh step-up. Emails a staff user without a password a single-use link to choose one. */

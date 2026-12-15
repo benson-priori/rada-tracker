@@ -10,7 +10,8 @@
   },
   "peerDependencies": {
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "next": "16.4.6"
   },
   "dependencies": {
     "@rada/access": "*",
@@ -18,6 +19,7 @@
     "@rada/contracts": "*",
     "@rada/design-tokens": "*",
     "@rada/format": "*",
+    "lucide-react": "1.91.0",
     "maplibre-gl": "6.15.0",
     "zod": "^4.1.0"
   }

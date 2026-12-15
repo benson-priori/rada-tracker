@@ -26,8 +26,8 @@ test("a password-only office user signs in without the code step", async ({ page
 
   await world.attach(page, "office", "/customers");
   await page.getByLabel("Staff email").fill("office@example.invalid");
-  await page.getByLabel("Password").fill(randomUUID());
-  await page.getByRole("button", { name: "Continue →", exact: true }).click();
+  await page.getByLabel("Password", { exact: true }).fill(randomUUID());
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
 
   await expect(page.getByRole("button", { name: "Onboard customer", exact: true })).toBeVisible();
   await expect(page.getByLabel("Six digit code")).toHaveCount(0);
@@ -58,10 +58,10 @@ test("office onboards a fleet and assigns it a tracker; its owner links it, publ
 
   await world.attach(page, "office", "/customers");
   await page.getByLabel("Staff email").fill("office@example.invalid");
-  await page.getByLabel("Password").fill(randomUUID());
-  await page.getByRole("button", { name: "Continue →", exact: true }).click();
+  await page.getByLabel("Password", { exact: true }).fill(randomUUID());
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByLabel("Six digit code").fill("123456");
-  await page.getByRole("button", { name: "Sign in →", exact: true }).click();
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
 
   await page.getByRole("button", { name: "Onboard customer", exact: true }).click();
   const onboarding = page.getByRole("dialog");
@@ -104,18 +104,18 @@ test("office onboards a fleet and assigns it a tracker; its owner links it, publ
   const owner = await page.context().newPage();
   await world.attach(owner, "owner", "/fleet");
   await owner.getByLabel("Email address").fill("not-an-email");
-  await owner.getByRole("button", { name: "Send code →", exact: true }).click();
+  await owner.getByRole("button", { name: "Send code", exact: true }).click();
   await expect(owner.getByText("Enter a valid email address.")).toBeVisible();
   await owner.getByLabel("Email address").fill("other@example.invalid");
-  await owner.getByRole("button", { name: "Send code →", exact: true }).click();
+  await owner.getByRole("button", { name: "Send code", exact: true }).click();
   await expect(
     owner.getByText("If other@example.invalid is registered", { exact: false }),
   ).toBeVisible();
   await owner.getByRole("button", { name: "Change email", exact: true }).click();
   await owner.getByLabel("Email address").fill("wanjiru@example.invalid");
-  await owner.getByRole("button", { name: "Send code →", exact: true }).click();
+  await owner.getByRole("button", { name: "Send code", exact: true }).click();
   await owner.getByLabel("Six digit code").fill("123456");
-  await owner.getByRole("button", { name: "Sign in →", exact: true }).click();
+  await owner.getByRole("button", { name: "Sign in", exact: true }).click();
 
   await owner.getByRole("button", { name: "Add vehicle", exact: true }).click();
   const add = owner.getByRole("dialog", { name: "Add a vehicle" });

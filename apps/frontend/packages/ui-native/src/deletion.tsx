@@ -1,5 +1,6 @@
 import { type DeletionRequest, type DeletionRequestOpened } from "@rada/contracts";
 import { brand } from "@rada/design-tokens";
+import { TriangleAlert } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
 
@@ -51,7 +52,7 @@ export function NativeDeletionRow({ load, request, onRequested }: NativeDeletion
   return (
     <>
       <NativeActionRow
-        glyph="!"
+        icon={TriangleAlert}
         title={view.kind === "requested" ? "Deletion requested" : "Delete account"}
         subtitle={view.kind === "requested" ? "Request pending" : "Remove your account permanently"}
         onPress={() => setStage("confirming")}

@@ -9,12 +9,14 @@ import {
   DetailList,
   EmptyState,
   Metric,
+  NextIcon,
   PageTitle,
   Panel,
   Spinner,
   StatusPill,
 } from "@rada/ui-web";
 import { DataTable, ErrorNotice, Modal, Records, useResource } from "@rada/ui-web/client";
+import Link from "next/link";
 import { type ReactNode, useCallback, useState } from "react";
 
 import type { OfficeServices } from "../services";
@@ -62,7 +64,9 @@ export function Overview({ services }: { services: OfficeServices }) {
         <Panel>
           <div className="panel-heading">
             <h2>Customer accounts</h2>
-            <a href="/customers">All customers →</a>
+            <Link href="/customers">
+              All customers <NextIcon />
+            </Link>
           </div>
           {customers.loading ? (
             <div className="loading-area">
@@ -92,7 +96,9 @@ export function Overview({ services }: { services: OfficeServices }) {
         <Panel>
           <div className="panel-heading">
             <h2>Tracker follow-up</h2>
-            <a href="/devices">Open inventory →</a>
+            <Link href="/devices">
+              Open inventory <NextIcon />
+            </Link>
           </div>
           {trackers.loading ? (
             <div className="loading-area">

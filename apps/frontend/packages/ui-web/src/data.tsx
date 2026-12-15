@@ -1,6 +1,7 @@
 "use client";
 
 import type { ListParams, Page } from "@rada/contracts";
+import { X } from "lucide-react";
 import {
   type FormEvent,
   type ReactNode,
@@ -259,7 +260,7 @@ export function Modal({
           aria-label="Close dialog"
           disabled={closeDisabled}
         >
-          ×
+          <X size={18} aria-hidden="true" />
         </Button>
       </header>
       <div className="rada-dialog-body">{children}</div>

@@ -2,12 +2,15 @@
 
 import { ApiError } from "@rada/api-client";
 import { normaliseEmail, OtpSentSchema, VerificationCode } from "@rada/contracts";
+import Link from "next/link";
 import { type FormEvent, useCallback, useState } from "react";
 import { z } from "zod";
 
 import { readableError, useMutation } from "./hooks";
+import { NextIcon } from "./icons";
 import { Button, Notice } from "./index";
 import { OtpResendRow, useOtpResend } from "./otp-resend";
+import { PasswordInput } from "./password-input";
 import { browserClient } from "./session";
 
 const CODE_PATTERN = /^\d{6}$/;
@@ -181,10 +184,10 @@ export function LoginCard({
   return (
     <main className="auth-layout">
       <section className="auth-story">
-        <a className="rada-brand" href="/">
+        <Link className="rada-brand" href="/">
           <i aria-hidden="true" />
           rada<span>{mode === "office" ? "Office" : "for your fleet"}</span>
-        </a>
+        </Link>
         <div>
           <span className="eyebrow">EVERY TRIP. EVERY SHILLING.</span>
           <h1>
@@ -219,7 +222,7 @@ export function LoginCard({
             <>
               <Notice>Sample data mode</Notice>
               <Button className="wide" onClick={() => void onComplete()}>
-                Open sample {mode === "office" ? "office" : "fleet"} →
+                Open sample {mode === "office" ? "office" : "fleet"} <NextIcon />
               </Button>
             </>
           ) : (
@@ -254,8 +257,7 @@ export function LoginCard({
                     </label>
                     <label>
                       Password
-                      <input
-                        type="password"
+                      <PasswordInput
                         autoComplete="current-password"
                         required
                         maxLength={128}
@@ -300,13 +302,18 @@ export function LoginCard({
                 <Notice tone="error">{readableError(flow.resendMutation.error).message}</Notice>
               ) : null}
               <Button className="wide" type="submit" disabled={busy}>
-                {flow.mutation.pending
-                  ? "Please wait…"
-                  : flow.stage === "identity"
-                    ? mode === "owner"
-                      ? "Send code →"
-                      : "Continue →"
-                    : "Sign in →"}
+                {flow.mutation.pending ? (
+                  "Please wait…"
+                ) : (
+                  <>
+                    {flow.stage === "identity"
+                      ? mode === "owner"
+                        ? "Send code"
+                        : "Continue"
+                      : "Sign in"}{" "}
+                    <NextIcon />
+                  </>
+                )}
               </Button>
               {flow.stage === "code" ? (
                 <Button className="ghost wide" disabled={busy} onClick={flow.restart}>

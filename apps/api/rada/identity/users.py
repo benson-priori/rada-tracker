@@ -86,6 +86,13 @@ class IdentityUsers:
         way restarts the user's 72 hours."""
         await self.db.call_value("identity.staff_role_set", actor, user, role)
 
+    async def user_role_grant(self, actor: UUID, user: UUID, kind: UserKind, role: str | None) -> None:
+        """Give an active user one more kind, so one person with one email can use the office, the owner app and the
+        fundi app. Needs `customers_edit` for owner_user, `technicians_edit` for technician, `staff_manage` for staff.
+        An owner or technician kind needs a phone on the account, staff an email. Granting staff starts its 72 hours
+        now. Changing a held staff role is `staff_role_set`."""
+        await self.db.call_value("identity.user_role_grant", actor, user, kind, role)
+
     async def user_set_status(self, actor: UUID, user: UUID, status: UserStatus) -> None:
         """Disabling signs the user out everywhere and drops its grants and pending logins; staff cannot disable
         themselves. Re-activating a staff user restarts its 72 hours. An unknown user is answered before the

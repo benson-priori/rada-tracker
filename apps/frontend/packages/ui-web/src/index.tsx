@@ -2,6 +2,7 @@ import type { Tone } from "@rada/format";
 import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from "react";
 
 export * from "./charts";
+export { NextIcon } from "./icons";
 export {
   type CheckpointState,
   checkpointState,

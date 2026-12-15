@@ -2,9 +2,12 @@
 
 import { can } from "@rada/access";
 import type { Me } from "@rada/contracts";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { type ReactNode, useState } from "react";
 
 import { Button } from "./index";
+import { NavIcon } from "./nav-icons";
 import { scopedPath } from "./navigation";
 import { PageTitleTargetContext } from "./page-title";
 interface NavItem {
@@ -46,6 +49,7 @@ export function PortalShell({
   const [pageTitleTarget, setPageTitleTarget] = useState<HTMLDivElement | null>(null);
   const visible = nav.filter((item) => !item.permission || can(actor, item.permission));
   const scoped = (href: string) => scopedPath(href, actor.tenant_id);
+  const router = useRouter();
 
   return (
     <div className="portal-layout">
@@ -53,10 +57,10 @@ export function PortalShell({
         Skip to content
       </a>
       <aside className="portal-sidebar">
-        <a className="rada-brand" href={scoped("/dashboard")}>
+        <Link className="rada-brand" href={scoped("/dashboard")}>
           <i aria-hidden="true" />
           rada<span>{kind === "office" ? "Office" : "Fleet"}</span>
-        </a>
+        </Link>
         <div className="sidebar-context">
           <span>{kind === "office" ? "WORKSPACE" : "YOUR BUSINESS"}</span>
           <strong>
@@ -71,14 +75,14 @@ export function PortalShell({
           </small>
         </div>
         <nav aria-label="Main">
-          {visible.map((item, index) => (
-            <a
+          {visible.map((item) => (
+            <Link
               key={item.href}
               href={scoped(item.href)}
               aria-current={item.href === `/${section}` ? "page" : undefined}
             >
               <span className="nav-symbol" aria-hidden="true">
-                {["◫", "▦", "⇄", "◎", "△", "▥", "⌖", "♧", "⚙"][index % 9]}
+                <NavIcon href={item.href} />
               </span>
               {item.label}
               {item.count ? (
@@ -86,7 +90,7 @@ export function PortalShell({
                   {item.count > 99 ? "99+" : item.count}
                 </span>
               ) : null}
-            </a>
+            </Link>
           ))}
         </nav>
         <div className="sidebar-bottom">
@@ -122,7 +126,7 @@ export function PortalShell({
               aria-label="Navigate"
               value={scoped(`/${section}`)}
               onChange={(event) => {
-                window.location.assign(event.target.value);
+                router.push(event.target.value);
               }}
             >
               {visible.map((item) => (
@@ -145,7 +149,7 @@ export function PortalShell({
         {alert ? (
           <div className="portal-alert" role="status">
             <span>{alert.text}</span>
-            <a href={scoped(alert.href)}>{alert.action}</a>
+            <Link href={scoped(alert.href)}>{alert.action}</Link>
           </div>
         ) : null}
         <main id="main" className="portal-content">

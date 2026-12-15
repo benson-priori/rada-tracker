@@ -72,6 +72,8 @@ export default tseslint.config(
       "react-hooks/rules-of-hooks": "error",
       "react-hooks/exhaustive-deps": "error",
       ...jsxA11y.configs.recommended.rules,
+      // PasswordInput renders a real <input>, so a <label> wrapping it is associated.
+      "jsx-a11y/label-has-associated-control": ["error", { controlComponents: ["PasswordInput"] }],
     },
   },
   prettier,

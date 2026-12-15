@@ -1563,6 +1563,12 @@ export const UserOutSchema = z.object({
 });
 export type UserOut = z.infer<typeof UserOutSchema>;
 
+export const UserRoleGrantInSchema = z.strictObject({
+  kind: z.enum(["owner_user", "technician", "staff"]),
+  role: z.string().min(1).max(40).nullable().optional(),
+});
+export type UserRoleGrantIn = z.infer<typeof UserRoleGrantInSchema>;
+
 export const UserStatusInSchema = z.strictObject({
   status: z.enum(["active", "disabled"]),
 });
@@ -4116,6 +4122,21 @@ export const apiRoutes = [
     ],
     "query": [],
     "body": "StaffRoleIn",
+    "responses": {
+      "204": null,
+      "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "user_role_grant_staff_users__user_id__roles_post",
+    "method": "POST",
+    "path": "/staff/users/{user_id}/roles",
+    "pathParams": [
+      "user_id"
+    ],
+    "query": [],
+    "body": "UserRoleGrantIn",
     "responses": {
       "204": null,
       "400": "ErrorEnvelope",

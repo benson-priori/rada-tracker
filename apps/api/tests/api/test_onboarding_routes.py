@@ -307,6 +307,38 @@ async def test_a_malformed_invite_token_gets_the_same_answer_as_an_unknown_one(w
     assert answers == [(404, "invite_not_found")] * 3
 
 
+async def test_staff_grant_a_staff_user_the_owner_kind_so_one_account_uses_both_apps(world):
+    tester = await staff_user(world, "ops")
+    path = f"/staff/users/{tester}/roles"
+
+    world.act_as(staff(BOOTSTRAP, "super"))
+    refused(await world.client.post(path, json={"kind": "owner_user"}), 403, "step_up_required")
+
+    world.act_as(staff(BOOTSTRAP, "super", step_up=True))
+    refused(await world.client.post(path, json={"kind": "owner_user"}), 400, "phone_invalid")
+    assert (
+        await world.client.put(f"/staff/users/{tester}/alert-phone", json={"phone": new_phone()})
+    ).status_code == 204
+    refused(await world.client.post(path, json={"kind": "owner_user", "role": "ops"}), 400, "role_invalid")
+    r = await world.client.post(path, json={"kind": "owner_user"})
+    assert r.status_code == 204, r.text
+    assert sorted((await world.client.get(f"/staff/users/{tester}")).json()["kinds"]) == ["owner_user", "staff"]
+    refused(await world.client.post(path, json={"kind": "owner_user"}), 409, "role_held")
+    refused(await world.client.post(path, json={"kind": "staff", "role": "finance"}), 409, "role_held")
+    assert (await world.client.post(path, json={"kind": "root"})).status_code == 400
+
+
+async def test_granting_staff_needs_staff_manage(world):
+    owner, _ = await fleet(world)
+    ops = await staff_user(world, "ops")
+    world.act_as(staff(ops, "ops", step_up=True))
+    refused(
+        await world.client.post(f"/staff/users/{owner}/roles", json={"kind": "staff", "role": "super"}),
+        403,
+        "permission_denied",
+    )
+
+
 async def test_staff_role_and_alert_phone_need_step_up_and_staff_manage(world):
     target = await staff_user(world, "support")
     changes = [

@@ -1,10 +1,9 @@
 import { isWorkspaceSection } from "@rada/ui-web";
 import { notFound } from "next/navigation";
 
-import Portal from "../../portal";
-
 export const dynamic = "force-dynamic";
 
+/** Only checks the address; the layout's Portal draws the section. */
 export default async function Page({
   params,
 }: {
@@ -18,5 +17,5 @@ export default async function Page({
     notFound();
   }
 
-  return <Portal section={section} />;
+  return null;
 }

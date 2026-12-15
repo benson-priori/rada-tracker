@@ -401,6 +401,12 @@ const bindings: readonly OperationDefinition[] = [
     confirmed: false,
   },
   {
+    key: "userRoleGrant",
+    method: "POST",
+    path: "/staff/users/{userId}/roles",
+    confirmed: true,
+  },
+  {
     key: "staffPasswordLink",
     method: "POST",
     path: "/staff/users/{userId}/password-link",

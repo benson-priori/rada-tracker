@@ -3,6 +3,7 @@ import { createIdentityGateway } from "@rada/identity";
 import { useAccountDeletion } from "@rada/native-runtime";
 import { NativeAccount, NativeActionRow, NativeDeletionRow, NativePushCard } from "@rada/ui-native";
 import { useNavigation } from "@react-navigation/native";
+import { KeyRound } from "lucide-react-native";
 import { useMemo } from "react";
 import { StyleSheet, View } from "react-native";
 
@@ -29,7 +30,7 @@ export function AccountScreen() {
         <>
           <View style={styles.divider}>
             <NativeActionRow
-              glyph="P"
+              icon={KeyRound}
               title="Change PIN"
               subtitle="Confirmed with an email code"
               onPress={() => navigation.navigate("ChangePin")}

@@ -30,6 +30,14 @@ class UserStatusIn(StrictModel):
     status: UserStatus
 
 
+class UserRoleGrantIn(StrictModel):
+    """One more kind for an existing user: null `role` for owner_user, `in_house` or `contractor` for a technician,
+    `super`, `ops`, `finance` or `support` for staff. The procedure checks the pairing."""
+
+    kind: UserKind
+    role: Annotated[str, Field(min_length=1, max_length=40)] | None = None
+
+
 class StaffRoleIn(StrictModel):
     role: Literal["super", "ops", "finance", "support"]
 
