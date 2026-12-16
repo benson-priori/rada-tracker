@@ -1,6 +1,6 @@
--- One person holding several kinds: sessions of either side, the office credential gates, the super cap through
--- every path, alert recipients and identity.user_role_grant.
-select plan(24);
+-- One person holding several kinds: sessions of either side, the office credential gates, a third super
+-- through every path, alert recipients and identity.user_role_grant.
+select plan(23);
 
 update identity.users u set status = 'disabled'
 where exists (select 1 from identity.user_roles r where r.user_id = u.id and r.kind = 'staff' and r.role = 'super');
@@ -15,8 +15,9 @@ select tap.throws_hint(format('select identity.user_role_grant(%L, %L, ''staff''
                        'granting staff needs staff_manage');
 select tap.throws_hint(format('select identity.user_role_grant(%L, %L, ''staff'', ''boss'')', :'super_a', :'person'), 'RD400', 'role_invalid',
                        'a staff role outside the set is refused');
-select tap.throws_hint(format('select identity.user_role_grant(%L, %L, ''staff'', ''super'')', :'super_a', :'person'), 'RD409', 'super_admin_cap',
-                       'a third super cannot be granted');
+savepoint third;
+select lives_ok(format('select identity.user_role_grant(%L, %L, ''staff'', ''super'')', :'super_a', :'person'), 'a third super can be granted');
+rollback to savepoint third;
 select lives_ok(format('select identity.user_role_grant(%L, %L, ''staff'', ''ops'')', :'super_a', :'person'), 'a staff role is granted to an owner user');
 select tap.throws_hint(format('select identity.user_role_grant(%L, %L, ''staff'', ''ops'')', :'super_a', :'person'), 'RD409', 'role_held',
                        'granting a held kind again is refused');
@@ -44,17 +45,14 @@ select lives_ok(format('select identity.staff_login_otp_create(%L::uuid, %L, %L,
                 'the staff login OTP is created for the person');
 select is(identity.staff_password_only(:'person'::uuid), false, 'staff_password_only reads the staff kind');
 
-select tap.throws_hint(format('select identity.staff_role_set(%L, %L, ''super'')', :'super_a', :'person'), 'RD409', 'super_admin_cap',
-                       'staff_role_set cannot exceed the cap for a dual person');
+select lives_ok(format('select identity.staff_role_set(%L, %L, ''super'')', :'super_a', :'person'), 'beside two supers the person becomes a third');
 update identity.users set status = 'disabled' where id = :'super_b'::uuid;
-select lives_ok(format('select identity.staff_role_set(%L, %L, ''super'')', :'super_a', :'person'), 'with a free seat the person becomes super');
 select is((select role from identity.user_roles where user_id = :'person'::uuid and kind = 'staff'), 'super', 'the staff row carries it');
 select is((select kind || ':' || coalesce(staff_role, '-') from identity.users where id = :'person'::uuid), 'owner_user:-',
           'the legacy columns of a non-staff-primary person stay as they were');
 select ok(exists (select 1 from identity.security_alert_recipients(null) r where r.user_id = :'person'::uuid),
           'a dual-role super receives security alerts');
-select tap.throws_hint(format('select identity.user_set_status(%L, %L, ''active'')', :'super_a', :'super_b'), 'RD409', 'super_admin_cap',
-                       'reactivating a super beyond two is refused');
+select lives_ok(format('select identity.user_set_status(%L, %L, ''active'')', :'super_a', :'super_b'), 'a super is reactivated beside two others');
 select tap.throws_hint(format('select identity.user_set_status(%L, %L, ''disabled'')', :'super_a', :'super_a'), 'RD409', 'self_disable',
                        'a super cannot disable itself');
 

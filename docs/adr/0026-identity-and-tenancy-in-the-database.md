@@ -90,8 +90,8 @@ hold them and a duplicate rule is a rule that will drift.
 - Migration 0009 drops the two week-1 permission tables, so it must be applied together with the rewritten
   `assert_staff` and `assert_member`. The repeatable files are applied in the same transaction as the
   migrations, so a deploy cannot land one without the other.
-- Two super admins is a database invariant (`RD409 super_admin_cap`), checked under an advisory lock. The
-  application's `policy.can_add_super_admin` is a courtesy check, not the arbiter.
+- At least one active super admin is a database invariant (`RD409 last_super`), checked under an advisory lock.
+  The limit of two was removed on 2026-12-15.
 
 ## Fool pass
 

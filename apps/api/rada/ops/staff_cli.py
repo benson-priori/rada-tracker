@@ -39,10 +39,6 @@ REFUSALS = {
     "email_invalid": "that is not an email address",
     "name_invalid": "the name is empty or too long",
     "email_in_use": "a user with that email already exists",
-    "super_admin_cap": (
-        "there are already two active supers, the most allowed, and the bootstrap actor counts until it is disabled: "
-        "disable one before adding another"
-    ),
     "password_missing": "no password was given; nothing was set",
     "password_mismatch": "the two passwords differ; nothing was set",
     "password_too_short": f"the password is shorter than {passwords.MIN_LENGTH} characters; nothing was set",

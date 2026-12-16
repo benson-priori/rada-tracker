@@ -76,7 +76,6 @@ ahead, so tracking can run for months before billing does.
   may run under it once money moves; the approval engine already never counts it.
   1. As the bootstrap actor, create one real `super`:
      `identity.user_create('00000000-0000-4000-8000-000000000001', 'staff', null, '<email>', '<name>', 'super')`.
-     At most two supers may be active (`super_admin_cap`), and the bootstrap actor is one of them.
   2. As that super, disable the bootstrap actor:
      `identity.user_set_status('<super id>', '00000000-0000-4000-8000-000000000001', 'disabled')`. Nobody can
      disable themselves (`self_disable`), which is why step 1 comes first.

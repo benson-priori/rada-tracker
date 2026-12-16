@@ -4,10 +4,9 @@
 -- p_kind, p_phone (+254 and 9 digits; required unless staff), p_email (lower-case; required for staff), p_name
 -- (1..120), p_role (null for owner_user, in_house | contractor, super | ops | finance | support).
 -- Raises: RD403 actor_unknown, actor_disabled, not_staff, permission_denied; RD400 kind_invalid, role_invalid,
--- phone_invalid, email_invalid, name_invalid; RD409 phone_in_use, email_in_use, super_admin_cap.
--- Invariants: the super cap is checked under the same advisory lock as staff_role_set; audited. A staff user starts
--- its 72 hours (identity.staff_trusted) now, from the column's default, and raises the security alert
--- staff_trust_reset.
+-- phone_invalid, email_invalid, name_invalid; RD409 phone_in_use, email_in_use.
+-- Invariants: audited. A staff user starts its 72 hours (identity.staff_trusted) now, from the column's default, and
+-- raises the security alert staff_trust_reset.
 create or replace function identity.user_create(p_actor uuid, p_kind text, p_phone text, p_email text, p_name text, p_role text)
 returns uuid
 language plpgsql volatile
@@ -47,13 +46,6 @@ begin
     end if;
     if p_email is not null and exists (select 1 from identity.users u where u.email = p_email) then
         raise exception 'email already registered' using errcode = 'RD409', hint = 'email_in_use';
-    end if;
-    if p_kind = 'staff' and p_role = 'super' then
-        perform pg_advisory_xact_lock(hashtext('identity:super_cap'));
-        if (select count(*) from identity.users u join identity.user_roles r on r.user_id = u.id and r.kind = 'staff' and r.role = 'super'
-            where u.status = 'active') >= 2 then
-            raise exception 'at most two super admins' using errcode = 'RD409', hint = 'super_admin_cap';
-        end if;
     end if;
     insert into identity.users(kind, phone, email, name, staff_role)
     values (p_kind, p_phone, p_email, btrim(p_name), p_role)

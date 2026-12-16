@@ -14,7 +14,6 @@ from rada.devices.tls import TlsEndpoint, open_tls_port
 
 log = logging.getLogger("rada.listener")
 ACCEPT, REJECT = b"\x01", b"\x00"
-PREAMBLE = b"\x00\x00\x00\x00"
 KEEPALIVE = b"\xff"
 
 
@@ -263,7 +262,7 @@ class Listener:
         if first == KEEPALIVE:
             return None
         head = first + await _read(reader, 7, idle)
-        if head[:4] != PREAMBLE:
+        if head[:4] != codec.PREAMBLE:
             raise ValueError("bad preamble")
         length = struct.unpack(">I", head[4:])[0]
         if not 3 <= length <= codec.MAX_PACKET:

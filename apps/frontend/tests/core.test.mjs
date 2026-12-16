@@ -322,9 +322,8 @@ test("a refused SMS wording write reads in plain words", () => {
   assert.match(new ApiError(403, "guarded_writes_off").message, /security notice/);
   assert.match(new ApiError(403, "staff_untrusted").message, /first 72 hours/);
 });
-test("a refused super admin change says which super to add or remove first", () => {
+test("a refused super admin change says to add another super first", () => {
   assert.match(new ApiError(409, "last_super").message, /last active super admin/);
-  assert.match(new ApiError(409, "super_admin_cap").message, /two active super admins/);
 });
 test("a refused payment assignment reads as what to do next, and an unconfirmed one never as a refusal", () => {
   assert.match(new ApiError(409, "payment_time_outside_trip").message, /Choose another trip/);

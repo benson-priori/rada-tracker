@@ -123,8 +123,8 @@ select is(pg_temp.alerts(:'made_owner') + pg_temp.alerts(:'made_tech'), 0,
 
 -- A refused call writes no alert and restarts nothing.
 select pg_temp.all_alerts() as n0 \gset
-select tap.throws_hint(format('select identity.staff_role_set(%L, %L, %L)', :'sup', :'rolly', 'super'), 'RD409',
-                       'super_admin_cap', '170: the super cap still refuses a third super');
+select tap.throws_hint(format('select identity.staff_role_set(%L, %L, %L)', :'sup', :'rolly', 'boss'), 'RD400',
+                       'role_invalid', '170: an unknown role is refused');
 select tap.throws_hint(format('select identity.staff_password_set(%L, %L, %L)', :'sup', gen_random_uuid(),
                               repeat('h', 40)), 'RD404', 'user_unknown', '160: an unknown user is refused');
 select tap.throws_hint(format('select identity.staff_password_set(%L, %L, %L)', :'sup', :'fin1', 'short'), 'RD400',

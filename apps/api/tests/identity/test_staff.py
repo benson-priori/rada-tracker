@@ -4,7 +4,7 @@ deltas 6 and 10."""
 import pytest
 
 from rada.adapters.breach.port import BreachCheckPermanent, BreachCheckTemporary
-from rada.core.errors import Conflict, Forbidden, Invalid
+from rada.core.errors import Forbidden, Invalid
 from rada.identity import passwords
 from rada.identity.errors import TooManyAttempts, Unauthenticated, Unavailable
 from rada.identity.sessions import TokenPair
@@ -167,7 +167,7 @@ async def test_set_password_policy_breach_and_rehash(identity, store, breach, cl
     assert (await login(identity, email, password="a brand new long passphrase")).kind == "staff"
 
 
-async def test_only_staff_managers_change_others_and_super_cap_holds(identity, store, clock, email, staff):
+async def test_only_staff_managers_change_others_and_supers_are_not_limited(identity, store, clock, email, staff):
     pair = await login(identity, email)
     ops = await identity.actor_for(pair.access_token, None)
     other = store.seed_user("staff", email="brian@rada.example", role="support")
@@ -178,9 +178,8 @@ async def test_only_staff_managers_change_others_and_super_cap_holds(identity, s
     super_actor = await identity.actor_for(pair.access_token, None)
     await identity.staff.set_role(super_actor, other, "super")
     third = store.seed_user("staff", email="paul@rada.example", role="ops")
-    with pytest.raises(Conflict) as e:
-        await identity.staff.set_role(super_actor, third, "super")
-    assert e.value.code == "super_admin_cap"
+    await identity.staff.set_role(super_actor, third, "super")
+    assert [store.users[u].role_in("staff") for u in (staff, other, third)] == ["super"] * 3
     with pytest.raises(Invalid):
         await identity.staff.set_role(super_actor, third, "owner")
 

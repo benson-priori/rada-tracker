@@ -14,6 +14,7 @@ log = logging.getLogger("rada.ops.canary")
 NAIROBI = (-1.286389, 36.817223)
 Step = Callable[[], Awaitable[str | None]]
 TEST_IMEI_PREFIX = "00"
+FRAME_REST_SECONDS = 2.0
 
 
 class CanaryOff(RuntimeError):
@@ -206,10 +207,25 @@ class Canary:
         ]
         self.writer.write(codec.frame(encode_avl(recs)))
         await self.writer.drain()
-        ack = struct.unpack(">I", await self.reader.readexactly(4))[0]
+        ack = await self._ack()
         if ack != len(recs):
             raise RuntimeError(f"ACK count {ack} differs from {len(recs)} records sent")
         return f"{ack} records acked"
+
+    async def _ack(self) -> int:
+        """The record count the listener acknowledges. The listener may ask a tracker for its SIM at any moment, so a
+        command frame can arrive ahead of the ACK; its zero preamble would read as an ACK of 0. The listener writes a
+        frame whole, so four zero bytes with nothing after them are a real ACK of 0."""
+        while (word := await self.reader.readexactly(4)) == codec.PREAMBLE:
+            try:
+                async with asyncio.timeout(FRAME_REST_SECONDS):
+                    length = struct.unpack(">I", await self.reader.readexactly(4))[0]
+                    if length > codec.MAX_PACKET:
+                        raise RuntimeError(f"command frame of {length} bytes, over the {codec.MAX_PACKET} allowed")
+                    await self.reader.readexactly(length + 4)
+            except TimeoutError:
+                return 0
+        return struct.unpack(">I", word)[0]
 
     async def trip_closed(self) -> str:
         raise Skip("trip engine not deployed yet")

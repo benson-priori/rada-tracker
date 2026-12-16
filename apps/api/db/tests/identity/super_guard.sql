@@ -1,11 +1,11 @@
--- The super admin guard: identity.user_set_status and identity.staff_role_set keep at least one active super and at
--- most two, under the advisory lock user_create takes too. staff_manage is super-only, so ops is given it here to act
--- on the last super; the matrix row goes with the rollback. The two-session race is proven outside pgTAP.
-select plan(23);
+-- The super admin guard: identity.user_set_status and identity.staff_role_set keep at least one active super,
+-- under an advisory lock, and set no limit on how many. staff_manage is super-only, so ops is given it here to act on
+-- the last super; the matrix row goes with the rollback. The two-session race is proven outside pgTAP.
+select plan(22);
 
-create function pg_temp.super_cap_held() returns boolean language sql as $$
+create function pg_temp.supers_locked() returns boolean language sql as $$
     select exists (select 1 from pg_locks l where l.locktype = 'advisory' and l.pid = pg_backend_pid() and l.granted
-                   and ((l.classid::bigint << 32) | l.objid::bigint) = hashtext('identity:super_cap')::bigint)
+                   and ((l.classid::bigint << 32) | l.objid::bigint) = hashtext('identity:supers')::bigint)
 $$;
 insert into identity.permission_matrix(kind, role, perm) values ('staff', 'ops', 'staff_manage');
 select tap.mk_user('staff', 'ops') as ops \gset
@@ -16,31 +16,31 @@ select identity.bootstrap_actor() as bootstrap \gset
 
 savepoint probe;
 select identity.user_set_status(:'ops', :'owner', 'disabled');
-select pg_temp.super_cap_held() as on_disable \gset
+select pg_temp.supers_locked() as on_disable \gset
 rollback to savepoint probe;
-select pg_temp.super_cap_held() as after_probe \gset
+select pg_temp.supers_locked() as after_probe \gset
 update identity.users set status = 'disabled' where id = :'owner';
 savepoint probe;
 select identity.user_set_status(:'ops', :'owner', 'active');
-select pg_temp.super_cap_held() as on_enable \gset
+select pg_temp.supers_locked() as on_enable \gset
 rollback to savepoint probe;
 savepoint probe;
 alter function identity.assert_staff(uuid, text) rename to assert_staff_probed;
 create function identity.assert_staff(p_actor uuid, p_perm text) returns text language plpgsql as $$
 begin
-    perform set_config('tap.super_cap_at_assert', (exists (
+    perform set_config('tap.supers_locked_at_assert', (exists (
         select 1 from pg_locks l where l.locktype = 'advisory' and l.pid = pg_backend_pid() and l.granted
-        and ((l.classid::bigint << 32) | l.objid::bigint) = hashtext('identity:super_cap')::bigint))::text, false);
+        and ((l.classid::bigint << 32) | l.objid::bigint) = hashtext('identity:supers')::bigint))::text, false);
     return identity.assert_staff_probed(p_actor, p_perm);
 end $$;
 savepoint call;
 select identity.staff_role_set(:'ops', :'finance', 'support');
-select current_setting('tap.super_cap_at_assert') as role_lock_first \gset
+select current_setting('tap.supers_locked_at_assert') as role_lock_first \gset
 rollback to savepoint call;
 select identity.user_set_status(:'ops', :'owner', 'active');
-select current_setting('tap.super_cap_at_assert') as status_lock_first \gset
+select current_setting('tap.supers_locked_at_assert') as status_lock_first \gset
 rollback to savepoint probe;
-select ok(:'on_disable'::boolean, 'disabling any user takes the super cap lock');
+select ok(:'on_disable'::boolean, 'disabling any user takes the supers lock');
 select ok(not :'after_probe'::boolean, 'which the probe gives back');
 select ok(:'on_enable'::boolean, 'and so does enabling one');
 select ok(:'role_lock_first'::boolean, 'a role change reads the actor''s permission under the lock');
@@ -72,12 +72,10 @@ select lives_ok(format('select identity.staff_role_set(%L, %L, %L)', :'ops', :'s
 
 select lives_ok(format('select identity.user_set_status(%L, %L, %L)', :'ops', :'bootstrap', 'active'),
                 'a second super can be enabled again');
-select tap.throws_hint(format('select identity.user_set_status(%L, %L, %L)', :'ops', :'super1', 'active'),
-                       'RD409', 'super_admin_cap', 'a third super cannot be');
-select is((select status from identity.users where id = :'super1'), 'disabled', 'and stays disabled');
-update identity.users set status = 'active' where id = :'super1';
-select lives_ok(format('select identity.user_set_status(%L, %L, %L)', :'ops', :'super2', 'active'),
-                'an active super set active again is never a third, even beside three from before the guard');
+select lives_ok(format('select identity.user_set_status(%L, %L, %L)', :'ops', :'super1', 'active'),
+                'and so can a third');
+select is((select count(*) from identity.users where kind = 'staff' and staff_role = 'super' and status = 'active'),
+          3::bigint, 'and three are active at once');
 update identity.users set status = 'disabled' where id = :'super1';
 
 select lives_ok(format('select identity.staff_role_set(%L, %L, %L)', :'ops', :'super2', 'finance'),

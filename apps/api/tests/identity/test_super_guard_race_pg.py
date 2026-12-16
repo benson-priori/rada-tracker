@@ -1,5 +1,5 @@
 """Two supers disabling or demoting each other at once leave one active super. Each needs two sessions, so pgTAP
-cannot hold it: session A's call holds the super-cap advisory lock, session B's call waits on it, A commits, and B is
+cannot hold it: session A's call holds the supers advisory lock, session B's call waits on it, A commits, and B is
 refused on its own actor check, which reads A's change because it runs under the lock. Runs against the test
 fixtures' own database only, since it disables every existing super for its run."""
 
