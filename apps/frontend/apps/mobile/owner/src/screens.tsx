@@ -20,7 +20,12 @@ import {
   paymentTargetLabel,
 } from "@rada/format";
 import { NoScreenCapture, useNativeMutation, useNativeQuery } from "@rada/native-runtime";
-import { createHesabuReader, createPaymentsGateway } from "@rada/payments";
+import {
+  CASH_DAYS_BACK,
+  createHesabuReader,
+  createPaymentsGateway,
+  takesCash,
+} from "@rada/payments";
 import { createReportsGateway } from "@rada/reports";
 import {
   NativeButton,
@@ -36,6 +41,8 @@ import { z } from "zod";
 
 import { CashEntry } from "./cash-entry";
 import { useOwnerSession } from "./context";
+import { DayBar } from "./days/day-bar";
+import { useDays } from "./days/use-days";
 
 function ScreenHeading({ title, description }: { title: string; description: string }) {
   const { demo } = useOwnerSession();
@@ -361,11 +368,16 @@ const MoneyCard = memo(function MoneyCard({
 export function MoneyScreen() {
   const { http, actor } = useOwnerSession();
   const focused = useIsFocused();
-  const read = useMemo(() => createHesabuReader(createPaymentsGateway(http)), [http]);
+  const { day, span, bounds, choose, isToday } = useDays("payments");
+  const read = useMemo(
+    () => createHesabuReader(createPaymentsGateway(http), isToday ? undefined : day),
+    [http, isToday, day],
+  );
   const [operatingDay, setOperatingDay] = useState<string | null>(null);
   const [selected, setSelected] = useState<HesabuRowOut | null>(null);
   const [revision, setRevision] = useState(0);
-  const canRecord = Boolean(operatingDay && can(actor, "cash_record"));
+  const mayRecord = can(actor, "cash_record");
+  const canRecord = Boolean(operatingDay && mayRecord && takesCash(operatingDay, bounds.today));
   const close = useCallback(() => {
     setSelected(null);
     setRevision((value) => value + 1);
@@ -396,12 +408,17 @@ export function MoneyScreen() {
         rowKey={hesabuKey}
         renderItem={render}
         header={
-          <ScreenHeading
-            title="Every shilling in view."
-            description={
-              operatingDay ? `Operating day · ${operatingDay}. ${cashAdvice}` : cashAdvice
-            }
-          />
+          <>
+            <ScreenHeading
+              title="Every shilling in view."
+              description={
+                mayRecord && operatingDay && !canRecord
+                  ? `Cash can be recorded up to ${CASH_DAYS_BACK} days back.`
+                  : cashAdvice
+              }
+            />
+            <DayBar span={span} bounds={bounds} onChange={choose} />
+          </>
         }
       />
       {selected && operatingDay ? (

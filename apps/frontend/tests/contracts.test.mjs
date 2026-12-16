@@ -109,7 +109,7 @@ test("trip exports use generated bounds and a deterministic safe filename", asyn
     { to: "2026-02-30", days: 1 },
     { to: "2026-10-29\r\nX-Test: yes", days: 1 },
     { to: "2026-10-29", days: 0 },
-    { to: "2026-10-29", days: 32 },
+    { to: "2026-10-29", days: 3661 },
     { to: "2026-10-29", days: 1.5 },
   ]) {
     await assert.rejects(owner.reports.exportTrips(params));
@@ -125,7 +125,7 @@ test("the CSV route is literal, read-only, anchored and rejects extra queries", 
   assert.equal(contracts.matchOperation("POST", "/reports/trips.csv"), undefined);
   for (const query of [
     {},
-    { to: "2026-10-29", days: "32" },
+    { to: "2026-10-29", days: "3661" },
     { to: "2026-10-29", tenant: "injected" },
   ]) {
     assert.throws(() => contracts.validateOperationQuery(operation, query));
@@ -139,7 +139,7 @@ const { nativeScopeKey } = await load("packages/native-runtime/src/scope.ts");
 const { canRestoreNativeSession, forgetsDevice } = await load(
   "packages/native-runtime/src/restore.ts",
 );
-const { takingsGeometry } = await load("packages/ui-web/src/chart-data.ts");
+const { takingsBars, takingsGeometry } = await load("packages/ui-web/src/chart-data.ts");
 const {
   CHECKPOINT_STYLE,
   checkpointFeatures,
@@ -515,6 +515,48 @@ test("auxiliary tables pass their page cursor through to the API", async () => {
     assert.equal(first.items.length, 1);
     assert.notDeepEqual(first.items, next.items);
   }
+});
+test("a long period charts one bar a month, absent only when every day in it is", () => {
+  const days = (from, count, taken_cents) =>
+    Array.from({ length: count }, (_, index) => ({
+      day: new Date(Date.parse(from) + index * 86_400_000).toISOString().slice(0, 10),
+      taken_cents,
+    }));
+  const short = takingsBars(days("2026-09-16", 92, 100));
+  assert.equal(short.unit, "day");
+  assert.equal(short.bars.length, 92);
+  assert.deepEqual(short.bars[0], { key: "2026-09-16", label: "09-16", amount: 100 });
+  const long = takingsBars([
+    ...days("2026-08-01", 31, null),
+    ...days("2026-09-01", 1, null),
+    ...days("2026-09-02", 29, 100),
+    ...days("2026-10-01", 40, 0),
+  ]);
+  assert.equal(long.unit, "month");
+  assert.deepEqual(
+    long.bars.map(({ key, amount }) => [key, amount]),
+    [
+      ["2026-08", null],
+      ["2026-09", 2900],
+      ["2026-10", 0],
+      ["2026-11", 0],
+    ],
+  );
+});
+test("sample reports fill every day asked for, from the first sample day to today", async () => {
+  const now = Date.parse("2026-12-16T09:00:00Z");
+  const { reports } = createOwnerServices(createDemoTransport("owner", () => now));
+  const { reports_from: first } = await reports.firstDays();
+  const shown = async (params) => (await reports.list(params)).items.map((row) => row.day);
+  assert.deepEqual(await shown({ days: 2 }), ["2026-12-15", "2026-12-16"]);
+  assert.deepEqual(await shown({ days: 1, to: "2026-11-30" }), ["2026-11-30"]);
+  const all = await shown({ days: 3660 });
+  assert.equal(all[0], first);
+  assert.equal(all.at(-1), "2026-12-16");
+  assert.equal(new Set(all).size, all.length);
+  const vehicles = await reports.vehicles({ days: 1, to: "2026-11-30" });
+  assert.ok(vehicles.items.length > 0);
+  assert.ok(vehicles.items.every((row) => row.day === "2026-11-30"));
 });
 test("90-day chart bars remain visible and unavailable money differs from zero", () => {
   const layout = takingsGeometry(Array(90).fill(100));
@@ -1184,7 +1226,7 @@ test("the zones adapter reads the published set whole and sends no paging", asyn
 test("confirmed query gates enforce each endpoint's real filters and maximum period", () => {
   const reports = contracts.operations.find((row) => row.key === "reports");
   assert.deepEqual(contracts.validateOperationQuery(reports, { days: "31" }), { days: 31 });
-  assert.throws(() => contracts.validateOperationQuery(reports, { days: "90" }));
+  assert.throws(() => contracts.validateOperationQuery(reports, { days: "3661" }));
   assert.throws(() => contracts.validateOperationQuery(reports, { cursor: "invented" }));
   const vehicles = contracts.operations.find((row) => row.key === "vehicles");
   assert.throws(() => contracts.validateOperationQuery(vehicles, { q: "x".repeat(17) }));
@@ -2209,6 +2251,22 @@ test("Hesabu pages after the first stay on the first page's operating day when 0
   assert.equal(Object.hasOwn(asked[2], "day"), false);
   await read({ limit: size, offset: size });
   assert.equal(asked[3].day, "2026-11-23");
+
+  const earlier = payments.createHesabuReader(owner.payments, "2026-11-02");
+  assert.equal((await earlier({ limit: size })).day, "2026-11-02");
+  await earlier({ limit: size, offset: size });
+  assert.deepEqual(
+    asked.slice(4).map((query) => query.day),
+    ["2026-11-02", "2026-11-02"],
+  );
+});
+
+test("cash is taken for today and the 31 operating days before it", async () => {
+  const { takesCash } = await load("features/payments/src/index.ts");
+  assert.equal(takesCash("2026-12-16", "2026-12-16"), true);
+  assert.equal(takesCash("2026-11-15", "2026-12-16"), true);
+  assert.equal(takesCash("2026-11-14", "2026-12-16"), false);
+  assert.equal(takesCash("2026-12-17", "2026-12-16"), false);
 });
 
 test("the office vehicle move names its consequence in full and sends the reason the API requires", async () => {

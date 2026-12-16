@@ -333,6 +333,13 @@ export const ErrorEnvelopeSchema = z.object({
 });
 export type ErrorEnvelope = z.infer<typeof ErrorEnvelopeSchema>;
 
+export const FirstDaysOutSchema = z.object({
+  payments_from: z.iso.date().nullable(),
+  reports_from: z.iso.date().nullable(),
+  trips_from: z.iso.date().nullable(),
+});
+export type FirstDaysOut = z.infer<typeof FirstDaysOutSchema>;
+
 export const FixOutSchema = z.object({
   ignition: z.int().nullable(),
   lat: z.number(),
@@ -1832,15 +1839,15 @@ export const apiQueries = {
   }),
   fleet_days_reports_fleet_days_get: z.strictObject({
     to: z.iso.date().optional(),
-    days: z.coerce.number().int().min(1).max(31).optional(),
+    days: z.coerce.number().int().min(1).max(3660).optional(),
   }),
   trips_csv_reports_trips_csv_get: z.strictObject({
     to: z.iso.date(),
-    days: z.coerce.number().int().min(1).max(31).optional(),
+    days: z.coerce.number().int().min(1).max(3660).optional(),
   }),
   vehicle_days_reports_vehicle_days_get: z.strictObject({
     to: z.iso.date().optional(),
-    days: z.coerce.number().int().min(1).max(31).optional(),
+    days: z.coerce.number().int().min(1).max(3660).optional(),
     after_plate: z.string().min(1).max(16).optional(),
     limit: z.coerce.number().int().min(1).max(200).optional(),
   }),
@@ -3140,6 +3147,18 @@ export const apiRoutes = [
     "responses": {
       "200": "DaySummaryOut",
       "400": "ErrorEnvelope",
+      "default": "ErrorEnvelope"
+    }
+  },
+  {
+    "operationId": "first_days_reports_first_days_get",
+    "method": "GET",
+    "path": "/reports/first-days",
+    "pathParams": [],
+    "query": [],
+    "body": null,
+    "responses": {
+      "200": "FirstDaysOut",
       "default": "ErrorEnvelope"
     }
   },

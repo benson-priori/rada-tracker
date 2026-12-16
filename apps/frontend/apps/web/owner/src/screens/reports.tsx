@@ -2,14 +2,14 @@
 
 import { can } from "@rada/access";
 import type { Me } from "@rada/contracts";
-import { formatDistance, formatMoney, operatingDay } from "@rada/format";
-import { reportEndDate } from "@rada/reports";
+import { formatDistance, formatMoney, spanDays, spanEnding } from "@rada/format";
 import { Button, Metric, PageTitle, Panel, Spinner, TakingsChart } from "@rada/ui-web";
-import { DataTable, ErrorNotice, useResource } from "@rada/ui-web/client";
-import { useCallback, useState } from "react";
+import { DataTable, DayBar, ErrorNotice, Pager, usePager, useResource } from "@rada/ui-web/client";
+import { useCallback, useMemo } from "react";
 
 import type { OwnerServices } from "../services";
 import { TripExport } from "./trip-export";
+import { useDays } from "./use-days";
 import { VehicleReport } from "./vehicle-report";
 
 export default function Reports({
@@ -21,9 +21,8 @@ export default function Reports({
   actor: Me;
   demo?: boolean;
 }) {
-  const [today] = useState(() => operatingDay(new Date()));
-  const [to, setTo] = useState(today);
-  const [days, setDays] = useState(7);
+  const { span, bounds, choose, day: to } = useDays(services, "reports", 7);
+  const days = spanDays(span);
   const resource = useResource(
     useCallback(
       (signal: AbortSignal) => services.reports.list({ days, to }, signal),
@@ -31,6 +30,12 @@ export default function Reports({
     ),
   );
   const latest = resource.data?.items.at(-1);
+  const newestFirst = useMemo(
+    () => (resource.data ? { items: [...resource.data.items].reverse(), next_cursor: null } : null),
+    [resource.data],
+  );
+  const pager = usePager("window");
+  const view = pager.settle(newestFirst);
 
   return (
     <>
@@ -39,28 +44,14 @@ export default function Reports({
         title="A clearer view of your days."
         description="Trips, distance and collections by operating day."
       >
-        <label>
-          Period ending
-          <input
-            type="date"
-            value={to}
-            max={today}
-            required
-            onChange={(event) => {
-              const chosen = reportEndDate(event.target.value, today);
-              if (chosen) {
-                setTo(chosen);
-              }
-            }}
-          />
-        </label>
+        <DayBar range span={span} bounds={bounds} onChange={choose} />
         <div className="segment-control">
           {[1, 7, 31].map((value) => (
             <button
               key={value}
               type="button"
               aria-pressed={days === value}
-              onClick={() => setDays(value)}
+              onClick={() => choose(spanEnding(to, value, bounds))}
             >
               {value === 1 ? "1 day" : `${value} days`}
             </button>
@@ -82,10 +73,9 @@ export default function Reports({
       <Panel>
         <div className="panel-heading">
           <div>
-            <h2>M-Pesa collected each day</h2>
+            <h2>M-Pesa collected</h2>
             <span>
-              Selected period · up to {days === 1 ? "1 operating day" : `${days} operating days`}{" "}
-              ending {to}
+              {days === 1 ? "1 operating day" : `${days} operating days`} ending {to}
             </span>
           </div>
         </div>
@@ -104,7 +94,7 @@ export default function Reports({
           <h2>Day by day</h2>
         </div>
         <DataTable
-          rows={resource.data?.items ?? []}
+          rows={view.rows}
           rowKey={(row) => row.day}
           columns={[
             {
@@ -149,6 +139,18 @@ export default function Reports({
             },
           ]}
         />
+        <footer className="table-footer">
+          <span>{view.summary}</span>
+          <Pager
+            label="Day by day"
+            page={pager.page}
+            last={view.last}
+            size={pager.size}
+            busy={resource.loading}
+            onPage={view.goTo}
+            onSize={pager.resize}
+          />
+        </footer>
       </Panel>
       <VehicleReport key={`vehicles:${to}:${days}`} services={services} to={to} days={days} />
       {!resource.loading && !resource.error && !demo && can(actor, "export") ? (

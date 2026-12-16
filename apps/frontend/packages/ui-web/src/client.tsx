@@ -2,6 +2,7 @@
 
 export * from "./account";
 export * from "./data";
+export * from "./day-bar";
 export * from "./hooks";
 export * from "./live-map";
 export * from "./login";

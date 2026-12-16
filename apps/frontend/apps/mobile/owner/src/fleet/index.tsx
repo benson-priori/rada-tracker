@@ -7,12 +7,15 @@ import {
   fleetView,
   parseFleetFilter,
 } from "@rada/fleet";
+import { onDay } from "@rada/format";
 import { NativeError } from "@rada/ui-native";
 import { useRoute } from "@react-navigation/native";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FlatList, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
-import { today, useOperationQuery, useTrackingServices } from "../map/data";
+import { DayBar } from "../days/day-bar";
+import { useDays } from "../days/use-days";
+import { useOperationQuery, useTrackingServices } from "../map/data";
 import { emptyNote } from "../map/empty-note";
 import { useOpen } from "../map/open";
 import { look, Note, ScreenHeader, VehicleRow } from "../map/parts";
@@ -32,7 +35,8 @@ export function FleetScreen() {
     setFilter(asked);
     setQuery("");
   }, [asked]);
-  const day = useMemo(today, []);
+  const { day, span, bounds, choose, isToday } = useDays("reports");
+  const when = onDay(day, bounds.today);
   const status = useOperationQuery(
     "liveStatus",
     useCallback((signal: AbortSignal) => services.live.status(signal), [services]),
@@ -52,10 +56,11 @@ export function FleetScreen() {
       <VehicleRow
         vehicle={item}
         day={days?.find((vehicle) => vehicle.vehicle_id === item.vehicle_id)}
-        onPress={() => open(vehicleTarget(item.vehicle_id))}
+        when={when}
+        onPress={() => open(vehicleTarget(item.vehicle_id, isToday ? undefined : day))}
       />
     ),
-    [days, open],
+    [days, when, open, isToday, day],
   );
 
   return (
@@ -105,7 +110,13 @@ export function FleetScreen() {
           summary.reload();
         }}
         refreshing={status.loading}
-        ListHeaderComponent={<NativeError error={status.error} />}
+        ListHeaderComponent={
+          <View style={styles.head}>
+            <DayBar span={span} bounds={bounds} onChange={choose} />
+            <NativeError error={status.error} />
+            <NativeError error={summary.error} />
+          </View>
+        }
         ListEmptyComponent={
           <Note>
             {emptyNote(status, {
@@ -124,6 +135,9 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: brand.cream,
+  },
+  head: {
+    gap: 8,
   },
   search: {
     minHeight: 38,

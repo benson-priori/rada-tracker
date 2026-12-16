@@ -518,6 +518,9 @@ export class GoalWorld {
         },
       };
     }
+    if (path === "/reports/first-days") {
+      return { json: { trips_from: DAY, payments_from: DAY, reports_from: DAY } };
+    }
     if (path === "/reports/fleet-days") {
       return { json: { items: [] } };
     }

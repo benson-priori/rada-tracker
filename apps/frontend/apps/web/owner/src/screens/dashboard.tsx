@@ -16,12 +16,20 @@ import {
   scopedPath,
   StatusPill,
 } from "@rada/ui-web";
-import { DataTable, ErrorNotice, LiveMap, usePolling, useResource } from "@rada/ui-web/client";
+import {
+  DataTable,
+  DayBar,
+  ErrorNotice,
+  LiveMap,
+  usePolling,
+  useResource,
+} from "@rada/ui-web/client";
 import { RefreshCw, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useCallback } from "react";
 
 import type { OwnerServices } from "../services";
+import { useDays } from "./use-days";
 
 const LIVE_POLL_MS = 15_000;
 
@@ -41,16 +49,12 @@ export default function Dashboard({
   const liveTripsAvailable = demo || isOperationAvailable("liveTrips");
   const mapAvailable = demo || isOperationAvailable("liveMap");
   const zonesAvailable = demo || isOperationAvailable("zones");
+  const { day: chosen, span, bounds, choose, isToday } = useDays(services, "reports");
   const days = useResource(
     useCallback(
       (signal: AbortSignal) =>
-        services.reports.list(
-          {
-            days: 1,
-          },
-          signal,
-        ),
-      [services],
+        services.reports.list(isToday ? { days: 1 } : { days: 1, to: chosen }, signal),
+      [services, isToday, chosen],
     ),
   );
   const positions = usePolling(
@@ -127,8 +131,11 @@ export default function Dashboard({
       <PageTitle
         eyebrow="YOUR FLEET, AT A GLANCE"
         title="Every journey in view."
-        description={day ? `Operating day · ${day.day}` : "Current operating day"}
+        description={
+          isToday && !day ? "Current operating day" : `Operating day · ${day?.day ?? chosen}`
+        }
       >
+        <DayBar span={span} bounds={bounds} onChange={choose} />
         <Button className="ghost" onClick={refresh}>
           <RefreshCw size={16} aria-hidden="true" /> Refresh
         </Button>
@@ -139,7 +146,11 @@ export default function Dashboard({
       {days.error ? <ErrorNotice error={days.error} retry={days.reload} /> : null}
       <div className="metric-grid">
         <Metric label="Vehicles" value={day?.vehicles ?? "—"} hint="In your permitted scope" />
-        <Metric label="Trips completed" value={day?.trips ?? "—"} hint="Current operating day" />
+        <Metric
+          label="Trips completed"
+          value={day?.trips ?? "—"}
+          hint={isToday ? "Current operating day" : `Operating day ${chosen}`}
+        />
         <Metric
           label="M-Pesa collected"
           value={day ? formatMoney(day.taken_cents) : "—"}

@@ -1,6 +1,7 @@
 import { can } from "@rada/access";
 import { brand, brandFonts } from "@rada/design-tokens";
 import { statusLabel, unknownReason } from "@rada/fleet";
+import { onDay } from "@rada/format";
 import { dayLines } from "@rada/trips";
 import { NativeError } from "@rada/ui-native";
 import { NativeMap } from "@rada/ui-native/map";
@@ -10,7 +11,9 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "r
 import { z } from "zod";
 
 import { useOwnerSession } from "../context";
-import { today, useCanOpenMoney, useOperationQuery, useTrackingServices } from "../map/data";
+import { DayBar } from "../days/day-bar";
+import { useDays } from "../days/use-days";
+import { useCanOpenMoney, useOperationQuery, useTrackingServices } from "../map/data";
 import { emptyNote } from "../map/empty-note";
 import { pinLine, vehiclePins, zoneMarks } from "../map/layers";
 import { useOpen } from "../map/open";
@@ -19,16 +22,17 @@ import { WATCHED_MAP_REFRESH_MS } from "../map/refresh";
 import { followTarget, moneyTarget, tripTarget } from "../map/routes";
 import { idleFlag, idleQuery, TRACKER_SILENT_TEXT } from "./flags";
 
-const VehicleParams = z.object({ vehicleId: z.guid() });
+const VehicleParams = z.object({ vehicleId: z.guid(), day: z.iso.date().optional() });
 const DAY_TRIPS = 50;
 
-/** One bus: its state now, today's money and trips, and a trip map one tap away. */
+/** One bus: its state now, a day's money and trips, and a trip map one tap away. */
 export function VehicleScreen() {
-  const { vehicleId } = VehicleParams.parse(useRoute().params);
+  const { vehicleId, day: opensOn } = VehicleParams.parse(useRoute().params);
   const session = useOwnerSession();
   const services = useTrackingServices();
   const open = useOpen();
-  const day = useMemo(today, []);
+  const { day, span, bounds, choose, isToday } = useDays("reports", opensOn);
+  const when = onDay(day, bounds.today);
   const status = useOperationQuery(
     "liveStatus",
     useCallback((signal: AbortSignal) => services.live.status(signal), [services]),
@@ -96,16 +100,17 @@ export function VehicleScreen() {
       ) : null}
       <NativeError error={status.error} />
 
+      <DayBar span={span} bounds={bounds} onChange={choose} />
       <Card>
         {lines ? (
           <>
             {lines.mpesa ? (
               <Pressable
-                accessibilityRole={canOpenMoney ? "button" : "text"}
-                disabled={!canOpenMoney}
+                accessibilityRole={canOpenMoney && isToday ? "button" : "text"}
+                disabled={!canOpenMoney || !isToday}
                 onPress={() => open(moneyTarget)}
               >
-                <Text style={look.eyebrow}>M-Pesa today</Text>
+                <Text style={look.eyebrow}>M-Pesa {when}</Text>
                 <Text style={styles.amount}>{lines.mpesa}</Text>
               </Pressable>
             ) : null}
@@ -120,8 +125,8 @@ export function VehicleScreen() {
         ) : (
           <Note>
             {emptyNote(summary, {
-              loading: "Loading today's figures…",
-              missing: "Today's figures are not available yet.",
+              loading: "Loading the day's figures…",
+              missing: "The day's figures are not available yet.",
               empty: "No trip data yet",
             })}
           </Note>
@@ -156,7 +161,7 @@ export function VehicleScreen() {
         ) : null}
       </Card>
 
-      <Section title="Trips today" />
+      <Section title={`Trips ${when}`} />
       <Card>
         {trips.data?.items.length ? (
           trips.data.items.map((trip) => (

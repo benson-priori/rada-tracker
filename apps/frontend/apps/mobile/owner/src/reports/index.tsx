@@ -1,6 +1,14 @@
 import type { FleetDayOut, Page } from "@rada/contracts";
 import { brand, brandFonts } from "@rada/design-tokens";
-import { formatDate, formatDistance, formatMoney } from "@rada/format";
+import {
+  addDays,
+  type DaySpan,
+  formatDate,
+  formatDistance,
+  formatMoney,
+  spanDays,
+  spanEnding,
+} from "@rada/format";
 import { useNativeQuery } from "@rada/native-runtime";
 import { createReportsGateway } from "@rada/reports";
 import { DownloadIcon, NativeError, RefreshIcon } from "@rada/ui-native";
@@ -23,39 +31,25 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { captureRef } from "react-native-view-shot";
 
 import { useOwnerSession } from "../context";
+import { DayBar } from "../days/day-bar";
+import { useDays } from "../days/use-days";
 import { MetricCard } from "../map/parts";
 import { ReportBadgeIcon } from "../navigation/icons";
-import { CalendarModal } from "./calendar";
 
 type Period = "today" | "yesterday" | "week" | "month";
 type MethodFilter = "all" | "cash" | "mpesa";
 
-function isoToday(): string {
-  return new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 10);
-}
+const WEEK = 7;
+const MONTH = 30;
+const PDF_ROWS = 35;
+/** Days listed before "Show older days", so a range of years does not draw thousands of rows at once. */
+const LOG_ROWS = 60;
 
-function clampDate(iso: string, maxIso: string): string {
-  return /^\d{4}-\d{2}-\d{2}$/.test(iso) && iso > maxIso ? maxIso : iso;
-}
+/** The week on the chart for a single day: weeks counted back from today, so moving inside one keeps it still. */
+function weekEnd(day: string, today: string): string {
+  const back = spanDays({ from: day, to: today }) - 1;
 
-function addDays(iso: string, delta: number, maxIso?: string): string {
-  const ms = Date.parse(`${iso}T12:00:00Z`);
-  if (!Number.isFinite(ms)) {
-    return isoToday();
-  }
-  const next = new Date(ms + delta * 86_400_000).toISOString().slice(0, 10);
-
-  return maxIso ? clampDate(next, maxIso) : next;
-}
-
-function daysBetween(from: string, to: string): number {
-  const a = Date.parse(`${from}T12:00:00Z`);
-  const b = Date.parse(`${to}T12:00:00Z`);
-  if (!Number.isFinite(a) || !Number.isFinite(b) || b < a) {
-    return 7;
-  }
-
-  return Math.min(90, Math.max(1, Math.round((b - a) / 86_400_000) + 1));
+  return addDays(today, -WEEK * Math.floor(back / WEEK));
 }
 
 function buildCsv(rows: readonly FleetDayOut[]): string {
@@ -90,11 +84,12 @@ function buildMinimalPdf(
     "",
     "Date         Trips   Distance    M-Pesa       Cash         Total",
     "--------------------------------------------------------------------",
-    ...rows.slice(0, 35).map((r) => {
+    ...rows.slice(0, PDF_ROWS).map((r) => {
       const tot = (r.taken_cents ?? 0) + (r.cash_cents ?? 0);
 
       return `${r.day}   ${String(r.trips).padEnd(5)}   ${formatDistance(r.km_m).padEnd(9)}   ${formatMoney(r.taken_cents ?? 0).padEnd(10)}   ${formatMoney(r.cash_cents ?? 0).padEnd(10)}   ${formatMoney(tot)}`;
     }),
+    ...(rows.length > PDF_ROWS ? [`and ${rows.length - PDF_ROWS} earlier days, not listed`] : []),
   ];
   const ops = [
     "BT",
@@ -145,66 +140,52 @@ function buildPdfHtml(
 export function ReportsScreen() {
   const { http, demo } = useOwnerSession();
   const gateway = useMemo(() => createReportsGateway(http), [http]);
-  const todayIso = isoToday();
-  const [period, setPeriod] = useState<Period>("today");
-  const [rangeFrom, setRangeFrom] = useState(() => addDays(todayIso, -6, todayIso));
-  const [rangeTo, setRangeTo] = useState(() => todayIso);
-  const [calendarOpen, setCalendarOpen] = useState(false);
-  const [calendarTop, setCalendarTop] = useState<number | null>(null);
-  const dateBarRef = useRef<ComponentRef<typeof View>>(null);
-  const [selectedDay, setSelectedDay] = useState<string | null>(null);
+  const { span, bounds, choose } = useDays("reports");
+  const [isRange, setIsRange] = useState(false);
+  const [logRows, setLogRows] = useState(LOG_ROWS);
   const [methodFilter, setMethodFilter] = useState<MethodFilter>("all");
   const [exportOpen, setExportOpen] = useState(false);
   const [exportBusy, setExportBusy] = useState(false);
   const [exportNote, setExportNote] = useState<string | null>(null);
   const summaryCardRef = useRef<ComponentRef<typeof View>>(null);
 
-  const isRange = period === "week" || period === "month";
-  const effectiveTo = clampDate(rangeTo, todayIso);
-  const effectiveFrom = rangeFrom <= effectiveTo ? rangeFrom : effectiveTo;
-  const fetchDays = isRange ? daysBetween(effectiveFrom, effectiveTo) : 7;
-  const fetchTo = isRange ? effectiveTo : undefined;
+  const { today } = bounds;
+  const fetchTo = isRange ? span.to : weekEnd(span.to, today);
+  const fetchDays = isRange ? spanDays(span) : WEEK;
+  const presets: Record<Period, DaySpan> = {
+    today: spanEnding(today, 1, bounds),
+    yesterday: spanEnding(addDays(today, -1), 1, bounds),
+    week: spanEnding(today, WEEK, bounds),
+    month: spanEnding(today, MONTH, bounds),
+  };
+  const isPreset = (key: Period) =>
+    isRange === (key === "week" || key === "month") &&
+    presets[key].from === span.from &&
+    presets[key].to === span.to;
 
   const focused = useIsFocused();
   const query = useNativeQuery<Page<FleetDayOut>>(
     useCallback(
-      (signal: AbortSignal) =>
-        gateway.list(
-          { limit: fetchDays, days: fetchDays, ...(fetchTo ? { to: fetchTo } : {}) },
-          signal,
-        ),
+      (signal: AbortSignal) => gateway.list({ days: fetchDays, to: fetchTo }, signal),
       [gateway, fetchDays, fetchTo],
     ),
     { paused: !focused },
   );
 
-  const allDays = useMemo<readonly FleetDayOut[]>(() => {
-    const items = query.data?.items ?? [];
-    if (isRange) {
-      return items.filter((item) => item.day >= effectiveFrom && item.day <= effectiveTo);
-    }
-
-    return items;
-  }, [query.data, isRange, effectiveFrom, effectiveTo]);
+  const allDays = useMemo<readonly FleetDayOut[]>(
+    () =>
+      (query.data?.items ?? []).filter(
+        (item) => item.day <= today && (bounds.first === null || item.day >= bounds.first),
+      ),
+    [query.data, bounds.first, today],
+  );
 
   const newestFirst = useMemo<readonly FleetDayOut[]>(() => [...allDays].reverse(), [allDays]);
 
-  const activeSingleDay = useMemo<FleetDayOut | null>(() => {
-    if (!newestFirst.length) {
-      return null;
-    }
-    if (selectedDay) {
-      const found = allDays.find((d) => d.day === selectedDay);
-      if (found) {
-        return found;
-      }
-    }
-    if (period === "yesterday" && newestFirst.length > 1) {
-      return newestFirst[1] ?? newestFirst[0] ?? null;
-    }
-
-    return newestFirst[0] ?? null;
-  }, [allDays, newestFirst, period, selectedDay]);
+  const activeSingleDay = useMemo<FleetDayOut | null>(
+    () => allDays.find((item) => item.day === span.to) ?? null,
+    [allDays, span.to],
+  );
 
   const activeRows = useMemo<readonly FleetDayOut[]>(() => {
     if (!isRange) {
@@ -233,37 +214,13 @@ export function ReportsScreen() {
     [trendDays],
   );
 
-  const periodLabel = useMemo(() => {
-    if (!isRange) {
-      return activeSingleDay ? formatDate(activeSingleDay.day) : (selectedDay ?? "No data");
-    }
-
-    return `${effectiveFrom} – ${effectiveTo}`;
-  }, [isRange, activeSingleDay, selectedDay, effectiveFrom, effectiveTo]);
-
-  const stepSingleDay = (delta: number) => {
-    if (!allDays.length || !activeSingleDay) {
-      return;
-    }
-    const idx = allDays.findIndex((d) => d.day === activeSingleDay.day);
-    const nextIdx = Math.max(0, Math.min(allDays.length - 1, idx + delta));
-    const target = allDays[nextIdx];
-    if (target) {
-      setSelectedDay(target.day);
-    }
+  const periodLabel = isRange ? `${span.from} – ${span.to}` : formatDate(span.to);
+  const showDays = (next: DaySpan, asRange: boolean) => {
+    setIsRange(asRange);
+    setLogRows(LOG_ROWS);
+    choose(next);
   };
-
-  const selectPeriod = (next: Period) => {
-    setPeriod(next);
-    setSelectedDay(null);
-    if (next === "week") {
-      setRangeTo(todayIso);
-      setRangeFrom(addDays(todayIso, -6, todayIso));
-    } else if (next === "month") {
-      setRangeTo(todayIso);
-      setRangeFrom(addDays(todayIso, -29, todayIso));
-    }
-  };
+  const showDay = (day: string) => showDays({ from: day, to: day }, false);
 
   const shareExport = async (kind: "csv" | "pdf" | "image") => {
     setExportBusy(true);
@@ -280,9 +237,8 @@ export function ReportsScreen() {
         let csv = buildCsv(newestFirst);
         let filename = `rada-report-${slug}.csv`;
         if (!demo && activeRows.length > 0) {
-          const to = activeRows[activeRows.length - 1]?.day ?? isoToday();
           const exported = await gateway
-            .exportTrips({ to, days: Math.max(1, activeRows.length) })
+            .exportTrips({ to: span.to, days: spanDays(span) })
             .catch(() => null);
           if (exported?.csv) {
             csv = exported.csv;
@@ -378,63 +334,20 @@ export function ReportsScreen() {
               <Pressable
                 key={key}
                 accessibilityRole="button"
-                onPress={() => selectPeriod(key)}
-                style={[styles.segBtn, period === key && styles.segBtnActive]}
+                onPress={() => showDays(presets[key], key === "week" || key === "month")}
+                style={[styles.segBtn, isPreset(key) && styles.segBtnActive]}
               >
-                <Text style={[styles.segText, period === key && styles.segTextActive]}>
-                  {label}
-                </Text>
+                <Text style={[styles.segText, isPreset(key) && styles.segTextActive]}>{label}</Text>
               </Pressable>
             ))}
           </View>
 
-          <View ref={dateBarRef} style={styles.dateBar}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Previous day or range"
-              onPress={() => {
-                if (isRange) {
-                  const nextTo = addDays(effectiveTo, -1, todayIso);
-                  const nextFrom = addDays(effectiveFrom, -1, nextTo);
-                  setRangeFrom(nextFrom);
-                  setRangeTo(nextTo);
-                } else {
-                  stepSingleDay(-1);
-                }
-              }}
-              style={styles.dateArrow}
-            >
-              <Text style={styles.dateArrowText}>‹</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Open calendar"
-              onPress={() => {
-                dateBarRef.current?.measureInWindow((_x, y, _w, h) => {
-                  setCalendarTop(y + h + 4);
-                  setCalendarOpen(true);
-                });
-              }}
-              style={styles.dateCenter}
-            >
-              <Text style={styles.dateLabel}>{periodLabel}</Text>
-            </Pressable>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Next day or range"
-              disabled={isRange ? effectiveTo >= todayIso : false}
-              onPress={() => {
-                if (isRange) {
-                  setRangeTo(addDays(effectiveTo, 1, todayIso));
-                } else {
-                  stepSingleDay(1);
-                }
-              }}
-              style={[styles.dateArrow, isRange && effectiveTo >= todayIso && styles.disabled]}
-            >
-              <Text style={styles.dateArrowText}>›</Text>
-            </Pressable>
-          </View>
+          <DayBar
+            span={span}
+            bounds={bounds}
+            range={isRange}
+            onChange={(next) => showDays(next, isRange)}
+          />
         </View>
       </SafeAreaView>
 
@@ -535,10 +448,7 @@ export function ReportsScreen() {
                       <Pressable
                         key={item.day}
                         accessibilityRole="button"
-                        onPress={() => {
-                          setPeriod("today");
-                          setSelectedDay(item.day);
-                        }}
+                        onPress={() => showDay(item.day)}
                         style={styles.barCol}
                       >
                         <View style={styles.barWrap}>
@@ -593,7 +503,7 @@ export function ReportsScreen() {
 
             <View style={styles.logCard}>
               {newestFirst.length ? (
-                newestFirst.map((item, idx) => {
+                newestFirst.slice(0, logRows).map((item, idx) => {
                   const amount =
                     methodFilter === "cash"
                       ? (item.cash_cents ?? 0)
@@ -606,10 +516,7 @@ export function ReportsScreen() {
                     <Pressable
                       key={item.day}
                       accessibilityRole="button"
-                      onPress={() => {
-                        setPeriod("today");
-                        setSelectedDay(item.day);
-                      }}
+                      onPress={() => showDay(item.day)}
                       style={[
                         styles.logRow,
                         idx % 2 === 1 && styles.logRowAlt,
@@ -632,28 +539,20 @@ export function ReportsScreen() {
                 <Text style={[styles.muted, styles.logEmpty]}>No operating days recorded yet.</Text>
               )}
             </View>
+            {newestFirst.length > logRows ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => setLogRows((rows) => rows + LOG_ROWS)}
+                style={styles.more}
+              >
+                <Text style={styles.moreText}>
+                  Show older days ({newestFirst.length - logRows} more)
+                </Text>
+              </Pressable>
+            ) : null}
           </>
         )}
       </ScrollView>
-
-      <CalendarModal
-        visible={calendarOpen}
-        mode={isRange ? "range" : "single"}
-        selectedDate={activeSingleDay?.day ?? selectedDay ?? todayIso}
-        rangeFrom={effectiveFrom}
-        rangeTo={effectiveTo}
-        maxDate={todayIso}
-        anchorTop={calendarTop}
-        onSelectSingle={(iso) => {
-          setPeriod("today");
-          setSelectedDay(iso);
-        }}
-        onSelectRange={(from, to) => {
-          setRangeFrom(from);
-          setRangeTo(to);
-        }}
-        onClose={() => setCalendarOpen(false)}
-      />
 
       <Modal
         transparent
@@ -800,28 +699,15 @@ const styles = StyleSheet.create({
   segBtnActive: { backgroundColor: brand.paper },
   segText: { color: brand.muted, fontFamily: brandFonts.heading, fontSize: 12 },
   segTextActive: { color: brand.navy },
-  dateBar: {
-    flexDirection: "row",
+  more: {
     alignItems: "center",
-    justifyContent: "space-between",
-    backgroundColor: brand.paper,
+    paddingVertical: 12,
     borderRadius: 14,
     borderWidth: 1,
     borderColor: brand.line,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
+    backgroundColor: brand.paper,
   },
-  dateArrow: {
-    width: 30,
-    height: 30,
-    borderRadius: 10,
-    backgroundColor: brand.cream,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  dateArrowText: { color: brand.navy, fontSize: 18, fontWeight: "700", lineHeight: 20 },
-  dateCenter: { flex: 1, alignItems: "center", justifyContent: "center", paddingVertical: 4 },
-  dateLabel: { color: brand.navy, fontFamily: brandFonts.heading, fontSize: 13 },
+  moreText: { color: brand.navy, fontFamily: brandFonts.heading, fontSize: 13 },
   kpiGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   card: {
     backgroundColor: brand.paper,

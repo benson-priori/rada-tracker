@@ -7,6 +7,9 @@ import { useCallback } from "react";
 
 import type { OwnerServices } from "../services";
 
+/** One page holds whole vehicles, each with a row a day, so a long period lists fewer vehicles at a time. */
+const ROWS_PER_PAGE = 310;
+
 export function VehicleReport({
   services,
   to,
@@ -22,7 +25,9 @@ export function VehicleReport({
         {
           to,
           days,
-          ...(params.limit ? { limit: params.limit } : {}),
+          ...(params.limit
+            ? { limit: Math.min(params.limit, Math.max(1, Math.floor(ROWS_PER_PAGE / days))) }
+            : {}),
           ...(params.cursor ? { afterPlate: params.cursor } : {}),
         },
         signal,
@@ -36,7 +41,7 @@ export function VehicleReport({
   return (
     <Records
       title="Vehicle breakdown"
-      note={`Period ending ${to} · each row is one vehicle's day`}
+      note={`${days === 1 ? "1 day" : `${days} days`} ending ${to} · each row is one vehicle's day`}
       paging="keyset"
       search={false}
       load={load}

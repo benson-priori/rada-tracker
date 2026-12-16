@@ -140,7 +140,7 @@ test("one end date drives the chart, the vehicle report and the export, and a fu
 }) => {
   const app = new Workspace(page);
   await app.open("/reports");
-  const picker = page.getByLabel("Period ending", { exact: true });
+  const picker = page.getByLabel("To", { exact: true });
   await expect(picker).toHaveAttribute("max", await picker.inputValue());
   const asked = (resource: string) =>
     page.waitForRequest(
@@ -198,7 +198,7 @@ test("the actual BFF rejects missing anchors, duplicate filters and unrecognized
   await signIn(request);
   for (const query of [
     "days=7",
-    "to=2026-10-29&days=32",
+    "to=2026-10-29&days=3661",
     "to=2026-10-29&days=1&days=2",
     "to=2026-10-29&tenant=injected",
   ]) {

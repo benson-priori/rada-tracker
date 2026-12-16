@@ -4,13 +4,20 @@ import { can } from "@rada/access";
 import { ApiError } from "@rada/api-client";
 import type { HesabuRowOut, ListParams, Me, PaymentOut } from "@rada/contracts";
 import { formatMoney, formatTime, parseMoney } from "@rada/format";
-import { type AssignPayment, createHesabuReader, type RecordCash } from "@rada/payments";
+import {
+  type AssignPayment,
+  CASH_DAYS_BACK,
+  createHesabuReader,
+  type RecordCash,
+  takesCash,
+} from "@rada/payments";
 import { tripCovering, tripEnd } from "@rada/trips";
 import { Button, Notice, PageTitle, Spinner } from "@rada/ui-web";
-import { ErrorNotice, Modal, Records, useMutation, useResource } from "@rada/ui-web/client";
+import { DayBar, ErrorNotice, Modal, Records, useMutation, useResource } from "@rada/ui-web/client";
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 
 import type { OwnerServices } from "../services";
+import { useDays } from "./use-days";
 
 function CashEntry({
   row,
@@ -315,7 +322,13 @@ export default function Money({ services, actor }: { services: OwnerServices; ac
   const [assigning, setAssigning] = useState<PaymentOut | null>(null);
   const [revision, setRevision] = useState(0);
   const [operatingDay, setOperatingDay] = useState<string | null>(null);
-  const read = useMemo(() => createHesabuReader(services.payments), [services]);
+  const { day, span, bounds, choose, isToday } = useDays(services, "payments");
+  const read = useMemo(
+    () => createHesabuReader(services.payments, isToday ? undefined : day),
+    [services, isToday, day],
+  );
+  const mayRecord = can(actor, "cash_record");
+  const tooOld = !takesCash(day, bounds.today);
   const load = useCallback(
     async (params: ListParams, signal: AbortSignal) => {
       void revision;
@@ -349,7 +362,12 @@ export default function Money({ services, actor }: { services: OwnerServices; ac
         description={`Compare expected takings, matched M-Pesa and recorded cash for ${
           operatingDay ? `operating day ${operatingDay}` : "the current operating day"
         }.`}
-      />
+      >
+        <DayBar span={span} bounds={bounds} onChange={choose} />
+      </PageTitle>
+      {mayRecord && tooOld ? (
+        <Notice>Cash can be recorded for the last {CASH_DAYS_BACK} days only.</Notice>
+      ) : null}
       <Records
         title="Vehicle takings"
         paging="numbered"
@@ -389,7 +407,7 @@ export default function Money({ services, actor }: { services: OwnerServices; ac
             label: "Variance",
             cell: (row) => formatMoney(row.variance_cents),
           },
-          ...(can(actor, "cash_record")
+          ...(mayRecord && !tooOld
             ? [
                 {
                   key: "action",

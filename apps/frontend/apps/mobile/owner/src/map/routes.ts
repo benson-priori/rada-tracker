@@ -27,9 +27,10 @@ export const fleetTarget = (filter: FleetFilter): Target =>
     ? { screen: "Fleet", params: undefined }
     : { screen: "Fleet", params: { status: filter } };
 
-export const vehicleTarget = (vehicleId: string): Target => ({
+/** `day` opens the vehicle on that operating day instead of today. */
+export const vehicleTarget = (vehicleId: string, day?: string): Target => ({
   screen: "Vehicle",
-  params: { vehicleId },
+  params: { vehicleId, ...(day ? { day } : {}) },
 });
 
 export const tripTarget = (trip: Pick<TripOut, "id" | "vehicle_id">): Target => ({

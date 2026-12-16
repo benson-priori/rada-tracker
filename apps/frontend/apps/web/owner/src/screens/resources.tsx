@@ -14,7 +14,6 @@ import {
   formatDistance,
   formatMoney,
   formatTime,
-  operatingDay,
   paymentTargetLabel,
   tripStatus,
 } from "@rada/format";
@@ -29,12 +28,21 @@ import {
   Spinner,
   StatusPill,
 } from "@rada/ui-web";
-import { DataTable, ErrorNotice, LiveMap, Modal, Records, useResource } from "@rada/ui-web/client";
+import {
+  DataTable,
+  DayBar,
+  ErrorNotice,
+  LiveMap,
+  Modal,
+  Records,
+  useResource,
+} from "@rada/ui-web/client";
 import { useCallback, useMemo, useState } from "react";
 
 import type { OwnerServices } from "../services";
 import { NoiseRuns } from "./noise";
 import { InviteMember, MemberActions, RevokeInvite } from "./team-actions";
+import { useDays } from "./use-days";
 import { AddVehicle, EditVehicle, TrackerLink, VehicleStatusChange } from "./vehicle-actions";
 import { VehicleMembersPanel } from "./vehicle-members";
 
@@ -211,8 +219,7 @@ export function TripsScreen({
   actor: Me;
   demo?: boolean;
 }) {
-  const [today] = useState(() => operatingDay(new Date()));
-  const [day, setDay] = useState(today);
+  const { day, span, bounds, choose } = useDays(services, "trips");
   const [selected, setSelected] = useState<TripOut | null>(null);
   const load = useCallback(
     (params: ListParams, signal: AbortSignal) => services.trips.list(day, params, signal),
@@ -225,7 +232,9 @@ export function TripsScreen({
         eyebrow="TRIPS"
         title="Every trip accounted for."
         description="Trips and collections are matched by your fleet service, one operating day at a time."
-      />
+      >
+        <DayBar span={span} bounds={bounds} onChange={choose} />
+      </PageTitle>
       <Records
         key={day}
         title="Trips"
@@ -233,22 +242,6 @@ export function TripsScreen({
         search={false}
         load={load}
         rowKey={(row) => row.id}
-        toolbar={
-          <label>
-            Operating day
-            <input
-              type="date"
-              value={day}
-              max={today}
-              required
-              onChange={(event) => {
-                if (event.target.value) {
-                  setDay(event.target.value);
-                }
-              }}
-            />
-          </label>
-        }
         columns={[
           {
             key: "plate",

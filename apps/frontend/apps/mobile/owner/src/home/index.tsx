@@ -1,13 +1,15 @@
 import { brand, brandFonts } from "@rada/design-tokens";
 import { filterLabel, FLEET_STATUSES, offMapLine, splitByMap } from "@rada/fleet";
-import { formatDate } from "@rada/format";
+import { formatDate, onDay } from "@rada/format";
 import { dayLines } from "@rada/trips";
 import { NativeError } from "@rada/ui-native";
 import { NativeMap } from "@rada/ui-native/map";
 import { useCallback, useMemo } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
 
-import { today, useCanOpenMoney, useOperationQuery, useTrackingServices } from "../map/data";
+import { DayBar } from "../days/day-bar";
+import { useDays } from "../days/use-days";
+import { useCanOpenMoney, useOperationQuery, useTrackingServices } from "../map/data";
 import { emptyNote } from "../map/empty-note";
 import { pinLine, vehiclePins, zoneMarks } from "../map/layers";
 import { useOpen } from "../map/open";
@@ -49,7 +51,8 @@ function greeting(hour: number): string {
 export function HomeScreen() {
   const services = useTrackingServices();
   const open = useOpen();
-  const day = useMemo(today, []);
+  const { day, span, bounds, choose, isToday } = useDays("reports");
+  const when = onDay(day, bounds.today);
   const status = useOperationQuery(
     "liveStatus",
     useCallback((signal: AbortSignal) => services.live.status(signal), [services]),
@@ -128,7 +131,7 @@ export function HomeScreen() {
     <View style={styles.root}>
       <ScreenHeader
         title="Your fleet"
-        subtitle={`${greeting(new Date().getHours())} · ${formatDate(`${day}T12:00:00+03:00`)}${status.data ? ` · ${items.length} vehicles` : ""}`}
+        subtitle={`${greeting(new Date().getHours())} · ${formatDate(`${bounds.today}T12:00:00+03:00`)}${status.data ? ` · ${items.length} vehicles` : ""}`}
         right={
           <Pressable
             accessibilityRole="button"
@@ -214,7 +217,8 @@ export function HomeScreen() {
         ) : null}
         <NativeError error={alerts.error} />
 
-        <Section title="Today on the road" />
+        <Section title={`On the road ${when}`} />
+        <DayBar span={span} bounds={bounds} onChange={choose} />
         <Card>
           {lines ? (
             <>
@@ -227,8 +231,8 @@ export function HomeScreen() {
               />
               {lines.mpesa ? (
                 <Pressable
-                  accessibilityRole={money ? "button" : "text"}
-                  disabled={!money}
+                  accessibilityRole={money && isToday ? "button" : "text"}
+                  disabled={!money || !isToday}
                   onPress={() => open(moneyTarget)}
                   style={styles.money}
                 >
@@ -240,8 +244,8 @@ export function HomeScreen() {
           ) : (
             <Note>
               {emptyNote(summary, {
-                loading: "Loading today's figures…",
-                missing: "Today's figures are not available yet.",
+                loading: "Loading the day's figures…",
+                missing: "The day's figures are not available yet.",
                 empty: "No trip data yet",
               })}
             </Note>
@@ -255,12 +259,13 @@ export function HomeScreen() {
             key={vehicle.vehicle_id}
             vehicle={vehicle}
             day={dayOf(vehicle.vehicle_id)}
-            onPress={go(vehicleTarget(vehicle.vehicle_id))}
+            when={when}
+            onPress={go(vehicleTarget(vehicle.vehicle_id, isToday ? undefined : day))}
           />
         ))}
         {status.data && !items.length ? <Note>No vehicles in your fleet yet.</Note> : null}
 
-        <Section title="Latest trips" />
+        <Section title={isToday ? "Latest trips" : `Trips ${when}`} />
         <Card>
           {trips.data?.items.length ? (
             trips.data.items.map((trip) => (

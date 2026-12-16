@@ -1,3 +1,5 @@
+export * from "./days";
+
 const money = new Intl.NumberFormat("en-KE", {
   style: "currency",
   currency: "KES",

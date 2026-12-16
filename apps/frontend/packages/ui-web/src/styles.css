@@ -621,6 +621,16 @@ legend {
   display: flex;
   gap: 10px;
   align-items: center;
+  flex-wrap: wrap;
+}
+.rada-page-actions:has(.day-bar) {
+  align-items: flex-end;
+}
+.day-bar {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  align-items: flex-end;
 }
 .metric-grid {
   display: grid;
@@ -1313,6 +1323,17 @@ legend {
   }
   .rada-page-title h1 {
     font-size: 29px;
+  }
+  .day-bar {
+    flex: initial;
+    flex-wrap: wrap;
+  }
+  .day-bar > button {
+    padding-inline: 10px;
+  }
+  .day-bar input {
+    width: 124px;
+    padding-inline: 8px;
   }
   .rada-page-title p {
     font-size: 12px;

@@ -23,7 +23,7 @@ export function TripExport({
         <div>
           <h2>Download trip records</h2>
           <span>
-            {days} operating days ending {to}
+            {days === 1 ? "1 operating day" : `${days} operating days`} ending {to}
           </span>
         </div>
         <Button disabled={download.pending} onClick={() => void download.prepare()}>

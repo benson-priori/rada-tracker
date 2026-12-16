@@ -9,6 +9,7 @@
   "dependencies": {
     "@rada/api-client": "*",
     "@rada/contracts": "*",
+    "@rada/format": "*",
     "zod": "^4.1.0"
   }
 }
