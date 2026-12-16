@@ -5,7 +5,7 @@
 -- (trips.is_paid_run), as hesabu counts them; mpesa_cents and cash_cents are payments.vehicle_day_takings. km_m is
 -- the odometer's (trips.odometer_days) when the day has a row, else the sum of the day's trip distances; km_source
 -- says which, null for a day with neither. any_trip counts every trip, paid or not. Closed trips are read from
--- trips.vehicle_days (kept by a trigger on trips.trips), live trips from trips.trips, so a 31-day read is one row
+-- trips.vehicle_days (kept by a trigger on trips.trips), live trips from trips.trips, so a long read is one row
 -- per vehicle-day, not per trip. The rollup and the odometer days are read by their keys' tenant and day prefix and
 -- narrowed to p_vehicles by the join: as an index condition behind the day range, vehicle_id = any() is one index
 -- scan per vehicle. Every money figure is returned; the caller nulls what the reader may not see. Not security

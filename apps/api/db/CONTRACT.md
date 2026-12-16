@@ -3363,7 +3363,7 @@ Turn each new collection payment into a receipt, and unwind the receipt of each 
 
 ## Reports (migration 0035, 2026-10-27)
 
-Three `rada_api` reads over 1 to 31 operating days ending on `p_to` (null is today; `RD400 range_invalid` for a
+Three `rada_api` reads over 1 to 3660 operating days ending on `p_to` (null is today; `RD400 range_invalid` for a
 null or out-of-range length, a day after today or an infinite one). Each asserts membership with `fleet_view`
 first, then the package (`RD403 feature_off`), so a stranger learns nothing of the package. Every vehicle read
 honours the member's vehicle scope. Money columns are null, never 0, unless the member holds `payments_view` and
@@ -3374,6 +3374,13 @@ takings are `payments.vehicle_day_takings`, the one money rule `hesabu` also rea
 `cents_per_km` is `round(taken * 1000 / km_m)` half up, null under 1 km. Closed trips are read from
 `trips.vehicle_days`, a per vehicle-day rollup a trigger on `trips.trips` keeps exact (checked by
 `payments.job_invariants` as `vehicle_day_totals`), and a vehicle's live trip from `trips.trips`.
+
+### `reports.first_days(p_actor uuid, p_tenant uuid) returns table(trips_from date, payments_from date, reports_from date)`
+Member with `fleet_view`; no package needed, since it only says how far back a page can go. Always one row.
+`trips_from` is the first operating day with a closed trip, `payments_from` the first with a payment or a cash
+hand-in, and `reports_from` the first with either or an odometer reading; each null when there is none. A scoped
+member's days come from their plates only. `payments_from` is null, and `reports_from` leaves money out, unless
+`payments.sees_money`. `RD403` membership errors as `fleet_days`.
 
 ### `reports.day_summary(p_actor uuid, p_tenant uuid, p_day date default null) returns table(vehicle_id uuid, plate text, trips_done integer, trip_distance_m bigint, trip_duration_s bigint, mpesa_linked boolean, mpesa_cents bigint)`
 Member with `fleet_view` and the `reports` feature. The owner app's home screen: one operating day (null is today)
@@ -3394,7 +3401,8 @@ one with a trip in the range, or the member's scoped plates. `vehicles` counts t
 ### `reports.vehicle_days(p_actor uuid, p_tenant uuid, p_to date default null, p_days integer default 1, p_after_plate text default null, p_limit integer default 50) returns setof reports.vehicle_day_t`
 Member with `fleet_view`; package `reports`. Up to `p_limit` vehicles (1 to 200, `RD400 limit_invalid`), keyset
 on plate (`p_after_plate` is the previous page's last plate), each with one row per day of the range, idle days
-as zeros, ordered by plate then day. Errors as `fleet_days`, then `limit_invalid`.
+as zeros, ordered by plate then day. A page holds at most 6200 rows, so `p_limit` times `p_days` over that is
+`limit_invalid` too, one vehicle always allowed. Errors as `fleet_days`, then `limit_invalid`.
 
 ### `reports.export_rows(p_actor uuid, p_tenant uuid, p_to date default null, p_days integer default 1, p_after_started timestamptz default null, p_after_trip uuid default null, p_limit integer default 500) returns setof reports.export_row_t`
 Member with `fleet_view` and `export` (else `RD403 permission_denied`); package `reports_csv`. One page of the

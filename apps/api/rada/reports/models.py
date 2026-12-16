@@ -7,6 +7,25 @@ from uuid import UUID
 KmSource = Literal["odometer", "gps", "mixed"]
 
 
+PAGE_ROWS = 6200
+"""`reports.vehicle_days` refuses a bigger page: 200 vehicles over 31 days."""
+
+
+def page_vehicles(asked: int, days: int) -> int:
+    """The vehicles one page holds over `days`: fewer on a longer range, and always one."""
+    return min(asked, max(1, PAGE_ROWS // max(1, days)))
+
+
+@dataclass(frozen=True, slots=True)
+class FirstDays:
+    """The first operating day with anything on it, for each kind of page. None when there is nothing yet, and for
+    payments when the member may not see money."""
+
+    trips_from: date | None
+    payments_from: date | None
+    reports_from: date | None
+
+
 @dataclass(frozen=True, slots=True)
 class FleetDay:
     """One operating day of the vehicles in the member's scope. The money fields are None, never 0, when the member

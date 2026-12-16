@@ -294,6 +294,7 @@ insert into expected(role, fn) values
     ('rada_api', 'payments.cash_handin_set(uuid,uuid,uuid,date,integer,text,integer)'),
     ('rada_api', 'payments.cash_handin_get(uuid,uuid,uuid,date)'),
     ('rada_api', 'reports.day_summary(uuid,uuid,date)'),
+    ('rada_api', 'reports.first_days(uuid,uuid)'),
     ('rada_api', 'reports.fleet_days(uuid,uuid,date,integer)'),
     ('rada_api', 'reports.vehicle_days(uuid,uuid,date,integer,text,integer)'),
     ('rada_api', 'reports.export_rows(uuid,uuid,date,integer,timestamp with time zone,uuid,integer)'),
