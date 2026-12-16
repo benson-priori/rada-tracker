@@ -358,8 +358,9 @@ test("a phone or browser with no connection is told so, not that Rada is down", 
   assert.doesNotMatch(read + write, /unavailable/);
   assert.match(
     new ApiError(503, "email_unavailable", null, "unknown").message,
-    /could not send the email/,
+    /could not send the email\. The problem is on our side/,
   );
+  assert.doesNotMatch(new ApiError(400, "email_undeliverable").message, /could not deliver/);
 });
 test("a refused super admin change says to add another super first", () => {
   assert.match(new ApiError(409, "last_super").message, /last active super admin/);

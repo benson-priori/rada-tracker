@@ -423,7 +423,7 @@ function errorMessage(
     return "This export is too large. Choose a shorter date range and try again.";
   }
   if (code === "email_unavailable") {
-    return "Rada could not send the email just now. Try again shortly.";
+    return "We could not send the email. The problem is on our side, not with your details. Try again in a few minutes. If it keeps failing, contact Rada support.";
   }
   if (code === "evidence_cleanup_failed") {
     return "This phone could not delete its copy of the photo. Reload the job to see whether the photo was sent.";
@@ -534,7 +534,7 @@ function errorMessage(
     return "This account has no email address on file. Ask Rada support to add one.";
   }
   if (code === "email_undeliverable") {
-    return "We could not deliver the verification email to that address. Check it or ask Rada support.";
+    return "Our email service does not accept that email address. Check it for mistakes, or ask Rada support.";
   }
   if (code === "link_invalid") {
     return "This link has expired or was already used. Ask your administrator for a new one.";

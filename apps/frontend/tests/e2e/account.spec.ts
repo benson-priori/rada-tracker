@@ -250,7 +250,9 @@ test("an owner changes their phone after a texted step-up, and only a valid code
   ).toBeVisible();
   await code.fill("654321");
   await confirm.click();
-  await expect(panel.getByText("That code is not right.", { exact: false })).toBeVisible();
+  await expect(
+    panel.getByText("That code is not right or has expired.", { exact: false }),
+  ).toBeVisible();
   await code.fill("111222");
   await confirm.click();
   await expect(

@@ -86,10 +86,11 @@ async def test_an_email_that_cannot_go_says_so(links, store, email, clock, boss,
     with pytest.raises(Invalid) as e:
         await links.send(stepped_up(store, clock, boss), newcomer)
     assert e.value.code == "email_undeliverable"
-    email.fail_next("temporary")
-    with pytest.raises(Unavailable) as e:
-        await links.send(stepped_up(store, clock, boss), newcomer)
-    assert e.value.code == "email_unavailable"
+    for ours in ("temporary", "refused"):
+        email.fail_next(ours)
+        with pytest.raises(Unavailable) as e:
+            await links.send(stepped_up(store, clock, boss), newcomer)
+        assert e.value.code == "email_unavailable"
 
 
 async def test_sends_to_one_person_are_limited_each_hour(links, store, clock, boss, newcomer):

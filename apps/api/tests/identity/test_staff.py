@@ -37,6 +37,16 @@ async def test_unknown_email_and_wrong_password_look_the_same(identity, staff):
     assert a.value.http_status == b.value.http_status == 401
 
 
+async def test_a_right_password_with_a_broken_email_service_never_blames_the_address(identity, email, staff):
+    email.fail_next("refused")
+    with pytest.raises(Unavailable) as first:
+        await identity.staff_login(STAFF_EMAIL, STAFF_PASSWORD, ip=IP, user_agent=UA)
+    assert first.value.code == "email_unavailable"
+    with pytest.raises(Unauthenticated) as wrong:
+        await identity.staff_login(STAFF_EMAIL, "wrong password entirely", ip=IP, user_agent=UA)
+    assert wrong.value.code == "invalid_credentials"
+
+
 async def test_unknown_email_takes_the_same_path(identity, staff, monkeypatch):
     calls = []
     original = passwords.verify_password

@@ -65,8 +65,10 @@ const SIGN_IN_ERRORS: Readonly<Record<string, string>> = {
     "This account does not have access to the owner app. Ask whoever runs your Rada account, or Rada support, to add it.",
   email_invalid: "Enter a valid email address.",
   email_missing: "This account does not have an email address yet. Contact the Rada office.",
-  email_undeliverable: "We could not deliver a code to that email address.",
-  email_unavailable: "Email delivery is temporarily unavailable. Wait a moment, then try again.",
+  email_undeliverable:
+    "Our email service does not accept that email address. Check it for mistakes, or contact the Rada office.",
+  email_unavailable:
+    "We could not send the email. The problem is on our side, not with your details. Try again in a few minutes. If it keeps failing, contact the Rada office.",
   pin_too_easy: NEW_PIN_PROBLEMS.easy,
   too_many_attempts: "Too many wrong codes. Wait a moment, then send a new code.",
   phone_pending: "This phone is waiting for approval from the Rada office.",
