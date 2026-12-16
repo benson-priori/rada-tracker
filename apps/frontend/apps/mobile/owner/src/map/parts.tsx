@@ -174,39 +174,58 @@ export function VehicleRow({
   day,
   when,
   onPress,
+  onTrack,
 }: {
   vehicle: FleetVehicleStatus;
   day: VehicleDayFigures | undefined;
   /** The day the figures are for, as `onDay` words it. */
   when: string;
   onPress: () => void;
+  onTrack: () => void;
 }) {
   const where = whereLine(vehicle);
 
   return (
+    <View style={styles.row}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${vehicle.plate}, ${where}`}
+        onPress={onPress}
+        style={styles.rowMain}
+      >
+        <View style={styles.rowTop}>
+          <Text style={styles.plate}>{vehicle.plate}</Text>
+          {day && day.trips_done > 0 ? (
+            <Text style={styles.rowFigure}>
+              {day.trips_done} {day.trips_done === 1 ? "trip" : "trips"}
+              <Text style={styles.small}> · {(day.trip_distance_m / 1000).toFixed(1)} km</Text>
+            </Text>
+          ) : (
+            <Text style={styles.small}>No trips {when}</Text>
+          )}
+        </View>
+        <View style={styles.rowMiddle}>
+          <StatusDot kind={vehicle.status} />
+          <Text style={styles.rowText} numberOfLines={1}>
+            {where}
+          </Text>
+        </View>
+      </Pressable>
+      {vehicle.position ? <TrackButton plate={vehicle.plate} onPress={onTrack} /> : null}
+    </View>
+  );
+}
+
+export function TrackButton({ plate, onPress }: { plate: string; onPress: () => void }) {
+  return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${vehicle.plate}, ${where}`}
+      accessibilityLabel={`Track ${plate} live`}
       onPress={onPress}
-      style={styles.row}
+      hitSlop={4}
+      style={styles.track}
     >
-      <Text style={styles.plate}>{vehicle.plate}</Text>
-      <View style={styles.rowMiddle}>
-        <StatusDot kind={vehicle.status} />
-        <Text style={styles.rowText} numberOfLines={1}>
-          {where}
-        </Text>
-      </View>
-      <View style={styles.rowEnd}>
-        {day && day.trips_done > 0 ? (
-          <>
-            <Text style={styles.rowFigure}>{day.trips_done} trips</Text>
-            <Text style={styles.small}>{(day.trip_distance_m / 1000).toFixed(1)} km</Text>
-          </>
-        ) : (
-          <Text style={styles.small}>No trips {when}</Text>
-        )}
-      </View>
+      <Text style={styles.trackText}>Track live</Text>
     </Pressable>
   );
 }
@@ -510,8 +529,33 @@ const styles = StyleSheet.create({
     fontSize: 15,
     letterSpacing: 0.4,
   },
-  rowMiddle: {
+  rowMain: {
     flex: 1,
+    gap: 3,
+    minHeight: 40,
+    justifyContent: "center",
+  },
+  rowTop: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "baseline",
+    justifyContent: "space-between",
+    columnGap: 8,
+  },
+  track: {
+    minHeight: 40,
+    paddingHorizontal: 12,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: brand.orange,
+  },
+  trackText: {
+    color: brand.navy,
+    fontFamily: brandFonts.heading,
+    fontSize: 13,
+  },
+  rowMiddle: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,

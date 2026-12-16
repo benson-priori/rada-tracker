@@ -19,7 +19,7 @@ import { useOperationQuery, useTrackingServices } from "../map/data";
 import { emptyNote } from "../map/empty-note";
 import { useOpen } from "../map/open";
 import { look, Note, ScreenHeader, VehicleRow } from "../map/parts";
-import { vehicleTarget } from "../map/routes";
+import { followTarget, vehicleTarget } from "../map/routes";
 import { fleetEmptyText } from "./empty";
 
 /** Every vehicle with its status; opened from a Home status count, it starts on that status. */
@@ -58,6 +58,7 @@ export function FleetScreen() {
         day={days?.find((vehicle) => vehicle.vehicle_id === item.vehicle_id)}
         when={when}
         onPress={() => open(vehicleTarget(item.vehicle_id, isToday ? undefined : day))}
+        onTrack={() => open(followTarget(item.vehicle_id))}
       />
     ),
     [days, when, open, isToday, day],

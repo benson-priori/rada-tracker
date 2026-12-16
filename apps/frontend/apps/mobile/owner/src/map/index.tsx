@@ -2,23 +2,21 @@ import { brand, brandFonts } from "@rada/design-tokens";
 import { offMapLine, splitByMap } from "@rada/fleet";
 import { NativeError } from "@rada/ui-native";
 import { NativeMap } from "@rada/ui-native/map";
-import { useFocusEffect } from "@react-navigation/native";
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useMemo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { useCanNamePlaces, useOperationQuery, useTrackingServices } from "./data";
+import { useOperationQuery, useTrackingServices } from "./data";
 import { checkpoints, vehiclePins, zoneMarks } from "./layers";
 import { useOpen } from "./open";
 import { look } from "./parts";
 import { WATCHED_MAP_REFRESH_MS } from "./refresh";
-import { followTarget, nameAreaTarget } from "./routes";
+import { followTarget } from "./routes";
+import { useNamePlace } from "./use-name-place";
 
 /** The whole fleet on one map, with every vehicle that has no reported position named below it. */
 export function FullMapScreen() {
   const services = useTrackingServices();
   const open = useOpen();
-  const canName = useCanNamePlaces();
-  const wentToName = useRef(false);
   const status = useOperationQuery(
     "liveStatus",
     useCallback((signal: AbortSignal) => services.live.status(signal), [services]),
@@ -28,22 +26,7 @@ export function FullMapScreen() {
     "liveLayers",
     useCallback((signal: AbortSignal) => services.live.layers(signal), [services]),
   );
-  const { reload } = layers;
-
-  useFocusEffect(
-    useCallback(() => {
-      if (!wentToName.current) {
-        return;
-      }
-      wentToName.current = false;
-      reload();
-    }, [reload]),
-  );
-
-  const nameHere = () => {
-    wentToName.current = true;
-    open(nameAreaTarget);
-  };
+  const nameHere = useNamePlace(layers.reload);
   const items = useMemo(() => status.data?.items ?? [], [status.data]);
   const pins = useMemo(
     () => vehiclePins(items, (vehicleId) => open(followTarget(vehicleId))),
@@ -78,7 +61,7 @@ export function FullMapScreen() {
           </Text>
         ) : null}
         {offMap ? <Text style={styles.offMap}>{offMap}</Text> : null}
-        {canName ? (
+        {nameHere ? (
           <Pressable accessibilityRole="button" onPress={nameHere} style={look.button}>
             <Text style={look.buttonText}>Name this place</Text>
           </Pressable>

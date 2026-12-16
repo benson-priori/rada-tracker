@@ -33,6 +33,7 @@ export type { NativePush, PushStatus, PushTap } from "./push";
 export { usePushTap } from "./push";
 export * from "./query";
 export * from "./scope";
+export { installedVersion } from "./version";
 
 export interface NativeSession {
   actor: Me | null;

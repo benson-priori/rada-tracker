@@ -22,6 +22,7 @@ import {
   ScreenHeader,
   Section,
   StatGrid,
+  TrackButton,
   TripRow,
   VehicleRow,
 } from "../map/parts";
@@ -30,12 +31,14 @@ import {
   alertsTarget,
   alertTarget,
   fleetTarget,
+  followTarget,
   fullMapTarget,
   moneyTarget,
   type Target,
   tripTarget,
   vehicleTarget,
 } from "../map/routes";
+import { useNamePlace } from "../map/use-name-place";
 import { StatusBadgeIcon } from "../navigation/icons";
 
 const HOME_VEHICLES = 5;
@@ -84,6 +87,7 @@ export function HomeScreen() {
       [services],
     ),
   );
+  const nameHere = useNamePlace(layers.reload);
   const reload = () => {
     status.reload();
     layers.reload();
@@ -161,24 +165,38 @@ export function HomeScreen() {
             })}
             style={styles.map}
           />
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => open(fullMapTarget)}
-            style={look.button}
-          >
-            <Text style={look.buttonText}>Full map</Text>
-          </Pressable>
-          {lead ? (
+          <View style={styles.mapActions}>
             <Pressable
               accessibilityRole="button"
-              onPress={go(vehicleTarget(lead.vehicle_id))}
-              style={styles.foot}
+              onPress={() => open(fullMapTarget)}
+              style={[look.button, styles.mapAction]}
             >
-              <Text style={styles.footPlate}>{lead.plate}</Text>
-              <Text style={look.muted}>
-                {pinLine(lead)} · {onMap.length} of {items.length} vehicles on the map
-              </Text>
+              <Text style={look.buttonText}>Full map</Text>
             </Pressable>
+            {nameHere ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={nameHere}
+                style={[look.button, styles.mapAction]}
+              >
+                <Text style={look.buttonText}>Name this place</Text>
+              </Pressable>
+            ) : null}
+          </View>
+          {lead ? (
+            <View style={styles.lead}>
+              <Pressable
+                accessibilityRole="button"
+                onPress={go(vehicleTarget(lead.vehicle_id))}
+                style={styles.foot}
+              >
+                <Text style={styles.footPlate}>{lead.plate}</Text>
+                <Text style={look.muted}>
+                  {pinLine(lead)} · {onMap.length} of {items.length} vehicles on the map
+                </Text>
+              </Pressable>
+              <TrackButton plate={lead.plate} onPress={go(followTarget(lead.vehicle_id))} />
+            </View>
           ) : null}
           {offMap.length ? <Note>{offMapLine(offMap)}</Note> : null}
           <NativeError error={status.error} />
@@ -261,6 +279,7 @@ export function HomeScreen() {
             day={dayOf(vehicle.vehicle_id)}
             when={when}
             onPress={go(vehicleTarget(vehicle.vehicle_id, isToday ? undefined : day))}
+            onTrack={go(followTarget(vehicle.vehicle_id))}
           />
         ))}
         {status.data && !items.length ? <Note>No vehicles in your fleet yet.</Note> : null}
@@ -324,7 +343,21 @@ const styles = StyleSheet.create({
   map: {
     height: 220,
   },
+  mapActions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  mapAction: {
+    flexGrow: 1,
+  },
+  lead: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
   foot: {
+    flex: 1,
     gap: 2,
   },
   footPlate: {
