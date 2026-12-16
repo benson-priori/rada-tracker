@@ -322,6 +322,45 @@ test("a refused SMS wording write reads in plain words", () => {
   assert.match(new ApiError(403, "guarded_writes_off").message, /security notice/);
   assert.match(new ApiError(403, "staff_untrusted").message, /first 72 hours/);
 });
+test("a refused sign-in names what was refused, and only an ended session reads as one", () => {
+  const words = (status, code, retryAfter = null) =>
+    new ApiError(status, code, null, "rejected", retryAfter).message;
+  assert.match(words(401, "invalid_credentials"), /email or password is not right/);
+  assert.match(words(401, "sign_in_expired"), /code has expired. Start again/);
+  assert.match(words(401, "sign_in_closed"), /Too many wrong codes.*Start again/);
+  assert.match(words(401, "unauthenticated"), /no longer signed in/);
+  for (const code of [
+    "invalid_credentials",
+    "sign_in_expired",
+    "sign_in_closed",
+    "some_new_code",
+  ]) {
+    assert.doesNotMatch(words(401, code), /session|no longer signed in/i, code);
+  }
+  assert.match(words(429, "too_many_attempts", 900), /wrong tries. Try again in 15 minutes/);
+  assert.doesNotMatch(words(429, "too_many_attempts", 900), /code/);
+  assert.match(words(429, "rate_limited", 45), /Try again in 45 s/);
+});
+test("an error without its own sentence claims no cause", () => {
+  assert.match(new ApiError(409, "version_conflict").message, /This item changed/);
+  assert.doesNotMatch(new ApiError(409, "user_disabled").message, /item changed/);
+  assert.match(new ApiError(403, "permission_denied").message, /do not have permission/);
+  assert.doesNotMatch(new ApiError(403, "same_approver").message, /do not have permission/);
+  assert.match(new ApiError(400, "note_invalid").message, /Check your entries/);
+  assert.doesNotMatch(new ApiError(400, "method_unknown").message, /Check your entries/);
+  assert.match(new ApiError(500, "internal").message, /not something you did/);
+});
+test("a phone or browser with no connection is told so, not that Rada is down", () => {
+  const read = new ApiError(503, "network_unavailable", null, "unavailable").message;
+  const write = new ApiError(503, "network_unavailable", null, "unknown").message;
+  assert.match(read, /Check your internet connection and try again/);
+  assert.match(write, /reload to see whether this went through/);
+  assert.doesNotMatch(read + write, /unavailable/);
+  assert.match(
+    new ApiError(503, "email_unavailable", null, "unknown").message,
+    /could not send the email/,
+  );
+});
 test("a refused super admin change says to add another super first", () => {
   assert.match(new ApiError(409, "last_super").message, /last active super admin/);
 });

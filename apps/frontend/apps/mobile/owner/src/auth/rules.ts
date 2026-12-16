@@ -1,4 +1,4 @@
-import { OTP_RESEND_COOLDOWN_SECONDS, resendSecondsRemaining } from "@rada/api-client";
+import { OTP_RESEND_COOLDOWN_SECONDS, resendSecondsRemaining, waitText } from "@rada/api-client";
 
 export const PIN_LENGTH = 4;
 export const CODE_LENGTH = 6;
@@ -54,15 +54,6 @@ export function resendSecondsLeft(sentAt: number | null, now: number): number {
   }
 
   return resendSecondsRemaining(sentAt + RESEND_GAP_SECONDS * 1000, now);
-}
-
-export function waitText(seconds: number): string {
-  if (seconds < 60) {
-    return `${seconds} s`;
-  }
-  const minutes = Math.ceil(seconds / 60);
-
-  return minutes === 1 ? "1 minute" : `${minutes} minutes`;
 }
 
 const SIGN_IN_ERRORS: Readonly<Record<string, string>> = {

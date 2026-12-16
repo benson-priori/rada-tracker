@@ -118,6 +118,10 @@ async def test_server_side_codes_never_reach_the_client(world, client):
     async def breach():
         raise Unavailable(code="breach_check_unavailable")
 
+    @router.get("/email")
+    async def email():
+        raise Unavailable(code="email_unavailable")
+
     world.app.include_router(router)
 
     r = await client.get("/grant")
@@ -130,6 +134,9 @@ async def test_server_side_codes_never_reach_the_client(world, client):
         assert r.json()["error"]["code"] == "unavailable", path
         assert r.headers["retry-after"] == "30"
         assert "db_unavailable" not in r.text and "breach" not in r.text
+
+    r = await client.get("/email")
+    assert r.status_code == 503 and r.json()["error"]["code"] == "email_unavailable"
 
 
 async def test_a_transaction_conflict_asks_for_a_one_second_retry_and_hides_its_sqlstate(world, client):

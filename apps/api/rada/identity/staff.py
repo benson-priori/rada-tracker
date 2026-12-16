@@ -11,7 +11,7 @@ from rada.identity import passwords, policy
 from rada.identity.actor import Actor
 from rada.identity.delivery import deliver_email
 from rada.identity.errors import TooManyAttempts, Unauthenticated, Unavailable
-from rada.identity.otp import CODE_DIGITS, LOCK_SECONDS
+from rada.identity.otp import CODE_DIGITS
 from rada.identity.ports import BreachedPasswordChecker, Clock, EmailSender, TotpVerifier
 from rada.identity.secretbox import SecretBox
 from rada.identity.sessions import PENDING_LOGIN_SECONDS, Sessions, TokenPair
@@ -133,14 +133,14 @@ class Staff:
     async def resend_login_otp(self, login_token: str) -> str | None:
         """Issue a fresh 6-digit email OTP for a pending staff login, replacing and invalidating the previous code."""
         if token_kind(login_token) != "lt":
-            raise Unauthenticated(code="invalid_credentials")
+            raise Unauthenticated(code="sign_in_expired")
         pending_hash = token_hash(login_token)
         user_id = await self.store.staff_login_pending_get(pending_hash)
         if user_id is None:
-            raise Unauthenticated(code="invalid_credentials")
+            raise Unauthenticated(code="sign_in_expired")
         contact = await self.store.user_contact(user_id)
         if contact is None or not contact.email or contact.status != "active" or "staff" not in contact.kinds:
-            raise Unauthenticated(code="invalid_credentials")
+            raise Unauthenticated(code="sign_in_expired")
         target = contact.email.strip().lower()
         now = self.clock.now()
         code = new_code(CODE_DIGITS)
@@ -168,18 +168,20 @@ class Staff:
         raise Unavailable(code="email_unavailable")
 
     async def totp_login(self, login_token: str, code: str, *, ip: str, user_agent: str) -> TokenPair:
-        """Complete staff sign-in by verifying the 6-digit email OTP bound to `login_token`."""
+        """Complete staff sign-in by verifying the 6-digit email OTP bound to `login_token`. Five wrong codes close this
+        sign-in (`sign_in_closed`) and nothing else: the person may start another at once, so it is not a timed lock.
+        One that ran out or was already used answers `sign_in_expired`."""
         if token_kind(login_token) != "lt":
-            raise Unauthenticated(code="invalid_credentials")
+            raise Unauthenticated(code="sign_in_expired")
         pending_hash = token_hash(login_token)
         hashed_code = code_hash(code, f"staff_login:{pending_hash}", self.pepper)
         verified = await self.store.staff_login_otp_verify(pending_hash, hashed_code, ip, user_agent)
         if verified.outcome == "locked":
-            raise TooManyAttempts(LOCK_SECONDS)
+            raise Unauthenticated(code="sign_in_closed")
         if verified.outcome == "wrong":
             raise Unauthenticated(code="invalid_code")
         if verified.outcome != "ok" or verified.user_id is None:
-            raise Unauthenticated(code="invalid_credentials")
+            raise Unauthenticated(code="sign_in_expired")
         return await self.sessions.create(
             verified.user_id, "staff", device_id=None, trusted=False, ip=ip, user_agent=user_agent
         )

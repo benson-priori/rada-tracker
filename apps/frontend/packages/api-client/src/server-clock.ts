@@ -60,3 +60,13 @@ export function formatCountdown(seconds: number): string {
 
   return `${minutes}:${remainder}`;
 }
+
+/** A wait in words: `45 s`, `1 minute`, `15 minutes`. */
+export function waitText(seconds: number): string {
+  if (seconds < 60) {
+    return `${seconds} s`;
+  }
+  const minutes = Math.ceil(seconds / 60);
+
+  return minutes === 1 ? "1 minute" : `${minutes} minutes`;
+}

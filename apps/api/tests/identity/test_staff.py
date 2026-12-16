@@ -122,10 +122,35 @@ async def test_pending_login_expires_after_two_minutes(identity, clock, email, s
     pending = await identity.staff_login(STAFF_EMAIL, STAFF_PASSWORD, ip=IP, user_agent=UA)
     code = otp_code(email)
     clock.advance(minutes=3)
-    with pytest.raises(Unauthenticated):
+    with pytest.raises(Unauthenticated) as late:
         await identity.staff_totp(pending.login_token, code, ip=IP, user_agent=UA)
+    assert late.value.code == "sign_in_expired"
+    with pytest.raises(Unauthenticated) as resent:
+        await identity.staff_login_resend(pending.login_token)
+    assert resent.value.code == "sign_in_expired"
     with pytest.raises(Unauthenticated):
         await identity.staff_totp("rada_lt_" + "q" * 43, "123456", ip=IP, user_agent=UA)
+
+
+async def test_a_resent_code_lasts_two_minutes_from_the_resend(identity, clock, email, staff):
+    pending = await identity.staff_login(STAFF_EMAIL, STAFF_PASSWORD, ip=IP, user_agent=UA)
+    clock.advance(seconds=100)
+    await identity.staff_login_resend(pending.login_token)
+    clock.advance(seconds=100)
+    pair = await identity.staff_totp(pending.login_token, otp_code(email), ip=IP, user_agent=UA)
+    assert pair.kind == "staff"
+
+
+async def test_five_wrong_codes_close_the_sign_in_and_a_new_one_works_at_once(identity, email, staff):
+    pending = await identity.staff_login(STAFF_EMAIL, STAFF_PASSWORD, ip=IP, user_agent=UA)
+    wrong = f"{(int(otp_code(email)) + 1) % 1_000_000:06d}"
+    refusals = []
+    for _ in range(5):
+        with pytest.raises(Unauthenticated) as refused:
+            await identity.staff_totp(pending.login_token, wrong, ip=IP, user_agent=UA)
+        refusals.append(refused.value.code)
+    assert refusals == ["invalid_code"] * 4 + ["sign_in_closed"]
+    assert (await login(identity, email)).kind == "staff"
 
 
 async def test_staff_has_no_idle_logout_within_12_hours(identity, clock, email, staff):

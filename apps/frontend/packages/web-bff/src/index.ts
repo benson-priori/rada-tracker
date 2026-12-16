@@ -24,11 +24,14 @@ import { z } from "zod";
 import { serverConfig } from "./config";
 import { clientHeaders, OriginRejected, readJsonBody, requireSameOrigin } from "./guards";
 type PortalKind = "owner" | "office";
+
+/** The server faults whose own code reaches the browser; every other one is only `unavailable`. */
+const SPOKEN_FAULTS = new Set(["response_too_large", "email_unavailable"]);
+
 interface WebSession {
   tokens?: SessionTokens;
   pending?: {
     token: string;
-    until: number;
   };
   locked?: boolean;
 }
@@ -193,7 +196,7 @@ async function respond(
       {
         error: {
           code:
-            apiError.status >= 500 && apiError.code !== "response_too_large"
+            apiError.status >= 500 && !SPOKEN_FAULTS.has(apiError.code)
               ? "unavailable"
               : apiError.code,
           status: apiError.status,
@@ -281,7 +284,6 @@ export function handleAuth(request: Request, kind: PortalKind): Promise<Response
       }
       session.pending = {
         token: pending.login_token,
-        until: Date.now() + pending.expires_in * 1000,
       };
       await session.save();
 
@@ -299,8 +301,8 @@ export function handleAuth(request: Request, kind: PortalKind): Promise<Response
     }
     if (path === "staff/resend" && kind === "office") {
       z.object({}).strict().parse(body);
-      if (!session.pending || session.pending.until <= Date.now()) {
-        throw new ApiError(401, "invalid_credentials");
+      if (!session.pending) {
+        throw new ApiError(401, "sign_in_expired");
       }
 
       return Response.json(await auth.resendStaffLoginOtp(session.pending.token), {
@@ -325,8 +327,8 @@ export function handleAuth(request: Request, kind: PortalKind): Promise<Response
     }
     if (path === "staff/totp" && kind === "office") {
       const input = StaffCodeInputSchema.parse(body);
-      if (!session.pending || session.pending.until <= Date.now()) {
-        throw new ApiError(401, "invalid_credentials");
+      if (!session.pending) {
+        throw new ApiError(401, "sign_in_expired");
       }
       await signIn(
         session,

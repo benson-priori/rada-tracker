@@ -1,9 +1,9 @@
 import { type FieldError, parseErrorEnvelope } from "@rada/contracts/errors";
 
 import type { ApiQuery, ApiRequest, ApiTransport, Decoder } from "./contracts";
-import { recordServerTime } from "./server-clock";
+import { recordServerTime, waitText } from "./server-clock";
 
-export { OTP_RESEND_COOLDOWN_SECONDS, resendSecondsRemaining } from "./server-clock";
+export { OTP_RESEND_COOLDOWN_SECONDS, resendSecondsRemaining, waitText } from "./server-clock";
 
 export const MAX_CSV_BYTES = 8_388_608;
 
@@ -27,7 +27,7 @@ export class ApiError extends Error {
     readonly retryAfter: number | null = null,
     readonly fields: readonly FieldError[] = [],
   ) {
-    super(errorMessage(status, code, outcome));
+    super(errorMessage(status, code, outcome, retryAfter));
     this.name = "ApiError";
   }
 
@@ -394,12 +394,81 @@ function safeReference(value: string | null): string | null {
   return value && /^[a-zA-Z0-9_-]{1,80}$/.test(value) ? value : null;
 }
 
-function errorMessage(status: number, code: string, outcome: FailureOutcome): string {
+const UNREACHED: Readonly<Record<string, string>> = {
+  network_unavailable: "Rada could not be reached. Check your internet connection",
+  request_timeout: "Rada took too long to answer. Check your internet connection",
+};
+const SESSION_ENDED = new Set(["unauthenticated", "invalid_refresh", "http_error"]);
+const NO_PERMISSION = new Set([
+  "permission_denied",
+  "forbidden",
+  "tenant_forbidden",
+  "not_staff",
+  "not_a_member",
+  "http_error",
+]);
+
+/**
+ * What the person reads. A refusal that has its own sentence below says exactly what Rada refused. One that has none
+ * ends at the sentence for its status, which says only what that status proves: it never guesses at a cause, because
+ * a wrong password that read as an expired session sent people looking for the wrong problem.
+ */
+function errorMessage(
+  status: number,
+  code: string,
+  outcome: FailureOutcome,
+  retryAfter: number | null,
+): string {
   if (code === "response_too_large") {
     return "This export is too large. Choose a shorter date range and try again.";
   }
+  if (code === "email_unavailable") {
+    return "Rada could not send the email just now. Try again shortly.";
+  }
+  if (code === "evidence_cleanup_failed") {
+    return "This phone could not delete its copy of the photo. Reload the job to see whether the photo was sent.";
+  }
+  if (code === "demo_operation_unavailable") {
+    return "This can't be done with sample data.";
+  }
+  const unreached = UNREACHED[code];
+  if (unreached) {
+    return outcome === "unknown"
+      ? `${unreached}, then reload to see whether this went through before trying again.`
+      : `${unreached} and try again.`;
+  }
   if (outcome === "unknown") {
     return "The result could not be confirmed. Reload the latest state before trying again.";
+  }
+  if (outcome === "invalid_response") {
+    return "Rada sent an answer this app could not read. Try again. If it still fails, ask Rada support.";
+  }
+  if (code === "invalid_credentials") {
+    return "That email or password is not right. Check both and try again.";
+  }
+  if (code === "sign_in_expired") {
+    return "That code has expired. Start again to get a new one.";
+  }
+  if (code === "sign_in_closed") {
+    return "Too many wrong codes, so this sign-in was closed. Start again to get a new code.";
+  }
+  if (code === "session_changed") {
+    return "Your sign-in changed while this was loading. Try again.";
+  }
+  if (code === "session_storage_failed") {
+    return "This phone could not save your sign-in. Sign in again.";
+  }
+  if (code === "logout_pending") {
+    return "Signing out has not finished. Check your internet connection and try again.";
+  }
+  if (code === "origin_rejected") {
+    return "Rada could not confirm that this came from its own page. Reload the page and try again.";
+  }
+  if (code === "actor_disabled") {
+    return "This account is disabled. Ask whoever runs your Rada account, or Rada support.";
+  }
+  if (code === "payload_too_large") {
+    return "That is too large to send.";
   }
   if (code === "budget_exhausted") {
     return "This account has used today's allowance of requests to Rada. It renews at the start of the next operating day.";
@@ -467,9 +536,6 @@ function errorMessage(status: number, code: string, outcome: FailureOutcome): st
   if (code === "email_undeliverable") {
     return "We could not deliver the verification email to that address. Check it or ask Rada support.";
   }
-  if (code === "email_unavailable") {
-    return "Email delivery is temporarily unavailable. Try again shortly.";
-  }
   if (code === "link_invalid") {
     return "This link has expired or was already used. Ask your administrator for a new one.";
   }
@@ -498,7 +564,9 @@ function errorMessage(status: number, code: string, outcome: FailureOutcome): st
     return "Password links are not set up on this server yet.";
   }
   if (code === "too_many_attempts") {
-    return "Too many wrong codes. Wait a moment, then request a new code.";
+    return retryAfter
+      ? `Too many wrong tries. Try again in ${waitText(retryAfter)}.`
+      : "Too many wrong tries. Wait a while, then try again.";
   }
   if (code === "user_unknown") {
     return "That account could not be found, or it is no longer active.";
@@ -510,12 +578,12 @@ function errorMessage(status: number, code: string, outcome: FailureOutcome): st
     return "You can't disable your own account. Ask another super admin to do it.";
   }
   if (code === "invalid_code") {
-    return "That code is not right. Check it and try again.";
+    return "That code is not right or has expired. Check it and try again.";
   }
   if (code === "role_held") {
     return "This account already has that access.";
   }
-  if (code === "app_access_missing") {
+  if (code === "app_access_missing" || code === "wrong_app") {
     return "This account does not have access to this app. Ask whoever runs your Rada account, or Rada support, to add it.";
   }
   if (code === "staff_account") {
@@ -581,7 +649,7 @@ function errorMessage(status: number, code: string, outcome: FailureOutcome): st
   if (code === "phone_locked") {
     return "This phone can no longer sign in: the Rada office declined it, another phone was approved for your account, or it was locked. Request a new code to register this phone again. The office may need to approve it.";
   }
-  if (code === "invalid_device") {
+  if (code === "invalid_device" || code === "device_mismatch") {
     return "Rada did not recognise this phone. Request a new code to register it again.";
   }
   if (code === "plate_in_use") {
@@ -633,23 +701,36 @@ function errorMessage(status: number, code: string, outcome: FailureOutcome): st
     return "Choose a period of 1 to 31 days. A report can't end after today's operating day.";
   }
   if (status === 401) {
-    return "Your session has expired. Sign in again.";
+    return SESSION_ENDED.has(code)
+      ? "You are no longer signed in. Sign in again."
+      : "Rada did not accept that sign-in. Try again, or ask Rada support.";
   }
   if (status === 403) {
-    return "You do not have permission to do that.";
+    return NO_PERMISSION.has(code)
+      ? "You do not have permission to do that."
+      : "Rada does not allow this. If you think it should, ask Rada support.";
   }
   if (status === 404) {
     return "That item could not be found.";
   }
   if (status === 409) {
-    return "This item changed. Reload it before saving again.";
+    return /(?:_state|_stale|_changed|^version_conflict)$/.test(code)
+      ? "This item changed. Reload it before saving again."
+      : "This clashes with what Rada already has on record. Reload to see the latest before trying again.";
   }
   if (status === 429) {
-    return "Too many requests. Wait before trying again.";
+    return retryAfter
+      ? `Too many requests in a short time. Try again in ${waitText(retryAfter)}.`
+      : "Too many requests in a short time. Wait a moment, then try again.";
   }
-  if (status >= 500) {
+  if (status === 500) {
+    return "Something went wrong inside Rada. It was not something you did. Try again shortly.";
+  }
+  if (status > 500) {
     return "Rada is temporarily unavailable. Try again shortly.";
   }
 
-  return "Check your entries and try again.";
+  return /(?:^|_)invalid$/.test(code)
+    ? "Check your entries and try again."
+    : "Rada could not accept this. Reload and try again. If it still fails, ask Rada support.";
 }
