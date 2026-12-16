@@ -28,6 +28,8 @@ HTTP_CODES = {
 
 RETRY_AFTER_503_S = 30
 RETRY_AFTER_BY_CODE_S = {"db_busy": 1}
+# The one 503 a person can act on, and it names nothing internal: the email carrying their code was not sent.
+SPOKEN_503_CODES = frozenset({"email_unavailable"})
 
 
 class PayloadTooLarge(RadaError):
@@ -90,9 +92,10 @@ def install_error_handlers(app: FastAPI) -> None:
         status = err.http_status if 400 <= err.http_status < 600 else 500
         if status >= 500:
             # A 5xx code names one of our internals (`grant_missing`, `db_unavailable`,
-            # `breach_check_unavailable`, `sms_budget_exhausted`), so the client never sees it: the precise
-            # code goes to the log and the envelope carries a generic one. 503 keeps its status because a
-            # client and a load balancer need the retry signal; everything else becomes a flat 500. A transaction
+            # `breach_check_unavailable`, `sms_budget_exhausted`), so the client never sees it unless it is in
+            # SPOKEN_503_CODES: the precise code goes to the log and the envelope carries a generic one. 503
+            # keeps its status because a client and a load balancer need the retry signal; everything else becomes
+            # a flat 500. A transaction
             # conflict (`db_busy`) was rolled back and usually succeeds at once, so it asks for a 1 s retry; a
             # database that is down gets 30 s, so clients do not hammer it while it recovers.
             log.error(
@@ -105,7 +108,8 @@ def install_error_handlers(app: FastAPI) -> None:
             )
             if status == 503:
                 retry = RETRY_AFTER_BY_CODE_S.get(err.code, RETRY_AFTER_503_S)
-                return envelope(503, "unavailable", request_id_of(request), headers={"Retry-After": str(retry)})
+                spoken = err.code if err.code in SPOKEN_503_CODES else "unavailable"
+                return envelope(503, spoken, request_id_of(request), headers={"Retry-After": str(retry)})
             return envelope(500, "internal", request_id_of(request))
         return envelope(status, err.code, request_id_of(request), headers=_auth_headers(status, err))
 

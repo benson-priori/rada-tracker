@@ -1,4 +1,4 @@
-import { OTP_RESEND_COOLDOWN_SECONDS, resendSecondsRemaining } from "@rada/api-client";
+import { OTP_RESEND_COOLDOWN_SECONDS, resendSecondsRemaining, waitText } from "@rada/api-client";
 
 export const PIN_LENGTH = 4;
 export const CODE_LENGTH = 6;
@@ -56,15 +56,6 @@ export function resendSecondsLeft(sentAt: number | null, now: number): number {
   return resendSecondsRemaining(sentAt + RESEND_GAP_SECONDS * 1000, now);
 }
 
-export function waitText(seconds: number): string {
-  if (seconds < 60) {
-    return `${seconds} s`;
-  }
-  const minutes = Math.ceil(seconds / 60);
-
-  return minutes === 1 ? "1 minute" : `${minutes} minutes`;
-}
-
 const SIGN_IN_ERRORS: Readonly<Record<string, string>> = {
   invalid_pin: "That PIN is not right. Try again.",
   pin_locked: "Too many wrong PINs. Sign-in is paused for a while.",
@@ -74,8 +65,10 @@ const SIGN_IN_ERRORS: Readonly<Record<string, string>> = {
     "This account does not have access to the owner app. Ask whoever runs your Rada account, or Rada support, to add it.",
   email_invalid: "Enter a valid email address.",
   email_missing: "This account does not have an email address yet. Contact the Rada office.",
-  email_undeliverable: "We could not deliver a code to that email address.",
-  email_unavailable: "Email delivery is temporarily unavailable. Wait a moment, then try again.",
+  email_undeliverable:
+    "Our email service does not accept that email address. Check it for mistakes, or contact the Rada office.",
+  email_unavailable:
+    "We could not send the email. The problem is on our side, not with your details. Try again in a few minutes. If it keeps failing, contact the Rada office.",
   pin_too_easy: NEW_PIN_PROBLEMS.easy,
   too_many_attempts: "Too many wrong codes. Wait a moment, then send a new code.",
   phone_pending: "This phone is waiting for approval from the Rada office.",

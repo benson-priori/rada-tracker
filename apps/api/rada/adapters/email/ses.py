@@ -22,9 +22,10 @@ from rada.adapters.clock import SystemClock
 from rada.adapters.clock.port import Clock
 from rada.adapters.email.port import (
     ERRORS,
+    EmailError,
     EmailIndeterminate,
-    EmailPermanent,
     EmailResult,
+    EmailServiceRefused,
     EmailTemporary,
     one_line,
     recipient_hash,
@@ -43,6 +44,7 @@ SEND_PATH = "/v2/email/outbound-emails"
 ACCOUNT_PATH = "/v2/email/account"
 
 _TEMPORARY_ERROR_TYPES = frozenset({"TooManyRequestsException", "LimitExceededException", "SendingPausedException"})
+_ADDRESS_ERROR_TYPE = "BadRequestException"
 
 
 def _hmac_sha256(key: bytes, msg: str) -> bytes:
@@ -143,6 +145,17 @@ def _ses_error_type(response: httpx.Response) -> str:
     return ""
 
 
+def _raise_if_refused(response: httpx.Response, error_type: str) -> None:
+    """Raise when SES refused Rada rather than the message: only its bad-request answer is about the address."""
+    status = response.status_code
+    if 400 <= status < 500 and status not in http.RETRYABLE_STATUS and error_type != _ADDRESS_ERROR_TYPE:
+        raise EmailServiceRefused(
+            f"http_{status}",
+            f"SES refused Rada's request: {error_type or 'no reason given'} (HTTP {status})",
+            detail={"status": status, "error_type": error_type},
+        )
+
+
 class SesEmailGateway:
     name = "ses"
 
@@ -241,6 +254,7 @@ class SesEmailGateway:
                     f"SES temporary error {err_type} (HTTP {response.status_code})",
                     detail={"status": response.status_code, "error_type": err_type},
                 )
+            _raise_if_refused(response, err_type)
             http.check_status(response, ERRORS)
         data = http.json_body(response, ERRORS)
         message_id = data.get("MessageId") if isinstance(data, Mapping) else None
@@ -263,9 +277,13 @@ class SesEmailGateway:
             now=self.clock.now(),
         )
         try:
-            response = await http.request(self.client, "GET", ACCOUNT_PATH, headers=headers, errors=ERRORS)
+            response = await http.request(
+                self.client, "GET", ACCOUNT_PATH, headers=headers, errors=ERRORS, raise_for_status=False
+            )
+            _raise_if_refused(response, _ses_error_type(response))
+            http.check_status(response, ERRORS)
             payload = http.json_body(response, ERRORS)
-        except (EmailTemporary, EmailPermanent, EmailIndeterminate) as e:
+        except EmailError as e:
             return HealthResult(False, self.name, f"{e.code}: {e}", int((time.monotonic() - started) * 1000))
         sending_enabled = bool(payload.get("SendingEnabled")) if isinstance(payload, Mapping) else False
         detail = "sending enabled" if sending_enabled else "SES sending disabled on account"

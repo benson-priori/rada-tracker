@@ -9,6 +9,7 @@ import pytest
 from rada.adapters.email import (
     EmailIndeterminate,
     EmailPermanent,
+    EmailServiceRefused,
     EmailTemporary,
     FakeEmailGateway,
     SesEmailGateway,
@@ -18,6 +19,7 @@ from rada.adapters.email import (
     select,
     ses_host,
     sign_aws_v4,
+    with_retry,
 )
 from rada.adapters.errors import AdapterConfigError
 from rada.core.settings import Settings
@@ -136,6 +138,43 @@ async def test_ses_gateway_classifies_temporary_permanent_and_indeterminate_erro
             await gw.send("owner@rada.example", "S", "T", "<p>H</p>", "k2")
         with pytest.raises(EmailIndeterminate):
             await gw.send("owner@rada.example", "S", "T", "<p>H</p>", "k3")
+    finally:
+        await gw.aclose()
+
+
+@pytest.mark.parametrize(
+    ("status", "error_type"),
+    [
+        (403, "UnrecognizedClientException"),
+        (403, "InvalidSignatureException"),
+        (403, "AccessDeniedException"),
+        (400, "AccountSuspendedException"),
+        (400, "MailFromDomainNotVerifiedException"),
+        (400, "MessageRejected"),
+        (400, ""),
+    ],
+)
+async def test_a_refusal_of_rada_itself_never_blames_the_address(status, error_type):
+    sends = []
+
+    def refuse(request):
+        sends.append(request)
+        return httpx.Response(status, headers={"x-amzn-errortype": error_type}, json={"message": "no"})
+
+    ses = SesEmailGateway(
+        region="eu-west-1",
+        access_key_id="AKIAEXAMPLE123",
+        secret_access_key="secret-key-example",
+        sender_email="noreply@rada.example",
+        transport=httpx.MockTransport(refuse),
+    )
+    gw = with_retry(ses)
+    try:
+        with pytest.raises(EmailServiceRefused):
+            await gw.send("owner@rada.example", "S", "T", "<p>H</p>", "k1")
+        assert len(sends) == 1
+        health = await gw.healthcheck()
+        assert not health.ok and (error_type or "no reason given") in health.detail
     finally:
         await gw.aclose()
 

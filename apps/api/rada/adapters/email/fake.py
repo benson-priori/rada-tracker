@@ -8,6 +8,7 @@ from rada.adapters.email.port import (
     EmailIndeterminate,
     EmailPermanent,
     EmailResult,
+    EmailServiceRefused,
     EmailTemporary,
     validate_body,
     validate_email,
@@ -16,9 +17,19 @@ from rada.adapters.email.port import (
 )
 from rada.adapters.errors import HealthResult
 
-FailureKind = Literal["temporary", "permanent", "indeterminate"]
-_FAILURES = {"temporary": EmailTemporary, "permanent": EmailPermanent, "indeterminate": EmailIndeterminate}
-_DEFAULT_CODES = {"temporary": "provider_unavailable", "permanent": "rejected", "indeterminate": "response_lost"}
+FailureKind = Literal["temporary", "permanent", "refused", "indeterminate"]
+_FAILURES = {
+    "temporary": EmailTemporary,
+    "permanent": EmailPermanent,
+    "refused": EmailServiceRefused,
+    "indeterminate": EmailIndeterminate,
+}
+_DEFAULT_CODES = {
+    "temporary": "provider_unavailable",
+    "permanent": "rejected",
+    "refused": "http_403",
+    "indeterminate": "response_lost",
+}
 
 
 @dataclass(frozen=True)

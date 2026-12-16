@@ -635,8 +635,9 @@ class MemoryIdentityStore:
         self.pending_logins[token_hash] = (user_id, expires_at)
 
     async def staff_login_pending_get(self, token_hash: str) -> UUID | None:
-        item = self.pending_logins.get(token_hash)
-        if item is None or self.now() > item[1]:
+        emailed = self.pending_login_otps.get(token_hash)
+        item = (emailed[0], emailed[3]) if emailed else self.pending_logins.get(token_hash)
+        if item is None or self.now() >= item[1]:
             return None
         return item[0]
 

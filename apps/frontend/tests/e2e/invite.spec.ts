@@ -102,7 +102,7 @@ test("an uncertain accept can be tried again with the same token", async ({ page
   await accept.click();
   await expect(
     page.getByText(
-      "The result could not be confirmed. Reload the latest state before trying again.",
+      "Rada could not be reached. Check your internet connection, then reload to see whether this went through before trying again.",
       {
         exact: true,
       },

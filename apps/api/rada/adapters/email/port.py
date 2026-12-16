@@ -49,6 +49,12 @@ class EmailPermanent(EmailError, Permanent):
     code = "email_permanent"
 
 
+class EmailServiceRefused(EmailError, Permanent):
+    """The provider refused Rada itself (its key, its sender or its account), so no address would have worked."""
+
+    code = "email_service_refused"
+
+
 class EmailIndeterminate(EmailError, Indeterminate):
     code = "email_indeterminate"
 
