@@ -53,6 +53,44 @@ test("reports use the 31-day contract and display paged vehicle details", async 
   expect(app.errors).toEqual([]);
 });
 
+test("arrows move a page one day at a time, Today returns, and nothing lies past the first entry or today", async ({
+  page,
+}) => {
+  const app = new Workspace(page);
+  await app.open("/trips");
+  const box = page.getByLabel("Operating day", { exact: true });
+  const back = page.getByRole("button", { name: "One day back", exact: true });
+  const forward = page.getByRole("button", { name: "One day forward", exact: true });
+  const home = page.getByRole("button", { name: "Today", exact: true });
+  const today = await box.inputValue();
+  const daysBefore = (count: number) =>
+    new Date(Date.parse(today) - count * 86_400_000).toISOString().slice(0, 10);
+  await expect(forward).toBeDisabled();
+  await expect(home).toBeDisabled();
+  const asked = page.waitForRequest((request) => request.url().includes(`day=${daysBefore(1)}`));
+  await back.click();
+  await asked;
+  await back.click();
+  await expect(box).toHaveValue(daysBefore(2));
+  await forward.click();
+  await expect(box).toHaveValue(daysBefore(1));
+  await home.click();
+  await expect(box).toHaveValue(today);
+  await box.fill("2026-10-01");
+  await expect(back).toBeDisabled();
+  await page.goto("/reports");
+  const from = page.getByLabel("From", { exact: true });
+  const wide = page.waitForRequest(
+    (request) =>
+      request.url().includes("/reports/fleet-days?") &&
+      Number(new URL(request.url()).searchParams.get("days")) > 31,
+  );
+  await from.fill("2026-10-01");
+  await wide;
+  await expect(page.getByLabel("To", { exact: true })).toHaveValue(today);
+  expect(app.errors).toEqual([]);
+});
+
 test("profile and session metadata are visible without exposing tokens", async ({ page }) => {
   const app = new Workspace(page);
   await app.open("/account");

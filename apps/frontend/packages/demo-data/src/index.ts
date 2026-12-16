@@ -1,7 +1,9 @@
 import { ApiError, type ApiRequest, type ApiTransport, type Decoder } from "@rada/api-client";
 import { matchOperation, type Me, MeSchema, validateMutationBody } from "@rada/contracts";
+import { operatingDay } from "@rada/format";
 
 import { createDemoAlertRules } from "./alert-rules";
+import { sampleDays } from "./days";
 import fixtures from "./fixtures.json";
 import { createDemoInstall, sampleJobToday, scheduledWithin } from "./install";
 import { createDemoNoise } from "./noise";
@@ -32,6 +34,7 @@ export function createDemoTransport(role: DemoRole, now: () => number = Date.now
     string,
     Record<string, unknown>[]
   >;
+  const firstDay = String(data.reports?.[0]?.day);
   const cashVersions = new Map<string, number>();
   const cashRecords = new Map<string, unknown>();
   const zones = createDemoZones(data.zones ?? []);
@@ -142,6 +145,8 @@ export function createDemoTransport(role: DemoRole, now: () => number = Date.now
         };
       } else if (operation.key === "pendingPhoneCount") {
         value = { total: (data.pendingPhones ?? []).length };
+      } else if (operation.key === "firstDays") {
+        value = { trips_from: firstDay, payments_from: firstDay, reports_from: firstDay };
       } else if (operation.key === "liveMap") {
         value = fixtures.liveMap;
       } else if (zones.handles(operation.key)) {
@@ -176,7 +181,12 @@ export function createDemoTransport(role: DemoRole, now: () => number = Date.now
           }));
         }
         if (operation.key === "vehicleDays") {
-          records = data.vehicleDays ?? [];
+          records = sampleDays(
+            data.vehicleDays ?? [],
+            request.query ?? {},
+            firstDay,
+            operatingDay(new Date(now())),
+          );
         }
         if (operation.key === "officeJobs") {
           records = data.jobs ?? [];
@@ -189,16 +199,18 @@ export function createDemoTransport(role: DemoRole, now: () => number = Date.now
             (a, b) => Date.parse(String(a.scheduled_for)) - Date.parse(String(b.scheduled_for)),
           );
         }
-        if (operation.key === "reports" && request.query?.to) {
-          records = records.filter((row) => String(row.day) <= String(request.query?.to));
+        if (operation.key === "reports") {
+          records = sampleDays(
+            records,
+            request.query ?? {},
+            firstDay,
+            operatingDay(new Date(now())),
+          );
         }
         if (request.query?.imei) {
           records = records.filter((row) =>
             String(row.imei).startsWith(String(request.query?.imei)),
           );
-        }
-        if (operation.key === "reports" && request.query?.days) {
-          records = records.slice(-Number(request.query.days));
         }
         if (operation.key === "jobChecks" || operation.key === "jobPhotosList") {
           records = records.filter((row) => row.job_id === path.split("/")[2]);
@@ -221,6 +233,9 @@ export function createDemoTransport(role: DemoRole, now: () => number = Date.now
           next_cursor: offset + limit < records.length ? String(offset + limit) : null,
           ...(NUMBERED.has(operation.key) ? { total: records.length } : {}),
         };
+        if (operation.key === "reports") {
+          value = { items: records };
+        }
         if (operation.key === "vehicleDays") {
           const after = request.query?.after_plate;
           const remaining = after
@@ -238,7 +253,7 @@ export function createDemoTransport(role: DemoRole, now: () => number = Date.now
         }
         if (operation.key === "hesabu") {
           value = {
-            day: String(request.query?.day ?? data.reports?.at(-1)?.day),
+            day: String(request.query?.day ?? operatingDay(new Date(now()))),
             items: records.slice(offset, offset + limit),
             total: records.length,
           };

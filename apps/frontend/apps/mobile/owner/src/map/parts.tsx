@@ -172,10 +172,13 @@ export function StatGrid({ items }: { items: readonly { label: string; value: st
 export function VehicleRow({
   vehicle,
   day,
+  when,
   onPress,
 }: {
   vehicle: FleetVehicleStatus;
   day: VehicleDayFigures | undefined;
+  /** The day the figures are for, as `onDay` words it. */
+  when: string;
   onPress: () => void;
 }) {
   const where = whereLine(vehicle);
@@ -201,7 +204,7 @@ export function VehicleRow({
             <Text style={styles.small}>{(day.trip_distance_m / 1000).toFixed(1)} km</Text>
           </>
         ) : (
-          <Text style={styles.small}>No trips today</Text>
+          <Text style={styles.small}>No trips {when}</Text>
         )}
       </View>
     </Pressable>

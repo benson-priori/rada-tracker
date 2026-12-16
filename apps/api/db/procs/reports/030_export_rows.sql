@@ -1,7 +1,7 @@
 -- reports.export_rows: one page of trips for the CSV export (app writes the CSV, rada/reports/csv.py).
 -- Callers: rada_api.
 -- Parameters: p_actor (member with fleet_view and export), p_tenant, p_to (the last operating day; null is today),
--- p_days (1 to 31, counting p_to), p_after_started and p_after_trip (keyset: the last row's started_at and trip_id,
+-- p_days (1 to 3660, counting p_to), p_after_started and p_after_trip (keyset: the last row's started_at and trip_id,
 -- both or neither), p_limit (rows per page, 1 to 1000).
 -- Raises: RD403 actor_unknown, actor_disabled, not_a_member, tenant_inactive, permission_denied, feature_off;
 -- RD400 range_invalid, cursor_invalid, limit_invalid.

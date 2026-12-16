@@ -281,6 +281,7 @@ grant execute on function payments.cash_handin_get(uuid, uuid, uuid, date) to ra
 
 -- rada_api, reports: the fleet and vehicle-day reads and the export rows.
 grant execute on function reports.day_summary(uuid, uuid, date) to rada_api;
+grant execute on function reports.first_days(uuid, uuid) to rada_api;
 grant execute on function reports.fleet_days(uuid, uuid, date, integer) to rada_api;
 grant execute on function reports.vehicle_days(uuid, uuid, date, integer, text, integer) to rada_api;
 grant execute on function reports.export_rows(uuid, uuid, date, integer, timestamptz, uuid, integer) to rada_api;

@@ -1,7 +1,7 @@
 -- reports.fleet_days: the fleet's figures per operating day, for "today" and "the last 7 days".
 -- Callers: rada_api.
 -- Parameters: p_actor (member with fleet_view), p_tenant, p_to (the last operating day; null is today), p_days
--- (1 to 31, counting p_to).
+-- (1 to 3660, counting p_to).
 -- Raises: RD403 actor_unknown, actor_disabled, not_a_member, tenant_inactive, permission_denied, feature_off;
 -- RD400 range_invalid.
 -- Invariants: one row per day of the range, zeros on a day with nothing. A day's figures are the sums of

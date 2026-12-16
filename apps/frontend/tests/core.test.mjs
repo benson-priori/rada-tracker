@@ -26,7 +26,7 @@ const { noiseChoice, noiseKindLabel, noiseRunLine, noiseShown, shownWord } = awa
 const { journeyLine, partialReasons, tripEnd } = await load("tripJourney");
 const { usualTripAt } = await load("norms");
 const { auditActionFilter, auditDetails } = await load("audit");
-const { reportEndDate } = await load("reports");
+const { pageBounds } = await load("reports");
 const { ALERT_RULE_FIELDS, alertRuleChange, alertRuleDrafts, alertRuleRefusal, alertRuleValue } =
   await load("alertRules");
 const { contentSecurityPolicy, mapStyleOrigin, DEFAULT_MAP_STYLE_URL } = await load("csp");
@@ -1552,22 +1552,21 @@ test("audit details are one plain-text line that keeps markup as text and clips 
   assert.equal(auditActionFilter(" Cash handin. "), "cash_handin.");
   assert.equal(auditActionFilter(markup), null);
 });
-test("a report ends on a real day no later than today's operating day", () => {
-  const today = operatingDay(new Date("2026-11-02T23:30:00Z"));
-  assert.equal(today, "2026-11-02");
-  assert.equal(reportEndDate("2026-11-02", today), "2026-11-02");
-  assert.equal(reportEndDate("2026-10-31", today), "2026-10-31");
-  assert.equal(reportEndDate("2026-11-03", today), null);
-  assert.equal(reportEndDate("2026-02-30", today), null);
-  assert.equal(reportEndDate("2026-1-5", today), null);
-  assert.equal(reportEndDate("", today), null);
-  assert.equal(reportEndDate("<img src=x>", today), null);
-  assert.equal(
-    reportEndDate("2026-11-02", operatingDay(new Date("2026-11-01T23:59:00Z"))),
-    null,
-    "at 02:59 Nairobi on the 2nd the operating day is still the 1st",
-  );
-  assert.match(new ApiError(400, "range_invalid").message, /1 to 31 days/);
+test("a refused period says how long one may be", () => {
+  assert.match(new ApiError(400, "range_invalid").message, /one day to ten years/);
+});
+
+test("a page starts at its own earliest entry, or at today while it has none", () => {
+  const today = "2026-12-16";
+  const firsts = {
+    trips_from: "2026-10-17",
+    payments_from: null,
+    reports_from: "2026-10-12",
+  };
+  assert.deepEqual(pageBounds(firsts, "trips", today), { first: "2026-10-17", today });
+  assert.deepEqual(pageBounds(firsts, "reports", today), { first: "2026-10-12", today });
+  assert.deepEqual(pageBounds(firsts, "payments", today), { first: today, today });
+  assert.deepEqual(pageBounds(null, "trips", today), { first: null, today });
 });
 
 test("a noise choice holds the three states and comes back the same", () => {

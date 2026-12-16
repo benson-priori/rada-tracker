@@ -8,6 +8,20 @@ from pydantic import Field
 
 from rada.api.security.models import ResponseModel
 from rada.reports.day_summary import DayFigures, DaySummary, MpesaFigure, VehicleDayFigures
+from rada.reports.models import FirstDays
+
+
+class FirstDaysOut(ResponseModel):
+    """How far back each page can go: the first operating day with anything on it, null when there is nothing yet or,
+    for `payments_from`, when the caller may not see money."""
+
+    trips_from: date | None
+    payments_from: date | None
+    reports_from: date | None
+
+    @classmethod
+    def of(cls, f: FirstDays) -> "FirstDaysOut":
+        return cls(trips_from=f.trips_from, payments_from=f.payments_from, reports_from=f.reports_from)
 
 
 class MpesaReceivedOut(ResponseModel):

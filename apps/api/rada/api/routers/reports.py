@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 
 from rada.api.models import FleetDayOut, FleetDaysOut, VehicleDaysOut
-from rada.api.models_reports import DaySummaryOut
+from rada.api.models_reports import DaySummaryOut, FirstDaysOut
 from rada.api.security.deps import current_actor, rate_limited, requires, tenant_scope
 from rada.api.services import Services, services
 from rada.core.errors import NotFound
@@ -19,10 +19,20 @@ from rada.core.opday import operating_day
 from rada.identity.actor import Actor
 
 router = APIRouter(prefix="/reports", tags=["reports"], dependencies=[Depends(rate_limited("api"))])
-DAYS_MAX = 31
+DAYS_MAX = 3660
 """`reports.day_range` refuses a longer range too; the bound here puts it in the schema the frontend reads."""
 Days = Annotated[int, Query(ge=1, le=DAYS_MAX)]
 To = Annotated[date | None, Query(description="The last operating day; today when left out.")]
+
+
+@router.get("/first-days", response_model=FirstDaysOut, dependencies=[Depends(requires("fleet_view"))])
+async def first_days(
+    actor: Actor = Depends(current_actor),
+    tenant: UUID = Depends(tenant_scope),
+    svc: Services = Depends(services),
+) -> FirstDaysOut:
+    """The earliest day each dated page can go back to, for the vehicles the caller may see."""
+    return FirstDaysOut.of(await svc.reports.first_days(actor.user_id, tenant))
 
 
 @router.get("/fleet-days", response_model=FleetDaysOut, dependencies=[Depends(requires("fleet_view"))])
@@ -66,7 +76,7 @@ async def vehicle_days(
     tenant: UUID = Depends(tenant_scope),
     svc: Services = Depends(services),
 ) -> VehicleDaysOut:
-    """`limit` counts vehicles, not rows."""
+    """`limit` counts vehicles, not rows; a long range returns fewer per page, so follow `after_plate` to the end."""
     return VehicleDaysOut.of(await svc.reports.vehicle_days(actor.user_id, tenant, to, days, after_plate, limit))
 
 

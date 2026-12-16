@@ -698,7 +698,7 @@ function errorMessage(
     return "This invitation can't be used. It may have expired, been used already, or been sent to another number. Ask the fleet owner to send a new one.";
   }
   if (code === "range_invalid") {
-    return "Choose a period of 1 to 31 days. A report can't end after today's operating day.";
+    return "Choose a period of one day to ten years. A report can't end after today's operating day.";
   }
   if (status === 401) {
     return SESSION_ENDED.has(code)

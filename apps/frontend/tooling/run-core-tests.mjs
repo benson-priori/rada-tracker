@@ -15,6 +15,7 @@ const modules = {
   errors: "packages/contracts/src/errors.ts",
   images: "packages/api-client/src/images.ts",
   format: "packages/format/src/index.ts",
+  days: "packages/format/src/days.ts",
   guards: "packages/web-bff/src/guards.ts",
   csp: "packages/web-bff/src/csp.ts",
   mapStyle: "packages/web-bff/src/map-style.ts",
@@ -42,7 +43,8 @@ for (const [name, source] of Object.entries(modules)) {
     .replaceAll('"./client"', '"./client.mjs"')
     .replaceAll('"./server-clock"', '"./serverClock.mjs"')
     .replaceAll('"./guards"', '"./guards.mjs"')
-    .replaceAll('"./csp"', '"./csp.mjs"');
+    .replaceAll('"./csp"', '"./csp.mjs"')
+    .replaceAll('"./days"', '"./days.mjs"');
   fs.writeFileSync(path.join(target, `${name}.mjs`), code);
 }
 const result = spawnSync(
@@ -51,6 +53,7 @@ const result = spawnSync(
     "--test",
     "--test-isolation=none",
     path.join(root, "tests/core.test.mjs"),
+    path.join(root, "tests/days.test.mjs"),
     path.join(root, "tests/downloads.test.mjs"),
     path.join(root, "tests/owner-shell.test.mjs"),
   ],

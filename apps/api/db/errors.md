@@ -362,7 +362,7 @@ another notification already holds is not an error: the row is `sent` with no re
 | `package_required` | RD409 | `billing.package_upsert` | basic and standard are always offered |
 | `paybill_unset` | RD409 | `billing.job_invoice_reminders`, `billing.job_issue_invoices` | no paybill is advertised |
 | `period_invalid` | RD400 | `billing.package_terms_set` | the period is 1..366 days, due 0..least(period, 31) days after its start |
-| `range_invalid` | RD400 | `billing.preview_next`; `reports.fleet_days`, `vehicle_days`, `export_rows` (through `reports.day_range`); `trips.route_learning_trips`, `trips.route_norm_trips` | a preview covers 1 to 31 days of boundaries; a report covers 1 to 31 operating days, ending on a finite day no later than today; the route learning and the route norms read a span of 1 microsecond to 92 days, with its keyset both given or both null |
+| `range_invalid` | RD400 | `billing.preview_next`; `reports.fleet_days`, `vehicle_days`, `export_rows` (through `reports.day_range`); `trips.route_learning_trips`, `trips.route_norm_trips` | a preview covers 1 to 31 days of boundaries; a report covers 1 to 3660 operating days, ending on a finite day no later than today; the route learning and the route norms read a span of 1 microsecond to 92 days, with its keyset both given or both null |
 | `rank_in_use` | RD409 | `billing.package_upsert` | another package has rank <value> |
 | `rank_invalid` | RD400 | `billing.package_upsert` | the rank is 1..99 |
 | `receipt_exists` | RD409 | `billing.collection_record`, `billing.receipt_record` | that <value> reference is already recorded; that TransID is already recorded |

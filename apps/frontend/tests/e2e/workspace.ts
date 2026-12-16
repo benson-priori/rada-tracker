@@ -44,6 +44,12 @@ export class Workspace {
           }),
           total: fixtures.data.vehicles.length,
         };
+      } else if (resource === "/reports/first-days") {
+        body = {
+          trips_from: "2026-10-01",
+          payments_from: "2026-10-01",
+          reports_from: "2026-10-01",
+        };
       } else if (resource === "/reports/fleet-days") {
         body = { items: fixtures.data.reports.slice(-Number(url.searchParams.get("days") ?? 7)) };
       } else if (resource === "/reports/vehicle-days") {

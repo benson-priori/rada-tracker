@@ -57,6 +57,7 @@ async def test_report_routes_reach_only_the_actors_own_fleet(world):
     owner_a, tenant_a = await fleet(world)
     _, tenant_b = await fleet(world)
     paths = [
+        ("/reports/first-days", {}),
         ("/reports/fleet-days", {}),
         ("/reports/vehicle-days", {}),
         ("/reports/trips.csv", {"to": str(PAST)}),
@@ -77,7 +78,7 @@ async def test_a_report_range_is_bounded_where_the_client_can_see_it(world, admi
     await premium(admin, tenant)
     world.act_as(member(owner, tenant, "viewer"))
     invalid(await world.client.get("/reports/fleet-days", params={"days": 0}), "query.days", "greater_than_equal")
-    invalid(await world.client.get("/reports/fleet-days", params={"days": 32}), "query.days", "less_than_equal")
+    invalid(await world.client.get("/reports/fleet-days", params={"days": 3661}), "query.days", "less_than_equal")
     invalid(await world.client.get("/reports/vehicle-days", params={"limit": 201}), "query.limit", "less_than_equal")
     long_plate = {"after_plate": "K" * 17}
     invalid(await world.client.get("/reports/vehicle-days", params=long_plate), "query.after_plate", "string_too_long")
@@ -85,6 +86,19 @@ async def test_a_report_range_is_bounded_where_the_client_can_see_it(world, admi
     ahead = str(today() + timedelta(days=2))
     refused(await world.client.get("/reports/fleet-days", params={"to": ahead}), 400, "range_invalid")
     refused(await world.client.get("/reports/trips.csv", params={"to": ahead}), 400, "range_invalid")
+
+
+async def test_a_report_reaches_back_over_years_and_a_new_fleet_has_no_first_day(world, admin):
+    owner, tenant = await fleet(world)
+    await premium(admin, tenant)
+    world.act_as(member(owner, tenant, "owner"))
+    r = await world.client.get("/reports/first-days")
+    assert r.status_code == 200, r.text
+    assert r.json() == {"trips_from": None, "payments_from": None, "reports_from": None}
+    r = await world.client.get("/reports/fleet-days", params={"days": 800})
+    assert r.status_code == 200 and len(r.json()["items"]) == 800, r.text
+    r = await world.client.get("/reports/vehicle-days", params={"days": 800, "limit": 200})
+    assert r.status_code == 200 and r.json() == {"items": [], "after_plate": None}, r.text
 
 
 async def test_the_export_is_limited_per_user(world, admin):

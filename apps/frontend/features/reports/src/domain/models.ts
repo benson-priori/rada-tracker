@@ -1,11 +1,12 @@
+import type { FirstDaysOut } from "@rada/contracts";
+import type { DayBounds } from "@rada/format";
+
 export type { FleetDayOut } from "@rada/contracts";
 
-/** The day a report may end on: a real calendar date no later than today's operating day, else null. */
-export function reportEndDate(value: string, today: string): string | null {
-  const parsed = new Date(`${value}T00:00:00Z`);
-  if (Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== value) {
-    return null;
-  }
+/** Pages a person can move through by day; each starts at its own earliest entry. */
+export type DatedPage = "trips" | "payments" | "reports";
 
-  return value <= today ? value : null;
+/** The days `page` can show. With no entry yet that is today alone; with `firsts` unread the start is not known. */
+export function pageBounds(firsts: FirstDaysOut | null, page: DatedPage, today: string): DayBounds {
+  return { first: firsts ? (firsts[`${page}_from`] ?? today) : null, today };
 }

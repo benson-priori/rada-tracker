@@ -1,7 +1,7 @@
 -- The three report reads (reports spec sections 4 and 5): isolation and scope, the money property gate, the
 -- feature gates (on the real package first, then stubbed), the bounds, the operating day at 03:00, reports equal to
 -- hesabu, a reversal lowering both, the export's keyset and audit, and the cents_per_km vectors.
-select plan(65);
+select plan(68);
 
 select tap.mk_tenant('Rep A') as a \gset
 select tap.mk_tenant('Rep B') as b \gset
@@ -219,8 +219,8 @@ select lives_ok(format('select * from reports.fleet_days(%L, %L, %L, 1)', :'owne
 create or replace function billing.feature_enabled(p_tenant uuid, p_feature text)
 returns boolean language sql stable set search_path = pg_catalog as $$ select true $$;
 
-select tap.throws_hint(format('select * from reports.fleet_days(%L, %L, %L, 32)', :'owner_a', :'a', :'d'),
-                       'RD400', 'range_invalid', '32 days are refused');
+select tap.throws_hint(format('select * from reports.fleet_days(%L, %L, %L, 3661)', :'owner_a', :'a', :'d'),
+                       'RD400', 'range_invalid', 'more than ten years is refused');
 select tap.throws_hint(format('select * from reports.fleet_days(%L, %L, %L, 0)', :'owner_a', :'a', :'d'),
                        'RD400', 'range_invalid', 'a range that ends before it starts is refused');
 select tap.throws_hint(format('select * from reports.fleet_days(%L, %L, %L, null)', :'owner_a', :'a', :'d'),
@@ -231,13 +231,20 @@ select tap.throws_hint(format('select * from reports.fleet_days(%L, %L, %L, 1)',
                        'RD400', 'range_invalid', 'a range ending at minus infinity is refused, never an endless series');
 select tap.throws_hint(format('select * from reports.vehicle_days(%L, %L, %L, 31)', :'owner_a', :'a', '-infinity'),
                        'RD400', 'range_invalid', 'by the vehicle days too, which run the same series');
-select tap.throws_hint(format('select * from reports.vehicle_days(%L, %L, %L, 32)', :'owner_a', :'a', :'d'),
+select tap.throws_hint(format('select * from reports.vehicle_days(%L, %L, %L, 3661, null, 1)', :'owner_a', :'a', :'d'),
                        'RD400', 'range_invalid', 'by the vehicle days too');
-select tap.throws_hint(format('select * from reports.export_rows(%L, %L, %L, 32)', :'owner_a', :'a', :'d'),
+select tap.throws_hint(format('select * from reports.export_rows(%L, %L, %L, 3661)', :'owner_a', :'a', :'d'),
                        'RD400', 'range_invalid', 'and by the export');
 select is((select string_agg(f.day::text, ',') from reports.fleet_days(:'owner_a', :'a') f), :'today',
           'by default the report is today');
-select is((select count(*)::integer from reports.fleet_days(:'owner_a', :'a', null, 31)), 31, 'and 31 days are allowed');
+select is((select count(*)::integer from reports.fleet_days(:'owner_a', :'a', null, 400)), 400,
+          'and more than a year is allowed');
+select tap.throws_hint(format('select * from reports.vehicle_days(%L, %L, %L, 32, null, 200)', :'owner_a', :'a', :'d'),
+                       'RD400', 'limit_invalid', 'a vehicle page over 6200 rows is refused');
+select lives_ok(format('select * from reports.vehicle_days(%L, %L, %L, 31, null, 200)', :'owner_a', :'a', :'d'),
+                    'and one of 6200 is allowed');
+select lives_ok(format('select * from reports.vehicle_days(%L, %L, %L, 3660, null, 1)', :'owner_a', :'a', :'d'),
+                    'so is one vehicle over the longest range');
 select tap.throws_hint(format('select * from reports.vehicle_days(%L, %L, %L, 1, null, 0)', :'owner_a', :'a', :'d'),
                        'RD400', 'limit_invalid', 'a vehicle page of 0 is refused');
 select tap.throws_hint(format('select * from reports.vehicle_days(%L, %L, %L, 1, null, 201)', :'owner_a', :'a', :'d'),

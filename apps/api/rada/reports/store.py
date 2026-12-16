@@ -2,9 +2,18 @@ from datetime import date
 from uuid import UUID
 
 from rada.core.db import Db
-from rada.core.records import from_rows
+from rada.core.records import from_row, from_rows
 from rada.reports.day_summary import DaySummary, VehicleDayRow, summarise
-from rada.reports.models import ExportCursor, ExportPage, ExportRow, FleetDay, VehicleDay, VehicleDaysPage
+from rada.reports.models import (
+    ExportCursor,
+    ExportPage,
+    ExportRow,
+    FirstDays,
+    FleetDay,
+    VehicleDay,
+    VehicleDaysPage,
+    page_vehicles,
+)
 
 
 class ReportsStore:
@@ -14,6 +23,9 @@ class ReportsStore:
 
     def __init__(self, db: Db):
         self.db = db
+
+    async def first_days(self, actor: UUID, tenant: UUID) -> FirstDays:
+        return from_row(FirstDays, await self.db.call_one("reports.first_days", actor, tenant))
 
     async def fleet_days(self, actor: UUID, tenant: UUID, to: date | None = None, days: int = 1) -> list[FleetDay]:
         return from_rows(FleetDay, await self.db.call("reports.fleet_days", actor, tenant, to, days))
@@ -37,7 +49,8 @@ class ReportsStore:
         after_plate: str | None = None,
         limit: int = 50,
     ) -> VehicleDaysPage:
-        """`limit` counts vehicles (1 to 200), not rows."""
+        """`limit` counts vehicles (1 to 200), not rows. A long range gets fewer than asked per page."""
+        limit = page_vehicles(limit, days)
         rows = await self.db.call("reports.vehicle_days", actor, tenant, to, days, after_plate, limit)
         return VehicleDaysPage.of(from_rows(VehicleDay, rows), limit)
 

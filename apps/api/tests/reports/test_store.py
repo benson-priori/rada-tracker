@@ -23,6 +23,7 @@ def published(role: str) -> set[str]:
 async def test_every_api_call_is_on_the_contract_and_every_api_procedure_is_wrapped():
     db = RecordingDb("rada_api")
     s = ReportsStore(db)
+    await s.first_days(ACTOR, TENANT)
     await s.fleet_days(ACTOR, TENANT)
     await s.fleet_days(ACTOR, TENANT, DAY, 7)
     await s.vehicle_days(ACTOR, TENANT)
@@ -32,6 +33,16 @@ async def test_every_api_call_is_on_the_contract_and_every_api_procedure_is_wrap
     await s.export_rows(ACTOR, TENANT, DAY, 31, ExportCursor(datetime(2026, 10, 1, 4, tzinfo=UTC), TRIP), 1000)
     assert {fn for fn, _ in db.calls} == published("rada_api")
     assert not published("rada_worker")
+
+
+async def test_a_long_range_asks_for_fewer_vehicles_a_page_and_never_for_none():
+    db = RecordingDb("rada_api")
+    s = ReportsStore(db)
+    asked = []
+    for days in (1, 31, 60, 366, 3660):
+        await s.vehicle_days(ACTOR, TENANT, DAY, days, None, 200)
+        asked.append(db.args_of("reports.vehicle_days")[-1])
+    assert asked == [200, 200, 103, 16, 1]
 
 
 async def test_an_export_cursor_reaches_both_keyset_parameters():

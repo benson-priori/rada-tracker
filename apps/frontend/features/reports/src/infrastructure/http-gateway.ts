@@ -1,6 +1,7 @@
 import type { ApiTransport } from "@rada/api-client";
 import {
   boundedPage,
+  FirstDaysOutSchema,
   FleetDaysOutSchema,
   operationPath,
   tripExportFilename,
@@ -13,6 +14,8 @@ import type { ReportsGateway } from "../application/ports/gateway";
 
 export function createReportsGateway(http: ApiTransport): ReportsGateway {
   return {
+    firstDays: (signal) =>
+      http.request(operationPath("firstDays"), FirstDaysOutSchema, signal ? { signal } : {}),
     async exportTrips(params, signal) {
       const query = tripExportQuery(params.to, params.days);
       const csv = await http.request(operationPath("tripExport"), z.string(), {

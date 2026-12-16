@@ -1,7 +1,7 @@
 import type { PositionOut, ReportsFleetDay } from "@rada/contracts";
 import { formatMoney } from "@rada/format";
 
-import { takingsGeometry } from "./chart-data";
+import { takingsBars, takingsGeometry } from "./chart-data";
 
 export function PositionMap({ positions }: { positions: readonly PositionOut[] }) {
   const valid = positions.filter(
@@ -81,7 +81,8 @@ export function PositionMap({ positions }: { positions: readonly PositionOut[] }
 }
 
 export function TakingsChart({ days }: { days: readonly ReportsFleetDay[] }) {
-  const geometry = takingsGeometry(days.map((day) => day.taken_cents));
+  const { unit, bars } = takingsBars(days);
+  const geometry = takingsGeometry(bars.map((bar) => bar.amount));
 
   return (
     <>
@@ -89,22 +90,22 @@ export function TakingsChart({ days }: { days: readonly ReportsFleetDay[] }) {
         className="money-chart"
         viewBox="0 0 650 240"
         role="img"
-        aria-label="M-Pesa collected by operating day"
+        aria-label={`M-Pesa collected by ${unit === "day" ? "operating day" : "month"}`}
       >
         {[50, 100, 150, 200].map((y) => (
           <line key={y} x1="35" x2="630" y1={y} y2={y} stroke="#e5eae7" strokeDasharray="3 4" />
         ))}
         <line x1="35" x2="630" y1={geometry.baseline} y2={geometry.baseline} stroke="#64717a" />
-        {days.map((day, index) => {
+        {bars.map(({ key, label, amount }, index) => {
           const bar = geometry.bars[index];
           if (!bar) {
             return null;
           }
 
           return (
-            <g key={day.day}>
+            <g key={key}>
               <title>
-                {day.day}: {formatMoney(day.taken_cents)}
+                {key}: {formatMoney(amount)}
               </title>
               {bar.height === null ? (
                 <text
@@ -123,7 +124,7 @@ export function TakingsChart({ days }: { days: readonly ReportsFleetDay[] }) {
                   width={bar.width}
                   height={bar.height}
                   rx="2"
-                  fill={index === days.length - 1 ? "#ffc21a" : "#243947"}
+                  fill={index === bars.length - 1 ? "#ffc21a" : "#243947"}
                 />
               )}
               {bar.showLabel ? (
@@ -134,7 +135,7 @@ export function TakingsChart({ days }: { days: readonly ReportsFleetDay[] }) {
                   fill="#64717a"
                   fontSize="9"
                 >
-                  {day.day.slice(5)}
+                  {label}
                 </text>
               ) : null}
             </g>
@@ -142,7 +143,8 @@ export function TakingsChart({ days }: { days: readonly ReportsFleetDay[] }) {
         })}
       </svg>
       <div className="chart-caption">
-        Daily M-Pesa collections for the selected period. × means the amount is unavailable.
+        {unit === "day" ? "Daily" : "Monthly"} M-Pesa collections for the selected period. × means
+        the amount is unavailable.
       </div>
     </>
   );

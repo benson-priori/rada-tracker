@@ -32,13 +32,17 @@ function parseYm(iso: string): { year: number; month: number } {
   };
 }
 
-/** Branded calendar dropdown anchored below the date bar, with tap & drag-to-select range support. */
+/**
+ * Branded calendar dropdown anchored below the date bar. A range is dragged within one month, or tapped: its first
+ * day, then its last day in any month. Days before `minDate` and after `maxDate` cannot be picked.
+ */
 export function CalendarModal({
   visible,
   mode,
   selectedDate,
   rangeFrom,
   rangeTo,
+  minDate,
   maxDate,
   anchorTop,
   onSelectSingle,
@@ -50,6 +54,7 @@ export function CalendarModal({
   selectedDate: string;
   rangeFrom: string;
   rangeTo: string;
+  minDate: string | null;
   maxDate: string;
   anchorTop: number | null;
   onSelectSingle: (iso: string) => void;
@@ -62,6 +67,7 @@ export function CalendarModal({
   const [draftTo, setDraftTo] = useState(rangeTo);
   const gridWidth = useRef(0);
   const dragOrigin = useRef<string | null>(null);
+  const [firstTap, setFirstTap] = useState<string | null>(null);
 
   useEffect(() => {
     if (!visible) {
@@ -71,6 +77,7 @@ export function CalendarModal({
     setDraftFrom(rangeFrom);
     setDraftTo(rangeTo);
     dragOrigin.current = null;
+    setFirstTap(null);
   }, [visible, mode, selectedDate, rangeFrom, rangeTo, maxDate]);
 
   const cells = useMemo(() => {
@@ -90,6 +97,16 @@ export function CalendarModal({
   const maxYm = parseYm(maxDate);
   const atMaxMonth =
     cursor.year > maxYm.year || (cursor.year === maxYm.year && cursor.month >= maxYm.month);
+  const minYm = minDate === null ? null : parseYm(minDate);
+  const atMinMonth =
+    minYm !== null &&
+    (cursor.year < minYm.year || (cursor.year === minYm.year && cursor.month <= minYm.month));
+  const pickable = (iso: string) => iso <= maxDate && (minDate === null || iso >= minDate);
+
+  const draft = (one: string, other: string) => {
+    setDraftFrom(one < other ? one : other);
+    setDraftTo(one < other ? other : one);
+  };
 
   const shiftMonth = (delta: number) => {
     setCursor((prev) => {
@@ -110,7 +127,7 @@ export function CalendarModal({
     const row = Math.max(0, Math.floor(locationY / CELL_HEIGHT));
     const iso = cells[row * 7 + col] ?? null;
 
-    return iso && iso <= maxDate ? iso : null;
+    return iso && pickable(iso) ? iso : null;
   };
 
   const handleTouchStart = (event: GestureResponderEvent) => {
@@ -124,9 +141,15 @@ export function CalendarModal({
 
       return;
     }
+    if (firstTap) {
+      draft(firstTap, iso);
+      setFirstTap(null);
+
+      return;
+    }
     dragOrigin.current = iso;
-    setDraftFrom(iso);
-    setDraftTo(iso);
+    draft(iso, iso);
+    setFirstTap(iso);
   };
 
   const handleTouchMove = (event: GestureResponderEvent) => {
@@ -134,16 +157,11 @@ export function CalendarModal({
       return;
     }
     const iso = cellFromEvent(event);
-    if (!iso) {
+    if (!iso || iso === dragOrigin.current) {
       return;
     }
-    if (iso < dragOrigin.current) {
-      setDraftFrom(iso);
-      setDraftTo(dragOrigin.current);
-    } else {
-      setDraftFrom(dragOrigin.current);
-      setDraftTo(iso);
-    }
+    setFirstTap(null);
+    draft(dragOrigin.current, iso);
   };
 
   return (
@@ -159,8 +177,10 @@ export function CalendarModal({
           <View style={styles.head}>
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel="Previous month"
+              disabled={atMinMonth}
               onPress={() => shiftMonth(-1)}
-              style={styles.navBtn}
+              style={[styles.navBtn, atMinMonth && styles.disabled]}
             >
               <Text style={styles.navTxt}>‹</Text>
             </Pressable>
@@ -169,6 +189,7 @@ export function CalendarModal({
             </Text>
             <Pressable
               accessibilityRole="button"
+              accessibilityLabel="Next month"
               disabled={atMaxMonth}
               onPress={() => shiftMonth(1)}
               style={[styles.navBtn, atMaxMonth && styles.disabled]}
@@ -202,7 +223,6 @@ export function CalendarModal({
               if (!iso) {
                 return <View key={`empty-${idx}`} style={styles.cell} />;
               }
-              const future = iso > maxDate;
               const isSelected =
                 mode === "single" ? iso === selectedDate : iso === draftFrom || iso === draftTo;
               const inRange =
@@ -215,7 +235,7 @@ export function CalendarModal({
                     styles.cell,
                     inRange ? styles.cellInRange : null,
                     isSelected ? styles.cellSelected : null,
-                    future ? styles.disabled : null,
+                    pickable(iso) ? null : styles.disabled,
                   ]}
                 >
                   <Text style={[styles.cellText, isSelected ? styles.cellTextSelected : null]}>
@@ -229,7 +249,7 @@ export function CalendarModal({
           <View style={styles.foot}>
             {mode === "range" ? (
               <Text style={styles.rangeHint}>
-                {draftFrom} – {draftTo}
+                {firstTap ? `From ${firstTap}. Tap the last day.` : `${draftFrom} – ${draftTo}`}
               </Text>
             ) : (
               <View />

@@ -438,6 +438,7 @@ export const operations: readonly OperationDefinition[] = (
     ...bindings,
     { key: "profile", method: "GET", path: "/me/profile", confirmed: true },
     { key: "vehicleDays", method: "GET", path: "/reports/vehicle-days", confirmed: true },
+    { key: "firstDays", method: "GET", path: "/reports/first-days", confirmed: true },
     {
       key: "tripExport",
       method: "GET",

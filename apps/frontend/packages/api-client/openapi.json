@@ -1605,6 +1605,55 @@
         "title": "FieldError",
         "type": "object"
       },
+      "FirstDaysOut": {
+        "additionalProperties": false,
+        "description": "How far back each page can go: the first operating day with anything on it, null when there is nothing yet or,\nfor `payments_from`, when the caller may not see money.",
+        "properties": {
+          "payments_from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payments From"
+          },
+          "reports_from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reports From"
+          },
+          "trips_from": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trips From"
+          }
+        },
+        "required": [
+          "trips_from",
+          "payments_from",
+          "reports_from"
+        ],
+        "title": "FirstDaysOut",
+        "type": "object"
+      },
       "FixOut": {
         "additionalProperties": false,
         "properties": {
@@ -14301,6 +14350,38 @@
         ]
       }
     },
+    "/reports/first-days": {
+      "get": {
+        "description": "The earliest day each dated page can go back to, for the vehicles the caller may see.",
+        "operationId": "first_days_reports_first_days_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FirstDaysOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "An error"
+          }
+        },
+        "summary": "First Days",
+        "tags": [
+          "reports"
+        ]
+      }
+    },
     "/reports/fleet-days": {
       "get": {
         "description": "One row per operating day of the range ending on `to`, zeros on a day with nothing.",
@@ -14331,7 +14412,7 @@
             "required": false,
             "schema": {
               "default": 1,
-              "maximum": 31,
+              "maximum": 3660,
               "minimum": 1,
               "title": "Days",
               "type": "integer"
@@ -14397,7 +14478,7 @@
             "required": false,
             "schema": {
               "default": 1,
-              "maximum": 31,
+              "maximum": 3660,
               "minimum": 1,
               "title": "Days",
               "type": "integer"
@@ -14440,7 +14521,7 @@
     },
     "/reports/vehicle-days": {
       "get": {
-        "description": "`limit` counts vehicles, not rows.",
+        "description": "`limit` counts vehicles, not rows; a long range returns fewer per page, so follow `after_plate` to the end.",
         "operationId": "vehicle_days_reports_vehicle_days_get",
         "parameters": [
           {
@@ -14468,7 +14549,7 @@
             "required": false,
             "schema": {
               "default": 1,
-              "maximum": 31,
+              "maximum": 3660,
               "minimum": 1,
               "title": "Days",
               "type": "integer"
