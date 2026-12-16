@@ -2,6 +2,7 @@ import re
 import struct
 from datetime import UTC, datetime
 
+PREAMBLE = b"\x00\x00\x00\x00"
 MAX_PACKET = 65536
 MAX_COMMAND = 1000
 CODEC8, CODEC8E, CODEC12 = 0x08, 0x8E, 0x0C
@@ -21,7 +22,7 @@ def crc16(data: bytes) -> int:
 
 
 def frame(body: bytes) -> bytes:
-    return b"\x00\x00\x00\x00" + struct.pack(">I", len(body)) + body + struct.pack(">I", crc16(body))
+    return PREAMBLE + struct.pack(">I", len(body)) + body + struct.pack(">I", crc16(body))
 
 
 def codec12_command(text: str) -> bytes:

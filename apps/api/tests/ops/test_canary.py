@@ -1,4 +1,6 @@
 import asyncio
+import struct
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -79,6 +81,58 @@ async def test_canary_passes_against_a_listener_and_skips_unbuilt_steps(listener
         await asyncio.sleep(0.02)
     assert IMEI not in lst.sessions, "the canary closes its connection"
     assert result.summary().startswith("canary ok")
+
+
+@asynccontextmanager
+async def answering(after_packet: bytes):
+    """A listener that takes the handshake and one packet, then writes `after_packet`."""
+
+    async def session(reader, writer):
+        await reader.readexactly(int.from_bytes(await reader.readexactly(2), "big"))
+        writer.write(b"\x01")
+        head = await reader.readexactly(8)
+        await reader.readexactly(int.from_bytes(head[4:], "big") + 4)
+        writer.write(after_packet)
+        await writer.drain()
+        await reader.read()
+        writer.close()
+
+    server = await asyncio.start_server(session, "127.0.0.1", 0)
+    try:
+        yield server.sockets[0].getsockname()[1]
+    finally:
+        server.close()
+
+
+def ack(records: int) -> bytes:
+    return struct.pack(">I", records)
+
+
+@pytest.mark.parametrize("probes", [1, 2])
+async def test_canary_passes_when_the_sim_probe_arrives_before_the_ack(probes):
+    s = Settings(healthchecks_ping_key=None, canary_imei=IMEI)
+    async with answering(codec.codec12_command(codec.SIM_PROBE) * probes + ack(3)) as port:
+        result = await c.Canary(s, host="127.0.0.1", port=port, budget=10).run()
+    step = next(st for st in result.steps if st.name == "positions")
+    assert result.ok and step.detail == "3 records acked"
+
+
+@pytest.mark.parametrize(
+    ("after_packet", "failure"),
+    [
+        (ack(0), "ACK count 0 differs from 3 records sent"),
+        (ack(2), "ACK count 2 differs from 3 records sent"),
+        (codec.codec12_command(codec.SIM_PROBE) + ack(0), "ACK count 0 differs from 3 records sent"),
+        (codec.PREAMBLE + ack(codec.MAX_PACKET + 1), "over the 65536 allowed"),
+    ],
+)
+async def test_canary_still_fails_on_a_wrong_ack(monkeypatch, after_packet, failure):
+    monkeypatch.setattr(c, "FRAME_REST_SECONDS", 0.1)
+    s = Settings(healthchecks_ping_key=None, canary_imei=IMEI)
+    async with answering(after_packet) as port:
+        with pytest.raises(RuntimeError) as e:
+            await c.Canary(s, host="127.0.0.1", port=port, budget=10).run()
+    assert "positions=fail" in str(e.value) and failure in str(e.value)
 
 
 async def test_canary_fails_when_the_imei_is_not_in_stock(listener):
