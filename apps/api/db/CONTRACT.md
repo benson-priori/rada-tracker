@@ -3918,7 +3918,7 @@ transaction left behind (`db/REVIEW.md`, enforced by `db/tests/core/conventions.
   of another user, and `identity.users_list` writes `users.listed` `{kind, status, q, limit, offset, rows}` per answered
   call, both after the read. No signature, grant or return change.
 - 2026-11-02 (db-owner-2, security's last-super Low): `identity.user_set_status` refuses RD409 `last_super` when
-  disabling the last active super and RD409 `super_admin_cap` when enabling a disabled super while two are active;
+  disabling the last active super and `super_admin_cap` (RD409) when enabling a disabled super while two are active;
   `identity.staff_role_set` refuses RD409 `last_super` when demoting the last active super. Both check under the
   `super_admin_cap` advisory lock, which 225 now takes before its row lock. No signature, grant or return change.
 - 2026-11-02 (db-owner-2, security's open point on A1): a money alert's SMS (`no_payment`, `low_payment`) is
@@ -4196,5 +4196,5 @@ transaction left behind (`db/REVIEW.md`, enforced by `db/tests/core/conventions.
   set they run on (`rada/trips/renames.py`), so a trip open across a rename, from the phone, the web or the worker, keeps
   its origin.
 - 2026-12-15: no limit on super admins, by the user's decision. `identity.user_create`, `identity.user_role_grant`,
-  `identity.staff_role_set` and `identity.user_set_status` no longer raise RD409 `super_admin_cap`. One active super
+  `identity.staff_role_set` and `identity.user_set_status` no longer raise `super_admin_cap` (RD409). One active super
   always remains (`last_super`). No signature, grant or return change.
