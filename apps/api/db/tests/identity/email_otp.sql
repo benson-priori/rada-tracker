@@ -29,10 +29,11 @@ select is((select outcome from identity.email_otp_issue('OWNER-TAP@rada.example'
           'a known email gets a code case-insensitively');
 select is((select user_id from identity.email_otp_issue('owner-tap@rada.example', '1.2.3.4', :'good', interval '5 minutes')), :'owner'::uuid,
           'the user is returned');
-select is((select outcome from identity.email_otp_issue('owner-tap@rada.example', '1.2.3.4', :'good', interval '5 minutes')), 'sent',
-          'three sends per hour are allowed');
+select is((select count(*) from generate_series(1, 8) as g,
+                  lateral identity.email_otp_issue('owner-tap@rada.example', '1.2.4.' || g, :'good', interval '5 minutes') r
+           where r.outcome = 'sent'), 8::bigint, 'ten sends per hour are allowed');
 select is((select outcome from identity.email_otp_issue('owner-tap@rada.example', '1.2.3.4', :'good', interval '5 minutes')), 'email_limited',
-          'the fourth send is refused');
+          'the eleventh send is refused');
 select is((select outcome from identity.email_otp_issue('nobody@rada.example', '1.2.3.4', :'good', interval '5 minutes')), 'unknown_email',
           'an unknown email gets the generic outcome');
 

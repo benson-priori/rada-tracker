@@ -1,9 +1,9 @@
-import { serverNowMs } from "@rada/api-client";
 import type { DeviceCredentials } from "@rada/contracts";
 import type { NativeSession } from "@rada/native-runtime";
 import { useEffect, useState } from "react";
 
-import { CodeStep } from "./code-step";
+import { useCodeSender } from "./code-sender";
+import { CodeStep, NextCodeStep } from "./code-step";
 import { pinGateway } from "./gateway";
 import { EmailStep } from "./phone-step";
 import { PinEntry } from "./pin-entry";
@@ -34,8 +34,7 @@ export function OwnerSignIn({
   const [firstPin, setFirstPin] = useState(false);
   const [device, setDevice] = useState<DeviceCredentials | null>(null);
   const [email, setEmail] = useState<string | null>(null);
-  const [sentAt, setSentAt] = useState<number | null>(null);
-  const [round, setRound] = useState(0);
+  const codes = useCodeSender(session);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   useEffect(() => {
@@ -66,10 +65,8 @@ export function OwnerSignIn({
     }
   };
   const send = async (target: string, next: Stage) => {
-    await session.sendCode(target);
+    await codes.send(target);
     setEmail(target);
-    setSentAt(serverNowMs());
-    setRound((value) => value + 1);
     setStage(next);
   };
   const continueWith = (target: string) => {
@@ -87,6 +84,7 @@ export function OwnerSignIn({
         return;
       }
       const enrolment = await registerPhone(session, email, code);
+      codes.spent();
       let hasPin = false;
       try {
         hasPin = !enrolment.pending && (await pinGateway.isSet(enrolment.http));
@@ -99,7 +97,8 @@ export function OwnerSignIn({
       } else if (hasPin) {
         setStage("pin");
       } else {
-        await send(email, "confirm");
+        setStage("confirm");
+        await codes.send(email);
       }
     });
   const confirm = (code: string) =>
@@ -131,6 +130,15 @@ export function OwnerSignIn({
             onSubmit={continueWith}
           />
         </>
+      ) : stage === "confirm" && email && !codes.waiting ? (
+        <NextCodeStep
+          email={email}
+          hold={codes.hold}
+          busy={busy}
+          error={error}
+          onSend={() => void run(() => codes.send(email))}
+          onChangeEmail={() => setStage("email")}
+        />
       ) : (stage === "code" || stage === "confirm") && email ? (
         <>
           {stage === "confirm" ? (
@@ -140,9 +148,9 @@ export function OwnerSignIn({
             </Notice>
           ) : null}
           <CodeStep
-            key={round}
+            key={codes.round}
             email={email}
-            sentAt={sentAt}
+            hold={codes.hold}
             busy={busy}
             error={error}
             submitLabel="Continue"

@@ -1,5 +1,5 @@
--- identity.email_otp_issue: record a one-time code for an email after the per-email and per-ip budgets, without
--- revealing whether the email is known (both budgets are consumed before the lookup).
+-- identity.email_otp_issue: record a one-time code for an email after the per-email (10 an hour) and per-ip
+-- (20 an hour) budgets, without revealing whether the email is known (both budgets are consumed before the lookup).
 -- Callers: rada_api.
 -- Parameters: p_email (lower-case well-formed email), p_ip, p_code_hash (hex sha256 of the code), p_ttl (1m..1h).
 -- Raises: RD400 email_invalid, hash_invalid, lifetime_invalid.
@@ -34,7 +34,7 @@ begin
         return;
     end if;
     v_email_key := 'otp_send:email:' || encode(sha256(convert_to(v_email, 'UTF8')), 'hex');
-    if not (select r.allowed from identity.rate_limit_hit(v_email_key, 3600, 3) r) then
+    if not (select r.allowed from identity.rate_limit_hit(v_email_key, 3600, 10) r) then
         perform identity.login_event('otp_issue', 'email_limited', null, null, p_ip, null);
         return query select 'email_limited'::text, null::uuid;
         return;

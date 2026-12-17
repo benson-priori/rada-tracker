@@ -4206,3 +4206,6 @@ transaction left behind (`db/REVIEW.md`, enforced by `db/tests/core/conventions.
 - 2026-12-15: no limit on super admins, by the user's decision. `identity.user_create`, `identity.user_role_grant`,
   `identity.staff_role_set` and `identity.user_set_status` no longer raise `super_admin_cap` (RD409). One active super
   always remains (`last_super`). No signature, grant or return change.
+- 2026-12-17: `identity.email_otp_issue` allows 10 codes an hour per email (was 3), by the user's decision. The per-ip
+  limit stays 20. `otp_send_email` in `rada/api/security/ratelimit.py` carries the same number. No signature, grant or
+  return change.

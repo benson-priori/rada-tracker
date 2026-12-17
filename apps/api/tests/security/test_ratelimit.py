@@ -1,6 +1,8 @@
 """Rate classes, escalation, bounded store, trusted-proxy ip. Enforces REVIEW R4.1, R4.2, ADR-0018 and
 threat-model delta 3."""
 
+import re
+
 import httpx
 import pytest
 from fastapi import FastAPI
@@ -8,13 +10,15 @@ from fastapi import FastAPI
 from rada.adapters.sms.wording import SeedWordings
 from rada.api.security.app import install_security
 from rada.api.security.ratelimit import CLASSES, FAIL_CLOSED, Decision, Escalator, MemoryRateLimitStore, RateLimiter
+from rada.identity.memory_store import OTP_EMAIL_PER_HOUR, OTP_IP_PER_HOUR
 from rada.identity.testing import FakeClock
+from tests.contract import DB_DIR
 from tests.security.conftest import OTHER_OWNER_EMAIL, OWNER_EMAIL, bearer, make_settings, otp_login
 
 
 async def test_otp_send_limited_per_email_not_only_per_ip(client, world):
-    for i in range(3):
-        r = await client.post("/auth/otp/send", json={"email": OWNER_EMAIL}, headers={"X-Real-IP": f"10.0.0.{i}"})
+    for i in range(10):
+        r = await client.post("/auth/otp/send", json={"email": OWNER_EMAIL}, headers={"X-Real-IP": f"10.0.1.{i}"})
         assert r.status_code == 202
         world.clock.advance(seconds=61)
     r = await client.post("/auth/otp/send", json={"email": OWNER_EMAIL}, headers={"X-Real-IP": "10.0.0.9"})
@@ -23,6 +27,21 @@ async def test_otp_send_limited_per_email_not_only_per_ip(client, world):
     assert "x-ratelimit-limit" not in r.headers
     r = await client.post("/auth/otp/send", json={"email": OTHER_OWNER_EMAIL}, headers={"X-Real-IP": "10.0.0.9"})
     assert r.status_code == 202
+
+
+def test_the_code_limits_are_the_same_in_the_api_the_database_and_the_memory_store():
+    """Were the database the stricter one, the API would answer 202 for a code it never sent."""
+    api = {rule.name: (rule.window_seconds, rule.limit) for rule in CLASSES["otp_send"]}
+    sql = (DB_DIR / "procs" / "identity" / "072_email_otp_issue.sql").read_text(encoding="utf-8")
+    database = {
+        dimension: tuple(map(int, re.search(pattern, sql).groups()))
+        for dimension, pattern in {
+            "email": r"rate_limit_hit\(v_email_key, (\d+), (\d+)\)",
+            "ip": r"rate_limit_hit\('otp_send:ip:'[^,]*, '-'\), (\d+), (\d+)\)",
+        }.items()
+    }
+    assert database == {"email": api["otp_send_email"], "ip": api["otp_send_ip"]}
+    assert api["otp_send_email"] == (3600, OTP_EMAIL_PER_HOUR) and api["otp_send_ip"] == (3600, OTP_IP_PER_HOUR)
 
 
 async def test_a_code_is_resent_only_after_60_seconds_for_any_email_and_a_refusal_costs_no_budget(client, world):

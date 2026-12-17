@@ -23,7 +23,7 @@ async def test_unknown_email_is_generic_and_sends_nothing(identity, email, owner
 
 
 async def test_send_limit_is_per_email_not_only_per_ip(identity, email, store, owner):
-    for _ in range(3):
+    for _ in range(10):
         assert (await identity.otp_send(EMAIL, "10.0.0.1")).outcome == "sent"
     assert (await identity.otp_send(EMAIL, "10.0.0.2")).outcome == "email_limited"
     store.seed_user("owner_user", email=OTHER_EMAIL)
