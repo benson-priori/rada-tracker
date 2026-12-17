@@ -52,15 +52,11 @@ const COMPASS = [
   "north-west",
 ] as const;
 
-/** Which way a vehicle is heading, in degrees from north. A standing tracker repeats its last heading, so only a moving one has any. */
-export function headingOf(vehicle: Pick<FleetVehicleStatus, "status" | "position">): number | null {
-  return vehicle.status === "live" ? (vehicle.position?.heading ?? null) : null;
-}
-
+/** Which way a moving vehicle is heading. A standing tracker repeats its last heading, so only a moving one is said to have any. */
 export function headingLine(
   vehicle: Pick<FleetVehicleStatus, "status" | "position">,
 ): string | null {
-  const heading = headingOf(vehicle);
+  const heading = vehicle.status === "live" ? (vehicle.position?.heading ?? null) : null;
 
   return heading === null ? null : `heading ${COMPASS[Math.round(heading / 45) % COMPASS.length]}`;
 }

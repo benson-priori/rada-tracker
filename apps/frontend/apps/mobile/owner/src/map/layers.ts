@@ -1,6 +1,6 @@
 import type { FleetVehicleStatus, MapLayers } from "@rada/contracts";
 import { statusColors } from "@rada/design-tokens";
-import { headingLine, headingOf, splitByMap, whereLine } from "@rada/fleet";
+import { headingLine, splitByMap, whereLine } from "@rada/fleet";
 import { formatTime } from "@rada/format";
 import type { MapPin, MapZoneMark } from "@rada/ui-native/map";
 
@@ -31,7 +31,7 @@ export function vehiclePins(
     color: statusColors[vehicle.status],
     title: vehicle.plate,
     description: pinLine(vehicle),
-    bus: { plate: vehicle.plate, heading: headingOf(vehicle) },
+    bus: { plate: vehicle.plate, heading: vehicle.position.heading },
     ...(open ? { onPress: () => open(vehicle.vehicle_id) } : {}),
   }));
 }

@@ -131,7 +131,7 @@ test("a pin opens its vehicle, and the map fits every real point with a margin",
   assert.equal(fitRegion([{ lat: -1.3, lon: 36.8 }]).latitudeDelta, 0.01);
 });
 
-test("a vehicle is drawn as a bus with its plate, and points the way it is heading only while it moves", () => {
+test("a vehicle is drawn as a bus with its plate, facing its last heading, and is said to head there only while it moves", () => {
   const heading = (kind, degrees) => ({
     ...stopped,
     status: kind,
@@ -140,7 +140,7 @@ test("a vehicle is drawn as a bus with its plate, and points the way it is headi
   for (const kind of fleet.FLEET_STATUSES) {
     const vehicle = heading(kind, 270);
     const [pin] = layers.vehiclePins([vehicle]);
-    assert.deepEqual(pin.bus, { plate: vehicle.plate, heading: kind === "live" ? 270 : null });
+    assert.deepEqual(pin.bus, { plate: vehicle.plate, heading: 270 });
     assert.equal(pin.description.endsWith(" · heading west"), kind === "live", kind);
   }
   assert.equal(layers.vehiclePins([heading("live", null)])[0].bus.heading, null);
@@ -184,7 +184,7 @@ test("a heading is said as the nearest of eight directions, all the way round", 
 test("only a vehicle's pin is a bus: a trip's ends and a place being named stay plain", () => {
   const map = source("packages/ui-native/src/map.tsx");
   assert.match(map, /bus\?: BusMark/);
-  assert.match(map, /rotate: `\$\{bus\.heading\}deg`/);
+  assert.match(map, /rotate: `\$\{heading \?\? 0\}deg`/);
   for (const screen of ["trip/index.tsx", "map/name-area-screen.tsx"]) {
     assert.ok(!/\bbus:/.test(source(`apps/mobile/owner/src/${screen}`)), screen);
   }
