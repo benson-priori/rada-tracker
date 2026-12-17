@@ -1,5 +1,5 @@
 import { brand } from "@rada/design-tokens";
-import { nativeScopeKey, useAppLock, useNativeSession } from "@rada/native-runtime";
+import { nativeScopeKey, useAppLock, useNativeSession, useUpdateLook } from "@rada/native-runtime";
 import {
   NativeAppLock,
   NativeAuthScreen,
@@ -70,6 +70,7 @@ function TechnicianTabs() {
 
 export default function App() {
   const session = useNativeSession("technician");
+  useUpdateLook();
   const lock = useAppLock(session, "Unlock Rada Fundi");
   const [booted, setBooted] = useState(false);
   const [kept] = useState(() => {

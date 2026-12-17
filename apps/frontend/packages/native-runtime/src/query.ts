@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppState } from "react-native";
 
 import { LiveRefresh } from "./refresh";
+import { restartHolds } from "./restart-holds";
 
 /**
  * How long a screen's figures stay fresh after they arrive. Coming back to the app sooner re-reads nothing: every
@@ -212,6 +213,7 @@ export function useNativeMutation<T, R>(perform: (input: T) => Promise<R>) {
         };
       }
       running.current = true;
+      const release = restartHolds.take();
       setPending(true);
       setError(null);
       try {
@@ -235,6 +237,7 @@ export function useNativeMutation<T, R>(perform: (input: T) => Promise<R>) {
         };
       } finally {
         running.current = false;
+        release();
         if (mounted.current) {
           setPending(false);
         }

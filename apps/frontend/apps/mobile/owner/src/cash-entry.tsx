@@ -2,7 +2,12 @@ import { ApiError } from "@rada/api-client";
 import type { HesabuRowOut } from "@rada/contracts";
 import { colors } from "@rada/design-tokens";
 import { formatMoney, parseMoney } from "@rada/format";
-import { useAppLocked, useNativeMutation, useNativeQuery } from "@rada/native-runtime";
+import {
+  useAppLocked,
+  useNativeMutation,
+  useNativeQuery,
+  useRestartHold,
+} from "@rada/native-runtime";
 import { createCashReadGateway, createPaymentCommands, type RecordCash } from "@rada/payments";
 import { NativeButton, NativeError, NativeLabel } from "@rada/ui-native";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -44,6 +49,7 @@ export function CashEntry({
       [services, row.vehicle_id, day],
     ),
   );
+  useRestartHold();
   const mutation = useNativeMutation(
     useCallback((input: RecordCash) => services.commands.recordCash(input), [services]),
   );

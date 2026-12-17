@@ -7,7 +7,7 @@ import {
   type JobDateChoice,
   jobDateRange,
 } from "@rada/install";
-import { NativeCard, NativePagedList } from "@rada/ui-native";
+import { NativeCard, NativePagedList, NativeUpdateNotice } from "@rada/ui-native";
 import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
 import type { CompositeScreenProps } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
@@ -116,6 +116,7 @@ export function JobsScreen({
           {session.demo ? (
             <Text style={styles.sample}>SAMPLE DATA · no live device is activated</Text>
           ) : null}
+          <NativeUpdateNotice canWait />
           <Text style={styles.title}>My installations.</Text>
           <Text style={styles.detail}>
             Jobs assigned to you, for the fleets you are allowed to serve.

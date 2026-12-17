@@ -2,7 +2,7 @@ import { brand, brandFonts } from "@rada/design-tokens";
 import { filterLabel, FLEET_STATUSES, offMapLine, splitByMap } from "@rada/fleet";
 import { formatDate, onDay } from "@rada/format";
 import { dayLines } from "@rada/trips";
-import { NativeError } from "@rada/ui-native";
+import { NativeError, NativeUpdateNotice } from "@rada/ui-native";
 import { NativeMap } from "@rada/ui-native/map";
 import { useCallback, useMemo } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -152,6 +152,7 @@ export function HomeScreen() {
         contentContainerStyle={look.screen}
         refreshControl={<RefreshControl refreshing={status.loading} onRefresh={reload} />}
       >
+        <NativeUpdateNotice canWait />
         <Card>
           <NativeMap
             label="Map of your fleet's last positions"
