@@ -47,13 +47,45 @@ export const NEW_PIN_PROBLEMS: Record<NewPinProblem, string> = {
   mismatch: "The two PINs do not match. Enter the new PIN again.",
 };
 
-/** Whole seconds until a new code may be sent, anchored to server time. */
-export function resendSecondsLeft(sentAt: number | null, now: number): number {
-  if (sentAt === null) {
-    return 0;
+/** Holds the next code back for `seconds` from `from`, in server time. `refusal` is the error that set the hold, when
+ *  the server refused a code. */
+export interface ResendHold {
+  from: number;
+  seconds: number;
+  refusal: unknown;
+}
+
+export function holdAfterSend(now: number): ResendHold {
+  return { from: now, seconds: RESEND_GAP_SECONDS, refusal: null };
+}
+
+/** The server's own wait when it names one; otherwise the hold already running stays. */
+export function holdAfterRefusal(
+  held: ResendHold | null,
+  refusal: unknown,
+  retryAfterSeconds: number | null,
+  now: number,
+): ResendHold | null {
+  return retryAfterSeconds ? { from: now, seconds: retryAfterSeconds, refusal } : held;
+}
+
+/** Whole seconds until a new code may be sent. Never more than the hold's own length, whatever the clock does. */
+export function resendSecondsLeft(hold: ResendHold | null, now: number): number {
+  return hold === null
+    ? 0
+    : Math.min(resendSecondsRemaining(hold.from + hold.seconds * 1000, now), hold.seconds);
+}
+
+export const CODES_HELD = "Too many codes requested. Send another when the timer ends.";
+
+/** What to show beside the resend timer. A refused code leaves the wait to the timer, so the two never disagree, and
+ *  the message goes when the timer ends. */
+export function codeProblem(error: unknown, hold: ResendHold | null, secondsLeft: number): unknown {
+  if (!error || error !== hold?.refusal) {
+    return error;
   }
 
-  return resendSecondsRemaining(sentAt + RESEND_GAP_SECONDS * 1000, now);
+  return secondsLeft > 0 ? CODES_HELD : null;
 }
 
 const SIGN_IN_ERRORS: Readonly<Record<string, string>> = {

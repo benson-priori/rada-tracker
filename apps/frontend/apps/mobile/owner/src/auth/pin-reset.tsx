@@ -1,9 +1,10 @@
-import { ApiError, serverNowMs } from "@rada/api-client";
+import { ApiError } from "@rada/api-client";
 import { PinStatusOutSchema } from "@rada/contracts";
 import type { NativeSession } from "@rada/native-runtime";
 import { useEffect, useRef, useState } from "react";
 
-import { CodeStep } from "./code-step";
+import { useCodeSender } from "./code-sender";
+import { CodeStep, NextCodeStep } from "./code-step";
 import { pinGateway } from "./gateway";
 import { NewPin } from "./new-pin";
 import { EmailStep } from "./phone-step";
@@ -46,8 +47,8 @@ export function PinReset({
   const [step, setStep] = useState<Step>("email");
   const [email, setEmail] = useState<string | null>(fixedEmail);
   const [codeEmail, setCodeEmail] = useState<string | null | undefined>(undefined);
-  const [sentAt, setSentAt] = useState<number | null>(null);
-  const [round, setRound] = useState(0);
+  const codes = useCodeSender(session);
+  const [pinAttempt, setPinAttempt] = useState(0);
   const [registered, setRegistered] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -82,10 +83,8 @@ export function PinReset({
     }
   };
   const send = async (target: string) => {
-    await session.sendCode(target);
+    await codes.send(target);
     setEmail(target);
-    setSentAt(serverNowMs());
-    setRound((value) => value + 1);
     setStep("code");
   };
   const acceptCode = (value: string) =>
@@ -101,6 +100,7 @@ export function PinReset({
         return;
       }
       const enrolment = await registerPhone(session, email, value);
+      codes.spent();
       await enrolment.finish();
       if (enrolment.pending) {
         setStep("pending");
@@ -121,7 +121,7 @@ export function PinReset({
           return result.pair;
         });
       } catch (caught) {
-        setRound((value) => value + 1);
+        setPinAttempt((value) => value + 1);
         if (caught instanceof ApiError && caught.code === "invalid_code") {
           setStep("code");
         }
@@ -162,7 +162,20 @@ export function PinReset({
       </>
     );
   }
-  if (step === "code" && email) {
+  const shownEmail = fixedEmail ? (codeEmail ?? ACCOUNT_ADDRESS) : email;
+  if (step === "code" && email && shownEmail && registered && !codes.waiting) {
+    return (
+      <NextCodeStep
+        email={shownEmail}
+        hold={codes.hold}
+        busy={busy}
+        error={error}
+        onSend={() => void run(() => send(email))}
+        onChangeEmail={fixedEmail ? onCancel : () => setStep("email")}
+      />
+    );
+  }
+  if (step === "code" && email && shownEmail) {
     return (
       <>
         {registered ? (
@@ -171,9 +184,9 @@ export function PinReset({
           </Notice>
         ) : null}
         <CodeStep
-          key={round}
-          email={fixedEmail ? (codeEmail ?? ACCOUNT_ADDRESS) : email}
-          sentAt={sentAt}
+          key={codes.round}
+          email={shownEmail}
+          hold={codes.hold}
           busy={busy}
           error={error}
           submitLabel="Next"
@@ -188,7 +201,7 @@ export function PinReset({
     return (
       <>
         <NewPin
-          key={round}
+          key={pinAttempt}
           title={firstPin ? "Choose your PIN" : "Choose a new PIN"}
           busy={busy}
           onChosen={(pin) => void save(pin)}

@@ -10,6 +10,10 @@ const source = (file) => fs.readFileSync(path.join(root, file), "utf8");
 const { brand, brandPairs, MIN_INPUT_FONT_SIZE } = await load("tokens");
 const {
   codeFromInput,
+  codeProblem,
+  CODES_HELD,
+  holdAfterRefusal,
+  holdAfterSend,
   isCompleteCode,
   newPinProblem,
   pinUpdatedText,
@@ -138,10 +142,45 @@ test("the PIN pad takes four digits and deletes the last", () => {
 });
 
 test("a new code can be sent 60 seconds after the last one", () => {
+  const hold = holdAfterSend(1_000);
   assert.equal(resendSecondsLeft(null, 5_000), 0);
-  assert.equal(resendSecondsLeft(1_000, 1_000), 60);
-  assert.equal(resendSecondsLeft(1_000, 60_500), 1);
-  assert.equal(resendSecondsLeft(1_000, 61_000), 0);
+  assert.equal(resendSecondsLeft(hold, 1_000), 60);
+  assert.equal(resendSecondsLeft(hold, 60_500), 1);
+  assert.equal(resendSecondsLeft(hold, 61_000), 0);
+  assert.equal(resendSecondsLeft(hold, -3_600_000), 60, "a clock that moves back adds no wait");
+});
+
+test("a refused code moves the resend timer to the server's wait, and one message goes with it", () => {
+  const sent = holdAfterSend(0);
+  const refusal = new Error("rate_limited");
+  const held = holdAfterRefusal(sent, refusal, 2_101, 46_000);
+  assert.equal(resendSecondsLeft(sent, 46_000), 14);
+  assert.equal(resendSecondsLeft(held, 46_000), 2_101);
+  assert.equal(codeProblem(refusal, held, 2_101), CODES_HELD);
+  assert.doesNotMatch(CODES_HELD, /\d/, "the timer alone says how long");
+  assert.equal(codeProblem(refusal, held, 0), null, "the message ends with the timer");
+  const wrongCode = new Error("invalid_code");
+  assert.equal(codeProblem(wrongCode, held, 2_101), wrongCode);
+  assert.equal(codeProblem(null, sent, 14), null);
+});
+
+test("a send that fails with no wait named keeps the timer already running", () => {
+  const sent = holdAfterSend(0);
+  assert.equal(holdAfterRefusal(sent, new Error("network_unavailable"), null, 5_000), sent);
+  assert.equal(holdAfterRefusal(null, new Error("network_unavailable"), null, 5_000), null);
+});
+
+test("a new phone leaves the used code's screen before its second code is sent", () => {
+  const signIn = source("apps/mobile/owner/src/auth/sign-in.tsx");
+  assert.match(signIn, /await registerPhone\(session, email, code\);\s*codes\.spent\(\);/);
+  assert.match(signIn, /setStage\("confirm"\);\s*await codes\.send\(email\);/);
+  assert.match(signIn, /stage === "confirm" && email && !codes\.waiting \? \(\s*<NextCodeStep/);
+  const reset = source("apps/mobile/owner/src/auth/pin-reset.tsx");
+  assert.match(reset, /await registerPhone\(session, email, value\);\s*codes\.spent\(\);/);
+  assert.match(reset, /registered && !codes\.waiting\) \{\s*return \(\s*<NextCodeStep/);
+  for (const screen of [signIn, reset]) {
+    assert.doesNotMatch(screen, /session\.sendCode/);
+  }
 });
 
 test("a PIN lockout says how long it lasts", () => {
