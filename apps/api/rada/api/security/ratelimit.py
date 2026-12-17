@@ -26,7 +26,7 @@ class Rule:
 CLASSES: dict[str, tuple[Rule, ...]] = {
     "otp_send": (
         Rule("otp_send_gap", 1, 60, "email"),
-        Rule("otp_send_email", 3, 3600, "email"),
+        Rule("otp_send_email", 10, 3600, "email"),
         Rule("otp_send_ip", 20, 3600, "ip"),
     ),
     "pin_verify": (Rule("pin_verify_device", 10, 600, "device"), Rule("pin_verify_ip", 30, 600, "ip")),

@@ -23,7 +23,7 @@ actions.
 
    | Class | Limit | Keyed by | Used on |
    |---|---|---|---|
-   | `otp_send` | 3 per hour | phone | `POST /auth/otp/send` |
+   | `otp_send` | 10 per hour (3 until 2026-12-17), 60 s apart | email | `POST /auth/otp/send` |
    | `otp_send_ip` | 20 per hour | ip | same |
    | `otp_verify` | 10 per 10 minutes | phone, ip | `POST /auth/otp/verify` |
    | `login` | 10 per minute | ip; 5 per 15 minutes per email | `POST /auth/staff/login` |

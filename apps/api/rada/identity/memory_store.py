@@ -46,6 +46,7 @@ from rada.identity.store import (
 )
 
 OTP_PHONE_PER_HOUR = 3
+OTP_EMAIL_PER_HOUR = 10
 OTP_IP_PER_HOUR = 20
 OTP_MAX_WRONG = 5
 OTP_LOCK_SECONDS = 1800
@@ -341,7 +342,7 @@ class MemoryIdentityStore:
         if attempts and attempts.locked_until and now < attempts.locked_until:
             self._event("otp_issue", "locked", ip=ip)
             return EmailOtpIssued("locked")
-        if not self._hit(f"otp_send:email:{clean}", 3600, OTP_PHONE_PER_HOUR).allowed:
+        if not self._hit(f"otp_send:email:{clean}", 3600, OTP_EMAIL_PER_HOUR).allowed:
             self._event("otp_issue", "email_limited", ip=ip)
             return EmailOtpIssued("email_limited")
         if not self._hit(f"otp_send:ip:{ip}", 3600, OTP_IP_PER_HOUR).allowed:
