@@ -4,7 +4,7 @@ import { can } from "@rada/access";
 import type { Me } from "@rada/contracts";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "./index";
 import { NavIcon } from "./nav-icons";
@@ -50,6 +50,13 @@ export function PortalShell({
   const visible = nav.filter((item) => !item.permission || can(actor, item.permission));
   const scoped = (href: string) => scopedPath(href, actor.tenant_id);
   const router = useRouter();
+  const shownSection = useRef(section);
+  useLayoutEffect(() => {
+    if (shownSection.current !== section) {
+      shownSection.current = section;
+      window.scrollTo({ top: 0, behavior: "instant" });
+    }
+  }, [section]);
 
   return (
     <div className="portal-layout">
