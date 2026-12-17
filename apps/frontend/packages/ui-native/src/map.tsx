@@ -1,5 +1,6 @@
 import { brand, brandFonts } from "@rada/design-tokens";
 import { googleMapsKeyed } from "@rada/native-runtime";
+import { Bus } from "lucide-react-native";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Platform, type StyleProp, StyleSheet, Text, View, type ViewStyle } from "react-native";
 import MapView, {
@@ -15,11 +16,19 @@ import MapView, {
 
 import { between, fitRegion, glides, type LatLon, type MapRegion } from "./map-region";
 
+export interface BusMark {
+  plate: string;
+  /** Degrees clockwise from north, or null when the bus is not known to be going anywhere. */
+  heading: number | null;
+}
+
 export interface MapPin extends LatLon {
   key: string;
   color: string;
   title: string;
   description?: string;
+  /** Draws a bus with its number plate, and an arrow the way it is heading, instead of a plain pin. */
+  bus?: BusMark;
   onPress?: () => void;
   glideMs?: number;
 }
@@ -114,15 +123,65 @@ function useGlide({ lat, lon, glideMs }: MapPin): LatLon {
   return glideMs ? drawn : { lat, lon };
 }
 
+const BUS_BOX = 56;
+const PLATE_HEIGHT = 20;
+const BUS_ANCHOR = { x: 0.5, y: BUS_BOX / 2 / (BUS_BOX + PLATE_HEIGHT) };
+const BUS_CENTRE = { x: 0, y: PLATE_HEIGHT / 2 };
+const REDRAW_MS = 600;
+
+/** The map keeps a marker as a picture: it is redrawn only while its look is new, so a moving bus stays cheap. */
+function useRedraw(look: string | null): boolean {
+  const [drawn, setDrawn] = useState<string | null>(null);
+  useEffect(() => {
+    if (look === null) {
+      return undefined;
+    }
+    const timer = setTimeout(() => setDrawn(look), REDRAW_MS);
+
+    return () => clearTimeout(timer);
+  }, [look]);
+
+  return drawn !== look;
+}
+
+function BusBadge({ color, bus }: { color: string; bus: BusMark }) {
+  return (
+    <View style={styles.bus} collapsable={false}>
+      <View style={styles.busBox}>
+        {bus.heading === null ? null : (
+          <View style={[styles.busHeading, { transform: [{ rotate: `${bus.heading}deg` }] }]}>
+            <View style={styles.busArrow} />
+          </View>
+        )}
+        <View style={[styles.busDisc, { borderColor: color }]}>
+          <Bus size={18} color={brand.navy} strokeWidth={2.4} />
+        </View>
+      </View>
+      <View style={styles.busPlate}>
+        <Text style={styles.busPlateText} numberOfLines={1} allowFontScaling={false}>
+          {bus.plate}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
 function PinMarker({ pin }: { pin: MapPin }) {
+  const { bus, color } = pin;
+  const redraw = useRedraw(bus ? `${color} ${bus.plate} ${bus.heading}` : null);
+
   return (
     <Marker
       coordinate={at(useGlide(pin))}
-      pinColor={pin.color}
       title={pin.title}
+      {...(bus
+        ? { anchor: BUS_ANCHOR, centerOffset: BUS_CENTRE, tracksViewChanges: redraw }
+        : { pinColor: color })}
       {...(pin.description ? { description: pin.description } : {})}
       {...(pin.onPress ? { onPress: pin.onPress } : {})}
-    />
+    >
+      {bus ? <BusBadge color={color} bus={bus} /> : null}
+    </Marker>
   );
 }
 
@@ -314,6 +373,52 @@ const styles = StyleSheet.create({
     fontFamily: brandFonts.text,
     fontSize: 15,
     textAlign: "center",
+  },
+  bus: {
+    width: 96,
+    height: BUS_BOX + PLATE_HEIGHT,
+    alignItems: "center",
+  },
+  busBox: {
+    width: BUS_BOX,
+    height: BUS_BOX,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  busHeading: {
+    ...StyleSheet.absoluteFill,
+    alignItems: "center",
+  },
+  busArrow: {
+    width: 0,
+    height: 0,
+    borderLeftWidth: 9,
+    borderRightWidth: 9,
+    borderBottomWidth: 15,
+    borderLeftColor: "transparent",
+    borderRightColor: "transparent",
+    borderBottomColor: brand.navy,
+  },
+  busDisc: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    borderWidth: 4,
+    backgroundColor: brand.paper,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  busPlate: {
+    height: PLATE_HEIGHT,
+    justifyContent: "center",
+    paddingHorizontal: 6,
+    borderRadius: 5,
+    backgroundColor: brand.navy,
+  },
+  busPlateText: {
+    color: brand.paper,
+    fontFamily: brandFonts.heading,
+    fontSize: 11,
   },
   zonePill: {
     backgroundColor: "rgba(255, 255, 255, 0.9)",

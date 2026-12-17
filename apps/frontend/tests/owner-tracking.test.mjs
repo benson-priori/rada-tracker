@@ -131,6 +131,65 @@ test("a pin opens its vehicle, and the map fits every real point with a margin",
   assert.equal(fitRegion([{ lat: -1.3, lon: 36.8 }]).latitudeDelta, 0.01);
 });
 
+test("a vehicle is drawn as a bus with its plate, and points the way it is heading only while it moves", () => {
+  const heading = (kind, degrees) => ({
+    ...stopped,
+    status: kind,
+    position: { ...stopped.position, heading: degrees },
+  });
+  for (const kind of fleet.FLEET_STATUSES) {
+    const vehicle = heading(kind, 270);
+    const [pin] = layers.vehiclePins([vehicle]);
+    assert.deepEqual(pin.bus, { plate: vehicle.plate, heading: kind === "live" ? 270 : null });
+    assert.equal(pin.description.endsWith(" · heading west"), kind === "live", kind);
+  }
+  assert.equal(layers.vehiclePins([heading("live", null)])[0].bus.heading, null);
+  assert.match(
+    layers.pinLine(heading("live", 270)),
+    /^Reporting · since \d{2}:\d{2} · heading west$/,
+  );
+  assert.equal(
+    layers.pinLine({ ...heading("live", 45), since: null }),
+    "Reporting · heading north-east",
+  );
+  assert.equal(layers.pinLine({ ...heading("live", null), since: null }), "Reporting");
+  assert.equal(
+    layers.pinLine({ status: "live", place_name: null, since: null, position: null }),
+    "Reporting",
+  );
+});
+
+test("a heading is said as the nearest of eight directions, all the way round", () => {
+  const said = (degrees) =>
+    fleet.headingLine({ status: "live", position: { ...stopped.position, heading: degrees } });
+  assert.deepEqual(
+    [0, 22, 23, 90, 135, 180, 225, 270, 315, 337, 338, 360].map(said),
+    [
+      "north",
+      "north",
+      "north-east",
+      "east",
+      "south-east",
+      "south",
+      "south-west",
+      "west",
+      "north-west",
+      "north-west",
+      "north",
+      "north",
+    ].map((word) => `heading ${word}`),
+  );
+});
+
+test("only a vehicle's pin is a bus: a trip's ends and a place being named stay plain", () => {
+  const map = source("packages/ui-native/src/map.tsx");
+  assert.match(map, /bus\?: BusMark/);
+  assert.match(map, /rotate: `\$\{bus\.heading\}deg`/);
+  for (const screen of ["trip/index.tsx", "map/name-area-screen.tsx"]) {
+    assert.ok(!/\bbus:/.test(source(`apps/mobile/owner/src/${screen}`)), screen);
+  }
+});
+
 test("a failed read is never worded as an empty list", () => {
   const words = {
     loading: "Loading vehicles…",

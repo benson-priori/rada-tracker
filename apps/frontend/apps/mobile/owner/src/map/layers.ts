@@ -1,16 +1,22 @@
 import type { FleetVehicleStatus, MapLayers } from "@rada/contracts";
 import { statusColors } from "@rada/design-tokens";
-import { splitByMap, whereLine } from "@rada/fleet";
+import { headingLine, headingOf, splitByMap, whereLine } from "@rada/fleet";
 import { formatTime } from "@rada/format";
 import type { MapPin, MapZoneMark } from "@rada/ui-native/map";
 
 import type { NamedPlace } from "./area";
 
-/** One line for a vehicle on the map: where it is and, when known, since when. */
-export function pinLine(vehicle: Pick<FleetVehicleStatus, "status" | "place_name" | "since">) {
-  const where = whereLine(vehicle);
-
-  return vehicle.since ? `${where} · since ${formatTime(vehicle.since)}` : where;
+/** One line for a vehicle on the map: where it is and, when known, since when and which way it is heading. */
+export function pinLine(
+  vehicle: Pick<FleetVehicleStatus, "status" | "place_name" | "since" | "position">,
+) {
+  return [
+    whereLine(vehicle),
+    vehicle.since ? `since ${formatTime(vehicle.since)}` : null,
+    headingLine(vehicle),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 /** A pin for each vehicle with a reported position, at that position; the rest go to "Not on the map". */
@@ -25,6 +31,7 @@ export function vehiclePins(
     color: statusColors[vehicle.status],
     title: vehicle.plate,
     description: pinLine(vehicle),
+    bus: { plate: vehicle.plate, heading: headingOf(vehicle) },
     ...(open ? { onPress: () => open(vehicle.vehicle_id) } : {}),
   }));
 }
