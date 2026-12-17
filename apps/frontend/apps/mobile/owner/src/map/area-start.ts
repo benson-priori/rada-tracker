@@ -15,6 +15,10 @@ export class AreaStart {
     return this.kept?.scope === scope && now - this.kept.at < KEEP_MS ? this.kept.point : null;
   }
 
+  waiting(now: number): boolean {
+    return this.kept !== null && now - this.kept.at < KEEP_MS;
+  }
+
   forget(): void {
     this.kept = null;
   }

@@ -10,7 +10,12 @@ import {
   jobIsOpen,
   RETURN_REASON_MAX,
 } from "@rada/install";
-import { useAppLocked, useNativeMutation, useNativeQuery } from "@rada/native-runtime";
+import {
+  useAppLocked,
+  useNativeMutation,
+  useNativeQuery,
+  useRestartHold,
+} from "@rada/native-runtime";
 import { currentPhoneFix } from "@rada/native-runtime/location";
 import { NativeButton, NativeCard, NativeError, NativeLabel } from "@rada/ui-native";
 import { usePreventRemove } from "@react-navigation/native";
@@ -65,6 +70,7 @@ export function JobScreen({ route, navigation }: NativeStackScreenProps<JobRoute
   const reloadJob = current.reload;
   const job = current.data?.job ?? route.params.job;
   const visitOpen = jobIsOpen(job);
+  useRestartHold(visitOpen);
   const [imei, setImei] = useState(job.imei ?? "");
   const [reason, setReason] = useState("");
   useEffect(() => {

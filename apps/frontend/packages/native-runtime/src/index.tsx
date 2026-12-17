@@ -18,9 +18,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Platform } from "react-native";
 import { z } from "zod";
 
-import { type NetworkTrust, pinnedFetch, readPinPolicy, useNetworkTrust } from "./pinning";
+import { readPinPolicy } from "./pin-policy";
+import { type NetworkTrust, pinnedFetch, useNetworkTrust } from "./pinning";
 import { type NativePush, pushRegistration, useNativePush } from "./push";
 import { FRESH_FOR_MS, useReturnFromBackground } from "./query";
+import { restartHolds } from "./restart-holds";
 import { canRestoreNativeSession, endsSession, forgetsDevice, keepsSignedIn } from "./restore";
 import { deviceVault, nativeVault } from "./vault";
 
@@ -32,7 +34,10 @@ export type { NetworkTrust } from "./pinning";
 export type { NativePush, PushStatus, PushTap } from "./push";
 export { usePushTap } from "./push";
 export * from "./query";
+export { restartHolds } from "./restart-holds";
 export * from "./scope";
+export { type RestartOutcome, type RunningBundle, runningUpdateText } from "./update-flow";
+export * from "./updates";
 export { installedVersion } from "./version";
 
 export interface NativeSession {
@@ -166,6 +171,7 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
       push: pushRegistration(`rada.${kind}`, http, demo),
     };
   }, [apiUrl, demo, kind]);
+  useEffect(() => restartHolds.before(() => runtime.manager.settled()), [runtime]);
   const trust = useNetworkTrust(runtime.pins);
   const [actor, setActor] = useState<Me | null>(
     demo ? demoActor(kind === "owner" ? "owner" : "technician") : null,

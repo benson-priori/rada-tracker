@@ -1,5 +1,6 @@
 import { ApiError } from "@rada/api-client";
 import { brand, brandFonts, MIN_INPUT_FONT_SIZE } from "@rada/design-tokens";
+import { useRestartHold } from "@rada/native-runtime";
 import type { ReactNode } from "react";
 import {
   KeyboardAvoidingView,
@@ -18,6 +19,8 @@ import { FingerprintIcon } from "./icons";
 import { codeFromInput, PIN_LENGTH, signInErrorText } from "./rules";
 
 export function AuthFrame({ children }: { children: ReactNode }) {
+  useRestartHold();
+
   return (
     <SafeAreaView style={styles.safe}>
       <KeyboardAvoidingView

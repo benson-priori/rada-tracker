@@ -1,6 +1,6 @@
 import { Lato_400Regular, Lato_700Bold, Lato_900Black, useFonts } from "@expo-google-fonts/lato";
 import { brand, brandFonts } from "@rada/design-tokens";
-import { nativeScopeKey, useNativeSession, usePushTap } from "@rada/native-runtime";
+import { nativeScopeKey, useNativeSession, usePushTap, useUpdateLook } from "@rada/native-runtime";
 import { NativeButton, NativeError, NativeLoading, NativeTrustNotice } from "@rada/ui-native";
 import { NavigationContainer, useNavigationContainerRef } from "@react-navigation/native";
 import { hideAsync, preventAutoHideAsync } from "expo-splash-screen";
@@ -22,6 +22,7 @@ void preventAutoHideAsync().catch(() => undefined);
 export default function App() {
   const [fontsLoaded, fontError] = useFonts({ Lato_400Regular, Lato_700Bold, Lato_900Black });
   const session = useNativeSession("owner");
+  useUpdateLook();
   const { pinSet, markSet } = usePinStatus(session);
   const lock = useOwnerLock(session, pinSet);
   const { unlock } = lock;

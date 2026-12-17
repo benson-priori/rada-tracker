@@ -1,6 +1,7 @@
 import { ApiError } from "@rada/api-client";
 import { brand } from "@rada/design-tokens";
 import { createZoneEditor } from "@rada/fleet";
+import { restartHolds, useRestartHold } from "@rada/native-runtime";
 import { currentPhoneFix } from "@rada/native-runtime/location";
 import { NativeError } from "@rada/ui-native";
 import { NativeMap } from "@rada/ui-native/map";
@@ -73,6 +74,7 @@ const NAME_LABELS: Record<KnownPlaceChoice, string> = {
 };
 
 const starts = new AreaStart();
+restartHolds.take(() => starts.waiting(Date.now()));
 
 function guidance(mode: Mode, start: Spot | null, pin: Spot | null): string {
   if (mode === "spot") {
@@ -95,6 +97,7 @@ export function NameAreaScreen() {
   const session = useOwnerSession();
   const navigation = useNavigation();
   const services = useTrackingServices();
+  useRestartHold();
   const layers = useOperationQuery(
     "liveLayers",
     useCallback((signal: AbortSignal) => services.live.layers(signal), [services]),

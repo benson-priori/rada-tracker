@@ -96,6 +96,12 @@ export class SessionManager {
       Authorization: `Bearer ${session.pair.access_token}`,
     };
   }
+  /** Resolves once no renewal is under way and its tokens are stored. A restart before that would leave the phone
+   *  holding a refresh token the server has already replaced, which signs the person out. */
+  async settled(): Promise<void> {
+    await this.refreshFlight?.promise.catch(() => undefined);
+    await this.vaultFlight;
+  }
   async clear(): Promise<void> {
     const generation = ++this.generation;
     this.locallyLocked = true;

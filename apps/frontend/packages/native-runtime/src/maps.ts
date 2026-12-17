@@ -1,14 +1,16 @@
+import { requireOptionalNativeModule } from "expo";
 import Constants from "expo-constants";
 import { Platform } from "react-native";
-import { z } from "zod";
 
-const ExtraSchema = z.object({ googleMaps: z.object({ ios: z.boolean(), android: z.boolean() }) });
+import { builtWithMapsKey } from "./built-config";
 
-/** Whether this build carries a Google Maps SDK key for the platform it runs on; app.config.ts records it in `extra`. */
+/**
+ * Whether this build carries a Google Maps SDK key for the platform it runs on; app.config.ts records it in `extra`.
+ * Read from the config inside the installed app: `Constants.expoConfig` is the running update's once there is one, and
+ * an update is published from a computer that cannot see the keys.
+ */
 export function googleMapsKeyed(): boolean {
-  const keyed = ExtraSchema.safeParse(Constants.expoConfig?.extra).data?.googleMaps;
+  const installed = requireOptionalNativeModule<{ manifest?: unknown }>("ExponentConstants");
 
-  return Platform.OS === "ios"
-    ? keyed?.ios === true
-    : Platform.OS === "android" && keyed?.android === true;
+  return builtWithMapsKey(installed?.manifest ?? Constants.expoConfig, Platform.OS);
 }

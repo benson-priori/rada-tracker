@@ -6,3 +6,4 @@ export * from "./deletion-view";
 export * from "./list";
 export * from "./lock";
 export * from "./push";
+export * from "./update";

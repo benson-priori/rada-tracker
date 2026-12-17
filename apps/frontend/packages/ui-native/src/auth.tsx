@@ -7,6 +7,7 @@ import {
 } from "@rada/api-client";
 import { normaliseEmail } from "@rada/contracts";
 import { colors } from "@rada/design-tokens";
+import { useRestartHold } from "@rada/native-runtime";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
@@ -158,6 +159,7 @@ function useOtpForm(actions: AuthActions) {
 
 export function NativeAuthScreen({ title, actions }: { title: string; actions: AuthActions }) {
   const flow = useOtpForm(actions);
+  useRestartHold();
 
   return (
     <SafeAreaView style={styles.safe}>

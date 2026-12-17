@@ -23,6 +23,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { NativeError } from "./auth";
 import { NativeButton, NativeCard, RefreshIcon } from "./controls";
+import { NativeAppVersion, NativeUpdateNotice } from "./update";
 
 interface NativeAccountProps {
   actor: Me;
@@ -32,8 +33,6 @@ interface NativeAccountProps {
   onLogout: () => Promise<void>;
   onTenant?: (id: string) => Promise<void>;
   demo: boolean;
-  /** The installed app's version, shown under the sign-out button. */
-  version?: string | null;
   accessRows?: ReactNode;
   children?: ReactNode;
 }
@@ -159,7 +158,6 @@ export function NativeAccount({
   onLogout,
   onTenant,
   demo,
-  version,
   accessRows,
   children,
 }: NativeAccountProps) {
@@ -299,6 +297,7 @@ export function NativeAccount({
         {demo ? (
           <Text style={styles.rowSub}>SAMPLE DATA · changes stay in this session</Text>
         ) : null}
+        <NativeUpdateNotice />
         {profile.loading ? (
           <ActivityIndicator accessibilityLabel="Loading profile" color={brand.navy} />
         ) : (
@@ -441,7 +440,7 @@ export function NativeAccount({
             {demo ? "Reload sample workspace" : "Sign out of this phone"}
           </Text>
         </Pressable>
-        {version ? <Text style={styles.version}>App version {version}</Text> : null}
+        <NativeAppVersion />
       </ScrollView>
     </SafeAreaView>
   );
@@ -449,7 +448,6 @@ export function NativeAccount({
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: brand.cream },
-  version: { color: brand.muted, fontSize: 13, textAlign: "center" },
   stickyHeader: {
     height: 48,
     paddingHorizontal: 14,

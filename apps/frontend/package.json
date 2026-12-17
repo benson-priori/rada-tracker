@@ -31,7 +31,7 @@
     "lint:fix": "eslint . --fix --max-warnings=0",
     "format:check": "prettier --check .",
     "test:quality": "node --test --test-isolation=none tests/quality.test.mjs",
-    "test:tooling": "node --test --test-isolation=none tests/expo-tooling.test.mjs",
+    "test:tooling": "node --test --test-isolation=none tests/expo-tooling.test.mjs tests/mobile-runtime.test.mjs",
     "test:e2e": "playwright test",
     "verify:all": "npm run verify && npm run build:web && npm run build:mobile && npm run test:e2e",
     "build:mobile": "npm run export:check --workspace @rada/owner-mobile && npm run export:check --workspace @rada/technician-mobile",
