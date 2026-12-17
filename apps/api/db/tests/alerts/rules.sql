@@ -1,6 +1,6 @@
 -- alerts.rules_get, alerts.rules_set and alerts.rules_current: the seed, the staff gate, the version check, the
 -- no-op retry, every shape and range refused, the audit row, and the worker's read without an actor.
-select plan(27);
+select plan(28);
 
 select tap.mk_user('staff', 'ops') as ops \gset
 select tap.mk_user('staff', 'ops') as ops_other \gset
@@ -9,8 +9,8 @@ select tap.mk_user('owner_user') as owner \gset
 
 create function pg_temp.rules(p_tweak jsonb default '{}'::jsonb) returns jsonb
 language sql as $$
-    select '{"tracker_silent_minutes": 30, "tracker_parked_minutes": 180, "idle_factor_pct": 200,
-             "idle_min_minutes": 30, "idle_min_samples": 10, "idle_lookback_days": 28,
+    select '{"tracker_silent_minutes": 30, "tracker_parked_minutes": 180,
+             "tracker_power_lost_volts": 6, "idle_factor_pct": 200, "idle_min_minutes": 30, "idle_min_samples": 10, "idle_lookback_days": 28,
              "idle_day_start": "05:00", "idle_day_end": "20:00"}'::jsonb || p_tweak
 $$;
 grant execute on function pg_temp.rules(jsonb) to rada_api, rada_worker;
@@ -19,11 +19,12 @@ language sql as $$ select format('select * from alerts.rules_set(%L, %s, %L)', p
 grant execute on function pg_temp.refused(uuid, integer, jsonb) to rada_api;
 
 set role rada_api;
-select is((select row(r.version, r.tracker_silent_minutes, r.tracker_parked_minutes, r.idle_factor_pct,
-                      r.idle_min_minutes, r.idle_min_samples, r.idle_lookback_days, r.idle_day_start,
+select is((select row(r.version, r.tracker_silent_minutes, r.tracker_parked_minutes,
+                      r.tracker_power_lost_volts, r.idle_factor_pct, r.idle_min_minutes, r.idle_min_samples, r.idle_lookback_days, r.idle_day_start,
                       r.idle_day_end, r.updated_by)::text
            from alerts.rules_get(:'ops') r),
-          '(1,30,180,200,30,10,28,05:00:00,20:00:00,)', 'the seed: the worker''s former windows and the idle defaults');
+          '(1,30,180,6,200,30,10,28,05:00:00,20:00:00,)',
+          'the seed: the worker''s former windows, 6 volts and the idle defaults');
 select tap.throws_hint(format('select * from alerts.rules_get(%L)', :'owner'), 'RD403', 'not_staff',
                        'a fleet owner cannot read them');
 select tap.throws_hint(format('select * from alerts.rules_get(%L)', :'finance'), 'RD403', 'permission_denied',
@@ -49,6 +50,8 @@ select tap.throws_hint(pg_temp.refused(:'ops', 1, pg_temp.rules('{"tracker_silen
                        'rules_invalid', 'a silence under 10 minutes is refused');
 select tap.throws_hint(pg_temp.refused(:'ops', 1, pg_temp.rules('{"tracker_silent_minutes": 200}')), 'RD400',
                        'rules_invalid', 'a parked window shorter than the silent one is refused');
+select tap.throws_hint(pg_temp.refused(:'ops', 1, pg_temp.rules('{"tracker_power_lost_volts": 21}')), 'RD400',
+                       'rules_invalid', 'a lost-power threshold over 20 volts is refused');
 select tap.throws_hint(pg_temp.refused(:'ops', 1, pg_temp.rules('{"idle_factor_pct": 99}')), 'RD400',
                        'rules_invalid', 'a factor under the usual wait is refused');
 select tap.throws_hint(pg_temp.refused(:'ops', 1, pg_temp.rules('{"idle_min_samples": 2}')), 'RD400',

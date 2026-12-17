@@ -25,7 +25,8 @@ class AlertOut(ResponseModel):
     """`vehicle_id` opens the vehicle the alert is about (null for a fleet-wide one). `place` names where it happened
     for kinds that keep one: the terminus of an `idle_at_terminus`. `since` is when the condition began: the end of
     the last trip for `idle_at_terminus` ("no trip since"), the tracker's last report for `tracker_silent`; null for
-    other kinds."""
+    other kinds. `reason` is why it began, when known: `power_lost` when a silent tracker's last report came without
+    the vehicle's power. A client shows a reason it does not know as if it were null."""
 
     id: UUID
     vehicle_id: UUID | None
@@ -36,6 +37,7 @@ class AlertOut(ResponseModel):
     body: str
     place: str | None
     since: datetime | None
+    reason: str | None
     status: AlertStatus
     occurrences: int
     raised_at: datetime
@@ -92,6 +94,7 @@ class AlertRulesOut(ResponseModel):
     version: int
     tracker_silent_minutes: int
     tracker_parked_minutes: int
+    tracker_power_lost_volts: int
     idle_factor_pct: int
     idle_min_minutes: int
     idle_min_samples: int
@@ -111,13 +114,14 @@ class AlertRulesOut(ResponseModel):
 
 class AlertRulesIn(StrictModel):
     """Every threshold, over the version read. The database checks each range and answers 400 `rules_invalid`:
-    silent 10..1440 minutes, parked from silent to 1440, factor 100..1000 percent, floor 5..600 minutes, samples
-    3..1000, look-back 7..90 days, and a day start before its end (Nairobi wall-clock). A newer version answers 409
-    `rules_stale`."""
+    silent 10..1440 minutes, parked from silent to 1440, power lost 1..20 volts, factor 100..1000 percent, floor
+    5..600 minutes, samples 3..1000, look-back 7..90 days, and a day start before its end (Nairobi wall-clock). A
+    newer version answers 409 `rules_stale`."""
 
     expected_version: Version
     tracker_silent_minutes: StrictInt
     tracker_parked_minutes: StrictInt
+    tracker_power_lost_volts: StrictInt
     idle_factor_pct: StrictInt
     idle_min_minutes: StrictInt
     idle_min_samples: StrictInt

@@ -46,7 +46,7 @@ const alertVectors = JSON.parse(
     "utf8",
   ),
 );
-const [idleAlert, silentAlert] = contracts.AlertsOutSchema.parse(
+const [idleAlert, silentAlert, unpoweredAlert] = contracts.AlertsOutSchema.parse(
   alertVectors["GET /alerts?status=open"],
 ).items;
 
@@ -337,7 +337,18 @@ test("alert rows read from kind, plate, place and since, not from the title", ()
   );
   const silent = alerts.alertLine(silentAlert);
   assert.equal(silent.title, "KAA 002B not reporting");
-  assert.match(silent.text, /^Last report 10:02\. Check or relink the tracker$/);
+  assert.equal(silent.text, "Last report 10:02. Check or relink the tracker");
+  const unpowered = alerts.alertLine(unpoweredAlert);
+  assert.equal(unpowered.title, "KAA 003C not reporting");
+  assert.equal(
+    unpowered.text,
+    "The tracker lost power. Last report 09:15. Check its wiring and the bus battery",
+  );
+  assert.equal(
+    alerts.alertLine({ ...silentAlert, reason: "not_known_yet" }).text,
+    silent.text,
+    "a reason this app does not know reads as none",
+  );
   assert.deepEqual(
     alerts.alertLine({
       ...idleAlert,

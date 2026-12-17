@@ -23,6 +23,7 @@ NAIROBI = ZoneInfo("Africa/Nairobi")
 THRESHOLDS = (
     "tracker_silent_minutes",
     "tracker_parked_minutes",
+    "tracker_power_lost_volts",
     "idle_factor_pct",
     "idle_min_minutes",
     "idle_min_samples",

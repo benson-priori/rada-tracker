@@ -10,7 +10,7 @@
       },
       "AlertOut": {
         "additionalProperties": false,
-        "description": "`vehicle_id` opens the vehicle the alert is about (null for a fleet-wide one). `place` names where it happened\nfor kinds that keep one: the terminus of an `idle_at_terminus`. `since` is when the condition began: the end of\nthe last trip for `idle_at_terminus` (\"no trip since\"), the tracker's last report for `tracker_silent`; null for\nother kinds.",
+        "description": "`vehicle_id` opens the vehicle the alert is about (null for a fleet-wide one). `place` names where it happened\nfor kinds that keep one: the terminus of an `idle_at_terminus`. `since` is when the condition began: the end of\nthe last trip for `idle_at_terminus` (\"no trip since\"), the tracker's last report for `tracker_silent`; null for\nother kinds. `reason` is why it began, when known: `power_lost` when a silent tracker's last report came without\nthe vehicle's power. A client shows a reason it does not know as if it were null.",
         "properties": {
           "acknowledged_at": {
             "anyOf": [
@@ -72,6 +72,17 @@
             "format": "date-time",
             "title": "Raised At",
             "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
           },
           "resolved_at": {
             "anyOf": [
@@ -142,6 +153,7 @@
           "body",
           "place",
           "since",
+          "reason",
           "status",
           "occurrences",
           "raised_at",
@@ -194,7 +206,7 @@
       },
       "AlertRulesIn": {
         "additionalProperties": false,
-        "description": "Every threshold, over the version read. The database checks each range and answers 400 `rules_invalid`:\nsilent 10..1440 minutes, parked from silent to 1440, factor 100..1000 percent, floor 5..600 minutes, samples\n3..1000, look-back 7..90 days, and a day start before its end (Nairobi wall-clock). A newer version answers 409\n`rules_stale`.",
+        "description": "Every threshold, over the version read. The database checks each range and answers 400 `rules_invalid`:\nsilent 10..1440 minutes, parked from silent to 1440, power lost 1..20 volts, factor 100..1000 percent, floor\n5..600 minutes, samples 3..1000, look-back 7..90 days, and a day start before its end (Nairobi wall-clock). A\nnewer version answers 409 `rules_stale`.",
         "properties": {
           "expected_version": {
             "maximum": 2147483647.0,
@@ -240,6 +252,10 @@
             "title": "Tracker Parked Minutes",
             "type": "integer"
           },
+          "tracker_power_lost_volts": {
+            "title": "Tracker Power Lost Volts",
+            "type": "integer"
+          },
           "tracker_silent_minutes": {
             "title": "Tracker Silent Minutes",
             "type": "integer"
@@ -249,6 +265,7 @@
           "expected_version",
           "tracker_silent_minutes",
           "tracker_parked_minutes",
+          "tracker_power_lost_volts",
           "idle_factor_pct",
           "idle_min_minutes",
           "idle_min_samples",
@@ -299,6 +316,10 @@
             "title": "Tracker Parked Minutes",
             "type": "integer"
           },
+          "tracker_power_lost_volts": {
+            "title": "Tracker Power Lost Volts",
+            "type": "integer"
+          },
           "tracker_silent_minutes": {
             "title": "Tracker Silent Minutes",
             "type": "integer"
@@ -329,6 +350,7 @@
           "version",
           "tracker_silent_minutes",
           "tracker_parked_minutes",
+          "tracker_power_lost_volts",
           "idle_factor_pct",
           "idle_min_minutes",
           "idle_min_samples",

@@ -2854,6 +2854,13 @@ applied; the payload is `{last_seen_at, last_fix_at, ignition, since}`, with `ig
 `since` equal to `last_seen_at`, the key the API reads (migration 0069 copied it into the alerts raised before). The
 worker passes the two windows from `alerts.rules_current` on every run, so staff change them at
 `alerts.rules_set`, not in the worker's environment.
+
+When the latest fix's outside power (`telemetry.latest.io` key `66`, millivolts) is under
+`alerts.settings.tracker_power_lost_volts`, read on each call, the body is `The tracker lost power. No position for
+over <N> minutes.` and the payload adds `reason` = `power_lost` and `power_mv`, the reading. The API shows `reason`,
+never the reading. A reading that is missing, not a number, or at or over the threshold leaves the body and the payload
+as they were. The title, severity, dedupe key and switch are the same either way, and an alert already raised keeps its
+words.
 Silences that already raised are left out before the page is cut, oldest silence first, so repeat while
 `considered` equals `p_limit`. `raised` counts new alerts. Ranges: `p_silent_for` 10 minutes..24 hours
 (`RD400 window_invalid`), `p_limit` 1..1000 (`RD400 limit_invalid`), `p_parked_for` from `p_silent_for` to 24
@@ -2893,7 +2900,7 @@ was raised (`left_terminus`); their queued notices then fail `alert_resolved` at
 `idle_at_terminus` alert means the vehicle is still standing. `resolved` counts them. A machine path: no audit
 record.
 
-#### `alerts.rules_current() returns table(version integer, tracker_silent_minutes integer, tracker_parked_minutes integer, idle_factor_pct integer, idle_min_minutes integer, idle_min_samples integer, idle_lookback_days integer, idle_day_start time, idle_day_end time, updated_at timestamptz, updated_by uuid)`
+#### `alerts.rules_current() returns table(version integer, tracker_silent_minutes integer, tracker_parked_minutes integer, tracker_power_lost_volts integer, idle_factor_pct integer, idle_min_minutes integer, idle_min_samples integer, idle_lookback_days integer, idle_day_start time, idle_day_end time, updated_at timestamptz, updated_by uuid)`
 The alert rules' thresholds in force, the one row of `alerts.settings`, for the worker on each run of a rule job,
 so a staff change applies without a restart. Read-only, no actor. Columns as `alerts.rules_get`.
 
@@ -3091,16 +3098,18 @@ claim, and `list_for_tenant` leaves it out of their list; the alert is still rai
 switch to what it is changes nothing and writes no audit row; a change is audited with the switches sent. The
 switches go with the membership.
 
-#### `alerts.rules_get(p_actor uuid) returns table(version integer, tracker_silent_minutes integer, tracker_parked_minutes integer, idle_factor_pct integer, idle_min_minutes integer, idle_min_samples integer, idle_lookback_days integer, idle_day_start time, idle_day_end time, updated_at timestamptz, updated_by uuid)`
+#### `alerts.rules_get(p_actor uuid) returns table(version integer, tracker_silent_minutes integer, tracker_parked_minutes integer, tracker_power_lost_volts integer, idle_factor_pct integer, idle_min_minutes integer, idle_min_samples integer, idle_lookback_days integer, idle_day_start time, idle_day_end time, updated_at timestamptz, updated_by uuid)`
 Staff with `platform_settings` (`identity.assert_staff`, `RD403`). The thresholds of the alert rules: the
-`tracker_silent` windows (ignition on, and off or unknown) and the `idle_at_terminus` factor, floor, minimum sample
-count, look-back and Nairobi day window, with the version a change is made over and who changed them last. Seeded by
-migration 0069 at 30 and 180 minutes, 200 %, 30 minutes, 10 waits, 28 days and 05:00 to 20:00.
+`tracker_silent` windows (ignition on, and off or unknown), the outside power under which that alert says the tracker
+lost power, and the `idle_at_terminus` factor, floor, minimum sample count, look-back and Nairobi day window, with the
+version a change is made over and who changed them last. Seeded by migration 0069 at 30 and 180 minutes, 200 %, 30
+minutes, 10 waits, 28 days and 05:00 to 20:00, and by 0098 at 6 volts: a 24 V vehicle reads 23 to 28 V, a 12 V one stays
+over 6 V even while it cranks, and a tracker on its own battery reads under 6 V.
 
 #### `alerts.rules_set(p_actor uuid, p_expected_version integer, p_rules jsonb)` (returns as `rules_get`)
-Staff with `platform_settings`; the API asks for a step-up first. `p_rules` names exactly the eight thresholds:
-whole numbers for the six counts and times of day for `idle_day_start` and `idle_day_end`. A missing, unknown or
-mistyped key, or a value outside its range (silent 10..1440 minutes, parked from silent to 1440, factor 100..1000
+Staff with `platform_settings`; the API asks for a step-up first. `p_rules` names exactly the nine thresholds:
+whole numbers for the seven counts and times of day for `idle_day_start` and `idle_day_end`. A missing, unknown or
+mistyped key, or a value outside its range (silent 10..1440 minutes, parked from silent to 1440, power lost 1..20 volts, factor 100..1000
 percent, floor 5..600 minutes, samples 3..1000, look-back 7..90 days, day start before day end) is
 `RD400 rules_invalid`; the ranges are the table's checks, one source. Values equal to those in force return the row
 whatever `p_expected_version` says, so a retry after a lost connection is not a conflict; otherwise a version other
@@ -4223,3 +4232,8 @@ transaction left behind (`db/REVIEW.md`, enforced by `db/tests/core/conventions.
   so the database lands before the app. New, granted to no role, `trips.odometer_refill`, and the internal
   `trips.odometer_tally` it shares with `trips.odometer_advance`, which now judges 150 km/h over at least 5 seconds. No
   migration and no grant change.
+- 2026-12-17 (the tracker lost power, the user's yes): migration 0098 adds `alerts.settings.tracker_power_lost_volts`
+  (6). `alerts.rules_get`, `rules_current` and `rules_set` return it after `tracker_parked_minutes` (dropped and
+  recreated), and `rules_set` needs it in `p_rules`, so the database, the API, the worker and the office site land
+  together. `alerts.job_tracker_silent` starts the body with `The tracker lost power.` and adds `reason` and `power_mv`
+  to the payload when the last report was under it. No signature or grant change; no new hint.

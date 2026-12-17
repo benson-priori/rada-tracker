@@ -6,6 +6,7 @@ const KEYS = new Set(["alertRules", "setAlertRules"]);
 const THRESHOLDS = [
   "tracker_silent_minutes",
   "tracker_parked_minutes",
+  "tracker_power_lost_volts",
   "idle_factor_pct",
   "idle_min_minutes",
   "idle_min_samples",
@@ -18,6 +19,7 @@ const SEED: Row = {
   version: 1,
   tracker_silent_minutes: 30,
   tracker_parked_minutes: 180,
+  tracker_power_lost_volts: 6,
   idle_factor_pct: 200,
   idle_min_minutes: 30,
   idle_min_samples: 10,

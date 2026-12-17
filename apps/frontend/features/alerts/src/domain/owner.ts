@@ -3,6 +3,7 @@ import { formatTime } from "@rada/format";
 
 export const IDLE_AT_TERMINUS = "idle_at_terminus";
 export const TRACKER_SILENT = "tracker_silent";
+const POWER_LOST = "power_lost";
 
 export type AlertSwitch = keyof AlertPreferencesOut;
 
@@ -33,7 +34,7 @@ export function allSwitchedOff(preferences: AlertPreferencesOut | null): boolean
   return Boolean(preferences && ALERT_SWITCHES.every(({ key }) => !preferences[key]));
 }
 
-type Shown = Pick<AlertOut, "kind" | "plate" | "place" | "since" | "title" | "body">;
+type Shown = Pick<AlertOut, "kind" | "plate" | "place" | "since" | "reason" | "title" | "body">;
 
 /** An alert row as the owner reads it, built from the alert's fields; kinds without owner wording keep the server's. */
 export function alertLine(alert: Shown): { title: string; text: string } {
@@ -47,11 +48,14 @@ export function alertLine(alert: Shown): { title: string; text: string } {
     };
   }
   if (alert.kind === TRACKER_SILENT) {
+    const report = alert.since ? `Last report ${formatTime(alert.since)}. ` : "";
+
     return {
       title: `${plate} not reporting`,
-      text: alert.since
-        ? `Last report ${formatTime(alert.since)}. Check or relink the tracker`
-        : "Check or relink the tracker",
+      text:
+        alert.reason === POWER_LOST
+          ? `The tracker lost power. ${report}Check its wiring and the bus battery`
+          : `${report}Check or relink the tracker`,
     };
   }
 
