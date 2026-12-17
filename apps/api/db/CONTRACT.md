@@ -1743,7 +1743,15 @@ failure, or a second worker with the same batch): it changes nothing and returns
 Errors in order: `vehicle_not_found`, `state_invalid`, `cursor_backwards`, `trips_invalid`,
 `trip_times_invalid`, `live_trip_conflict`, `events_invalid`. The km of the positions between the stored cursor
 and the new one are added to `trips.odometer_days` (IO 16) in the same transaction, under the same lock, so they
-are never counted twice.
+are never counted twice. An increase faster than 150 km/h, over its gap or over 5 seconds if that is longer, adds
+nothing and counts as an anomaly.
+
+### `trips.odometer_refill(p_from date, p_to date, p_write boolean default false) returns table(vehicle_id uuid, day date, was_m bigint, now_m bigint)`
+For an operator, as the owner; granted to no role. Counts the km of past operating days again from the stored
+readings, for days from before the odometer was counted or counted in part, and returns the vehicle-days whose km
+differ (`was_m` null where the day had no row). It writes them to `trips.odometer_days` only when `p_write`. A day
+the trip engine has not read past, and a day without readings, are left alone. `RD400 range_invalid` for days out
+of order or more than 92 of them.
 
 ### `trips.job_refresh_expected_takings(p_days integer default 28, p_min_n integer default 5, p_limit integer default 10000) returns table(cells integer, stamped integer)`
 Recomputes `trips.expected_takings` from the payments matched to completed trips over the last `p_days`
@@ -3382,11 +3390,12 @@ hand-in, and `reports_from` the first with either or an odometer reading; each n
 member's days come from their plates only. `payments_from` is null, and `reports_from` leaves money out, unless
 `payments.sees_money`. `RD403` membership errors as `fleet_days`.
 
-### `reports.day_summary(p_actor uuid, p_tenant uuid, p_day date default null) returns table(vehicle_id uuid, plate text, trips_done integer, trip_distance_m bigint, trip_duration_s bigint, mpesa_linked boolean, mpesa_cents bigint)`
+### `reports.day_summary(p_actor uuid, p_tenant uuid, p_day date default null) returns table(vehicle_id uuid, plate text, trips_done integer, trip_distance_m bigint, trip_duration_s bigint, km_m bigint, mpesa_linked boolean, mpesa_cents bigint)`
 Member with `fleet_view` and the `reports` feature. The owner app's home screen: one operating day (null is today)
 for each vehicle of `scope_vehicles`, by plate. `trips_done` counts the day's closed paid runs (`trips.is_paid_run`),
 the count `vehicle_days.trips` gives, whether or not their money has arrived yet; `trip_distance_m` and `trip_duration_s` are those runs' own distance and
-`ended_at - started_at`, so an average or per-trip figure divides like by like. `mpesa_cents` is `vehicle_days`'
+`ended_at - started_at`, so an average or per-trip figure divides like by like. `km_m` is everything the vehicle
+drove that day, on a trip or not, `vehicle_days`' own figure. `mpesa_cents` is `vehicle_days`'
 M-Pesa; `mpesa_linked` is true when a till or paybill was in force at any time in the day. Both are null unless
 `payments.sees_money`. The fleet figure is the sum of the rows. `RD403 feature_off`, `RD400 range_invalid` and
 `RD403` membership errors as `fleet_days`.
@@ -3587,7 +3596,8 @@ p_to)` (the one money rule, hesabu and the reports), `tenancy.member_holds(p_m, 
 permission of an asserted membership, from the same matrix rows), `reports.cents_per_km(p_taken, p_km_m)`,
 `reports.day_range(p_to, p_days)` (the one range check), `reports.scope_vehicles(p_m, p_from, p_to)`,
 `reports.vehicle_day_figures(p_tenant, p_vehicles, p_from, p_to)`, `trips.odometer_advance(p_vehicle, p_tenant,
-p_after, p_to)` (`engine_apply` only), and the trigger function `trips.vehicle_days_apply()`. None is security
+p_after, p_to)` (`engine_apply` only), `trips.odometer_tally(p_imei, p_after, p_to, p_seed_at, p_seed_m)` (the one
+count of odometer km, live and refilled), and the trigger function `trips.vehicle_days_apply()`. None is security
 definer; each reads under its caller's context.
 `billing.feature_enabled(p_tenant, p_feature) returns boolean` (the one rule for what a tenant's package gives it
 now; since 0034 the real body, never null, `RD400 feature_unknown` for a key not in `billing.features`; section
@@ -4209,3 +4219,7 @@ transaction left behind (`db/REVIEW.md`, enforced by `db/tests/core/conventions.
 - 2026-12-17: `identity.email_otp_issue` allows 10 codes an hour per email (was 3), by the user's decision. The per-ip
   limit stays 20. `otp_send_email` in `rada/api/security/ratelimit.py` carries the same number. No signature, grant or
   return change.
+- 2026-12-17 (every km driven): `reports.day_summary` returns `km_m` before `mpesa_linked` (dropped and recreated),
+  so the database lands before the app. New, granted to no role, `trips.odometer_refill`, and the internal
+  `trips.odometer_tally` it shares with `trips.odometer_advance`, which now judges 150 km/h over at least 5 seconds. No
+  migration and no grant change.

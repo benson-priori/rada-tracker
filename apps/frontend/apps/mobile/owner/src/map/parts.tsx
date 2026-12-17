@@ -9,7 +9,7 @@ import type {
 import { brand, brandFonts, statusColors } from "@rada/design-tokens";
 import { whereLine } from "@rada/fleet";
 import { formatTime } from "@rada/format";
-import { tripRow } from "@rada/trips";
+import { drivenLine, tripRow } from "@rada/trips";
 import type { PropsWithChildren, ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -184,6 +184,7 @@ export function VehicleRow({
   onTrack: () => void;
 }) {
   const where = whereLine(vehicle);
+  const driven = day ? drivenLine(day) : null;
 
   return (
     <View style={styles.row}>
@@ -198,10 +199,13 @@ export function VehicleRow({
           {day && day.trips_done > 0 ? (
             <Text style={styles.rowFigure}>
               {day.trips_done} {day.trips_done === 1 ? "trip" : "trips"}
-              <Text style={styles.small}> · {(day.trip_distance_m / 1000).toFixed(1)} km</Text>
+              {driven ? <Text style={styles.small}> · {driven}</Text> : null}
             </Text>
           ) : (
-            <Text style={styles.small}>No trips {when}</Text>
+            <Text style={styles.small}>
+              No trips {when}
+              {driven ? ` · ${driven}` : null}
+            </Text>
           )}
         </View>
         <View style={styles.rowMiddle}>

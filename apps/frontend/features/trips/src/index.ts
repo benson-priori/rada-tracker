@@ -5,6 +5,7 @@ export { tripCovering } from "./domain/cover";
 export {
   type DayLines,
   dayLines,
+  drivenLine,
   mpesaLine,
   NO_TRIP_DATA,
   perTripLine,

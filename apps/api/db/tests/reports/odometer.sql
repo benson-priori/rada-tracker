@@ -1,6 +1,6 @@
 -- Odometer km in trips.engine_apply (reports spec section 3): the sum of IO 16 increases between the stored cursor
 -- and the new one, per operating day, with decreases, implausible jumps and breaks in the chain adding nothing.
-select plan(25);
+select plan(27);
 
 select tap.mk_tenant('A') as a \gset
 select tap.mk_tenant('B') as b \gset
@@ -69,7 +69,11 @@ select is((select anomalies from trips.odometer_days where vehicle_id = :'v1'), 
 select pg_temp.odo(:'d1', :'t0'::timestamptz + interval '10 minutes', 5700);
 select pg_temp.odo(:'d1', :'t0'::timestamptz + interval '10 minutes', 5750);
 select pg_temp.apply(:'v1', :'d1', :'t0'::timestamptz + interval '10 minutes');
-select is(pg_temp.km(:'v1', :'t0'), 1030::bigint, 'an increase over a zero gap adds 0');
+select is(pg_temp.km(:'v1', :'t0'), 1080::bigint, 'readings sent at the same moment keep the driving between them');
+select is((select anomalies from trips.odometer_days where vehicle_id = :'v1'), 1, 'and are no anomaly');
+select pg_temp.odo(:'d1', :'t0'::timestamptz + interval '601 seconds', 5959);
+select pg_temp.apply(:'v1', :'d1', :'t0'::timestamptz + interval '601 seconds');
+select is(pg_temp.km(:'v1', :'t0'), 1080::bigint, 'but an increase no bus drives in 5 seconds adds 0');
 select is((select anomalies from trips.odometer_days where vehicle_id = :'v1'), 2, 'and is an anomaly');
 
 select pg_temp.odo(:'d1', :'t0'::timestamptz + interval '11 minutes', null);
@@ -79,7 +83,7 @@ select is((select num_nulls(odo_link, odo_at, odo_m) from trips.engine_states wh
 select pg_temp.odo(:'d1', :'t0'::timestamptz + interval '12 minutes', 9000);
 select pg_temp.odo(:'d1', :'t0'::timestamptz + interval '13 minutes', 9100);
 select pg_temp.apply(:'v1', :'d1', :'t0'::timestamptz + interval '13 minutes');
-select is(pg_temp.km(:'v1', :'t0'), 1130::bigint, 'and the next reading restarts the chain, adding 0');
+select is(pg_temp.km(:'v1', :'t0'), 1180::bigint, 'and the next reading restarts the chain, adding 0');
 select is((select odo_m from trips.engine_states where vehicle_id = :'v1'), 9100::bigint, 'from its own value');
 
 select pg_temp.odo(:'d1', '2026-10-15 23:59:30+00', 9200);
@@ -87,7 +91,7 @@ select pg_temp.odo(:'d1', '2026-10-16 00:00:30+00', 9700);
 select pg_temp.apply(:'v1', :'d1', '2026-10-16 00:00:30+00');
 select is(pg_temp.km(:'v1', '2026-10-16 00:00:30+00'), 500::bigint,
           'an increase across 03:00 Nairobi is credited to the later reading''s operating day');
-select is(pg_temp.km(:'v1', '2026-10-15 23:59:30+00'), 1230::bigint, 'and the earlier one keeps its own');
+select is(pg_temp.km(:'v1', '2026-10-15 23:59:30+00'), 1280::bigint, 'and the earlier one keeps its own');
 select is((select first_at from trips.odometer_days where vehicle_id = :'v1' and operating_day = core.operating_day('2026-10-16 00:00:30+00')),
           '2026-10-16 00:00:30+00'::timestamptz, 'each day keeps the span of its readings');
 

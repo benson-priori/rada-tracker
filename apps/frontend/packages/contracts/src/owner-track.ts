@@ -159,6 +159,7 @@ export const ownerTrackExamples = {
       trips_done: 6,
       trip_distance_m: 84200,
       average_trip_s: 2950,
+      km_m: 103400,
       mpesa: { state: "received", received_cents: 1240000, per_trip_cents: 310000 },
     },
     vehicles: [
@@ -168,6 +169,7 @@ export const ownerTrackExamples = {
         trips_done: 4,
         trip_distance_m: 56100,
         average_trip_s: 3010,
+        km_m: 62700,
         mpesa: { state: "received", received_cents: 1240000, per_trip_cents: 310000 },
       },
       {
@@ -176,6 +178,7 @@ export const ownerTrackExamples = {
         trips_done: 2,
         trip_distance_m: 28100,
         average_trip_s: 2830,
+        km_m: 28400,
         mpesa: { state: "not_linked" },
       },
       {
@@ -184,6 +187,7 @@ export const ownerTrackExamples = {
         trips_done: 0,
         trip_distance_m: 0,
         average_trip_s: null,
+        km_m: 12300,
         mpesa: { state: "not_linked" },
       },
     ],

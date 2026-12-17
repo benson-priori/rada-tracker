@@ -55,6 +55,7 @@ class DayFiguresOut(ResponseModel):
     trips_done: int
     trip_distance_m: int
     average_trip_s: int | None
+    km_m: int
     mpesa: MpesaOut
 
     @classmethod
@@ -63,6 +64,7 @@ class DayFiguresOut(ResponseModel):
             trips_done=f.trips_done,
             trip_distance_m=f.trip_distance_m,
             average_trip_s=f.average_trip_s,
+            km_m=f.km_m,
             mpesa=_mpesa(f.mpesa),
         )
 

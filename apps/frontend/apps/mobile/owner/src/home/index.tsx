@@ -120,7 +120,7 @@ export function HomeScreen() {
             return tripsDiff;
           }
 
-          return (db?.trip_distance_m ?? 0) - (da?.trip_distance_m ?? 0);
+          return (db?.km_m ?? 0) - (da?.km_m ?? 0);
         })
         .slice(0, HOME_VEHICLES),
     [items, dayOf],
@@ -244,7 +244,7 @@ export function HomeScreen() {
               <StatGrid
                 items={[
                   { label: "Trips done", value: lines.trips },
-                  { label: "Trip km", value: lines.tripKm },
+                  { label: "Km driven", value: lines.kmDriven },
                   { label: "Average trip", value: lines.averageTrip },
                 ]}
               />

@@ -263,7 +263,7 @@ test("empty lists and missing figures say so instead of showing a zero", () => {
 test("today's figures come from the day summary as they are", () => {
   const lines = trips.dayLines(summary.fleet);
   assert.equal(lines.trips, "6");
-  assert.equal(lines.tripKm, "84.2");
+  assert.equal(lines.kmDriven, "103.4");
   assert.equal(lines.averageTrip, "49 min");
   assert.match(lines.mpesa, /12,400/);
   assert.match(lines.perTrip, /3,100/);
@@ -272,6 +272,15 @@ test("today's figures come from the day summary as they are", () => {
   assert.equal(view.note, null);
   assert.equal(view.line.length, track.points.length);
   assert.deepEqual(view.start, track.start);
+});
+
+test("a vehicle shows every km it drove, on a trip or not", () => {
+  const [onTrips, , offTrips] = summary.vehicles;
+  assert.equal(trips.dayLines(onTrips).kmDriven, "62.7");
+  assert.equal(trips.drivenLine(onTrips), "62.7 km");
+  assert.equal(offTrips.trips_done, 0);
+  assert.equal(trips.drivenLine(offTrips), "12.3 km");
+  assert.equal(trips.drivenLine({ ...offTrips, km_m: 49 }), null);
 });
 
 test("an alert about a bus opens that bus, in the app and from a tapped notification", async () => {

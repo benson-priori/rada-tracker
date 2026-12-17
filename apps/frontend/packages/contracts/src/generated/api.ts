@@ -197,6 +197,7 @@ export type MpesaReceivedOut = z.infer<typeof MpesaReceivedOutSchema>;
 
 export const DayFiguresOutSchema = z.object({
   average_trip_s: z.int().nullable(),
+  km_m: z.int(),
   mpesa: z.discriminatedUnion("state", [MpesaReceivedOutSchema, MpesaNotLinkedOutSchema, MpesaHiddenOutSchema]),
   trip_distance_m: z.int(),
   trips_done: z.int(),
@@ -205,6 +206,7 @@ export type DayFiguresOut = z.infer<typeof DayFiguresOutSchema>;
 
 export const VehicleDayFiguresOutSchema = z.object({
   average_trip_s: z.int().nullable(),
+  km_m: z.int(),
   mpesa: z.discriminatedUnion("state", [MpesaReceivedOutSchema, MpesaNotLinkedOutSchema, MpesaHiddenOutSchema]),
   plate: z.string(),
   trip_distance_m: z.int(),

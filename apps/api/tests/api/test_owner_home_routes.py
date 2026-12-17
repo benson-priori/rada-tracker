@@ -31,7 +31,13 @@ async def test_a_fresh_fleet_reads_an_empty_day_and_no_layers(world):
     assert r.status_code == 200, r.text
     assert r.json() == {
         "day": str(today()),
-        "fleet": {"trips_done": 0, "trip_distance_m": 0, "average_trip_s": None, "mpesa": {"state": "not_linked"}},
+        "fleet": {
+            "trips_done": 0,
+            "trip_distance_m": 0,
+            "average_trip_s": None,
+            "km_m": 0,
+            "mpesa": {"state": "not_linked"},
+        },
         "vehicles": [],
     }
     r = await world.client.get(LAYERS)
@@ -89,19 +95,19 @@ async def test_the_day_is_shaped_as_the_contract_says_and_hidden_money_stays_hid
     world.act_as(member(owner, tenant, "owner"))
     v = uuid4()
     svc = world.app.state.services
-    store = Reports([VehicleDayRow(v, "KDA 001A", 3, 41500, 5400, True, 90000)])
+    store = Reports([VehicleDayRow(v, "KDA 001A", 3, 41500, 5400, 47200, True, 90000)])
     world.app.state.services = dataclasses.replace(svc, reports=store)
 
     r = await world.client.get(SUMMARY, params={"day": str(PAST)})
     assert r.status_code == 200, r.text
-    figures = {"trips_done": 3, "trip_distance_m": 41500, "average_trip_s": 1800}
+    figures = {"trips_done": 3, "trip_distance_m": 41500, "average_trip_s": 1800, "km_m": 47200}
     received = {"state": "received", "received_cents": 90000, "per_trip_cents": 30000}
     assert r.json() == {
         "day": str(PAST),
         "fleet": {**figures, "mpesa": received},
         "vehicles": [{"vehicle_id": str(v), "plate": "KDA 001A", **figures, "mpesa": received}],
     }
-    store.rows = [VehicleDayRow(v, "KDA 001A", 3, 41500, 5400, None, None)]
+    store.rows = [VehicleDayRow(v, "KDA 001A", 3, 41500, 5400, 47200, None, None)]
     body = (await world.client.get(SUMMARY)).json()
     assert body["fleet"]["mpesa"] == {"state": "hidden"} == body["vehicles"][0]["mpesa"]
     assert store.days == [PAST, today()]

@@ -919,6 +919,10 @@
             ],
             "title": "Average Trip S"
           },
+          "km_m": {
+            "title": "Km M",
+            "type": "integer"
+          },
           "mpesa": {
             "discriminator": {
               "mapping": {
@@ -954,6 +958,7 @@
           "trips_done",
           "trip_distance_m",
           "average_trip_s",
+          "km_m",
           "mpesa"
         ],
         "title": "DayFiguresOut",
@@ -8685,6 +8690,10 @@
             ],
             "title": "Average Trip S"
           },
+          "km_m": {
+            "title": "Km M",
+            "type": "integer"
+          },
           "mpesa": {
             "discriminator": {
               "mapping": {
@@ -8729,6 +8738,7 @@
           "trips_done",
           "trip_distance_m",
           "average_trip_s",
+          "km_m",
           "mpesa",
           "vehicle_id",
           "plate"

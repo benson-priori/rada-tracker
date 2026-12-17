@@ -1,12 +1,12 @@
 import type { DayFigures, MpesaFigure, TripTrack } from "@rada/contracts";
-import { formatMoney } from "@rada/format";
+import { formatDistance, formatMoney } from "@rada/format";
 
 export const NO_TRIP_DATA = "No trip data yet";
 
 /** A day's trip figures as the owner reads them. A figure Rada does not have reads as such, never as 0. */
 export interface DayLines {
   trips: string;
-  tripKm: string;
+  kmDriven: string;
   averageTrip: string;
   mpesa: string | null;
   perTrip: string | null;
@@ -38,12 +38,19 @@ export function perTripLine(figure: MpesaFigure): string | null {
 export function dayLines(day: DayFigures): DayLines {
   return {
     trips: String(day.trips_done),
-    tripKm: (day.trip_distance_m / 1000).toFixed(1),
+    kmDriven: (day.km_m / 1000).toFixed(1),
     averageTrip:
       day.average_trip_s === null ? NO_TRIP_DATA : `${Math.round(day.average_trip_s / 60)} min`,
     mpesa: mpesaLine(day.mpesa),
     perTrip: perTripLine(day.mpesa),
   };
+}
+
+const SHORTEST_SHOWN_M = 50;
+
+/** What a vehicle drove in the day, on a trip or not; null when it would read as 0.0 km. */
+export function drivenLine(day: DayFigures): string | null {
+  return day.km_m < SHORTEST_SHOWN_M ? null : formatDistance(day.km_m);
 }
 
 const COMPLETENESS: Record<TripTrack["completeness"], string> = {

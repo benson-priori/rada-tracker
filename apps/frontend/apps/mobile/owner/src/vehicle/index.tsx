@@ -117,7 +117,7 @@ export function VehicleScreen() {
             <StatGrid
               items={[
                 { label: "Trips", value: lines.trips },
-                { label: "Trip km", value: lines.tripKm },
+                { label: "Km driven", value: lines.kmDriven },
                 ...(lines.perTrip ? [{ label: "KSh per trip", value: lines.perTrip }] : []),
               ]}
             />
