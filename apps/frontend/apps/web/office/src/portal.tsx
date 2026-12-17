@@ -88,7 +88,7 @@ const screens: Record<
   },
 };
 
-/** The workspace: session, shell and the section the address names. It lives in the catch-all layout, so moving
+/** The workspace: session, shell and the section the address names. It lives in the layout above the catch-all page, so moving
  * between sections keeps it mounted and swaps only the screen; a path that is not a section renders the page's
  * not-found instead. */
 export default function Portal({ children }: { children: ReactNode }) {

@@ -32,6 +32,8 @@ interface NativeAccountProps {
   onLogout: () => Promise<void>;
   onTenant?: (id: string) => Promise<void>;
   demo: boolean;
+  /** The installed app's version, shown under the sign-out button. */
+  version?: string | null;
   accessRows?: ReactNode;
   children?: ReactNode;
 }
@@ -157,6 +159,7 @@ export function NativeAccount({
   onLogout,
   onTenant,
   demo,
+  version,
   accessRows,
   children,
 }: NativeAccountProps) {
@@ -438,6 +441,7 @@ export function NativeAccount({
             {demo ? "Reload sample workspace" : "Sign out of this phone"}
           </Text>
         </Pressable>
+        {version ? <Text style={styles.version}>App version {version}</Text> : null}
       </ScrollView>
     </SafeAreaView>
   );
@@ -445,6 +449,7 @@ export function NativeAccount({
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: brand.cream },
+  version: { color: brand.muted, fontSize: 13, textAlign: "center" },
   stickyHeader: {
     height: 48,
     paddingHorizontal: 14,

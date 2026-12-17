@@ -3,7 +3,8 @@
 import { holdsKind } from "@rada/access";
 import { ApiClient, ApiError } from "@rada/api-client";
 import { type ActorKind, type Me, MeSchema } from "@rada/contracts";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { usePathname } from "next/navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { z } from "zod";
 let refreshFlight: Promise<boolean> | null = null;
 const authHttp = () =>
@@ -93,21 +94,25 @@ export function browserClient(baseUrl = "/api/rada", tenantId: string | null = n
   });
 }
 
+function addressedTenant(): string | null {
+  const candidate = z
+    .string()
+    .uuid()
+    .safeParse(new URL(window.location.href).searchParams.get("tenant"));
+
+  return candidate.success ? candidate.data : null;
+}
+
+/** The signed-in person, kept while they move between pages. Each new page checks the session again behind the screen:
+ * an ended session leads to sign-in, changed rights apply, and an address naming another business opens that one. */
 export function useWebSession(expected: ActorKind, demoActor?: Me) {
   const [actor, setActor] = useState<Me | null>(demoActor ?? null);
   const [tenantId, updateTenantId] = useState<string | null>(() => {
     if (demoActor) {
       return demoActor.tenant_id;
     }
-    if (typeof window === "undefined") {
-      return null;
-    }
-    const candidate = z
-      .string()
-      .uuid()
-      .safeParse(new URL(window.location.href).searchParams.get("tenant"));
 
-    return candidate.success ? candidate.data : null;
+    return typeof window === "undefined" ? null : addressedTenant();
   });
   const setTenantId = useCallback((id: string) => {
     const selected = z.string().uuid().parse(id);
@@ -121,6 +126,30 @@ export function useWebSession(expected: ActorKind, demoActor?: Me) {
   const [error, setError] = useState<unknown>(null);
   const [locked, setLocked] = useState(false);
   const client = useMemo(() => browserClient("/api/rada", tenantId), [tenantId]);
+  const readActor = useCallback(
+    async (signal?: AbortSignal) => {
+      const me = await browserClient("/api", tenantId).request(
+        "/auth/me",
+        MeSchema,
+        signal ? { signal } : {},
+      );
+      if (!holdsKind(me, expected)) {
+        throw new ApiError(403, "wrong_app");
+      }
+
+      return me;
+    },
+    [expected, tenantId],
+  );
+  const refuse = useCallback((caught: unknown) => {
+    setActor(null);
+    if (!(caught instanceof ApiError && caught.status === 401)) {
+      setError(caught);
+    }
+    if (caught instanceof ApiError && caught.code === "logout_pending") {
+      setLocked(true);
+    }
+  }, []);
   const reload = useCallback(async () => {
     if (demoActor) {
       setActor(demoActor);
@@ -132,25 +161,49 @@ export function useWebSession(expected: ActorKind, demoActor?: Me) {
     setActor(null);
     setError(null);
     try {
-      const me = await browserClient("/api", tenantId).request("/auth/me", MeSchema);
-      if (!holdsKind(me, expected)) {
-        throw new ApiError(403, "wrong_app");
-      }
-      setActor(me);
+      setActor(await readActor());
     } catch (caught) {
-      if (!(caught instanceof ApiError && caught.status === 401)) {
-        setError(caught);
-      }
-      if (caught instanceof ApiError && caught.code === "logout_pending") {
-        setLocked(true);
-      }
+      refuse(caught);
     } finally {
       setLoading(false);
     }
-  }, [demoActor, expected, tenantId]);
+  }, [demoActor, readActor, refuse]);
   useEffect(() => {
     void reload();
   }, [reload]);
+  const page = usePathname();
+  const checkedPage = useRef(page);
+  const signedIn = actor !== null;
+  const openTenant = tenantId ?? actor?.tenant_id ?? null;
+  useEffect(() => {
+    if (demoActor || !signedIn || checkedPage.current === page) {
+      return;
+    }
+    checkedPage.current = page;
+    const addressed = addressedTenant();
+    if (addressed && addressed !== openTenant) {
+      setTenantId(addressed);
+
+      return;
+    }
+    const check = new AbortController();
+    readActor(check.signal).then(
+      (me) => {
+        if (!check.signal.aborted) {
+          setActor((held) => (JSON.stringify(held) === JSON.stringify(me) ? held : me));
+        }
+      },
+      (caught: unknown) => {
+        const refused =
+          caught instanceof ApiError && (caught.status === 401 || caught.status === 403);
+        if (refused && !check.signal.aborted) {
+          refuse(caught);
+        }
+      },
+    );
+
+    return () => check.abort();
+  }, [demoActor, openTenant, page, readActor, refuse, setTenantId, signedIn]);
   const logout = useCallback(async () => {
     setActor(null);
     if (demoActor) {

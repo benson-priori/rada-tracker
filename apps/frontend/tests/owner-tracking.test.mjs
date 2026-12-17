@@ -914,6 +914,23 @@ test("only a member who may edit places is shown the way to name one", () => {
   assert.match(navigation, /naming: fleet && canNamePlaces\(/);
   assert.match(navigation, /access\.naming \? \(\s*<Stack\.Screen\s+name="NameArea"/);
   assert.equal(navigation.match(/name="NameArea"/g).length, 1);
-  const map = source("apps/mobile/owner/src/map/index.tsx");
-  assert.match(map, /canName \? \(\s*<Pressable[^>]*onPress=\{nameHere\}/);
+  assert.match(
+    source("apps/mobile/owner/src/map/use-name-place.ts"),
+    /canName = useCanNamePlaces\(\);[\s\S]*return canName \? nameHere : null;/,
+  );
+  for (const screen of ["map", "home"]) {
+    const code = source(`apps/mobile/owner/src/${screen}/index.tsx`);
+    assert.match(code, /nameHere = useNamePlace\(layers\.reload\)/);
+    assert.match(code, /nameHere \? \(\s*<Pressable[^>]*onPress=\{nameHere\}/);
+  }
+});
+
+test("a vehicle offers live tracking wherever it is listed, only once its position is known", () => {
+  const parts = source("apps/mobile/owner/src/map/parts.tsx");
+  assert.match(parts, /vehicle\.position \? <TrackButton [^>]*onPress=\{onTrack\} \/> : null/);
+  assert.match(
+    source("apps/mobile/owner/src/fleet/index.tsx"),
+    /onTrack=\{\(\) => open\(followTarget\(/,
+  );
+  assert.match(source("apps/mobile/owner/src/home/index.tsx"), /onTrack=\{go\(followTarget\(/);
 });

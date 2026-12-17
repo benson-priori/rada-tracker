@@ -1,6 +1,6 @@
 import { brand } from "@rada/design-tokens";
 import { createIdentityGateway } from "@rada/identity";
-import { useAccountDeletion } from "@rada/native-runtime";
+import { installedVersion, useAccountDeletion } from "@rada/native-runtime";
 import { NativeAccount, NativeActionRow, NativeDeletionRow, NativePushCard } from "@rada/ui-native";
 import { useNavigation } from "@react-navigation/native";
 import { KeyRound } from "lucide-react-native";
@@ -21,6 +21,7 @@ export function AccountScreen() {
     <NativeAccount
       actor={session.actor}
       demo={session.demo}
+      version={installedVersion()}
       loadProfile={identity.profile}
       loadSessions={identity.sessions}
       revokeSession={identity.revoke}
