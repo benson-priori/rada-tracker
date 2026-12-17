@@ -13,6 +13,7 @@ const SEED = {
   version: 1,
   tracker_silent_minutes: 30,
   tracker_parked_minutes: 180,
+  tracker_power_lost_volts: 6,
   idle_factor_pct: 200,
   idle_min_minutes: 30,
   idle_min_samples: 10,
@@ -38,6 +39,7 @@ const refuse = (status: number, code: string) => ({
 const THRESHOLDS = [
   "tracker_silent_minutes",
   "tracker_parked_minutes",
+  "tracker_power_lost_volts",
   "idle_factor_pct",
   "idle_min_minutes",
   "idle_min_samples",
@@ -114,6 +116,7 @@ test("office staff change the alert rules over the version read, after a step-up
   await expect(page.getByRole("heading", { name: "Alert rules" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "In force: version 1" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Tracker silent" })).toContainText("30 minutes");
+  await expect(page.getByRole("region", { name: "Tracker silent" })).toContainText("6 volts");
   await expect(page.getByRole("region", { name: "Idle at a terminus" })).toContainText("200 %");
   await expect(page.getByRole("region", { name: "Idle at a terminus" })).toContainText("05:00");
 

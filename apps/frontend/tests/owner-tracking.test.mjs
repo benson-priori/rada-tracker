@@ -46,7 +46,7 @@ const alertVectors = JSON.parse(
     "utf8",
   ),
 );
-const [idleAlert, silentAlert] = contracts.AlertsOutSchema.parse(
+const [idleAlert, silentAlert, unpoweredAlert] = contracts.AlertsOutSchema.parse(
   alertVectors["GET /alerts?status=open"],
 ).items;
 
@@ -131,6 +131,65 @@ test("a pin opens its vehicle, and the map fits every real point with a margin",
   assert.equal(fitRegion([{ lat: -1.3, lon: 36.8 }]).latitudeDelta, 0.01);
 });
 
+test("a vehicle is drawn as a bus with its plate, facing its last heading, and is said to head there only while it moves", () => {
+  const heading = (kind, degrees) => ({
+    ...stopped,
+    status: kind,
+    position: { ...stopped.position, heading: degrees },
+  });
+  for (const kind of fleet.FLEET_STATUSES) {
+    const vehicle = heading(kind, 270);
+    const [pin] = layers.vehiclePins([vehicle]);
+    assert.deepEqual(pin.bus, { plate: vehicle.plate, heading: 270 });
+    assert.equal(pin.description.endsWith(" · heading west"), kind === "live", kind);
+  }
+  assert.equal(layers.vehiclePins([heading("live", null)])[0].bus.heading, null);
+  assert.match(
+    layers.pinLine(heading("live", 270)),
+    /^Reporting · since \d{2}:\d{2} · heading west$/,
+  );
+  assert.equal(
+    layers.pinLine({ ...heading("live", 45), since: null }),
+    "Reporting · heading north-east",
+  );
+  assert.equal(layers.pinLine({ ...heading("live", null), since: null }), "Reporting");
+  assert.equal(
+    layers.pinLine({ status: "live", place_name: null, since: null, position: null }),
+    "Reporting",
+  );
+});
+
+test("a heading is said as the nearest of eight directions, all the way round", () => {
+  const said = (degrees) =>
+    fleet.headingLine({ status: "live", position: { ...stopped.position, heading: degrees } });
+  assert.deepEqual(
+    [0, 22, 23, 90, 135, 180, 225, 270, 315, 337, 338, 360].map(said),
+    [
+      "north",
+      "north",
+      "north-east",
+      "east",
+      "south-east",
+      "south",
+      "south-west",
+      "west",
+      "north-west",
+      "north-west",
+      "north",
+      "north",
+    ].map((word) => `heading ${word}`),
+  );
+});
+
+test("only a vehicle's pin is a bus: a trip's ends and a place being named stay plain", () => {
+  const map = source("packages/ui-native/src/map.tsx");
+  assert.match(map, /bus\?: BusMark/);
+  assert.match(map, /rotate: `\$\{heading \?\? 0\}deg`/);
+  for (const screen of ["trip/index.tsx", "map/name-area-screen.tsx"]) {
+    assert.ok(!/\bbus:/.test(source(`apps/mobile/owner/src/${screen}`)), screen);
+  }
+});
+
 test("a failed read is never worded as an empty list", () => {
   const words = {
     loading: "Loading vehicles…",
@@ -204,7 +263,7 @@ test("empty lists and missing figures say so instead of showing a zero", () => {
 test("today's figures come from the day summary as they are", () => {
   const lines = trips.dayLines(summary.fleet);
   assert.equal(lines.trips, "6");
-  assert.equal(lines.tripKm, "84.2");
+  assert.equal(lines.kmDriven, "103.4");
   assert.equal(lines.averageTrip, "49 min");
   assert.match(lines.mpesa, /12,400/);
   assert.match(lines.perTrip, /3,100/);
@@ -213,6 +272,15 @@ test("today's figures come from the day summary as they are", () => {
   assert.equal(view.note, null);
   assert.equal(view.line.length, track.points.length);
   assert.deepEqual(view.start, track.start);
+});
+
+test("a vehicle shows every km it drove, on a trip or not", () => {
+  const [onTrips, , offTrips] = summary.vehicles;
+  assert.equal(trips.dayLines(onTrips).kmDriven, "62.7");
+  assert.equal(trips.drivenLine(onTrips), "62.7 km");
+  assert.equal(offTrips.trips_done, 0);
+  assert.equal(trips.drivenLine(offTrips), "12.3 km");
+  assert.equal(trips.drivenLine({ ...offTrips, km_m: 49 }), null);
 });
 
 test("an alert about a bus opens that bus, in the app and from a tapped notification", async () => {
@@ -269,7 +337,18 @@ test("alert rows read from kind, plate, place and since, not from the title", ()
   );
   const silent = alerts.alertLine(silentAlert);
   assert.equal(silent.title, "KAA 002B not reporting");
-  assert.match(silent.text, /^Last report 10:02\. Check or relink the tracker$/);
+  assert.equal(silent.text, "Last report 10:02. Check or relink the tracker");
+  const unpowered = alerts.alertLine(unpoweredAlert);
+  assert.equal(unpowered.title, "KAA 003C not reporting");
+  assert.equal(
+    unpowered.text,
+    "The tracker lost power. Last report 09:15. Check its wiring and the bus battery",
+  );
+  assert.equal(
+    alerts.alertLine({ ...silentAlert, reason: "not_known_yet" }).text,
+    silent.text,
+    "a reason this app does not know reads as none",
+  );
   assert.deepEqual(
     alerts.alertLine({
       ...idleAlert,

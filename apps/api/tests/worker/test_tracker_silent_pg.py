@@ -7,8 +7,10 @@ the database's `now()`. The SQL cases (`db/tests/alerts/tracker_silent.sql`) cov
 other exclusion; these follow the alert through the real job to the SMS."""
 
 import asyncio
+import json
 from datetime import datetime, timedelta
 
+from rada.adapters.sms.port import segments
 from rada.alerts.models import AlertFilter
 from rada.alerts.store import AlertsStore
 from rada.fleet.store import FleetStore
@@ -18,16 +20,28 @@ from tests.worker.test_failures_pg import Provider, part, passes, until, worker
 
 SILENT = timedelta(hours=3)
 BODY = "No position for over 30 minutes."
+POWER_LOST_BODY = "The tracker lost power. No position for over 30 minutes."
 PARKED_BODY = "No position for over 180 minutes."
 SILENT_ONLY = AlertFilter(kind="tracker_silent")
 
 
 async def tracker(
-    admin, api_db, owner, tenant, now, plate: str, *, silent=SILENT, ignition=1, unlinked=False, reported=True
+    admin,
+    api_db,
+    owner,
+    tenant,
+    now,
+    plate: str,
+    *,
+    silent=SILENT,
+    ignition=1,
+    unlinked=False,
+    reported=True,
+    power_mv=27_500,
 ) -> tuple:
     """A vehicle with a tracker linked five days ago that last connected `silent` before `now`, its last fix with
-    `ignition` (1 running, 0 or None parked). `unlinked` closes the link an hour ago; `reported=False` leaves the
-    tracker with a connection but no record."""
+    `ignition` (1 running, 0 or None parked) and `power_mv` of outside power. `unlinked` closes the link an hour ago;
+    `reported=False` leaves the tracker with a connection but no record."""
     vehicle = await FleetStore(api_db).vehicle_create(owner, tenant, f"ke{digits(6)}{plate}")
     imei = luhn_imei(f"35209309{digits(6)}")
     seen = now - silent
@@ -49,22 +63,25 @@ async def tracker(
         now - timedelta(hours=1) if unlinked else None,
     )
     if reported:
-        await reports(admin, tenant, imei, seen, ignition)
+        await reports(admin, tenant, imei, seen, ignition, power_mv)
     return vehicle, imei
 
 
-async def reports(admin, tenant, imei: str, at: datetime, ignition: int | None = 1) -> None:
+async def reports(
+    admin, tenant, imei: str, at: datetime, ignition: int | None = 1, power_mv: int | None = 27_500
+) -> None:
     """What the listener leaves behind a record received at `at`: the latest fix and the device's last connection."""
     await admin.execute(
-        "insert into telemetry.latest(imei, tenant_id, time, received_at, lat, lon, ignition) "
-        "values ($1, $2, $3, $4, -1.3, 36.8, $5) "
+        "insert into telemetry.latest(imei, tenant_id, time, received_at, lat, lon, ignition, io) "
+        "values ($1, $2, $3, $4, -1.3, 36.8, $5, $6::jsonb) "
         "on conflict (imei) do update set time = excluded.time, received_at = excluded.received_at, "
-        "ignition = excluded.ignition",
+        "ignition = excluded.ignition, io = excluded.io",
         imei,
         tenant,
         at - timedelta(minutes=1),
         at,
         ignition,
+        json.dumps({} if power_mv is None else {"66": power_mv}),
     )
     await admin.execute("update devices.devices set last_seen = $2 where imei = $1", imei, at)
 
@@ -159,3 +176,32 @@ async def test_a_running_tracker_is_silent_after_30_minutes_and_a_parked_one_onl
         parked.id: (PARKED_BODY, 0),
         unknown.id: (PARKED_BODY, None),
     }
+
+
+async def test_a_tracker_that_lost_power_says_so_in_the_alert_and_in_one_sms_part(
+    admin, api_db, worker_db, no_quiet_hours
+):
+    now = await admin.fetchval("select now()")
+    owner, tenant = await owner_and_tenant(api_db)
+    cut, _ = await tracker(admin, api_db, owner, tenant, now, "a", power_mv=1_165)
+    powered, _ = await tracker(admin, api_db, owner, tenant, now, "b", power_mv=12_300)
+    unread, _ = await tracker(admin, api_db, owner, tenant, now, "c", power_mv=None)
+    provider = Provider()
+    sup = worker(worker_db, provider)
+    assert await part(sup, "alerts.job_tracker_silent").run_once(asyncio.Event()) is None
+
+    store = AlertsStore(api_db)
+    alerts = {a.vehicle_id: a for a in await store.list_for_tenant(owner, tenant, SILENT_ONLY)}
+    assert {v: (a.body, a.reason) for v, a in alerts.items()} == {
+        cut.id: (POWER_LOST_BODY, "power_lost"),
+        powered.id: (BODY, None),
+        unread.id: (BODY, None),
+    }
+    assert alerts[cut.id].payload["power_mv"] == 1_165
+
+    [notice] = [n for n in await store.notifications_list(owner, tenant) if n.alert_id == alerts[cut.id].id]
+    key = f"ntf:{notice.id}"
+    await until(lambda: provider.calls[key] > 0, passes(part(sup, "sender")))
+    [sms] = [s for s in provider.sent if s.idempotency_key == key]
+    assert sms.body == f"Rada: {cut.plate}: tracker silent. {POWER_LOST_BODY}"
+    assert segments(sms.body) == 1

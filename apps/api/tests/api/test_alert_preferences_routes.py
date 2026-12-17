@@ -24,6 +24,7 @@ SINCE = datetime(2026, 11, 24, 8, 15, tzinfo=UTC)
 THRESHOLDS = (
     "tracker_silent_minutes",
     "tracker_parked_minutes",
+    "tracker_power_lost_volts",
     "idle_factor_pct",
     "idle_min_minutes",
     "idle_min_samples",
@@ -131,6 +132,7 @@ async def test_a_kind_turned_off_leaves_the_list_and_still_opens_by_id_inside_th
     detail = r.json()
     assert (detail["kind"], detail["vehicle_id"], detail["place"]) == ("idle_at_terminus", str(vehicle.id), "Kencom")
     assert datetime.fromisoformat(detail["since"]) == SINCE
+    assert detail["reason"] is None
     assert not {"payload", "tenant_id", "usual_minutes", "lat"} & detail.keys()
 
     await world.client.put(PREFERENCES, json=IDLE_OFF)
@@ -141,6 +143,27 @@ async def test_a_kind_turned_off_leaves_the_list_and_still_opens_by_id_inside_th
     theirs = await idle_alert(worker_db, other, None)
     refused(await world.client.get(f"/alerts/{theirs}"), 404, "alert_not_found")
     invalid(await world.client.get("/alerts/not-an-id"), "path.alert_id", "uuid_parsing")
+
+
+async def test_a_silent_tracker_that_lost_power_says_so_and_keeps_the_reading_inside(world, admin, worker_db):
+    owner, tenant = await ready_fleet(world, admin)
+    raised = await Notices(worker_db).raise_alert(
+        tenant,
+        "tracker_silent",
+        "warning",
+        f"tracker_silent:{uuid4()}",
+        "KDA 123X: tracker silent",
+        "The tracker lost power. No position for over 30 minutes.",
+        payload={"since": SINCE.isoformat(), "reason": "power_lost", "power_mv": 1165},
+        notify=False,
+    )
+    world.act_as(member(owner, tenant, "owner"))
+
+    r = await world.client.get(f"/alerts/{raised.alert_id}")
+    assert r.status_code == 200, r.text
+    assert (r.json()["reason"], datetime.fromisoformat(r.json()["since"])) == ("power_lost", SINCE)
+    assert "power_mv" not in r.text
+    assert [row["reason"] for row in (await world.client.get("/alerts")).json()["items"]] == ["power_lost"]
 
 
 async def in_force(world) -> dict:
@@ -195,6 +218,8 @@ async def test_a_stepped_up_super_sets_the_thresholds_over_the_version_read(worl
     [
         {"tracker_silent_minutes": 5},
         {"tracker_silent_minutes": 200, "tracker_parked_minutes": 180},
+        {"tracker_power_lost_volts": 0},
+        {"tracker_power_lost_volts": 21},
         {"idle_factor_pct": 99},
         {"idle_min_samples": 2},
         {"idle_lookback_days": 91},

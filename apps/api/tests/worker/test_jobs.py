@@ -123,6 +123,7 @@ async def test_the_windows_come_from_settings():
         "version": 4,
         "tracker_silent_minutes": 90,
         "tracker_parked_minutes": 240,
+        "tracker_power_lost_volts": 6,
         "idle_factor_pct": 200,
         "idle_min_minutes": 30,
         "idle_min_samples": 10,

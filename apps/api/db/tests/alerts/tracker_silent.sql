@@ -1,9 +1,10 @@
 -- alerts.job_tracker_silent: one raise per silence and none on a re-run; nothing for an unlinked, freshly linked,
 -- quarantined, retired, never-reported or inside-the-window device, a sold vehicle or a suspended tenant; the
 -- alerts gate; paging past known keys; a fresh key once last_seen moves; the key ignores the TimeZone; the parked
--- window for ignition off or unknown, on the silence and the link's age; a two-argument call; every error code and
--- the wrong role.
-select plan(36);
+-- window for ignition off or unknown, on the silence and the link's age; a two-argument call; the lost-power reason
+-- under the staff threshold and never for a healthy, missing or unreadable reading; every error code and the wrong
+-- role.
+select plan(44);
 
 select tap.mk_tenant('Silent A') as a \gset
 select tap.mk_tenant('Silent B') as b \gset
@@ -33,7 +34,8 @@ select (fleet.vehicle_create(:'owner_c', :'c', 'KDS 101C', null)).id as vc \gset
 
 create function pg_temp.tracker(p_tenant uuid, p_vehicle uuid, p_imei text, p_seen interval,
                                 p_linked interval default interval '5 days', p_closed interval default null,
-                                p_reported boolean default true, p_ignition integer default 1) returns text
+                                p_reported boolean default true, p_ignition integer default 1,
+                                p_io jsonb default '{}') returns text
 language plpgsql as $$
 begin
     perform tap.mk_device(p_imei, p_tenant);
@@ -42,8 +44,8 @@ begin
     insert into fleet.vehicle_devices(tenant_id, vehicle_id, imei, effective_from, effective_to)
     values (p_tenant, p_vehicle, p_imei, now() - p_linked, now() - p_closed);
     if p_reported then
-        insert into telemetry.latest(imei, tenant_id, time, received_at, lat, lon, ignition)
-        values (p_imei, p_tenant, now() - p_seen - interval '1 minute', now() - p_seen, -1.3, 36.8, p_ignition);
+        insert into telemetry.latest(imei, tenant_id, time, received_at, lat, lon, ignition, io)
+        values (p_imei, p_tenant, now() - p_seen - interval '1 minute', now() - p_seen, -1.3, 36.8, p_ignition, p_io);
     end if;
     return p_imei;
 end $$;
@@ -185,6 +187,55 @@ select is((select row(raised, considered)::text from alerts.job_tracker_silent('
 reset role;
 select is((select count(*) from pg_proc where proname = 'job_tracker_silent'
            and pronamespace = 'alerts'::regnamespace), 1::bigint, 'the two-argument function is gone');
+
+select tap.mk_tenant('Silent P') as p \gset
+select tap.mk_user('owner_user') as owner_p \gset
+select tap.mk_member(:'p', :'owner_p', 'owner');
+create temp table power(plate text primary key, io jsonb not null);
+insert into power values
+    ('KDS 201A', '{"66": 1165}'), ('KDS 202A', '{"66": 5999}'), ('KDS 203A', '{"66": 6000}'),
+    ('KDS 204A', '{"66": 12300}'), ('KDS 205A', '{"66": 27800}'), ('KDS 206A', '{"67": 3900}'),
+    ('KDS 207A', '{"66": null}'), ('KDS 208A', '{"66": "low"}'), ('KDS 209A', '{"66": 0}');
+select count(pg_temp.tracker(:'p', (fleet.vehicle_create(:'owner_p', :'p', w.plate, null)).id,
+                             '356307042442' || substr(w.plate, 5, 3), '3 hours', p_io => w.io))
+from power w;
+set role rada_worker;
+select is((select row(raised, considered)::text from alerts.job_tracker_silent()), '(9,9)',
+          'every silence raises, whatever its power reading');
+reset role;
+create function pg_temp.said(p_body text) returns text language sql as $$
+    select string_agg(v.plate, ',' order by v.plate)
+    from alerts.alerts a join fleet.vehicles v on v.id = a.vehicle_id
+    where a.kind = 'tracker_silent' and v.plate like 'KDS 2%' and a.body = p_body
+$$;
+select is(pg_temp.said('The tracker lost power. No position for over 30 minutes.'), 'KDS 201A,KDS 202A,KDS 209A',
+          'under 6 volts the body says the tracker lost power');
+select is(pg_temp.said('No position for over 30 minutes.'),
+          'KDS 203A,KDS 204A,KDS 205A,KDS 206A,KDS 207A,KDS 208A',
+          'a reading at or over it, missing or unreadable keeps the wording');
+select is((select row(a.title, a.severity, a.payload ->> 'reason', a.payload ->> 'power_mv')::text
+           from alerts.alerts a join fleet.vehicles v on v.id = a.vehicle_id
+           where a.kind = 'tracker_silent' and v.plate = 'KDS 201A'),
+          '("KDS 201A: tracker silent",warning,power_lost,1165)',
+          'the title and severity stay, and the payload carries the reason and the reading');
+select is((select count(*) from alerts.alerts a join fleet.vehicles v on v.id = a.vehicle_id
+           where a.kind = 'tracker_silent' and (a.payload ? 'reason' or a.payload ? 'power_mv')
+             and v.plate not in ('KDS 201A', 'KDS 202A', 'KDS 209A')), 0::bigint,
+          'no other payload names a reason');
+set role rada_worker;
+select is((select row(raised, considered)::text from alerts.job_tracker_silent()), '(0,0)',
+          'the reason is no part of the key, so a re-run raises nothing');
+reset role;
+update alerts.settings set tracker_power_lost_volts = 13;
+update devices.devices d set last_seen = now() - interval '2 hours'
+from fleet.vehicle_devices vd join fleet.vehicles v on v.id = vd.vehicle_id
+where d.imei = vd.imei and v.plate = 'KDS 204A';
+set role rada_worker;
+select is((select row(raised, considered)::text from alerts.job_tracker_silent()), '(1,1)',
+          'a new silence after staff raise the threshold');
+reset role;
+select is(pg_temp.said('The tracker lost power. No position for over 30 minutes.'),
+          'KDS 201A,KDS 202A,KDS 204A,KDS 209A', 'is judged by the new threshold, and raised alerts keep their words');
 
 select ok(has_function_privilege('rada_worker', 'alerts.job_tracker_silent(interval,integer,interval)', 'execute'),
           'rada_worker may run the job');

@@ -12,14 +12,23 @@ import MapView, {
   PROVIDER_GOOGLE,
   type Region,
 } from "react-native-maps";
+import Svg, { Path, Rect } from "react-native-svg";
 
 import { between, fitRegion, glides, type LatLon, type MapRegion } from "./map-region";
+
+export interface BusMark {
+  plate: string;
+  /** Which way its front points, in degrees clockwise from north; null when that is not known. */
+  heading: number | null;
+}
 
 export interface MapPin extends LatLon {
   key: string;
   color: string;
   title: string;
   description?: string;
+  /** Draws a bus seen from above, front first, with its number plate under it, instead of a plain pin. */
+  bus?: BusMark;
   onPress?: () => void;
   glideMs?: number;
 }
@@ -114,15 +123,90 @@ function useGlide({ lat, lon, glideMs }: MapPin): LatLon {
   return glideMs ? drawn : { lat, lon };
 }
 
+const BUS_BOX = 48;
+const PLATE_HEIGHT = 20;
+const BUS_ANCHOR = { x: 0.5, y: BUS_BOX / 2 / (BUS_BOX + PLATE_HEIGHT) };
+const BUS_CENTRE = { x: 0, y: PLATE_HEIGHT / 2 };
+const REDRAW_MS = 600;
+
+/** The map keeps a marker as a picture: it is redrawn only while its look is new, so a moving bus stays cheap. */
+function useRedraw(look: string | null): boolean {
+  const [drawn, setDrawn] = useState<string | null>(null);
+  useEffect(() => {
+    if (look === null) {
+      return undefined;
+    }
+    const timer = setTimeout(() => setDrawn(look), REDRAW_MS);
+
+    return () => clearTimeout(timer);
+  }, [look]);
+
+  return drawn !== look;
+}
+
+const ROOF_HATCHES = [18, 26.5, 35];
+
+/** The bus from above. Its windscreen and mirrors mark the front, so they are drawn only when that is known. */
+function BusFromAbove({ color, heading }: { color: string; heading: number | null }) {
+  return (
+    <View style={{ transform: [{ rotate: `${heading ?? 0}deg` }] }}>
+      <Svg width={BUS_BOX} height={BUS_BOX} viewBox="0 0 48 48">
+        {heading === null ? null : <Path d="M11.5 7h4v5h-4zM32.5 7h4v5h-4z" fill={brand.navy} />}
+        <Path
+          d="M19 3h10a4 4 0 0 1 4 4v35.5a2.5 2.5 0 0 1-2.5 2.5h-13a2.5 2.5 0 0 1-2.5-2.5V7a4 4 0 0 1 4-4z"
+          fill={color}
+          stroke={brand.navy}
+          strokeWidth={1.8}
+        />
+        {heading === null ? null : (
+          <Path d="M17.2 8.2q6.8-3 13.6 0l-1 5.3H18.2z" fill={brand.paper} />
+        )}
+        {ROOF_HATCHES.map((y) => (
+          <Rect
+            key={y}
+            x={19}
+            y={y}
+            width={10}
+            height={5}
+            rx={1.2}
+            fill={brand.navy}
+            opacity={0.3}
+          />
+        ))}
+      </Svg>
+    </View>
+  );
+}
+
+function BusBadge({ color, bus }: { color: string; bus: BusMark }) {
+  return (
+    <View style={styles.bus} collapsable={false}>
+      <BusFromAbove color={color} heading={bus.heading} />
+      <View style={styles.busPlate}>
+        <Text style={styles.busPlateText} numberOfLines={1} allowFontScaling={false}>
+          {bus.plate}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
 function PinMarker({ pin }: { pin: MapPin }) {
+  const { bus, color } = pin;
+  const redraw = useRedraw(bus ? `${color} ${bus.plate} ${bus.heading}` : null);
+
   return (
     <Marker
       coordinate={at(useGlide(pin))}
-      pinColor={pin.color}
       title={pin.title}
+      {...(bus
+        ? { anchor: BUS_ANCHOR, centerOffset: BUS_CENTRE, tracksViewChanges: redraw }
+        : { pinColor: color })}
       {...(pin.description ? { description: pin.description } : {})}
       {...(pin.onPress ? { onPress: pin.onPress } : {})}
-    />
+    >
+      {bus ? <BusBadge color={color} bus={bus} /> : null}
+    </Marker>
   );
 }
 
@@ -314,6 +398,23 @@ const styles = StyleSheet.create({
     fontFamily: brandFonts.text,
     fontSize: 15,
     textAlign: "center",
+  },
+  bus: {
+    width: 96,
+    height: BUS_BOX + PLATE_HEIGHT,
+    alignItems: "center",
+  },
+  busPlate: {
+    height: PLATE_HEIGHT,
+    justifyContent: "center",
+    paddingHorizontal: 6,
+    borderRadius: 5,
+    backgroundColor: brand.navy,
+  },
+  busPlateText: {
+    color: brand.paper,
+    fontFamily: brandFonts.heading,
+    fontSize: 11,
   },
   zonePill: {
     backgroundColor: "rgba(255, 255, 255, 0.9)",

@@ -54,6 +54,13 @@ class Alert:
         except ValueError:
             return None
 
+    @property
+    def reason(self) -> str | None:
+        """Why the condition began, when it is known: `power_lost` for a `tracker_silent` whose last report came
+        without the vehicle's power. None when it is not known."""
+        value = self.payload.get("reason")
+        return value if isinstance(value, str) else None
+
 
 @dataclass(frozen=True, slots=True)
 class AlertSwitch:
@@ -66,7 +73,8 @@ class AlertSwitch:
 @dataclass(frozen=True, slots=True)
 class AlertRules:
     """The staff-set thresholds of the rule jobs, one versioned row. `tracker_silent` fires after
-    `tracker_silent_minutes` without a report while the engine ran, `tracker_parked_minutes` while parked.
+    `tracker_silent_minutes` without a report while the engine ran, `tracker_parked_minutes` while parked, and says
+    the tracker lost power when its last report read under `tracker_power_lost_volts` of outside power.
     `idle_at_terminus` fires when a vehicle has stood at the terminus its last trip ended at for longer than
     `idle_factor_pct` percent of that terminus's usual wait, and at least `idle_min_minutes`. The usual wait is the
     median of the waits there over `idle_lookback_days`, and it counts only once `idle_min_samples` waits are known.
@@ -75,6 +83,7 @@ class AlertRules:
     version: int
     tracker_silent_minutes: int
     tracker_parked_minutes: int
+    tracker_power_lost_volts: int
     idle_factor_pct: int
     idle_min_minutes: int
     idle_min_samples: int

@@ -39,6 +39,15 @@ export const ALERT_RULE_FIELDS: readonly AlertRuleField[] = [
     max: 1440,
   },
   {
+    name: "tracker_power_lost_volts",
+    group: "Tracker silent",
+    label: "Say the tracker lost power when its last report showed less than",
+    unit: "volts",
+    kind: "count",
+    min: 1,
+    max: 20,
+  },
+  {
     name: "idle_factor_pct",
     group: "Idle at a terminus",
     label: "Alert when a vehicle has waited longer than this share of the usual wait",

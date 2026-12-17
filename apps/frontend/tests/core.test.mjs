@@ -1653,6 +1653,7 @@ const RULES = {
   version: 4,
   tracker_silent_minutes: 30,
   tracker_parked_minutes: 180,
+  tracker_power_lost_volts: 6,
   idle_factor_pct: 200,
   idle_min_minutes: 30,
   idle_min_samples: 10,
@@ -1671,6 +1672,7 @@ test("an alert-rules change names every threshold over the version read, and the
       expected_version: 4,
       tracker_silent_minutes: 30,
       tracker_parked_minutes: 180,
+      tracker_power_lost_volts: 6,
       idle_factor_pct: 200,
       idle_min_minutes: 30,
       idle_min_samples: 10,
@@ -1690,8 +1692,9 @@ test("an alert-rules change names every threshold over the version read, and the
   assert.equal(change.body.idle_factor_pct, 250);
   assert.equal(change.body.idle_day_start, "06:30");
   assert.equal(alertRuleValue(RULES, ALERT_RULE_FIELDS[0]), "30 minutes");
-  assert.equal(alertRuleValue(RULES, ALERT_RULE_FIELDS[2]), "200 %");
-  assert.equal(alertRuleValue(RULES, ALERT_RULE_FIELDS[6]), "05:00");
+  assert.equal(alertRuleValue(RULES, ALERT_RULE_FIELDS[2]), "6 volts");
+  assert.equal(alertRuleValue(RULES, ALERT_RULE_FIELDS[3]), "200 %");
+  assert.equal(alertRuleValue(RULES, ALERT_RULE_FIELDS[7]), "05:00");
 });
 
 test("an alert-rules change names each slip before saving: whole numbers, ranges, clock times and their order", () => {
@@ -1701,6 +1704,7 @@ test("an alert-rules change names each slip before saving: whole numbers, ranges
   assert.match(problems({ idle_factor_pct: "-200" })[0], /whole number of %/);
   assert.match(problems({ idle_factor_pct: "99" })[0], /between 100 and 1000 %/);
   assert.match(problems({ tracker_silent_minutes: "5" })[0], /between 10 and 1440 minutes/);
+  assert.match(problems({ tracker_power_lost_volts: "21" })[0], /between 1 and 20 volts/);
   assert.match(problems({ idle_day_end: "24:00" })[0], /time of day like 05:00/);
   assert.match(problems({ idle_day_start: "5:00" })[0], /time of day like 05:00/);
   assert.deepEqual(problems({ tracker_silent_minutes: "200" }), [

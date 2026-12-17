@@ -17,6 +17,7 @@ export const AlertOutSchema = z.object({
   place: z.string().nullable(),
   plate: z.string().nullable(),
   raised_at: z.iso.datetime({ offset: true }),
+  reason: z.string().nullable(),
   resolved_at: z.iso.datetime({ offset: true }).nullable(),
   severity: z.enum(["info", "warning", "critical"]),
   since: z.iso.datetime({ offset: true }).nullable(),
@@ -47,6 +48,7 @@ export const AlertRulesInSchema = z.strictObject({
   idle_min_minutes: z.int(),
   idle_min_samples: z.int(),
   tracker_parked_minutes: z.int(),
+  tracker_power_lost_volts: z.int(),
   tracker_silent_minutes: z.int(),
 });
 export type AlertRulesIn = z.infer<typeof AlertRulesInSchema>;
@@ -59,6 +61,7 @@ export const AlertRulesOutSchema = z.object({
   idle_min_minutes: z.int(),
   idle_min_samples: z.int(),
   tracker_parked_minutes: z.int(),
+  tracker_power_lost_volts: z.int(),
   tracker_silent_minutes: z.int(),
   updated_at: z.iso.datetime({ offset: true }),
   updated_by: z.guid().nullable(),
@@ -197,6 +200,7 @@ export type MpesaReceivedOut = z.infer<typeof MpesaReceivedOutSchema>;
 
 export const DayFiguresOutSchema = z.object({
   average_trip_s: z.int().nullable(),
+  km_m: z.int(),
   mpesa: z.discriminatedUnion("state", [MpesaReceivedOutSchema, MpesaNotLinkedOutSchema, MpesaHiddenOutSchema]),
   trip_distance_m: z.int(),
   trips_done: z.int(),
@@ -205,6 +209,7 @@ export type DayFiguresOut = z.infer<typeof DayFiguresOutSchema>;
 
 export const VehicleDayFiguresOutSchema = z.object({
   average_trip_s: z.int().nullable(),
+  km_m: z.int(),
   mpesa: z.discriminatedUnion("state", [MpesaReceivedOutSchema, MpesaNotLinkedOutSchema, MpesaHiddenOutSchema]),
   plate: z.string(),
   trip_distance_m: z.int(),

@@ -8,12 +8,13 @@
 -- (trips.is_paid_run, a kind of run, not money received: a run is done before its money arrives), the trips hesabu
 -- and reports.vehicle_days count; trip_distance_m and trip_duration_s are
 -- those runs' own distance and driving time, so an average or a per-trip figure divides like by like. A live trip
--- is not done yet. mpesa_cents is payments.vehicle_day_takings' M-Pesa, the reports' own figure; mpesa_linked says
--- a till or paybill was in force at some time in the day. Both are null unless payments.sees_money, like every
--- money figure of the reports. Read only.
+-- is not done yet. km_m is everything the vehicle drove in the day, on a trip or not, and mpesa_cents its M-Pesa,
+-- both reports.vehicle_day_figures' own; mpesa_linked says a till or paybill was in force at some time in the day.
+-- Both M-Pesa columns are null unless payments.sees_money, like every money figure of the reports. Read only.
+drop function if exists reports.day_summary(uuid, uuid, date);
 create or replace function reports.day_summary(p_actor uuid, p_tenant uuid, p_day date default null)
 returns table(vehicle_id uuid, plate text, trips_done integer, trip_distance_m bigint, trip_duration_s bigint,
-              mpesa_linked boolean, mpesa_cents bigint)
+              km_m bigint, mpesa_linked boolean, mpesa_cents bigint)
 language plpgsql volatile
 security definer set search_path = pg_catalog, reports
 as $$
@@ -40,17 +41,18 @@ begin
             where t.tenant_id = p_tenant and t.operating_day = v_day and t.status <> 'live'
               and trips.is_paid_run(t.close_reason) and t.vehicle_id in (select s.vehicle_id from s)
             group by t.vehicle_id
-        ), takings as (
-            select k.vehicle_id, k.mpesa_cents from payments.vehicle_day_takings(p_tenant, v_day, v_day) k
+        ), figures as (
+            select f.vehicle_id, f.km_m, f.mpesa_cents
+            from reports.vehicle_day_figures(p_tenant, array(select s.vehicle_id from s), v_day, v_day) f
         )
-        select s.vehicle_id, s.plate, coalesce(r.n, 0), coalesce(r.m, 0), coalesce(r.secs, 0),
+        select s.vehicle_id, s.plate, coalesce(r.n, 0), coalesce(r.m, 0), coalesce(r.secs, 0), f.km_m,
                case when v_money then exists (
                    select 1 from fleet.vehicle_payment_targets g
                    where g.vehicle_id = s.vehicle_id and g.effective_from < v_to
                      and (g.effective_to is null or g.effective_to > v_from)) end,
-               case when v_money then coalesce(k.mpesa_cents, 0)::bigint end
+               case when v_money then f.mpesa_cents end
         from s
         left join runs r on r.vehicle_id = s.vehicle_id
-        left join takings k on k.vehicle_id = s.vehicle_id
+        join figures f on f.vehicle_id = s.vehicle_id
         order by s.plate;
 end $$;

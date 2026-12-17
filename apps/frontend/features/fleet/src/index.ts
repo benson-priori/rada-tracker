@@ -16,6 +16,7 @@ export {
   type FleetFilter,
   type FleetView,
   fleetView,
+  headingLine,
   matchesPlate,
   offMapLine,
   parseFleetFilter,

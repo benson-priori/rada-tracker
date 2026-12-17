@@ -41,6 +41,26 @@ export function whereLine(vehicle: Pick<FleetVehicleStatus, "status" | "place_na
   return statusLabel(vehicle.status);
 }
 
+const COMPASS = [
+  "north",
+  "north-east",
+  "east",
+  "south-east",
+  "south",
+  "south-west",
+  "west",
+  "north-west",
+] as const;
+
+/** Which way a moving vehicle is heading. A standing tracker repeats its last heading, so only a moving one is said to have any. */
+export function headingLine(
+  vehicle: Pick<FleetVehicleStatus, "status" | "position">,
+): string | null {
+  const heading = vehicle.status === "live" ? (vehicle.position?.heading ?? null) : null;
+
+  return heading === null ? null : `heading ${COMPASS[Math.round(heading / 45) % COMPASS.length]}`;
+}
+
 export function unknownReason(vehicle: Pick<FleetVehicleStatus, "unknown_reason">): string | null {
   return vehicle.unknown_reason ? UNKNOWN_REASONS[vehicle.unknown_reason] : null;
 }

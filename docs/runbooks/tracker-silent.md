@@ -27,6 +27,7 @@ journalctl -u rada-listener -o cat | jq -c 'select(.imei=="<IMEI>")' | tail -30
 | Observation | Likely cause | Next |
 |---|---|---|
 | last position ends abruptly, power-loss event just before | unplugged or fuse pulled | A |
+| the owner's alert says the tracker lost power | the last report came without the vehicle's power | A |
 | positions stop, no event, device offline | no GSM coverage, SIM bundle out, or power cut without the event | B |
 | device online, positions have `sats` 0 or no fix | GPS blocked (indoor, metal, jammer) | C |
 | the IMEI appears in `devices rejected` | the device was retired or replaced in inventory | D |

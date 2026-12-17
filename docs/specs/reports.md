@@ -69,8 +69,9 @@ applied, so no day needs recomputing.
 - **The rule, over consecutive readings:**
   - an increase counts, credited to the operating day of the later reading;
   - a decrease adds 0, counted in `decreases`;
-  - an increase faster than 150 km/h (41.7 m/s) over its gap, or a positive one over a zero gap, adds 0 and is
-    counted in `anomalies`;
+  - an increase faster than 150 km/h (41.7 m/s) adds 0 and is counted in `anomalies`. The speed is judged over the
+    gap or over 5 seconds, the trackers' usual reporting interval, whichever is longer, because the odometer is often
+    credited a moment late and two readings sent almost together can carry several seconds of driving;
   - in every case the running reading moves to the new value;
   - a reading without IO 16 breaks the chain: the running reading is cleared, and the next reading with IO 16
     restarts it and adds 0 (R2). Bridging would book a long outage's km on one day, on top of the `gps` fallback
@@ -84,9 +85,9 @@ applied, so no day needs recomputing.
   - kept as long as the trips are (about 365 rows per vehicle a year, small).
 - **Fallback.** A vehicle-day with no odometer row, such as a unit without IO 16 or a day before this lands, takes
   the sum of its trips' `distance_m`, and the row says `km_source = 'gps'` instead of `'odometer'`.
-- **No backfill now.** Reports start at landing, and earlier days use the fallback. A bounded backfill job
-  (`p_limit` vehicle-days per call, run until it returns 0) is one worker row, if the user wants odometer history
-  from before landing.
+- **Backfill.** Reports start at landing, and earlier days use the fallback until an operator runs
+  `trips.odometer_refill(from, to, true)`, which counts past days again from the stored readings by the same rule.
+  Without its last argument it only shows what would change.
 - **Ops.** IO 16 must stay enabled in the commissioning and lockdown configuration (app's note).
 
 ## 4. Procedures
@@ -137,6 +138,7 @@ All are `rada_api`. Each begins with `tenancy.assert_member(p_actor, p_tenant, '
   - a device swap adds no increase, nor does a device moved A to B and back to A;
   - a reading without IO 16 clears the chain, and the next one adds 0;
   - a jump above 150 km/h adds 0 and counts one anomaly;
+  - readings sent at the same moment keep the driving between them, up to 5 seconds at 150 km/h;
   - a day without IO 16 reports `gps`.
 - **Money:** reports equal hesabu for the same vehicle-day; `cents_per_km` vectors.
 - The grants, conventions and RLS suites take the new procedures and the table.
