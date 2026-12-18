@@ -858,6 +858,7 @@ test("a rough phone position and the places already there are said before saving
   assert.equal(area.roughFixLine(null, 100), null);
   assert.equal(area.roughFixLine(40, 100), null);
   assert.match(area.roughFixLine(180.4, 100), /about 180 m/);
+  assert.match(area.roughFixLine(180.4, 100), /drag it or tap the map/);
   assert.equal(
     area.touchedLine(spot, [
       { name: "Near", lat: -1.2812, lon: 36.82, radiusM: 60 },

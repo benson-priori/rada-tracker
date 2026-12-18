@@ -8,6 +8,7 @@ import MapView, {
   type MapPressEvent,
   type MapStyleElement,
   Marker,
+  type MarkerDragStartEndEvent,
   Polyline,
   PROVIDER_GOOGLE,
   type Region,
@@ -36,6 +37,8 @@ export interface MapPin extends LatLon {
   /** Draws the bus's own mark, turned the way it faces, with its number plate under it, instead of a plain pin. */
   bus?: BusMark;
   onPress?: () => void;
+  /** Lets the person hold the pin and drag it; called with where they let it go. */
+  onMove?: (point: LatLon) => void;
   glideMs?: number;
 }
 
@@ -232,7 +235,7 @@ function BusBadge({ color, bus }: { color: string; bus: BusMark }) {
 }
 
 function PinMarker({ pin }: { pin: MapPin }) {
-  const { bus, color } = pin;
+  const { bus, color, onMove } = pin;
   const redraw = useRedraw(
     bus ? `${color} ${bus.plate} ${bus.heading} ${bus.look} ${bus.status}` : null,
   );
@@ -246,6 +249,13 @@ function PinMarker({ pin }: { pin: MapPin }) {
         : { pinColor: color })}
       {...(pin.description ? { description: pin.description } : {})}
       {...(pin.onPress ? { onPress: pin.onPress } : {})}
+      {...(onMove
+        ? {
+            draggable: true,
+            onDragEnd: ({ nativeEvent: { coordinate } }: MarkerDragStartEndEvent) =>
+              onMove({ lat: coordinate.latitude, lon: coordinate.longitude }),
+          }
+        : {})}
     >
       {bus ? <BusBadge color={color} bus={bus} /> : null}
     </Marker>

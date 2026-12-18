@@ -45,7 +45,7 @@ export function stretchProblem(start: Point, end: Point): string | null {
 /** Said when the phone's own error is wider than the area, so the pin may be outside the place being named. */
 export function roughFixLine(accuracyM: number | null, radiusM: number): string | null {
   return accuracyM !== null && accuracyM > radiusM
-    ? `This phone is only sure of its position to about ${Math.round(accuracyM)} m. Check the pin, and tap the map to move it.`
+    ? `This phone is only sure of its position to about ${Math.round(accuracyM)} m. Check the pin, and drag it or tap the map to move it.`
     : null;
 }
 
