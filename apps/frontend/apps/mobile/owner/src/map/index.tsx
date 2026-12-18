@@ -6,6 +6,7 @@ import { useCallback, useMemo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { useOperationQuery, useTrackingServices } from "./data";
+import { useBusStyles } from "./bus-style-store";
 import { checkpoints, vehiclePins, zoneMarks } from "./layers";
 import { useOpen } from "./open";
 import { look } from "./parts";
@@ -27,10 +28,12 @@ export function FullMapScreen() {
     useCallback((signal: AbortSignal) => services.live.layers(signal), [services]),
   );
   const nameHere = useNamePlace(layers.reload);
+  const { styles: busStyles } = useBusStyles();
   const items = useMemo(() => status.data?.items ?? [], [status.data]);
   const pins = useMemo(
-    () => vehiclePins(items, (vehicleId) => open(followTarget(vehicleId))),
-    [items, open],
+    () =>
+      vehiclePins(items, { open: (vehicleId) => open(followTarget(vehicleId)), styles: busStyles }),
+    [items, open, busStyles],
   );
   const zones = useMemo(() => zoneMarks(layers.data), [layers.data]);
   const marks = useMemo(() => checkpoints(layers.data), [layers.data]);

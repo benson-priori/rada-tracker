@@ -16,10 +16,16 @@ import Svg, { Path, Rect } from "react-native-svg";
 
 import { between, fitRegion, glides, type LatLon, type MapRegion } from "./map-region";
 
+export type BusLook = "bus" | "arrow" | "dot";
+
 export interface BusMark {
   plate: string;
   /** Which way its front points, in degrees clockwise from north; null when that is not known. */
   heading: number | null;
+  /** Drawn as a bus seen from above, a navigation arrow or a dot. */
+  look: BusLook;
+  /** The colour of its status, kept on its plate whatever colour the mark itself was given. */
+  status: string;
 }
 
 export interface MapPin extends LatLon {
@@ -27,7 +33,7 @@ export interface MapPin extends LatLon {
   color: string;
   title: string;
   description?: string;
-  /** Draws a bus seen from above, front first, with its number plate under it, instead of a plain pin. */
+  /** Draws the bus's own mark, turned the way it faces, with its number plate under it, instead of a plain pin. */
   bus?: BusMark;
   onPress?: () => void;
   glideMs?: number;
@@ -144,35 +150,68 @@ function useRedraw(look: string | null): boolean {
   return drawn !== look;
 }
 
-const ROOF_HATCHES = [18, 26.5, 35];
+const HALO = "rgba(0, 0, 0, 0.22)";
+const EDGE = "#ffffff";
+const GLASS = "#1f2a44";
+const BUS_BODY = "M20 3h8a5 5 0 0 1 5 5v32a5 5 0 0 1-5 5h-8a5 5 0 0 1-5-5V8a5 5 0 0 1 5-5z";
+const ROOF_PANELS = [17.5, 27];
+const ARROW = "M24 5L37 40L24 32.5L11 40z";
+const DOT = "M15 24a9 9 0 1 0 18 0a9 9 0 1 0-18 0z";
+const POINTER = "M24 6.5l5 6.5h-10z";
 
-/** The bus from above. Its windscreen and mirrors mark the front, so they are drawn only when that is known. */
-function BusFromAbove({ color, heading }: { color: string; heading: number | null }) {
+/** A shape with a white edge over a soft shadow, the way Google draws its own vehicles, so it stands out on any map. */
+function Raised({ d, color }: { d: string; color: string }) {
   return (
-    <View style={{ transform: [{ rotate: `${heading ?? 0}deg` }] }}>
+    <>
+      <Path d={d} fill={HALO} stroke={HALO} strokeWidth={5} strokeLinejoin="round" />
+      <Path d={d} fill={color} stroke={EDGE} strokeWidth={2.2} strokeLinejoin="round" />
+    </>
+  );
+}
+
+function BusShape({ color, front }: { color: string; front: boolean }) {
+  return (
+    <>
+      {front ? <Path d="M12.6 10.5h2.6v4h-2.6zM32.8 10.5h2.6v4h-2.6z" fill={GLASS} /> : null}
+      <Raised d={BUS_BODY} color={color} />
+      {ROOF_PANELS.map((y) => (
+        <Rect key={y} x={18.5} y={y} width={11} height={7.5} rx={1.6} fill={EDGE} opacity={0.28} />
+      ))}
+      {front ? (
+        <>
+          <Path d="M17.6 9.4q6.4-2.6 12.8 0l-1.1 4.6H18.7z" fill={GLASS} opacity={0.88} />
+          <Path d="M19 40.2h10l-.7 2.3h-8.6z" fill={GLASS} opacity={0.55} />
+        </>
+      ) : null}
+    </>
+  );
+}
+
+/** The mark drawn with its front up. What shows the front (windscreen, arrow tip, pointer) is drawn only when the way
+ *  the bus faces is known; an arrow with no known direction would point the wrong way, so it falls back to a dot. */
+function MarkShape({ look, color, front }: { look: BusLook; color: string; front: boolean }) {
+  if (look === "bus") {
+    return <BusShape color={color} front={front} />;
+  }
+  if (look === "arrow" && front) {
+    return <Raised d={ARROW} color={color} />;
+  }
+
+  return (
+    <>
+      {front ? (
+        <Path d={POINTER} fill={color} stroke={EDGE} strokeWidth={1.5} strokeLinejoin="round" />
+      ) : null}
+      <Raised d={DOT} color={color} />
+    </>
+  );
+}
+
+function BusFromAbove({ color, bus }: { color: string; bus: BusMark }) {
+  return (
+    <View style={{ transform: [{ rotate: `${bus.heading ?? 0}deg` }] }}>
       <Svg width={BUS_BOX} height={BUS_BOX} viewBox="0 0 48 48">
-        {heading === null ? null : <Path d="M11.5 7h4v5h-4zM32.5 7h4v5h-4z" fill={brand.navy} />}
-        <Path
-          d="M19 3h10a4 4 0 0 1 4 4v35.5a2.5 2.5 0 0 1-2.5 2.5h-13a2.5 2.5 0 0 1-2.5-2.5V7a4 4 0 0 1 4-4z"
-          fill={color}
-          stroke={brand.navy}
-          strokeWidth={1.8}
-        />
-        {heading === null ? null : (
-          <Path d="M17.2 8.2q6.8-3 13.6 0l-1 5.3H18.2z" fill={brand.paper} />
-        )}
-        {ROOF_HATCHES.map((y) => (
-          <Rect
-            key={y}
-            x={19}
-            y={y}
-            width={10}
-            height={5}
-            rx={1.2}
-            fill={brand.navy}
-            opacity={0.3}
-          />
-        ))}
+        <MarkShape look={bus.look} color={color} front={bus.heading !== null} />
       </Svg>
     </View>
   );
@@ -181,8 +220,9 @@ function BusFromAbove({ color, heading }: { color: string; heading: number | nul
 function BusBadge({ color, bus }: { color: string; bus: BusMark }) {
   return (
     <View style={styles.bus} collapsable={false}>
-      <BusFromAbove color={color} heading={bus.heading} />
+      <BusFromAbove color={color} bus={bus} />
       <View style={styles.busPlate}>
+        <View style={[styles.busStatus, { backgroundColor: bus.status }]} />
         <Text style={styles.busPlateText} numberOfLines={1} allowFontScaling={false}>
           {bus.plate}
         </Text>
@@ -193,7 +233,9 @@ function BusBadge({ color, bus }: { color: string; bus: BusMark }) {
 
 function PinMarker({ pin }: { pin: MapPin }) {
   const { bus, color } = pin;
-  const redraw = useRedraw(bus ? `${color} ${bus.plate} ${bus.heading}` : null);
+  const redraw = useRedraw(
+    bus ? `${color} ${bus.plate} ${bus.heading} ${bus.look} ${bus.status}` : null,
+  );
 
   return (
     <Marker
@@ -406,10 +448,19 @@ const styles = StyleSheet.create({
   },
   busPlate: {
     height: PLATE_HEIGHT,
-    justifyContent: "center",
-    paddingHorizontal: 6,
-    borderRadius: 5,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 7,
+    borderRadius: PLATE_HEIGHT / 2,
     backgroundColor: brand.navy,
+  },
+  busStatus: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: brand.paper,
   },
   busPlateText: {
     color: brand.paper,

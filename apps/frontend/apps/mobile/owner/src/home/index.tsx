@@ -11,6 +11,7 @@ import { DayBar } from "../days/day-bar";
 import { useDays } from "../days/use-days";
 import { useCanOpenMoney, useOperationQuery, useTrackingServices } from "../map/data";
 import { emptyNote } from "../map/empty-note";
+import { useBusStyles } from "../map/bus-style-store";
 import { pinLine, vehiclePins, zoneMarks } from "../map/layers";
 import { useOpen } from "../map/open";
 import {
@@ -95,10 +96,15 @@ export function HomeScreen() {
     trips.reload();
     alerts.reload();
   };
+  const { styles: busStyles } = useBusStyles();
   const items = useMemo(() => status.data?.items ?? [], [status.data]);
   const pins = useMemo(
-    () => vehiclePins(items, (vehicleId) => open(vehicleTarget(vehicleId))),
-    [items, open],
+    () =>
+      vehiclePins(items, {
+        open: (vehicleId) => open(vehicleTarget(vehicleId)),
+        styles: busStyles,
+      }),
+    [items, open, busStyles],
   );
   const zones = useMemo(() => zoneMarks(layers.data), [layers.data]);
   const { onMap, offMap } = splitByMap(items);
