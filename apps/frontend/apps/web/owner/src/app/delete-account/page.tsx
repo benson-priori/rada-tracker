@@ -33,8 +33,9 @@ export default function Page() {
 
       <h2>If you cannot use the app</h2>
       <p>
-        Write to [support email] from a number or address we can match to your account, or call
-        [support phone]. We confirm it is you before we delete anything.
+        Write to <a href="mailto:ma3hub@gmail.com">ma3hub@gmail.com</a> from a number or address we
+        can match to your account, or call <a href="tel:+254724455511">+254 724 455 511</a>. We
+        confirm it is you before we delete anything.
       </p>
     </PublicDocument>
   );

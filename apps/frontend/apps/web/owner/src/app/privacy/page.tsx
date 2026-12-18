@@ -12,9 +12,8 @@ export default function Page() {
     <PublicDocument title="Privacy policy">
       <p>
         This policy covers the Rada app for vehicle owners, the Rada Fundi app for technicians, and
-        the Rada website. Priori Technologies Limited, a company in Kenya, runs Rada and decides how
-        your personal data is used. We follow Kenya&apos;s Data Protection Act, 2019. Last updated:
-        [date].
+        the Rada website. It explains what personal data we collect and how we use it. We follow
+        Kenya&apos;s Data Protection Act, 2019. Last updated: 18 December 2026.
       </p>
 
       <h2>What we collect</h2>
@@ -57,8 +56,8 @@ export default function Page() {
 
       <h2>Who we share it with</h2>
       <p>
-        Only with the providers that run the service for us: hosting ([hosting provider and
-        location]), SMS delivery ([SMS provider]), push notifications (Expo, Apple, Google) and
+        Only with the providers that run the service for us: hosting (DigitalOcean, in Frankfurt,
+        Germany), SMS delivery (Africa&apos;s Talking), push notifications (Expo, Apple, Google) and
         M-Pesa (Safaricom). We do not sell your data. Staff of the fleet that added you can see the
         data that fleet needs.
       </p>
@@ -67,22 +66,22 @@ export default function Page() {
       <p>
         We keep your account data while your account is open. When you delete your account, staff
         finish the deletion within 30 days. Payment and billing records are kept as the law
-        requires, without your name or phone number. Vehicle tracking data is kept for [retention
-        period].
+        requires, without your name or phone number.
       </p>
 
       <h2>Your rights</h2>
       <p>
         You may ask to be told how we use your data, to see it, to correct it, to object to its use
-        and to have it deleted. Write to [support email]. You can delete your account yourself; see{" "}
+        and to have it deleted. Write to <a href="mailto:ma3hub@gmail.com">ma3hub@gmail.com</a>. You
+        can delete your account yourself; see{" "}
         <Link href="/delete-account">Delete your account</Link>. If you are not satisfied with our
         answer, you may complain to the Office of the Data Protection Commissioner.
       </p>
 
       <h2>Contact</h2>
       <p>
-        Priori Technologies Limited, [postal address]. Data protection contact: [data protection
-        officer], [support email].
+        Questions about this policy or your data:{" "}
+        <a href="mailto:ma3hub@gmail.com">ma3hub@gmail.com</a>.
       </p>
     </PublicDocument>
   );

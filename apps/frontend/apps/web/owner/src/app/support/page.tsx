@@ -12,9 +12,12 @@ export default function Page() {
     <PublicDocument title="Support">
       <p>For help with the Rada app, the Rada Fundi app or the website:</p>
       <ul>
-        <li>Email: [support email]</li>
-        <li>Phone: [support phone]</li>
-        <li>Hours: [support hours], Kenya time</li>
+        <li>
+          Email: <a href="mailto:ma3hub@gmail.com">ma3hub@gmail.com</a>
+        </li>
+        <li>
+          Phone: <a href="tel:+254724455511">+254 724 455 511</a>
+        </li>
       </ul>
 
       <h2>Common questions</h2>
