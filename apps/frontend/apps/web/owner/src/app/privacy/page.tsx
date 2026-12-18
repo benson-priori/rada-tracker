@@ -74,15 +74,17 @@ export default function Page() {
       <h2>Your rights</h2>
       <p>
         You may ask to be told how we use your data, to see it, to correct it, to object to its use
-        and to have it deleted. Write to [support email]. You can delete your account yourself; see{" "}
-        <Link href="/delete-account">Delete your account</Link>. If you are not satisfied with our
-        answer, you may complain to the Office of the Data Protection Commissioner.
+        and to have it deleted. Write to{" "}
+        <a href="mailto:maina@veripay.co.ke">maina@veripay.co.ke</a>. You can delete your account
+        yourself; see <Link href="/delete-account">Delete your account</Link>. If you are not
+        satisfied with our answer, you may complain to the Office of the Data Protection
+        Commissioner.
       </p>
 
       <h2>Contact</h2>
       <p>
         Priori Technologies Limited, [postal address]. Data protection contact: [data protection
-        officer], [support email].
+        officer], <a href="mailto:maina@veripay.co.ke">maina@veripay.co.ke</a>.
       </p>
     </PublicDocument>
   );

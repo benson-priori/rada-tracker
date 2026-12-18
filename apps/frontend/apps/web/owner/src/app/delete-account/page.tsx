@@ -33,8 +33,9 @@ export default function Page() {
 
       <h2>If you cannot use the app</h2>
       <p>
-        Write to [support email] from a number or address we can match to your account, or call
-        [support phone]. We confirm it is you before we delete anything.
+        Write to <a href="mailto:maina@veripay.co.ke">maina@veripay.co.ke</a> from a number or
+        address we can match to your account, or call [support phone]. We confirm it is you before
+        we delete anything.
       </p>
     </PublicDocument>
   );

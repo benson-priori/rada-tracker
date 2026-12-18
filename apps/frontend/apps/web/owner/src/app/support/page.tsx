@@ -12,7 +12,9 @@ export default function Page() {
     <PublicDocument title="Support">
       <p>For help with the Rada app, the Rada Fundi app or the website:</p>
       <ul>
-        <li>Email: [support email]</li>
+        <li>
+          Email: <a href="mailto:maina@veripay.co.ke">maina@veripay.co.ke</a>
+        </li>
         <li>Phone: [support phone]</li>
         <li>Hours: [support hours], Kenya time</li>
       </ul>
