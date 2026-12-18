@@ -283,6 +283,7 @@ class FleetDayOut(ResponseModel):
     taken_cents: int | None
     cash_cents: int | None
     cents_per_km: int | None
+    trip_km_m: int
 
     @classmethod
     def of(cls, d: FleetDay) -> "FleetDayOut":
@@ -296,6 +297,7 @@ class FleetDayOut(ResponseModel):
             taken_cents=d.taken_cents,
             cash_cents=d.cash_cents,
             cents_per_km=d.cents_per_km,
+            trip_km_m=d.trip_km_m,
         )
 
 

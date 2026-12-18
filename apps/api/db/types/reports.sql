@@ -14,7 +14,8 @@ do $$ begin
         expected_cents bigint,
         taken_cents bigint,
         cash_cents bigint,
-        cents_per_km bigint
+        cents_per_km bigint,
+        trip_km_m bigint
     );
 exception when duplicate_object then null; end $$;
 

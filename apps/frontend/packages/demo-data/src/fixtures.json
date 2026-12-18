@@ -680,6 +680,7 @@
         "km_m": 290000,
         "km_source": "gps",
         "taken_cents": 5500000,
+        "trip_km_m": 290000,
         "trips": 22,
         "vehicles": 4
       },
@@ -691,6 +692,7 @@
         "km_m": 301000,
         "km_source": "gps",
         "taken_cents": 5620000,
+        "trip_km_m": 301000,
         "trips": 23,
         "vehicles": 4
       },
@@ -702,6 +704,7 @@
         "km_m": 312000,
         "km_source": "gps",
         "taken_cents": 5740000,
+        "trip_km_m": 312000,
         "trips": 24,
         "vehicles": 4
       },
@@ -713,6 +716,7 @@
         "km_m": 323000,
         "km_source": "gps",
         "taken_cents": 5860000,
+        "trip_km_m": 323000,
         "trips": 25,
         "vehicles": 4
       },
@@ -724,6 +728,7 @@
         "km_m": 334000,
         "km_source": "gps",
         "taken_cents": 5980000,
+        "trip_km_m": 334000,
         "trips": 26,
         "vehicles": 4
       },
@@ -735,6 +740,7 @@
         "km_m": 345000,
         "km_source": "gps",
         "taken_cents": 6100000,
+        "trip_km_m": 345000,
         "trips": 27,
         "vehicles": 4
       },
@@ -746,6 +752,7 @@
         "km_m": 356000,
         "km_source": "gps",
         "taken_cents": 6220000,
+        "trip_km_m": 356000,
         "trips": 28,
         "vehicles": 4
       }

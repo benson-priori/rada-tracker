@@ -92,15 +92,16 @@ select is(core.operating_day(:'b0'::timestamptz), :'d'::date, '03:00 Nairobi ope
 select is(core.operating_day(:'b0'::timestamptz - interval '1 minute'), :'d'::date - 1, 'and 02:59 is the day before');
 
 select is((select f from reports.fleet_days(:'owner_a', :'a', :'d', 1) f),
-          (:'d', 3, 3, 28000, 'mixed', 18000, 21000, 2000, 750)::reports.fleet_day_t,
-          'a fleet day: paid runs, odometer km where there is a row and gps elsewhere, takings by hesabu''s rule');
+          (:'d', 3, 3, 28000, 'mixed', 18000, 21000, 2000, 750, 25000)::reports.fleet_day_t,
+          'a fleet day: paid runs, odometer km where there is a row and gps elsewhere, takings by hesabu''s rule,
+           and the paid runs'' own km apart, without the turned-back run or the km between trips');
 select is((select count(*)::integer from reports.fleet_days(:'owner_a', :'a', :'d', 3)), 3,
           'one row per day of the range');
 select is((select f from reports.fleet_days(:'owner_a', :'a', :'d', 3) f where f.day = :'d'::date - 1),
-          (:'d'::date - 1, 1, 1, 2000, 'gps', 3000, 0, 0, 0)::reports.fleet_day_t,
+          (:'d'::date - 1, 1, 1, 2000, 'gps', 3000, 0, 0, 0, 2000)::reports.fleet_day_t,
           'the 02:59 trip is the day before''s');
 select is((select f from reports.fleet_days(:'owner_a', :'a', :'d', 3) f where f.day = :'d'::date - 2),
-          (:'d'::date - 2, 0, 0, 0, null, 0, 0, 0, null)::reports.fleet_day_t,
+          (:'d'::date - 2, 0, 0, 0, null, 0, 0, 0, null, 0)::reports.fleet_day_t,
           'an empty day is zeros, with no km source and no rate under 1 km');
 
 select is((select string_agg(v.plate, ',' order by v.plate) from reports.vehicle_days(:'owner_a', :'a', :'d', 1) v),
@@ -152,7 +153,7 @@ select is((select string_agg(k.vehicle_id || '/' || k.operating_day || '/' || k.
           'the takings read from the trips'' totals equal the payments themselves');
 
 select is((select f from reports.fleet_days(:'scoped_a', :'a', :'d', 1) f),
-          (:'d', 1, 1, 15000, 'odometer', 10000, 12000, 2000, 800)::reports.fleet_day_t,
+          (:'d', 1, 1, 15000, 'odometer', 10000, 12000, 2000, 800, 12000)::reports.fleet_day_t,
           'a scoped manager''s fleet is their plates only');
 select is((select string_agg(distinct v.plate, ',') from reports.vehicle_days(:'scoped_a', :'a', :'d', 3) v),
           'KDA 001A', 'and so are their vehicle days');
@@ -166,12 +167,12 @@ select tap.throws_hint(format('select * from reports.vehicle_days(%L, %L, %L, 1)
 select tap.throws_hint(format('select * from reports.export_rows(%L, %L, %L, 1)', :'owner_b', :'a', :'d'),
                        'RD403', 'not_a_member', 'and the export');
 select is((select f from reports.fleet_days(:'owner_b', :'b', :'d', 1) f),
-          (:'d', 1, 1, 50000, 'gps', 99000, 99000, 0, 1980)::reports.fleet_day_t,
+          (:'d', 1, 1, 50000, 'gps', 99000, 99000, 0, 1980, 50000)::reports.fleet_day_t,
           'tenant B sees its own day and nothing of A''s');
 
 delete from identity.permission_matrix where kind = 'owner_user' and role = 'viewer' and perm = 'payments_view';
 select is((select f from reports.fleet_days(:'viewer_a', :'a', :'d', 1) f),
-          (:'d', 3, 3, 28000, 'mixed', null, null, null, null)::reports.fleet_day_t,
+          (:'d', 3, 3, 28000, 'mixed', null, null, null, null, 25000)::reports.fleet_day_t,
           'without payments_view the money columns are null and the rest unchanged');
 select is((select v from reports.vehicle_days(:'viewer_a', :'a', :'d', 1) v where v.vehicle_id = :'v1'),
           (:'v1', 'KDA 001A', :'d', 1, 15000, 'odometer', null, null, null, null)::reports.vehicle_day_t,
@@ -183,7 +184,7 @@ select is((select count(*) filter (where e.expected_cents is null and e.taken_ce
 
 insert into tenancy.support_grants(tenant_id, granted_by, until) values (:'a', :'owner_a', now() + interval '1 hour');
 select is((select f from reports.fleet_days(:'support', :'a', :'d', 1) f),
-          (:'d', 3, 3, 28000, 'mixed', 18000, 21000, 2000, 750)::reports.fleet_day_t,
+          (:'d', 3, 3, 28000, 'mixed', 18000, 21000, 2000, 750, 25000)::reports.fleet_day_t,
           'support under a grant reads the reports with money, as its row in the matrix says');
 select tap.throws_hint(format('select * from reports.export_rows(%L, %L, %L, 1)', :'support', :'a', :'d'),
                        'RD403', 'permission_denied', 'but may not export');
@@ -194,7 +195,7 @@ select tap.throws_hint(format('select * from reports.export_rows(%L, %L, %L, 1)'
 create or replace function billing.feature_enabled(p_tenant uuid, p_feature text)
 returns boolean language sql stable set search_path = pg_catalog as $$ select p_feature <> 'payments' $$;
 select is((select f from reports.fleet_days(:'owner_a', :'a', :'d', 1) f),
-          (:'d', 3, 3, 28000, 'mixed', null, null, null, null)::reports.fleet_day_t,
+          (:'d', 3, 3, 28000, 'mixed', null, null, null, null, 25000)::reports.fleet_day_t,
           'without the payments feature the owner''s money columns are null');
 select is((select count(*) filter (where e.expected_cents is null and e.taken_cents is null and e.payments is null)
                   || '/' || count(*)

@@ -200,10 +200,11 @@ export function ReportsScreen() {
     const cash = activeRows.reduce((sum, item) => sum + (item.cash_cents ?? 0), 0);
     const trips = activeRows.reduce((sum, item) => sum + item.trips, 0);
     const kmM = activeRows.reduce((sum, item) => sum + item.km_m, 0);
+    const tripKmM = activeRows.reduce((sum, item) => sum + item.trip_km_m, 0);
     const total = mpesa + cash;
     const cashPct = total > 0 ? Math.round((cash / total) * 100) : 0;
     const mpesaPct = total > 0 ? 100 - cashPct : 0;
-    const avgKm = trips > 0 ? (kmM / 1000 / trips).toFixed(1) : "0.0";
+    const avgKm = trips > 0 ? (tripKmM / 1000 / trips).toFixed(1) : "0.0";
 
     return { mpesa, cash, total, trips, kmM, cashPct, mpesaPct, avgKm };
   }, [activeRows]);
