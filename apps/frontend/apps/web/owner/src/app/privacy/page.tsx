@@ -12,9 +12,8 @@ export default function Page() {
     <PublicDocument title="Privacy policy">
       <p>
         This policy covers the Rada app for vehicle owners, the Rada Fundi app for technicians, and
-        the Rada website. Priori Technologies Limited, a company in Kenya, runs Rada and decides how
-        your personal data is used. We follow Kenya&apos;s Data Protection Act, 2019. Last updated:
-        18 December 2026.
+        the Rada website. It explains what personal data we collect and how we use it. We follow
+        Kenya&apos;s Data Protection Act, 2019. Last updated: 18 December 2026.
       </p>
 
       <h2>What we collect</h2>
@@ -67,8 +66,7 @@ export default function Page() {
       <p>
         We keep your account data while your account is open. When you delete your account, staff
         finish the deletion within 30 days. Payment and billing records are kept as the law
-        requires, without your name or phone number. Vehicle tracking data is kept for [retention
-        period].
+        requires, without your name or phone number.{" "}
       </p>
 
       <h2>Your rights</h2>
@@ -83,7 +81,7 @@ export default function Page() {
 
       <h2>Contact</h2>
       <p>
-        Priori Technologies Limited, [postal address]. Data protection contact: Antony Maina,{" "}
+        Questions about this policy or your data:{" "}
         <a href="mailto:maina@veripay.co.ke">maina@veripay.co.ke</a>.
       </p>
     </PublicDocument>

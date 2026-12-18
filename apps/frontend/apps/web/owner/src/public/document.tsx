@@ -35,8 +35,8 @@ export function PublicDocument({ title, children }: { title: string; children: R
         {children}
       </article>
       <footer className="legal-footer">
-        Rada is run by Priori Technologies Limited, Kenya. Contact: [support email], [support
-        phone].
+        Contact: <a href="mailto:maina@veripay.co.ke">maina@veripay.co.ke</a>,{" "}
+        <a href="tel:+254724455511">+254 724 455 511</a>.
       </footer>
     </main>
   );

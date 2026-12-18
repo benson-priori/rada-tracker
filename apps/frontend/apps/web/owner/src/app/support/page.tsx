@@ -17,8 +17,7 @@ export default function Page() {
         </li>
         <li>
           Phone: <a href="tel:+254724455511">+254 724 455 511</a>
-        </li>
-        <li>Hours: [support hours], Kenya time</li>
+        </li>{" "}
       </ul>
 
       <h2>Common questions</h2>
