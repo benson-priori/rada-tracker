@@ -12,6 +12,9 @@ const {
   codeFromInput,
   codeProblem,
   CODES_HELD,
+  GLANCE_WORDS,
+  glanceKind,
+  glanceStore,
   holdAfterRefusal,
   holdAfterSend,
   isCompleteCode,
@@ -273,7 +276,7 @@ test("a reinstall on iOS starts signed out: every secure-store key is dropped be
   assert.match(source("packages/native-runtime/src/push.ts"), /forgetOnReinstall\(key\);/);
   assert.match(
     source("apps/mobile/owner/src/auth/biometric.ts"),
-    /forgetOnReinstall\(PIN_KEY, ON_KEY, OFFERED_KEY\);/,
+    /forgetOnReinstall\(PIN_KEY, CHECKED_PIN_KEY, ON_KEY, OFFERED_KEY\);/,
   );
 });
 
@@ -291,9 +294,69 @@ test("new faces or fingerprints turn the glance off, say so, and offer it again 
   const entry = source("apps/mobile/owner/src/auth/pin-entry.tsx");
   assert.match(
     entry,
-    /read\.outcome === "voided"\) \{\s*setGlanceLabel\(null\);\s*setVoided\(true\);/,
+    /read\.outcome === "voided"\) \{\s*setGlanceKind\(null\);\s*setVoided\(true\);/,
   );
   assert.match(entry, /sign-in with a glance was turned off/);
+});
+
+test("iPhones and fingerprint-only Android phones keep the glance PIN behind strong biometrics", () => {
+  const cases = [
+    [{ os: "ios", face: true, fingerprint: false }, "faceId", "guarded"],
+    [{ os: "ios", face: false, fingerprint: true }, "touchId", "guarded"],
+    [{ os: "android", face: false, fingerprint: true }, "fingerprint", "guarded"],
+    [{ os: "android", face: true, fingerprint: true }, "faceOrFingerprint", "checked"],
+    [{ os: "android", face: true, fingerprint: false }, "face", "checked"],
+  ];
+  for (const [phone, kind, store] of cases) {
+    assert.equal(glanceKind(phone), kind, JSON.stringify(phone));
+    assert.equal(glanceStore(phone), store, JSON.stringify(phone));
+  }
+  for (const [kind, words] of Object.entries(GLANCE_WORDS)) {
+    assert.equal(words.icon, /face|Face/.test(words.name) ? "face" : "fingerprint", kind);
+  }
+});
+
+test("Android face unlock opens the PIN only after the app's own face or fingerprint prompt passes", () => {
+  const biometric = source("apps/mobile/owner/src/auth/biometric.ts");
+  const read = biometric.slice(
+    biometric.indexOf("async function readChecked"),
+    biometric.indexOf("export const glance"),
+  );
+  assert.match(read, /biometricsSecurityLevel: "weak"/);
+  assert.match(read, /disableDeviceFallback: true/, "the phone's own PIN never opens the Rada PIN");
+  assert.match(
+    read,
+    /if \(!result\.success\) \{\s*throw new Error\(result\.error\);\s*\}\s*return SecureStore\.getItemAsync\(CHECKED_PIN_KEY, plain\);/,
+  );
+  assert.equal(biometric.match(/getItemAsync\(CHECKED_PIN_KEY/g)?.length, 1, "no other read of it");
+  const keep = biometric.slice(
+    biometric.indexOf("async function keep"),
+    biometric.indexOf("async function readChecked"),
+  );
+  for (const store of ["CHECKED_PIN_KEY, pin, plain", "PIN_KEY, pin, guarded"]) {
+    const at = keep.indexOf(`setItemAsync(${store})`);
+    assert.ok(at > -1 && at < keep.indexOf("setItemAsync(ON_KEY", at), store);
+    assert.ok(keep.indexOf("setItemAsync(ON_KEY", at) < keep.indexOf("deleteItemAsync", at), store);
+  }
+  const off = biometric.slice(biometric.indexOf("async turnOff"), biometric.indexOf("async pin()"));
+  for (const key of ["ON_KEY", "PIN_KEY", "CHECKED_PIN_KEY"]) {
+    assert.match(off, new RegExp(`deleteItemAsync\\(${key},`), key);
+  }
+  for (const file of [
+    "apps/mobile/owner/src/account/security-section.tsx",
+    "apps/mobile/owner/src/auth/new-pin.tsx",
+    "apps/mobile/owner/src/auth/pin-entry.tsx",
+    "apps/mobile/owner/src/auth/after-sign-in.tsx",
+  ]) {
+    assert.doesNotMatch(
+      source(file),
+      /your fingerprint|FingerprintIcon/,
+      `${file} names only the fingerprint`,
+    );
+  }
+  const app = JSON.parse(source("apps/mobile/owner/app.json"));
+  const plugin = app.expo.plugins.find((entry) => entry[0] === "expo-local-authentication");
+  assert.match(plugin[1].faceIDPermission, /Face ID/);
 });
 
 test("a PIN tried on an account with no PIN goes straight to setting one by email", () => {

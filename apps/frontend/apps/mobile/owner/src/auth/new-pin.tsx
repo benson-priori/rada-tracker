@@ -5,7 +5,14 @@ import { useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 
 import { glance } from "./biometric";
-import { NEW_PIN_PROBLEMS, newPinProblem, PIN_LENGTH, pressPinKey } from "./rules";
+import {
+  GLANCE_WORDS,
+  type GlanceKind,
+  NEW_PIN_PROBLEMS,
+  newPinProblem,
+  PIN_LENGTH,
+  pressPinKey,
+} from "./rules";
 import { Body, Heading, PinPad, Problem } from "./ui";
 
 /** A new PIN entered twice. Easy PINs and a mismatch start the second entry again with the reason shown. */
@@ -22,13 +29,13 @@ export function NewPin({
   const [second, setSecond] = useState("");
   const [confirming, setConfirming] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [canUseBio, setCanUseBio] = useState(false);
+  const [bioKind, setBioKind] = useState<GlanceKind | null>(null);
   const [useBio, setUseBio] = useState(true);
   useEffect(() => {
     let live = true;
-    void glance.available().then((available) => {
+    void Promise.all([glance.available(), glance.kind()]).then(([available, kind]) => {
       if (live && available) {
-        setCanUseBio(true);
+        setBioKind(kind);
       }
     });
 
@@ -66,7 +73,7 @@ export function NewPin({
         setSecond("");
         setConfirming(false);
       } else {
-        onChosen(next, canUseBio && useBio);
+        onChosen(next, bioKind !== null && useBio);
       }
     }
   };
@@ -79,17 +86,12 @@ export function NewPin({
           ? "Enter the same four digits to confirm."
           : "Four digits. Avoid repeats like 0000, runs like 1234 and years."}
       </Body>
-      <PinPad
-        value={confirming ? second : first}
-        onKey={onKey}
-        glanceLabel={null}
-        disabled={busy}
-      />
-      {canUseBio ? (
+      <PinPad value={confirming ? second : first} onKey={onKey} glance={null} disabled={busy} />
+      {bioKind ? (
         <View style={styles.bioRow}>
-          <Text style={styles.bioText}>Also unlock with your fingerprint</Text>
+          <Text style={styles.bioText}>Also unlock with {GLANCE_WORDS[bioKind].name}</Text>
           <NativeToggle
-            accessibilityLabel="Also unlock with your fingerprint"
+            accessibilityLabel={`Also unlock with ${GLANCE_WORDS[bioKind].name}`}
             value={useBio}
             disabled={busy}
             onValueChange={setUseBio}

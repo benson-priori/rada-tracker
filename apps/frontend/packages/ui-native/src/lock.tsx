@@ -85,7 +85,7 @@ function LockScreen({
         </View>
         <Text style={styles.title}>Locked</Text>
         <Text style={styles.description}>
-          Unlock with your fingerprint or phone PIN to carry on where you left off.
+          Unlock with your face, fingerprint or phone PIN to carry on where you left off.
         </Text>
         {problem ? (
           <Text accessibilityRole="alert" style={styles.problem}>
