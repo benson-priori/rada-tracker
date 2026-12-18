@@ -15,7 +15,9 @@ export default function Page() {
         <li>
           Email: <a href="mailto:maina@veripay.co.ke">maina@veripay.co.ke</a>
         </li>
-        <li>Phone: [support phone]</li>
+        <li>
+          Phone: <a href="tel:+254724455511">+254 724 455 511</a>
+        </li>
         <li>Hours: [support hours], Kenya time</li>
       </ul>
 

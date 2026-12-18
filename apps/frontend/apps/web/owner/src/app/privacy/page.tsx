@@ -83,8 +83,8 @@ export default function Page() {
 
       <h2>Contact</h2>
       <p>
-        Priori Technologies Limited, [postal address]. Data protection contact: [data protection
-        officer], <a href="mailto:maina@veripay.co.ke">maina@veripay.co.ke</a>.
+        Priori Technologies Limited, [postal address]. Data protection contact: Antony Maina,
+        <a href="mailto:maina@veripay.co.ke">maina@veripay.co.ke</a>.
       </p>
     </PublicDocument>
   );
