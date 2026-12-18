@@ -2,8 +2,12 @@ import { can } from "@rada/access";
 import { isOperationAvailable, type Me } from "@rada/contracts";
 import { brand, brandFonts } from "@rada/design-tokens";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
-import { createNativeStackNavigator } from "@react-navigation/native-stack";
-import { StyleSheet } from "react-native";
+import {
+  createNativeStackNavigator,
+  type NativeStackNavigationProp,
+} from "@react-navigation/native-stack";
+import { House } from "lucide-react-native";
+import { Pressable, StyleSheet } from "react-native";
 
 import { AccountScreen } from "../account";
 import { ChangePinScreen } from "../account/change-pin";
@@ -88,10 +92,10 @@ export function OwnerNavigator() {
       <Stack.Screen name="Tabs" component={OwnerTabs} options={{ headerShown: false }} />
       {access.fleet ? (
         <>
-          <Stack.Screen name="Vehicle" component={VehicleScreen} options={{ title: "" }} />
-          <Stack.Screen name="Trip" component={TripScreen} options={{ title: "Trip" }} />
+          <Stack.Screen name="Vehicle" component={VehicleScreen} options={withHome("")} />
+          <Stack.Screen name="Trip" component={TripScreen} options={withHome("Trip")} />
           <Stack.Screen name="FullMap" component={FullMapScreen} options={{ headerShown: false }} />
-          <Stack.Screen name="Follow" component={FollowScreen} options={{ title: "Live" }} />
+          <Stack.Screen name="Follow" component={FollowScreen} options={withHome("Live")} />
         </>
       ) : null}
       {access.naming ? (
@@ -111,6 +115,23 @@ export function OwnerNavigator() {
       />
     </Stack.Navigator>
   );
+}
+
+/** A bus page can sit several pages deep (bus, trip, live), so its header also carries one tap back to Home. */
+function withHome(title: string) {
+  return ({ navigation }: { navigation: NativeStackNavigationProp<RootParams> }) => ({
+    title,
+    headerRight: () => (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Home"
+        hitSlop={10}
+        onPress={() => navigation.popTo("Tabs", { screen: "Home" })}
+      >
+        <House color={brand.navy} size={22} strokeWidth={2.2} />
+      </Pressable>
+    ),
+  });
 }
 
 const styles = StyleSheet.create({

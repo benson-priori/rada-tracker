@@ -28,7 +28,7 @@ import { deviceVault, nativeVault } from "./vault";
 
 export * from "./app-lock";
 export * from "./deletion";
-export { forgetOnReinstall } from "./install";
+export { forgetOnReinstall, settleInstall } from "./install";
 export { googleMapsKeyed } from "./maps";
 export type { NetworkTrust } from "./pinning";
 export type { NativePush, PushStatus, PushTap } from "./push";

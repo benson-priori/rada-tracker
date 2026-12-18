@@ -147,6 +147,7 @@ for (const entry of [
   "apps/mobile/owner/src/map/follow.ts",
   "apps/mobile/owner/src/map/routes.ts",
   "apps/mobile/owner/src/map/layers.ts",
+  "apps/mobile/owner/src/map/bus-looks.ts",
   "apps/mobile/owner/src/map/empty-note.ts",
   "packages/design-tokens/src/index.ts",
   "apps/mobile/owner/src/fleet/empty.ts",

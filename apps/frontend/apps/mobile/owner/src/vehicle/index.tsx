@@ -1,5 +1,5 @@
 import { can } from "@rada/access";
-import { brand, brandFonts } from "@rada/design-tokens";
+import { brand, brandFonts, statusColors } from "@rada/design-tokens";
 import { statusLabel, unknownReason } from "@rada/fleet";
 import { onDay } from "@rada/format";
 import { dayLines } from "@rada/trips";
@@ -13,6 +13,8 @@ import { z } from "zod";
 import { useOwnerSession } from "../context";
 import { DayBar } from "../days/day-bar";
 import { useDays } from "../days/use-days";
+import { busStyleFor } from "../map/bus-looks";
+import { useBusStyles } from "../map/bus-style-store";
 import { useCanOpenMoney, useOperationQuery, useTrackingServices } from "../map/data";
 import { emptyNote } from "../map/empty-note";
 import { pinLine, vehiclePins, zoneMarks } from "../map/layers";
@@ -21,6 +23,7 @@ import { Card, Flag, look, Note, Section, StatGrid, StatusDot, TripRow } from ".
 import { WATCHED_MAP_REFRESH_MS } from "../map/refresh";
 import { followTarget, moneyTarget, tripTarget } from "../map/routes";
 import { idleFlag, idleQuery, TRACKER_SILENT_TEXT } from "./flags";
+import { BusLookPicker } from "./look-picker";
 
 const VehicleParams = z.object({ vehicleId: z.guid(), day: z.iso.date().optional() });
 const DAY_TRIPS = 50;
@@ -66,7 +69,11 @@ export function VehicleScreen() {
   const vehicle = status.data?.items.find((item) => item.vehicle_id === vehicleId);
   const figures = summary.data?.vehicles.find((item) => item.vehicle_id === vehicleId);
   const lines = figures ? dayLines(figures) : null;
-  const pins = useMemo(() => (vehicle ? vehiclePins([vehicle]) : []), [vehicle]);
+  const { styles: busStyles, choose: chooseLook } = useBusStyles();
+  const pins = useMemo(
+    () => (vehicle ? vehiclePins([vehicle], { styles: busStyles }) : []),
+    [vehicle, busStyles],
+  );
   const zones = useMemo(() => zoneMarks(layers.data), [layers.data]);
   const idle = vehicle ? idleFlag(vehicle, alerts.data?.items ?? []) : null;
   const plate = vehicle?.plate ?? figures?.plate ?? trips.data?.items[0]?.plate ?? "Vehicle";
@@ -160,6 +167,19 @@ export function VehicleScreen() {
           </Pressable>
         ) : null}
       </Card>
+
+      {vehicle ? (
+        <>
+          <Section title="Look on the map" />
+          <Card>
+            <BusLookPicker
+              style={busStyleFor(busStyles, vehicleId)}
+              statusColor={statusColors[vehicle.status]}
+              onChoose={(style) => void chooseLook(vehicleId, style)}
+            />
+          </Card>
+        </>
+      ) : null}
 
       <Section title={`Trips ${when}`} />
       <Card>

@@ -18,6 +18,7 @@ const naming = await load("apps/mobile/owner/src/map/name-place.ts");
 const follow = await load("apps/mobile/owner/src/map/follow.ts");
 const routes = await load("apps/mobile/owner/src/map/routes.ts");
 const layers = await load("apps/mobile/owner/src/map/layers.ts");
+const busLooks = await load("apps/mobile/owner/src/map/bus-looks.ts");
 const { statusColors } = await load("packages/design-tokens/src/index.ts");
 const alerts = await load("features/alerts/src/index.ts");
 const { fleetEmptyText } = await load("apps/mobile/owner/src/fleet/empty.ts");
@@ -117,7 +118,7 @@ test("a vehicle without a position goes under Not on the map and is never pinned
 
 test("a pin opens its vehicle, and the map fits every real point with a margin", () => {
   const opened = [];
-  const [pin] = layers.vehiclePins(status.items, (vehicleId) => opened.push(vehicleId));
+  const [pin] = layers.vehiclePins(status.items, { open: (vehicleId) => opened.push(vehicleId) });
   pin.onPress();
   assert.deepEqual(opened, [stopped.vehicle_id]);
   assert.match(pin.description, /^Stopped at Example terminus · since \d{2}:\d{2}$/);
@@ -131,6 +132,72 @@ test("a pin opens its vehicle, and the map fits every real point with a margin",
   assert.equal(fitRegion([{ lat: -1.3, lon: 36.8 }]).latitudeDelta, 0.01);
 });
 
+test("each bus is drawn the way this phone chose, and its plate keeps its status colour", () => {
+  const blue = busLooks.BUS_COLORS[0].color;
+  const styles = busLooks.withBusStyle({}, stopped.vehicle_id, { look: "arrow", color: blue });
+  const [chosen, plain] = layers.vehiclePins(status.items, { styles });
+  assert.equal(chosen.color, blue);
+  assert.deepEqual([chosen.bus.look, chosen.bus.status], ["arrow", statusColors.stopped]);
+  assert.deepEqual([plain.color, plain.bus.look], [statusColors.offline, "bus"]);
+  assert.deepEqual(
+    busLooks.withBusStyle(styles, stopped.vehicle_id, busLooks.DEFAULT_BUS_STYLE),
+    {},
+  );
+});
+
+test("the looks kept on the phone are read safely: anything not offered is left out", () => {
+  const blue = busLooks.BUS_COLORS[0].color;
+  assert.deepEqual(busLooks.readBusStyles(null), {});
+  assert.deepEqual(busLooks.readBusStyles("{not json"), {});
+  assert.deepEqual(busLooks.readBusStyles("[]"), {});
+  assert.deepEqual(
+    busLooks.readBusStyles(
+      JSON.stringify({
+        a: { look: "dot", color: blue },
+        b: { look: "dot", color: null },
+        c: { look: "rocket", color: null },
+        d: { look: "bus", color: "url(javascript:1)" },
+        e: "bus",
+      }),
+    ),
+    { a: { look: "dot", color: blue }, b: { look: "dot", color: null } },
+  );
+  const many = Object.fromEntries(
+    Array.from({ length: 600 }, (_, index) => [`v${index}`, { look: "dot", color: null }]),
+  );
+  assert.equal(Object.keys(busLooks.readBusStyles(JSON.stringify(many))).length, 500);
+  assert.deepEqual(busLooks.busStyleFor({}, "x"), busLooks.DEFAULT_BUS_STYLE);
+});
+
+test("tapping a bus on Home opens its page, which starts from the fleet's last positions", () => {
+  assert.match(
+    source("apps/mobile/owner/src/home/index.tsx"),
+    /open: \(vehicleId\) => open\(vehicleTarget\(vehicleId\)\)/,
+  );
+  const data = source("apps/mobile/owner/src/map/data.ts");
+  assert.match(data, /SHARED_READS = new Set\(\["liveStatus", "liveLayers"\]\)/);
+  assert.match(data, /seed: memory/);
+});
+
+test("the full map hides its header, so it carries its own back button clear of the notch", () => {
+  const nav = source("apps/mobile/owner/src/navigation/index.tsx");
+  assert.match(nav, /name="FullMap"[^/]*headerShown: false/);
+  const map = source("apps/mobile/owner/src/map/index.tsx");
+  assert.match(map, /<BackToHome \/>/);
+  assert.match(map, /accessibilityLabel="Back"/);
+  assert.match(map, /navigation\.goBack\(\)/);
+  assert.match(map, /top: insets\.top/);
+});
+
+test("the bus, trip and live pages carry a Home button that returns to the Home tab in one tap", () => {
+  const nav = source("apps/mobile/owner/src/navigation/index.tsx");
+  for (const name of ["Vehicle", "Trip", "Follow"]) {
+    assert.match(nav, new RegExp(`name="${name}"[^/]*options=\\{withHome\\(`));
+  }
+  assert.match(nav, /accessibilityLabel="Home"/);
+  assert.match(nav, /navigation\.popTo\("Tabs", \{ screen: "Home" \}\)/);
+});
+
 test("a vehicle is drawn as a bus with its plate, facing its last heading, and is said to head there only while it moves", () => {
   const heading = (kind, degrees) => ({
     ...stopped,
@@ -140,7 +207,12 @@ test("a vehicle is drawn as a bus with its plate, facing its last heading, and i
   for (const kind of fleet.FLEET_STATUSES) {
     const vehicle = heading(kind, 270);
     const [pin] = layers.vehiclePins([vehicle]);
-    assert.deepEqual(pin.bus, { plate: vehicle.plate, heading: 270 });
+    assert.deepEqual(pin.bus, {
+      plate: vehicle.plate,
+      heading: 270,
+      look: "bus",
+      status: statusColors[kind],
+    });
     assert.equal(pin.description.endsWith(" · heading west"), kind === "live", kind);
   }
   assert.equal(layers.vehiclePins([heading("live", null)])[0].bus.heading, null);
@@ -184,7 +256,7 @@ test("a heading is said as the nearest of eight directions, all the way round", 
 test("only a vehicle's pin is a bus: a trip's ends and a place being named stay plain", () => {
   const map = source("packages/ui-native/src/map.tsx");
   assert.match(map, /bus\?: BusMark/);
-  assert.match(map, /rotate: `\$\{heading \?\? 0\}deg`/);
+  assert.match(map, /rotate: `\$\{bus\.heading \?\? 0\}deg`/);
   for (const screen of ["trip/index.tsx", "map/name-area-screen.tsx"]) {
     assert.ok(!/\bbus:/.test(source(`apps/mobile/owner/src/${screen}`)), screen);
   }

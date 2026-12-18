@@ -9,6 +9,7 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "r
 
 import { DayBar } from "../days/day-bar";
 import { useDays } from "../days/use-days";
+import { useBusStyles } from "../map/bus-style-store";
 import { useCanOpenMoney, useOperationQuery, useTrackingServices } from "../map/data";
 import { emptyNote } from "../map/empty-note";
 import { pinLine, vehiclePins, zoneMarks } from "../map/layers";
@@ -95,8 +96,16 @@ export function HomeScreen() {
     trips.reload();
     alerts.reload();
   };
+  const { styles: busStyles } = useBusStyles();
   const items = useMemo(() => status.data?.items ?? [], [status.data]);
-  const pins = useMemo(() => vehiclePins(items), [items]);
+  const pins = useMemo(
+    () =>
+      vehiclePins(items, {
+        open: (vehicleId) => open(vehicleTarget(vehicleId)),
+        styles: busStyles,
+      }),
+    [items, open, busStyles],
+  );
   const zones = useMemo(() => zoneMarks(layers.data), [layers.data]);
   const { onMap, offMap } = splitByMap(items);
   const lead = onMap.find((vehicle) => vehicle.status === "stopped") ?? onMap[0];

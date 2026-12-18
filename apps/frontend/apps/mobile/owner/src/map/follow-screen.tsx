@@ -8,6 +8,7 @@ import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { z } from "zod";
 
 import { TRACKER_SILENT_TEXT } from "../vehicle/flags";
+import { useBusStyles } from "./bus-style-store";
 import { useOperationQuery, useTrackingServices } from "./data";
 import { emptyNote } from "./empty-note";
 import { agoLine, directionsUrl, extendTrail, followFigures, followLine } from "./follow";
@@ -72,13 +73,17 @@ export function FollowScreen() {
   const [traffic, setTraffic] = useState(true);
   const [following, setFollowing] = useState(true);
   const [viewKey, setViewKey] = useState(0);
+  const { styles: busStyles } = useBusStyles();
 
   const pins = useMemo(
     () =>
       vehicle
-        ? vehiclePins([vehicle]).map((pin) => ({ ...pin, glideMs: FOLLOWED_BUS_REFRESH_MS }))
+        ? vehiclePins([vehicle], { styles: busStyles }).map((pin) => ({
+            ...pin,
+            glideMs: FOLLOWED_BUS_REFRESH_MS,
+          }))
         : [],
-    [vehicle],
+    [vehicle, busStyles],
   );
   const focus = useMemo(() => focusOn(pins, vehicleId), [pins, vehicleId]);
   const zones = useMemo(() => zoneMarks(layers.data), [layers.data]);

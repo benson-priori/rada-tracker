@@ -394,6 +394,6 @@ test("the screens open on the new session, and the old one is closed without wai
 
 test("a tab out of sight waits to refresh until it is opened", () => {
   const data = source("apps/mobile/owner/src/map/data.ts");
-  assert.match(data, /\{ paused: !focused[,\s}]/);
+  assert.match(data, /\{\s*paused: !focused[,\s}]/);
   assert.match(source("apps/mobile/owner/src/reports/index.tsx"), /\{ paused: !focused \}/);
 });
