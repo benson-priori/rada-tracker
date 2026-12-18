@@ -179,6 +179,16 @@ test("tapping a bus on Home opens its page, which starts from the fleet's last p
   assert.match(data, /seed: memory/);
 });
 
+test("the full map hides its header, so it carries its own back button clear of the notch", () => {
+  const nav = source("apps/mobile/owner/src/navigation/index.tsx");
+  assert.match(nav, /name="FullMap"[^/]*headerShown: false/);
+  const map = source("apps/mobile/owner/src/map/index.tsx");
+  assert.match(map, /<BackToHome \/>/);
+  assert.match(map, /accessibilityLabel="Back"/);
+  assert.match(map, /navigation\.goBack\(\)/);
+  assert.match(map, /top: insets\.top/);
+});
+
 test("a vehicle is drawn as a bus with its plate, facing its last heading, and is said to head there only while it moves", () => {
   const heading = (kind, degrees) => ({
     ...stopped,
@@ -237,7 +247,7 @@ test("a heading is said as the nearest of eight directions, all the way round", 
 test("only a vehicle's pin is a bus: a trip's ends and a place being named stay plain", () => {
   const map = source("packages/ui-native/src/map.tsx");
   assert.match(map, /bus\?: BusMark/);
-  assert.match(map, /rotate: `\$\{heading \?\? 0\}deg`/);
+  assert.match(map, /rotate: `\$\{bus\.heading \?\? 0\}deg`/);
   for (const screen of ["trip/index.tsx", "map/name-area-screen.tsx"]) {
     assert.ok(!/\bbus:/.test(source(`apps/mobile/owner/src/${screen}`)), screen);
   }

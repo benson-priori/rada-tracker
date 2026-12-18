@@ -2,11 +2,14 @@ import { brand, brandFonts } from "@rada/design-tokens";
 import { offMapLine, splitByMap } from "@rada/fleet";
 import { NativeError } from "@rada/ui-native";
 import { NativeMap } from "@rada/ui-native/map";
+import { useNavigation } from "@react-navigation/native";
+import { ArrowLeft } from "lucide-react-native";
 import { useCallback, useMemo } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useOperationQuery, useTrackingServices } from "./data";
 import { useBusStyles } from "./bus-style-store";
+import { useOperationQuery, useTrackingServices } from "./data";
 import { checkpoints, vehiclePins, zoneMarks } from "./layers";
 import { useOpen } from "./open";
 import { look } from "./parts";
@@ -55,6 +58,7 @@ export function FullMapScreen() {
         }
         style={styles.map}
       />
+      <BackToHome />
       <View style={styles.sheet}>
         <NativeError error={status.error} />
         <NativeError error={layers.error} />
@@ -74,7 +78,39 @@ export function FullMapScreen() {
   );
 }
 
+/** The map hides the header to fill the screen, so it draws its own way back, clear of the notch. */
+function BackToHome() {
+  const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Back"
+      hitSlop={8}
+      onPress={() => navigation.goBack()}
+      style={[styles.back, { top: insets.top + 8, left: insets.left + 12 }]}
+    >
+      <ArrowLeft color={brand.navy} size={22} strokeWidth={2.4} />
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
+  back: {
+    position: "absolute",
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: brand.paper,
+    shadowColor: "#000000",
+    shadowOpacity: 0.22,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 4,
+  },
   screen: {
     flex: 1,
     backgroundColor: brand.cream,

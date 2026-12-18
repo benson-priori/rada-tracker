@@ -5,7 +5,7 @@ import { formatTime } from "@rada/format";
 import type { MapPin, MapZoneMark } from "@rada/ui-native/map";
 
 import type { NamedPlace } from "./area";
-import { type BusStyles, busStyleFor } from "./bus-looks";
+import { busStyleFor, type BusStyles } from "./bus-looks";
 
 /** One line for a vehicle on the map: where it is and, when known, since when and which way it is heading. */
 export function pinLine(

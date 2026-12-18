@@ -9,9 +9,9 @@ import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from "r
 
 import { DayBar } from "../days/day-bar";
 import { useDays } from "../days/use-days";
+import { useBusStyles } from "../map/bus-style-store";
 import { useCanOpenMoney, useOperationQuery, useTrackingServices } from "../map/data";
 import { emptyNote } from "../map/empty-note";
-import { useBusStyles } from "../map/bus-style-store";
 import { pinLine, vehiclePins, zoneMarks } from "../map/layers";
 import { useOpen } from "../map/open";
 import {

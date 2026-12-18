@@ -74,7 +74,7 @@ export function busStyleFor(styles: BusStyles, vehicleId: string): BusStyle {
 
 /** The looks with one bus changed. A bus put back to the plain look is dropped, so only real choices are kept. */
 export function withBusStyle(styles: BusStyles, vehicleId: string, style: BusStyle): BusStyles {
-  const { [vehicleId]: _was, ...rest } = styles;
+  const rest = Object.fromEntries(Object.entries(styles).filter(([id]) => id !== vehicleId));
   const plain = style.look === DEFAULT_BUS_STYLE.look && style.color === DEFAULT_BUS_STYLE.color;
 
   return plain ? rest : { ...rest, [vehicleId]: style };

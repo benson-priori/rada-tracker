@@ -8,10 +8,10 @@ import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { z } from "zod";
 
 import { TRACKER_SILENT_TEXT } from "../vehicle/flags";
+import { useBusStyles } from "./bus-style-store";
 import { useOperationQuery, useTrackingServices } from "./data";
 import { emptyNote } from "./empty-note";
 import { agoLine, directionsUrl, extendTrail, followFigures, followLine } from "./follow";
-import { useBusStyles } from "./bus-style-store";
 import { focusOn, pinLine, vehiclePins, zoneMarks } from "./layers";
 import { useOpen } from "./open";
 import { Flag, look, Note, StatGrid, StatusDot } from "./parts";

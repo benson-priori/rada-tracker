@@ -13,10 +13,10 @@ import { z } from "zod";
 import { useOwnerSession } from "../context";
 import { DayBar } from "../days/day-bar";
 import { useDays } from "../days/use-days";
-import { useCanOpenMoney, useOperationQuery, useTrackingServices } from "../map/data";
-import { emptyNote } from "../map/empty-note";
 import { busStyleFor } from "../map/bus-looks";
 import { useBusStyles } from "../map/bus-style-store";
+import { useCanOpenMoney, useOperationQuery, useTrackingServices } from "../map/data";
+import { emptyNote } from "../map/empty-note";
 import { pinLine, vehiclePins, zoneMarks } from "../map/layers";
 import { useOpen } from "../map/open";
 import { Card, Flag, look, Note, Section, StatGrid, StatusDot, TripRow } from "../map/parts";
@@ -69,7 +69,7 @@ export function VehicleScreen() {
   const vehicle = status.data?.items.find((item) => item.vehicle_id === vehicleId);
   const figures = summary.data?.vehicles.find((item) => item.vehicle_id === vehicleId);
   const lines = figures ? dayLines(figures) : null;
-  const { styles: busStyles, choose } = useBusStyles();
+  const { styles: busStyles, choose: chooseLook } = useBusStyles();
   const pins = useMemo(
     () => (vehicle ? vehiclePins([vehicle], { styles: busStyles }) : []),
     [vehicle, busStyles],
@@ -175,7 +175,7 @@ export function VehicleScreen() {
             <BusLookPicker
               style={busStyleFor(busStyles, vehicleId)}
               statusColor={statusColors[vehicle.status]}
-              onChoose={(style) => void choose(vehicleId, style)}
+              onChoose={(style) => void chooseLook(vehicleId, style)}
             />
           </Card>
         </>
