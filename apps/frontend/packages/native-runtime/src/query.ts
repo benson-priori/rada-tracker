@@ -61,7 +61,7 @@ function useInFront(enabled: boolean): boolean {
   return front;
 }
 
-export interface NativeQueryOptions {
+export interface NativeQueryOptions<T = unknown> {
   /** A screen out of sight: a return from the background marks it stale, and it reads again once it is in sight. */
   paused?: boolean;
   /**
@@ -71,6 +71,8 @@ export interface NativeQueryOptions {
    * error. Left out, the figures are read when the screen opens and as above.
    */
   refreshEveryMs?: number | undefined;
+  /** Figures already read elsewhere, shown at once while this screen's own first read runs. */
+  seed?: T | null | undefined;
 }
 
 /**
@@ -81,7 +83,7 @@ export interface NativeQueryOptions {
  */
 export function useNativeQuery<T>(
   load: (signal: AbortSignal) => Promise<T>,
-  { paused = false, refreshEveryMs }: NativeQueryOptions = {},
+  { paused = false, refreshEveryMs, seed }: NativeQueryOptions<T> = {},
 ) {
   const [version, setVersion] = useState(0);
   const readAt = useRef<number | null>(null);
@@ -126,11 +128,11 @@ export function useNativeQuery<T>(
     data: T | null;
     loading: boolean;
     error: unknown;
-  }>({
-    data: null,
+  }>(() => ({
+    data: seed ?? null,
     loading: true,
     error: null,
-  });
+  }));
   const shown = useRef(load);
   useEffect(() => {
     const controller = new AbortController();

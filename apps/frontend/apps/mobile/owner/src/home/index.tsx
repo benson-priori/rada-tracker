@@ -96,7 +96,10 @@ export function HomeScreen() {
     alerts.reload();
   };
   const items = useMemo(() => status.data?.items ?? [], [status.data]);
-  const pins = useMemo(() => vehiclePins(items), [items]);
+  const pins = useMemo(
+    () => vehiclePins(items, (vehicleId) => open(vehicleTarget(vehicleId))),
+    [items, open],
+  );
   const zones = useMemo(() => zoneMarks(layers.data), [layers.data]);
   const { onMap, offMap } = splitByMap(items);
   const lead = onMap.find((vehicle) => vehicle.status === "stopped") ?? onMap[0];
