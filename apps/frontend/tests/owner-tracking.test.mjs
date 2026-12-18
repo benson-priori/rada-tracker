@@ -189,6 +189,15 @@ test("the full map hides its header, so it carries its own back button clear of 
   assert.match(map, /top: insets\.top/);
 });
 
+test("the bus, trip and live pages carry a Home button that returns to the Home tab in one tap", () => {
+  const nav = source("apps/mobile/owner/src/navigation/index.tsx");
+  for (const name of ["Vehicle", "Trip", "Follow"]) {
+    assert.match(nav, new RegExp(`name="${name}"[^/]*options=\\{withHome\\(`));
+  }
+  assert.match(nav, /accessibilityLabel="Home"/);
+  assert.match(nav, /navigation\.popTo\("Tabs", \{ screen: "Home" \}\)/);
+});
+
 test("a vehicle is drawn as a bus with its plate, facing its last heading, and is said to head there only while it moves", () => {
   const heading = (kind, degrees) => ({
     ...stopped,
