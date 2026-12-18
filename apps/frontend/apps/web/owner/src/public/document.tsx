@@ -35,7 +35,7 @@ export function PublicDocument({ title, children }: { title: string; children: R
         {children}
       </article>
       <footer className="legal-footer">
-        Contact: <a href="mailto:maina@veripay.co.ke">maina@veripay.co.ke</a>,{" "}
+        Contact: <a href="mailto:ma3hub@gmail.com">ma3hub@gmail.com</a>,{" "}
         <a href="tel:+254724455511">+254 724 455 511</a>.
       </footer>
     </main>

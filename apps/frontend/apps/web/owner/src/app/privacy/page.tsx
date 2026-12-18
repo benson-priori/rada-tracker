@@ -66,23 +66,22 @@ export default function Page() {
       <p>
         We keep your account data while your account is open. When you delete your account, staff
         finish the deletion within 30 days. Payment and billing records are kept as the law
-        requires, without your name or phone number.{" "}
+        requires, without your name or phone number.
       </p>
 
       <h2>Your rights</h2>
       <p>
         You may ask to be told how we use your data, to see it, to correct it, to object to its use
-        and to have it deleted. Write to{" "}
-        <a href="mailto:maina@veripay.co.ke">maina@veripay.co.ke</a>. You can delete your account
-        yourself; see <Link href="/delete-account">Delete your account</Link>. If you are not
-        satisfied with our answer, you may complain to the Office of the Data Protection
-        Commissioner.
+        and to have it deleted. Write to <a href="mailto:ma3hub@gmail.com">ma3hub@gmail.com</a>. You
+        can delete your account yourself; see{" "}
+        <Link href="/delete-account">Delete your account</Link>. If you are not satisfied with our
+        answer, you may complain to the Office of the Data Protection Commissioner.
       </p>
 
       <h2>Contact</h2>
       <p>
         Questions about this policy or your data:{" "}
-        <a href="mailto:maina@veripay.co.ke">maina@veripay.co.ke</a>.
+        <a href="mailto:ma3hub@gmail.com">ma3hub@gmail.com</a>.
       </p>
     </PublicDocument>
   );

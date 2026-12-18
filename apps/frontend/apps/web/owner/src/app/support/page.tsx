@@ -13,11 +13,11 @@ export default function Page() {
       <p>For help with the Rada app, the Rada Fundi app or the website:</p>
       <ul>
         <li>
-          Email: <a href="mailto:maina@veripay.co.ke">maina@veripay.co.ke</a>
+          Email: <a href="mailto:ma3hub@gmail.com">ma3hub@gmail.com</a>
         </li>
         <li>
           Phone: <a href="tel:+254724455511">+254 724 455 511</a>
-        </li>{" "}
+        </li>
       </ul>
 
       <h2>Common questions</h2>
