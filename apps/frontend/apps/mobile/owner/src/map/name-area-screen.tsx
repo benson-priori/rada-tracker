@@ -79,7 +79,7 @@ restartHolds.take(() => starts.waiting(Date.now()));
 function guidance(mode: Mode, start: Spot | null, pin: Spot | null): string {
   if (mode === "spot") {
     return pin
-      ? "Tap the map to move the pin."
+      ? "To move the pin, hold it and drag it, or tap the map."
       : "Stand at the place and tap Use where I am, or tap the map.";
   }
   if (!start) {
@@ -87,8 +87,8 @@ function guidance(mode: Mode, start: Spot | null, pin: Spot | null): string {
   }
 
   return pin
-    ? "Tap the map to move the end."
-    : "The start is set, and is kept for two hours. Go to where it ends and tap End here, or tap the map.";
+    ? "To move a pin, hold it and drag it. Tapping the map moves the end."
+    : "The start is set, and is kept for two hours. Hold it and drag it to move it. Go to where it ends and tap End here, or tap the map.";
 }
 
 /** Names an area from where the owner stands, as one spot or from a start to an end, or puts right the names of a
@@ -160,10 +160,48 @@ export function NameAreaScreen() {
     ],
     [layers.data, area, naming, saved, name, overnight],
   );
-  const pins = useMemo(
-    () => [
+  const stopFinding = useCallback(() => {
+    search.current += 1;
+    setFinding(false);
+    setFindError(null);
+  }, []);
+  const keepStart = useCallback(
+    (spot: Spot) => {
+      starts.keep(scope, { lat: spot.lat, lon: spot.lon }, Date.now());
+      setStart(spot);
+    },
+    [scope],
+  );
+  const dragged = useCallback(
+    (end: "start" | "pin", point: Point) => {
+      stopFinding();
+      setSaveError(null);
+      const spot = { ...point, accuracyM: null };
+      if (end === "start") {
+        keepStart(spot);
+      } else {
+        setPin(spot);
+      }
+    },
+    [stopFinding, keepStart],
+  );
+  const movable = !saving && !saved;
+  const pins = useMemo(() => {
+    const drag = (end: "start" | "pin") =>
+      movable ? { onMove: (point: Point) => dragged(end, point) } : {};
+
+    return [
       ...(stretch && start
-        ? [{ key: "start", color: brand.navy, title: "Start", lat: start.lat, lon: start.lon }]
+        ? [
+            {
+              key: "start",
+              color: brand.navy,
+              title: "Start",
+              lat: start.lat,
+              lon: start.lon,
+              ...drag("start"),
+            },
+          ]
         : []),
       ...(pin
         ? [
@@ -173,23 +211,17 @@ export function NameAreaScreen() {
               title: stretch ? "End" : "Here",
               lat: pin.lat,
               lon: pin.lon,
+              ...drag("pin"),
             },
           ]
         : []),
-    ],
-    [stretch, start, pin],
-  );
+    ];
+  }, [stretch, start, pin, movable, dragged]);
 
-  const stopFinding = () => {
-    search.current += 1;
-    setFinding(false);
-    setFindError(null);
-  };
   const put = (spot: Spot) => {
     setSaveError(null);
     if (stretch && !start) {
-      starts.keep(scope, { lat: spot.lat, lon: spot.lon }, Date.now());
-      setStart(spot);
+      keepStart(spot);
     } else {
       setPin(spot);
     }
