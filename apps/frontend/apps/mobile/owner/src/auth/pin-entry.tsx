@@ -4,12 +4,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { glance } from "./biometric";
 import { pinGateway } from "./gateway";
-import { PIN_LENGTH, pressPinKey } from "./rules";
+import { type GlanceKind, PIN_LENGTH, pressPinKey } from "./rules";
 import { Body, Heading, LinkButton, Notice, PinPad, Problem } from "./ui";
 
-const FINGERPRINT = "fingerprint";
-
-/** The PIN pad: every PIN, typed or read back by the fingerprint reader, is checked by the server. */
+/** The PIN pad: every PIN, typed or read back after a face or fingerprint check, is checked by the server. */
 export function PinEntry({
   session,
   email,
@@ -32,7 +30,7 @@ export function PinEntry({
   const [pin, setPin] = useState("");
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
-  const [glanceLabel, setGlanceLabel] = useState<string | null>(null);
+  const [glanceKind, setGlanceKind] = useState<GlanceKind | null>(null);
   const [voided, setVoided] = useState(false);
   const running = useRef(false);
   const autoPrompted = useRef(false);
@@ -63,7 +61,7 @@ export function PinEntry({
         setError(caught);
         if (viaGlance && caught instanceof ApiError && caught.code === "invalid_pin") {
           await glance.turnOff();
-          setGlanceLabel(null);
+          setGlanceKind(null);
         }
       } finally {
         setPin("");
@@ -78,12 +76,12 @@ export function PinEntry({
     if (read.outcome === "pin") {
       await check(read.pin, true);
     } else if (read.outcome === "voided") {
-      setGlanceLabel(null);
+      setGlanceKind(null);
       setVoided(true);
     }
   }, [check]);
-  /** The reader is asked for straight away, in the same turn as the check that it can be used, so the prompt is not
-   *  waiting on a render. */
+  /** The face or fingerprint is asked for straight away, in the same turn as the check that it can be used, so the
+   *  prompt is not waiting on a render. */
   useEffect(() => {
     if (autoPrompted.current) {
       return;
@@ -91,9 +89,13 @@ export function PinEntry({
     autoPrompted.current = true;
     let live = true;
     void (async () => {
-      const [on, available] = await Promise.all([glance.isOn(), glance.available()]);
+      const [on, available, kind] = await Promise.all([
+        glance.isOn(),
+        glance.available(),
+        glance.kind(),
+      ]);
       if (live && on && available) {
-        setGlanceLabel(FINGERPRINT);
+        setGlanceKind(kind);
         await readGlance();
       }
     })();
@@ -119,11 +121,11 @@ export function PinEntry({
     <>
       <Heading>{heading}</Heading>
       <Body>{lead}</Body>
-      <PinPad value={pin} onKey={onKey} glanceLabel={glanceLabel} disabled={busy} />
+      <PinPad value={pin} onKey={onKey} glance={glanceKind} disabled={busy} />
       {voided ? (
         <Notice>
-          The fingerprints on this phone changed, so sign-in with a glance was turned off. Enter
-          your PIN and we will offer to turn it back on.
+          The faces or fingerprints on this phone changed, so sign-in with a glance was turned off.
+          Enter your PIN and we will offer to turn it back on.
         </Notice>
       ) : null}
       <Problem error={error} />

@@ -6,25 +6,29 @@ import { Modal, StyleSheet, Text, View } from "react-native";
 
 import { glance } from "../auth/biometric";
 import { PinEntry } from "../auth/pin-entry";
+import { GLANCE_WORDS, type GlanceKind } from "../auth/rules";
 import { AuthFrame, LinkButton } from "../auth/ui";
 import { useOwnerSession } from "../context";
 
-/** Fingerprint unlock on and off, and Change PIN through an email code. Turning it on asks for the PIN first, which
+/** Face or fingerprint unlock on and off, and Change PIN through an email code. Turning it on asks for the PIN first, which
  *  the server checks, so only the owner's real PIN is ever stored. */
 export function SecuritySection() {
   const session = useOwnerSession();
   const navigation = useNavigation();
   const [available, setAvailable] = useState<boolean | null>(null);
   const [on, setOn] = useState(false);
+  const [kind, setKind] = useState<GlanceKind>("faceOrFingerprint");
   const [asking, setAsking] = useState(false);
   const [email, setEmail] = useState<string | null>(null);
   const refresh = useCallback(async () => {
-    const [canUse, enabled, device] = await Promise.all([
+    const [canUse, enabled, phoneKind, device] = await Promise.all([
       glance.available(),
       glance.isOn(),
+      glance.kind(),
       session.device(),
     ]);
     setAvailable(canUse);
+    setKind(phoneKind);
     setOn(enabled);
     setEmail(device?.email ?? null);
   }, [session]);
@@ -60,13 +64,13 @@ export function SecuritySection() {
       <NativeCard>
         <View style={styles.row}>
           <View style={styles.text}>
-            <Text style={styles.title}>Fingerprint unlock</Text>
+            <Text style={styles.title}>{GLANCE_WORDS[kind].title}</Text>
             <Text style={styles.detail}>
               {available === false ? "Turn on in phone settings." : "PIN always works too."}
             </Text>
           </View>
           <NativeToggle
-            accessibilityLabel="Sign in with your fingerprint"
+            accessibilityLabel={`Sign in with ${GLANCE_WORDS[kind].name}`}
             value={on}
             disabled={!available}
             onValueChange={(next) => void toggle(next)}

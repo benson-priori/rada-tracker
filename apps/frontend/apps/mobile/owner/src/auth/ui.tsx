@@ -15,8 +15,8 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { FingerprintIcon } from "./icons";
-import { codeFromInput, PIN_LENGTH, signInErrorText } from "./rules";
+import { GlanceIcon } from "./icons";
+import { codeFromInput, GLANCE_WORDS, type GlanceKind, PIN_LENGTH, signInErrorText } from "./rules";
 
 export function AuthFrame({ children }: { children: ReactNode }) {
   useRestartHold();
@@ -164,12 +164,12 @@ const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "glance", "0", "delet
 export function PinPad({
   value,
   onKey,
-  glanceLabel,
+  glance,
   disabled = false,
 }: {
   value: string;
   onKey: (key: string) => void;
-  glanceLabel: string | null;
+  glance: GlanceKind | null;
   disabled?: boolean;
 }) {
   return (
@@ -185,21 +185,25 @@ export function PinPad({
       </View>
       <View style={styles.keys}>
         {KEYS.map((key) =>
-          key === "glance" && !glanceLabel ? (
+          key === "glance" && !glance ? (
             <View key={key} style={styles.key} />
           ) : (
             <Pressable
               key={key}
               accessibilityRole="button"
               accessibilityLabel={
-                key === "glance" ? `Use ${glanceLabel ?? ""}` : key === "delete" ? "Delete" : key
+                key === "glance" && glance
+                  ? `Use ${GLANCE_WORDS[glance].name}`
+                  : key === "delete"
+                    ? "Delete"
+                    : key
               }
               disabled={disabled}
               onPress={() => onKey(key)}
               style={({ pressed }) => [styles.key, pressed && styles.keyPressed]}
             >
-              {key === "glance" ? (
-                <FingerprintIcon size={30} />
+              {key === "glance" && glance ? (
+                <GlanceIcon kind={glance} size={30} />
               ) : (
                 <Text style={key === "delete" ? styles.keyGlyph : styles.keyDigit}>
                   {key === "delete" ? "✕" : key}

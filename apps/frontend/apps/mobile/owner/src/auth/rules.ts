@@ -139,3 +139,48 @@ export function pinUpdatedText(othersSignedOut: number, firstPin = false): strin
     ? `${done} Your other phone or browser was signed out.`
     : `${done} Your other phones and browsers were signed out (${othersSignedOut}).`;
 }
+
+/** What the phone reports for a glance sign-in. */
+export interface GlancePhone {
+  os: string;
+  face: boolean;
+  fingerprint: boolean;
+}
+
+export type GlanceKind = "faceId" | "touchId" | "face" | "fingerprint" | "faceOrFingerprint";
+
+/** An Android phone with a face camera says so whether or not a fingerprint is also there, so the words name both. */
+export function glanceKind({ os, face, fingerprint }: GlancePhone): GlanceKind {
+  if (os === "ios") {
+    return face ? "faceId" : "touchId";
+  }
+  if (face) {
+    return fingerprint ? "faceOrFingerprint" : "face";
+  }
+
+  return "fingerprint";
+}
+
+/** Where the glance PIN is kept. "guarded": in the Keychain or Keystore, which only the phone's strong biometrics
+ *  open. "checked": in the plain secure store, read once the app's own face or fingerprint prompt passes, because
+ *  most Android face unlock is the camera kind the Keystore refuses. */
+export type GlanceStore = "guarded" | "checked";
+
+export function glanceStore({ os, face }: GlancePhone): GlanceStore {
+  return os === "android" && face ? "checked" : "guarded";
+}
+
+export const GLANCE_WORDS: Record<
+  GlanceKind,
+  { name: string; title: string; icon: "face" | "fingerprint" }
+> = {
+  faceId: { name: "Face ID", title: "Face ID unlock", icon: "face" },
+  touchId: { name: "Touch ID", title: "Touch ID unlock", icon: "fingerprint" },
+  face: { name: "your face", title: "Face unlock", icon: "face" },
+  fingerprint: { name: "your fingerprint", title: "Fingerprint unlock", icon: "fingerprint" },
+  faceOrFingerprint: {
+    name: "your face or fingerprint",
+    title: "Face or fingerprint unlock",
+    icon: "face",
+  },
+};

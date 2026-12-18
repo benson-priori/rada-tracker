@@ -1,28 +1,30 @@
 import { useEffect, useState } from "react";
 
 import { glance } from "./biometric";
-import { FingerprintIcon } from "./icons";
+import { GlanceIcon } from "./icons";
+import type { GlanceKind } from "./rules";
 import type { SignedIn } from "./sign-in";
 import { AuthSheet, Body, Heading, PrimaryButton, Problem, SheetChoice, SheetMark } from "./ui";
 
-/** After a PIN sign-in: says what changed, keeps a stored PIN current, and asks once to use the fingerprint. */
+/** After a PIN sign-in: says what changed, keeps a stored PIN current, and asks once to use the face or fingerprint. */
 export function AfterSignIn({ result, onClose }: { result: SignedIn; onClose: () => void }) {
-  const [offer, setOffer] = useState(false);
+  const [offer, setOffer] = useState<GlanceKind | null>(null);
   const [checked, setChecked] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
     void (async () => {
-      const [offered, on, available] = await Promise.all([
+      const [offered, on, available, kind] = await Promise.all([
         glance.wasOffered(),
         glance.isOn(),
         glance.available(),
+        glance.kind(),
       ]);
       if (on && result.notice) {
         await glance.turnOn(result.pin).catch(() => glance.turnOff());
       }
       if (live) {
-        setOffer(!result.viaGlance && !offered && !on && available);
+        setOffer(!result.viaGlance && !offered && !on && available ? kind : null);
         setChecked(true);
       }
     })().catch(() => setChecked(true));
@@ -51,14 +53,14 @@ export function AfterSignIn({ result, onClose }: { result: SignedIn; onClose: ()
 
   return (
     <AuthSheet
-      visible={checked && (offer || Boolean(result.notice))}
+      visible={checked && (offer !== null || Boolean(result.notice))}
       onDismiss={() => void notNow()}
     >
       {result.notice ? <Body>{result.notice}</Body> : null}
       {offer ? (
         <>
           <SheetMark>
-            <FingerprintIcon size={64} />
+            <GlanceIcon kind={offer} size={64} />
           </SheetMark>
           <Heading>Allow use of biometrics</Heading>
           <Body>
