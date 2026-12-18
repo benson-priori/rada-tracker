@@ -42,7 +42,9 @@ async def test_a_fresh_fleet_reads_its_days_and_an_empty_export(world, admin):
     assert r.status_code == 200, r.text
     items = r.json()["items"]
     assert sorted(i["day"] for i in items) == [str(today() - timedelta(days=n)) for n in range(6, -1, -1)]
-    assert {(i["vehicles"], i["trips"], i["km_m"], i["km_source"]) for i in items} == {(0, 0, 0, None)}
+    assert {(i["vehicles"], i["trips"], i["km_m"], i["km_source"], i["trip_km_m"]) for i in items} == {
+        (0, 0, 0, None, 0)
+    }
     r = await world.client.get("/reports/vehicle-days", params={"to": str(PAST), "days": 31})
     assert r.status_code == 200 and r.json() == {"items": [], "after_plate": None}, r.text
     r = await world.client.get("/reports/trips.csv", params={"to": str(PAST), "days": 31})
@@ -133,7 +135,7 @@ class Stand:
         self.calls: list[tuple] = []
 
     async def fleet_days(self, actor, tenant, to=None, days=1):
-        return [FleetDay(PAST, 2, 3, 41500, "mixed", None, None, None, None)]
+        return [FleetDay(PAST, 2, 3, 41500, "mixed", None, None, None, None, 36200)]
 
     async def vehicle_days(self, actor, tenant, to=None, days=1, after_plate=None, limit=50):
         self.calls.append(("vehicle_days", after_plate, limit))
@@ -161,7 +163,7 @@ async def test_figures_pass_through_unchanged_and_null_money_stays_null(world):
     assert r.json()["items"] == [
         {
             "day": "2026-10-01", "vehicles": 2, "trips": 3, "km_m": 41500, "km_source": "mixed",
-            "expected_cents": None, "taken_cents": None, "cash_cents": None, "cents_per_km": None,
+            "expected_cents": None, "taken_cents": None, "cash_cents": None, "cents_per_km": None, "trip_km_m": 36200,
         }
     ]  # fmt: skip
     r = await world.client.get("/reports/vehicle-days", params={"after_plate": "KCZ 999Z", "limit": 1})

@@ -61,7 +61,7 @@ changelog at the end.
 | `trips.trip_t` | `id uuid, tenant_id uuid, vehicle_id uuid, plate text, imei text, status text, started_at timestamptz, ended_at timestamptz, start_zone text, end_zone text, via jsonb, far_point jsonb, distance_m integer, duration_s integer, max_speed integer, stops integer, route_key text, zone_set_version integer, engine_version integer, stale_close boolean, expected_cents integer, taken_cents integer, close_reason text, reasons text[], threshold_version integer, departure_odometer_m bigint, arrival_odometer_m bigint, km_source text, checkpoints_passed smallint, checkpoints_total smallint` |
 | `payments.payment_t` | `id uuid, tenant_id uuid, trans_id text, source text, amount_cents integer, trans_time timestamptz, operating_day date, shortcode text, account_ref text, payer_masked text, vehicle_id uuid, plate text, trip_id uuid, state text, reason text, created_at timestamptz` |
 | `payments.cash_handin_t` | `id uuid, tenant_id uuid, vehicle_id uuid, plate text, operating_day date, amount_cents integer, note text, by_user uuid, updated_at timestamptz, version integer` |
-| `reports.fleet_day_t` | `day date, vehicles integer, trips integer, km_m bigint, km_source text, expected_cents bigint, taken_cents bigint, cash_cents bigint, cents_per_km bigint` (money attributes null when the reader may not see money; `km_source` is `odometer`, `gps` or `mixed`, null on a day with no distance) |
+| `reports.fleet_day_t` | `day date, vehicles integer, trips integer, km_m bigint, km_source text, expected_cents bigint, taken_cents bigint, cash_cents bigint, cents_per_km bigint, trip_km_m bigint` (money attributes null when the reader may not see money; `km_source` is `odometer`, `gps` or `mixed`, null on a day with no distance; `trip_km_m` is the closed paid runs' own distance, the figure to divide by `trips`) |
 | `reports.vehicle_day_t` | `vehicle_id uuid, plate text, day date, trips integer, km_m bigint, km_source text, expected_cents bigint, taken_cents bigint, cash_cents bigint, cents_per_km bigint` (as `fleet_day_t`; `km_source` is `odometer` or `gps`) |
 | `reports.export_row_t` | `trip_id uuid, day date, plate text, started_at timestamptz, ended_at timestamptz, start_zone text, end_zone text, distance_m integer, duration_s integer, expected_cents integer, taken_cents integer, payments integer` (money attributes null when the reader may not see money) |
 
@@ -2502,7 +2502,7 @@ about the pipeline as of now, whatever `p_day` is:
   for the day. Distinct, because Safaricom retries confirmations and a retry is not a missing payment.
 - `trip_totals`: for every trip of the day, `taken_cents` equals the sum of its matched and assigned payments.
 - `vehicle_day_totals`: for every tenant and vehicle with closed trips on the day, or a row in
-  `trips.vehicle_days`, the row equals those trips summed (trips, paid runs, expected, distance, taken); a missing
+  `trips.vehicle_days`, the row equals those trips summed (trips, paid runs, expected, distance, paid runs' distance, taken); a missing
   row counts as zeros (detail: the vehicle-days out of step).
 - `inbox_stuck`: no inbox row has waited more than 15 minutes in `new` or `parsed` (detail: count and oldest).
 - `pending_overdue`: no payment has been `pending` more than 25 hours; the matcher expires them at 24, so one
@@ -3413,8 +3413,10 @@ M-Pesa; `mpesa_linked` is true when a till or paybill was in force at any time i
 Member with `fleet_view`; package `reports`. One row per day of the range, zeros on a day with nothing. A day is
 the sum of `reports.vehicle_days` over the same vehicles: the tenant's active vehicles plus any sold or retired
 one with a trip in the range, or the member's scoped plates. `vehicles` counts those with any trip that day.
-`km_source` is `mixed` when the vehicle-days disagree. Errors in order: `actor_unknown`, `actor_disabled`,
-`not_a_member`, `tenant_inactive`, `permission_denied`, `feature_off`, `range_invalid`.
+`km_source` is `mixed` when the vehicle-days disagree. `trip_km_m` is the distance of the day's closed paid runs
+alone: `km_m` also counts the km driven between trips, so km per trip is `trip_km_m / trips`. Errors in order:
+`actor_unknown`, `actor_disabled`, `not_a_member`, `tenant_inactive`, `permission_denied`, `feature_off`,
+`range_invalid`.
 
 ### `reports.vehicle_days(p_actor uuid, p_tenant uuid, p_to date default null, p_days integer default 1, p_after_plate text default null, p_limit integer default 50) returns setof reports.vehicle_day_t`
 Member with `fleet_view`; package `reports`. Up to `p_limit` vehicles (1 to 200, `RD400 limit_invalid`), keyset
@@ -4237,3 +4239,8 @@ transaction left behind (`db/REVIEW.md`, enforced by `db/tests/core/conventions.
   recreated), and `rules_set` needs it in `p_rules`, so the database, the API, the worker and the office site land
   together. `alerts.job_tracker_silent` starts the body with `The tracker lost power.` and adds `reason` and `power_mv`
   to the payload when the last report was under it. No signature or grant change; no new hint.
+- 2026-12-18 (km per trip, the user's yes): migration 0099 adds `trips.vehicle_days.paid_distance_m`, the closed
+  paid runs' distance, kept by `trips.vehicle_days_apply()`, backfilled from `trips.trips`, never above
+  `distance_m`, and checked by `job_invariants`' `vehicle_day_totals`. `reports.fleet_day_t` gains `trip_km_m` as its
+  last attribute; `reports.fleet_days` returns it, and `reports.vehicle_day_figures` returns it after `km_source`
+  (dropped and recreated). The API and the apps land with it. No grant change; no new hint.

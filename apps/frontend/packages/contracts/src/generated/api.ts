@@ -372,6 +372,7 @@ export const FleetDayOutSchema = z.object({
   km_m: z.int(),
   km_source: z.enum(["odometer", "gps", "mixed"]).nullable(),
   taken_cents: z.int().nullable(),
+  trip_km_m: z.int(),
   trips: z.int(),
   vehicles: z.int(),
 });

@@ -29,7 +29,8 @@ class FirstDays:
 @dataclass(frozen=True, slots=True)
 class FleetDay:
     """One operating day of the vehicles in the member's scope. The money fields are None, never 0, when the member
-    may not see money; `km_source` is None on a day with no distance."""
+    may not see money; `km_source` is None on a day with no distance. `trip_km_m` is the paid runs' own distance, the
+    one to divide by `trips`: `km_m` also counts the km driven between trips."""
 
     day: date
     vehicles: int
@@ -40,6 +41,7 @@ class FleetDay:
     taken_cents: int | None
     cash_cents: int | None
     cents_per_km: int | None
+    trip_km_m: int
 
 
 @dataclass(frozen=True, slots=True)

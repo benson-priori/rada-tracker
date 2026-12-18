@@ -1866,6 +1866,10 @@
             ],
             "title": "Taken Cents"
           },
+          "trip_km_m": {
+            "title": "Trip Km M",
+            "type": "integer"
+          },
           "trips": {
             "title": "Trips",
             "type": "integer"
@@ -1884,7 +1888,8 @@
           "expected_cents",
           "taken_cents",
           "cash_cents",
-          "cents_per_km"
+          "cents_per_km",
+          "trip_km_m"
         ],
         "title": "FleetDayOut",
         "type": "object"

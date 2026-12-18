@@ -7,7 +7,8 @@
 -- Invariants: one row per day of the range, zeros on a day with nothing. A day's figures are the sums of
 -- reports.vehicle_days over the same vehicles, so a scoped member's fleet is their plates only (E1). vehicles
 -- counts the vehicles with any trip that day. km_source is odometer or gps when every vehicle-day with data agrees,
--- mixed when they differ, null when no vehicle-day has data. The money columns are null unless payments.sees_money
+-- mixed when they differ, null when no vehicle-day has data. trip_km_m is the closed paid runs' own distance, so
+-- km per trip is trip_km_m / trips while km_m also counts driving between trips. The money columns are null unless payments.sees_money
 -- (Q11). Read only.
 create or replace function reports.fleet_days(p_actor uuid, p_tenant uuid, p_to date default null,
                                               p_days integer default 1)
@@ -42,7 +43,8 @@ begin
                case when v_money then coalesce(sum(f.mpesa_cents), 0)::bigint end,
                case when v_money then coalesce(sum(f.cash_cents), 0)::bigint end,
                case when v_money then reports.cents_per_km(coalesce(sum(f.mpesa_cents), 0)::bigint,
-                                                           coalesce(sum(f.km_m), 0)::bigint) end
+                                                           coalesce(sum(f.km_m), 0)::bigint) end,
+               coalesce(sum(f.trip_km_m), 0)::bigint
         from generate_series(v_from, v_to, interval '1 day') d
         left join f on f.day = d::date
         group by d

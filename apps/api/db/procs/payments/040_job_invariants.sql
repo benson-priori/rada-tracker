@@ -57,18 +57,21 @@ begin
     from (select t.tenant_id, t.vehicle_id, count(*) as trips,
                  count(*) filter (where trips.is_paid_run(t.close_reason)) as paid_runs,
                  coalesce(sum(t.expected_cents) filter (where trips.is_paid_run(t.close_reason)), 0) as expected_cents,
-                 coalesce(sum(t.distance_m), 0) as distance_m, coalesce(sum(t.taken_cents), 0) as taken_cents
+                 coalesce(sum(t.distance_m), 0) as distance_m,
+                 coalesce(sum(t.distance_m) filter (where trips.is_paid_run(t.close_reason)), 0) as paid_distance_m,
+                 coalesce(sum(t.taken_cents), 0) as taken_cents
           from trips.trips t
           where t.operating_day = v_day and t.status <> 'live'
           group by t.tenant_id, t.vehicle_id) a
-    full join (select d.tenant_id, d.vehicle_id, d.trips, d.paid_runs, d.expected_cents, d.distance_m, d.taken_cents
+    full join (select d.tenant_id, d.vehicle_id, d.trips, d.paid_runs, d.expected_cents, d.distance_m,
+                      d.paid_distance_m, d.taken_cents
                from trips.vehicle_days d where d.operating_day = v_day) d
       on d.tenant_id = a.tenant_id and d.vehicle_id = a.vehicle_id
     where (coalesce(a.trips, 0), coalesce(a.paid_runs, 0), coalesce(a.expected_cents, 0), coalesce(a.distance_m, 0),
-           coalesce(a.taken_cents, 0))
+           coalesce(a.paid_distance_m, 0), coalesce(a.taken_cents, 0))
           is distinct from
           (coalesce(d.trips, 0), coalesce(d.paid_runs, 0), coalesce(d.expected_cents, 0), coalesce(d.distance_m, 0),
-           coalesce(d.taken_cents, 0));
+           coalesce(d.paid_distance_m, 0), coalesce(d.taken_cents, 0));
     return query select 'vehicle_day_totals'::text, v_count = 0,
                         jsonb_build_object('day', v_day, 'vehicle_days_out_of_step', v_count);
 
