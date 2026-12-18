@@ -14,7 +14,7 @@ export default function Page() {
         This policy covers the Rada app for vehicle owners, the Rada Fundi app for technicians, and
         the Rada website. Priori Technologies Limited, a company in Kenya, runs Rada and decides how
         your personal data is used. We follow Kenya&apos;s Data Protection Act, 2019. Last updated:
-        [date].
+        18 December 2026.
       </p>
 
       <h2>What we collect</h2>
@@ -57,8 +57,8 @@ export default function Page() {
 
       <h2>Who we share it with</h2>
       <p>
-        Only with the providers that run the service for us: hosting ([hosting provider and
-        location]), SMS delivery ([SMS provider]), push notifications (Expo, Apple, Google) and
+        Only with the providers that run the service for us: hosting (DigitalOcean, in Frankfurt,
+        Germany), SMS delivery (Africa&apos;s Talking), push notifications (Expo, Apple, Google) and
         M-Pesa (Safaricom). We do not sell your data. Staff of the fleet that added you can see the
         data that fleet needs.
       </p>
