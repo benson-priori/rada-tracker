@@ -10,10 +10,13 @@ export type {
   SuggestionPage,
 } from "./application/ports/stage-names";
 export {
+  type DayFigures,
   filterLabel,
   FLEET_FILTERS,
+  FLEET_SORTS,
   FLEET_STATUSES,
   type FleetFilter,
+  type FleetSort,
   type FleetView,
   fleetView,
   headingLine,
@@ -21,6 +24,8 @@ export {
   offMapLine,
   parseFleetFilter,
   type Placed,
+  sortFleet,
+  sortLabel,
   splitByMap,
   statusLabel,
   unknownReason,

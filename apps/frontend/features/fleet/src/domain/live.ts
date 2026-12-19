@@ -96,6 +96,49 @@ export function fleetView<T extends Pick<FleetVehicleStatus, "plate" | "status">
   };
 }
 
+export const FLEET_SORTS = ["km", "trips", "dead"] as const;
+export type FleetSort = (typeof FLEET_SORTS)[number];
+
+const SORT_LABELS: Record<FleetSort, string> = {
+  km: "Most km today",
+  trips: "Most trips today",
+  dead: "Most dead km today",
+};
+
+export function sortLabel(sort: FleetSort): string {
+  return SORT_LABELS[sort];
+}
+
+/** One vehicle's figures for the day, as the day summary gives them. */
+export interface DayFigures {
+  vehicle_id: string;
+  km_m: number;
+  trip_distance_m: number;
+  trips_done: number;
+}
+
+const SORT_SCORES: Record<FleetSort, (day: DayFigures) => number> = {
+  km: (day) => day.km_m,
+  trips: (day) => day.trips_done,
+  dead: (day) => Math.max(0, day.km_m - day.trip_distance_m),
+};
+
+/** Puts the busiest vehicles first by the chosen figure; a vehicle with no figures yet goes last, then by plate. */
+export function sortFleet<T extends Pick<FleetVehicleStatus, "vehicle_id" | "plate">>(
+  rows: readonly T[],
+  days: readonly DayFigures[] | undefined,
+  sort: FleetSort,
+): T[] {
+  const byVehicle = new Map((days ?? []).map((day) => [day.vehicle_id, day]));
+  const score = (row: T) => {
+    const day = byVehicle.get(row.vehicle_id);
+
+    return day ? SORT_SCORES[sort](day) : -1;
+  };
+
+  return [...rows].sort((a, b) => score(b) - score(a) || a.plate.localeCompare(b.plate));
+}
+
 export type Placed<T extends Pick<FleetVehicleStatus, "position">> = T & {
   position: NonNullable<T["position"]>;
 };

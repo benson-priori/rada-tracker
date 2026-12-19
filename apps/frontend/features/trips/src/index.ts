@@ -6,6 +6,8 @@ export {
   type DayLines,
   dayLines,
   drivenLine,
+  type KmSplit,
+  kmSplit,
   mpesaLine,
   NO_TRIP_DATA,
   perTripLine,

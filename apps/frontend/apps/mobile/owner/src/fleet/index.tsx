@@ -3,9 +3,13 @@ import { brand, brandFonts } from "@rada/design-tokens";
 import {
   filterLabel,
   FLEET_FILTERS,
+  FLEET_SORTS,
   type FleetFilter,
+  type FleetSort,
   fleetView,
   parseFleetFilter,
+  sortFleet,
+  sortLabel,
 } from "@rada/fleet";
 import { onDay } from "@rada/format";
 import { NativeError } from "@rada/ui-native";
@@ -31,6 +35,7 @@ export function FleetScreen() {
   );
   const [filter, setFilter] = useState<FleetFilter>(asked);
   const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<FleetSort>("km");
   useEffect(() => {
     setFilter(asked);
     setQuery("");
@@ -51,6 +56,7 @@ export function FleetScreen() {
   const items = useMemo(() => status.data?.items ?? [], [status.data]);
   const view = useMemo(() => fleetView(items, filter, query), [items, filter, query]);
   const days = summary.data?.vehicles;
+  const rows = useMemo(() => sortFleet(view.rows, days, sort), [view.rows, days, sort]);
   const render = useCallback(
     ({ item }: { item: FleetVehicleStatus }) => (
       <VehicleRow
@@ -100,9 +106,31 @@ export function FleetScreen() {
             </Pressable>
           ))}
         </ScrollView>
+        <View style={styles.sortRow}>
+          <Text style={styles.sortLabel}>Sort by</Text>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={look.chips}
+            accessibilityRole="radiogroup"
+            accessibilityLabel="Sort vehicles"
+          >
+            {FLEET_SORTS.map((each) => (
+              <Pressable
+                key={each}
+                accessibilityRole="radio"
+                accessibilityState={{ checked: sort === each }}
+                onPress={() => setSort(each)}
+                style={[look.chip, sort === each ? look.chipOn : null]}
+              >
+                <Text style={look.chipText}>{sortLabel(each)}</Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        </View>
       </ScreenHeader>
       <FlatList
-        data={view.rows}
+        data={rows}
         keyExtractor={(item) => item.vehicle_id}
         renderItem={render}
         contentContainerStyle={look.screen}
@@ -139,6 +167,16 @@ const styles = StyleSheet.create({
   },
   head: {
     gap: 8,
+  },
+  sortRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  sortLabel: {
+    color: brand.muted,
+    fontFamily: brandFonts.text,
+    fontSize: 13,
   },
   search: {
     minHeight: 38,

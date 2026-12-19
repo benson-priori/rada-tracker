@@ -53,6 +53,27 @@ export function drivenLine(day: DayFigures): string | null {
   return day.km_m < SHORTEST_SHOWN_M ? null : formatDistance(day.km_m);
 }
 
+/** How much of a day's driving was on trips and how much was other moves. */
+export interface KmSplit {
+  driven: string;
+  onTripsPercent: number;
+  otherKm: string;
+}
+
+/** Null when the vehicle barely moved, so it never reads as 0% on trips. */
+export function kmSplit(day: DayFigures): KmSplit | null {
+  if (day.km_m < SHORTEST_SHOWN_M) {
+    return null;
+  }
+  const onTrips = Math.min(day.trip_distance_m, day.km_m);
+
+  return {
+    driven: (day.km_m / 1000).toFixed(1),
+    onTripsPercent: Math.round((onTrips / day.km_m) * 100),
+    otherKm: ((day.km_m - onTrips) / 1000).toFixed(1),
+  };
+}
+
 const COMPLETENESS: Record<TripTrack["completeness"], string> = {
   live: "In progress",
   completed: "Completed",
