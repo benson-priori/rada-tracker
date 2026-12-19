@@ -51,7 +51,8 @@ export interface NativeSession {
   http: ApiTransport;
   reload: () => Promise<void>;
   logout: () => Promise<void>;
-  sendCode: (email: string) => Promise<void>;
+  /** Resolves to the code itself only for an account the server is set to show it to (a store review account). */
+  sendCode: (email: string) => Promise<string | null>;
   verifyCode: (
     email: string,
     code: string,
@@ -325,7 +326,7 @@ export function useNativeSession(kind: "owner" | "technician"): NativeSession {
   );
   const sendCode = useCallback(
     async (email: string) => {
-      await runtime.auth.sendOtp(EmailAddress.parse(email), app);
+      return (await runtime.auth.sendOtp(EmailAddress.parse(email), app)).code ?? null;
     },
     [runtime, app],
   );

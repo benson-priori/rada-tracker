@@ -2,7 +2,7 @@ import { can } from "@rada/access";
 import { brand, brandFonts, statusColors } from "@rada/design-tokens";
 import { statusLabel, unknownReason } from "@rada/fleet";
 import { onDay } from "@rada/format";
-import { dayLines } from "@rada/trips";
+import { dayLines, kmSplit } from "@rada/trips";
 import { NativeError } from "@rada/ui-native";
 import { NativeMap } from "@rada/ui-native/map";
 import { useRoute } from "@react-navigation/native";
@@ -69,6 +69,7 @@ export function VehicleScreen() {
   const vehicle = status.data?.items.find((item) => item.vehicle_id === vehicleId);
   const figures = summary.data?.vehicles.find((item) => item.vehicle_id === vehicleId);
   const lines = figures ? dayLines(figures) : null;
+  const split = figures ? kmSplit(figures) : null;
   const { styles: busStyles, choose: chooseLook } = useBusStyles();
   const pins = useMemo(
     () => (vehicle ? vehiclePins([vehicle], { styles: busStyles }) : []),
@@ -120,6 +121,22 @@ export function VehicleScreen() {
                 <Text style={look.eyebrow}>M-Pesa {when}</Text>
                 <Text style={styles.amount}>{lines.mpesa}</Text>
               </Pressable>
+            ) : null}
+            {split ? (
+              <View
+                accessible
+                accessibilityLabel={`${split.driven} km driven ${when}, ${split.onTripsPercent}% on trips, ${split.otherKm} km of other moves`}
+              >
+                <Text style={look.eyebrow}>Driven {when}</Text>
+                <Text style={styles.amount}>
+                  {split.driven} km{" "}
+                  <Text style={styles.share}>{split.onTripsPercent}% on trips</Text>
+                </Text>
+                <View style={styles.track}>
+                  <View style={[styles.fill, { width: `${split.onTripsPercent}%` }]} />
+                </View>
+                <Text style={styles.share}>Other moves {split.otherKm} km</Text>
+              </View>
             ) : null}
             <StatGrid
               items={[
@@ -219,6 +236,22 @@ const styles = StyleSheet.create({
     color: brand.navy,
     fontSize: 32,
     fontFamily: brandFonts.number,
+  },
+  share: {
+    color: brand.muted,
+    fontSize: 14,
+    fontFamily: brandFonts.text,
+  },
+  track: {
+    height: 8,
+    marginVertical: 6,
+    borderRadius: 4,
+    overflow: "hidden",
+    backgroundColor: brand.line,
+  },
+  fill: {
+    height: 8,
+    backgroundColor: brand.orange,
   },
   map: {
     height: 200,

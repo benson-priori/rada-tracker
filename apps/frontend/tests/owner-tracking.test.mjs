@@ -82,6 +82,31 @@ test("each Home status count opens Fleet already filtered to that status", () =>
   assert.equal(fleet.fleetView(status.items, "all", "").rows.length, status.items.length);
 });
 
+test("the fleet sorts by km, trips or dead km today, with vehicles that have no figures last", () => {
+  const rows = [
+    { vehicle_id: "a", plate: "KAA 001A" },
+    { vehicle_id: "b", plate: "KAA 002B" },
+    { vehicle_id: "c", plate: "KAA 003C" },
+  ];
+  const days = [
+    { vehicle_id: "a", km_m: 50_000, trip_distance_m: 48_000, trips_done: 2 },
+    { vehicle_id: "b", km_m: 30_000, trip_distance_m: 10_000, trips_done: 5 },
+  ];
+  const plates = (sort) => fleet.sortFleet(rows, days, sort).map((row) => row.plate);
+  assert.deepEqual(plates("km"), ["KAA 001A", "KAA 002B", "KAA 003C"]);
+  assert.deepEqual(plates("trips"), ["KAA 002B", "KAA 001A", "KAA 003C"]);
+  assert.deepEqual(plates("dead"), ["KAA 002B", "KAA 001A", "KAA 003C"]);
+  assert.deepEqual(
+    fleet.sortFleet(rows, undefined, "km").map((row) => row.plate),
+    ["KAA 001A", "KAA 002B", "KAA 003C"],
+  );
+  assert.deepEqual(fleet.FLEET_SORTS.map(fleet.sortLabel), [
+    "Most km today",
+    "Most trips today",
+    "Most dead km today",
+  ]);
+});
+
 test("the plate search ignores spaces and case, and every chip count follows it", () => {
   assert.ok(fleet.matchesPlate("KAA 001A", "kaa001"));
   assert.ok(fleet.matchesPlate("KAA 001A", " 001 a "));
@@ -353,6 +378,17 @@ test("a vehicle shows every km it drove, on a trip or not", () => {
   assert.equal(offTrips.trips_done, 0);
   assert.equal(trips.drivenLine(offTrips), "12.3 km");
   assert.equal(trips.drivenLine({ ...offTrips, km_m: 49 }), null);
+});
+
+test("the km driven splits into the share on trips and the other moves", () => {
+  const day = { ...summary.vehicles[0], km_m: 48_000, trip_distance_m: 41_100 };
+  assert.deepEqual(trips.kmSplit(day), { driven: "48.0", onTripsPercent: 86, otherKm: "6.9" });
+  assert.deepEqual(trips.kmSplit({ ...day, trip_distance_m: 60_000 }), {
+    driven: "48.0",
+    onTripsPercent: 100,
+    otherKm: "0.0",
+  });
+  assert.equal(trips.kmSplit({ ...day, km_m: 49 }), null);
 });
 
 test("an alert about a bus opens that bus, in the app and from a tapped notification", async () => {

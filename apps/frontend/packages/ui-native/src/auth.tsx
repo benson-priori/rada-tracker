@@ -24,7 +24,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { NativeButton } from "./controls";
 interface AuthActions {
-  sendCode: (email: string) => Promise<void>;
+  sendCode: (email: string) => Promise<string | null>;
   verifyCode: (
     email: string,
     code: string,
@@ -79,9 +79,10 @@ function useOtpForm(actions: AuthActions) {
     setMessage("");
     try {
       if (stage === "email") {
-        await actions.sendCode(target);
+        const shown = await actions.sendCode(target);
         setEmail(target);
         setStage("code");
+        setCode(shown ?? "");
         startCooldown();
       } else {
         const result = await actions.verifyCode(target, code);
@@ -116,8 +117,7 @@ function useOtpForm(actions: AuthActions) {
     setError(null);
     setMessage("");
     try {
-      await actions.sendCode(target);
-      setCode("");
+      setCode((await actions.sendCode(target)) ?? "");
       setMessage("A new code was sent to your email.");
       startCooldown();
     } catch (caught) {
