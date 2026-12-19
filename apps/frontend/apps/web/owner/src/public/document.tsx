@@ -3,8 +3,6 @@ import "./document.css";
 import Link from "next/link";
 import type { ReactNode } from "react";
 
-const approved = false;
-
 const pages = [
   { href: "/privacy", label: "Privacy" },
   { href: "/terms", label: "Terms" },
@@ -25,11 +23,6 @@ export function PublicDocument({ title, children }: { title: string; children: R
           ))}
         </nav>
       </header>
-      {approved ? null : (
-        <p className="legal-draft" role="note">
-          Draft: this page has not been approved yet and may change.
-        </p>
-      )}
       <article className="legal-article">
         <h1>{title}</h1>
         {children}
