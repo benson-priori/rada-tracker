@@ -76,10 +76,13 @@ const NAME_LABELS: Record<KnownPlaceChoice, string> = {
 const starts = new AreaStart();
 restartHolds.take(() => starts.waiting(Date.now()));
 
-function guidance(mode: Mode, start: Spot | null, pin: Spot | null): string {
+function guidance(mode: Mode, start: Spot | null, pin: Spot | null, movingStart: boolean): string {
+  if (movingStart) {
+    return "Now tap the map where the start should be.";
+  }
   if (mode === "spot") {
     return pin
-      ? "To move the pin, hold it and drag it, or tap the map."
+      ? "To move the pin, tap the map where it should be, or hold it and drag it."
       : "Stand at the place and tap Use where I am, or tap the map.";
   }
   if (!start) {
@@ -87,8 +90,8 @@ function guidance(mode: Mode, start: Spot | null, pin: Spot | null): string {
   }
 
   return pin
-    ? "To move a pin, hold it and drag it. Tapping the map moves the end."
-    : "The start is set, and is kept for two hours. Hold it and drag it to move it. Go to where it ends and tap End here, or tap the map.";
+    ? "Tapping the map moves the end. To move the start, tap it, then tap the map."
+    : "The start is set, and is kept for two hours. Go to where it ends and tap End here, or tap the map. To move the start, tap it, then tap the map.";
 }
 
 /** Names an area from where the owner stands, as one spot or from a start to an end, or puts right the names of a
@@ -110,6 +113,7 @@ export function NameAreaScreen() {
   });
   const [mode, setMode] = useState<Mode>(start ? "stretch" : "spot");
   const [pin, setPin] = useState<Spot | null>(null);
+  const [movingStart, setMovingStart] = useState(false);
   const [radiusM, setRadiusM] = useState<number>(DEFAULT_RADIUS_M);
   const [name, setName] = useState("");
   const [overnight, setOvernight] = useState<boolean | null>();
@@ -200,6 +204,7 @@ export function NameAreaScreen() {
               lat: start.lat,
               lon: start.lon,
               ...drag("start"),
+              ...(movable ? { onPress: () => setMovingStart(true) } : {}),
             },
           ]
         : []),
@@ -251,15 +256,23 @@ export function NameAreaScreen() {
       return;
     }
     stopFinding();
+    if (movingStart && start) {
+      setMovingStart(false);
+      dragged("start", point);
+
+      return;
+    }
     put({ ...point, accuracyM: null });
   };
   const changeMode = (next: Mode) => {
     stopFinding();
+    setMovingStart(false);
     setMode(next);
     setPin(null);
   };
   const startAgain = () => {
     stopFinding();
+    setMovingStart(false);
     starts.forget();
     setStart(null);
     setPin(null);
@@ -338,7 +351,7 @@ export function NameAreaScreen() {
               value={mode}
               onChange={changeMode}
             />
-            <Note>{guidance(mode, start, pin)}</Note>
+            <Note>{guidance(mode, start, pin, movingStart)}</Note>
             <View style={styles.actions}>
               <Pressable
                 accessibilityRole="button"
